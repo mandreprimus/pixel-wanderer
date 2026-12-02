@@ -55,6 +55,13 @@ class GL2D {
   constructor(canvas) {
     // (alpha: true and preserveDrawingBuffer: false were tried, 19 Nov, with the TV idle: no gain in the page's loop)
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: true, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+    // every program linked on it held to what every WebGL2 screen allows (16 samplers a shader), not to this chip's own more
+    // generous limit - the Pi allows 24 and passed a G-buffer shader of 18 that Windows refused (2 Dec)
+    if (gl && !gl.__limited) { gl.__limited = true; const link = gl.linkProgram.bind(gl);
+      gl.linkProgram = (p) => { link(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return;
+        const S = [gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY, gl.INT_SAMPLER_2D, gl.UNSIGNED_INT_SAMPLER_2D, gl.SAMPLER_2D_SHADOW];
+        let n = 0; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const u = gl.getActiveUniform(p, i); if (u && S.includes(u.type)) n += u.size; }
+        if (n > (PX.SAMPLER_LIMIT || 16)) throw new Error("a shader samples " + n + " textures: more than the " + (PX.SAMPLER_LIMIT || 16) + " every WebGL2 screen allows"); }; }
     if (!gl) throw new Error("no WebGL2");
     countVersions();
     this.canvas = canvas; this.gl = gl; this.isGL = true;

@@ -31,7 +31,9 @@ const PX = G.PX;
 const K = { FILL: 0, IMAGE: 1, GROUND: 2, TERRAIN: 4, SEA: 5 };
 // Texture units a batch, by role - colour (or the terrain's depths), facing, shade - each looked up only among its own:
 // the Pi's chip runs every branch of a chain of lookups, so a chain of twelve asked three times was 36 reads a cell
-const ROLE = { c: [0, 4], n: [4, 4], s: [8, 2], a: [10, 4], m: [24, 4] }, UNITS = 28, UP = 15, FLOATS = 26, MAXQ = 8192;   // (a: the sources' own colours, albedo - units gpass rebinds before its passes)   // [first unit, how many]; the unit used for uploads; floats a vertex; quads a batch
+// (16 samplers in all: the most a shader may use on every WebGL2 screen - the Pi's chip allows 24 and hid that m's four made
+// it 18, which Windows' Chrome refused, 2 Dec: "FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)")
+const ROLE = { c: [0, 4], n: [4, 4], s: [8, 2], a: [10, 4], m: [24, 2] }, UNITS = 26, UP = 15, FLOATS = 26, MAXQ = 8192;   // (a: the sources' own colours, albedo - units gpass rebinds before its passes)   // [first unit, how many]; the unit used for uploads; floats a vertex; quads a batch
 
 const VS = `#version 300 es
 in vec2 p; in vec4 a0, a1, a2, a3, a4; in vec2 a5, a6;
@@ -44,6 +46,8 @@ void main() { b0 = a0; b1 = a1; b2 = a2; b3 = a3; b4 = a4; b5 = a5; b6 = a6; gl_
 // b3: the given facing (low, high 16 bits), the given colour (low, high)
 // b4: the ground piece's x, its width; where the colour picture lies in its texture (a cell of chiplight's pages)
 // b5: where the facings lie in their texture (the chip light's own copy, a cell of its atlas for a small source)
+PX.SAMPLER_LIMIT = 16;   // WebGL2's guaranteed MAX_TEXTURE_IMAGE_UNITS: no shader of the engine's may use more, whatever this chip allows
+if (Object.values(ROLE).reduce((n, [, k]) => n + k, 0) > PX.SAMPLER_LIMIT) throw new Error("gbgl: the G-buffer shader samples more than " + PX.SAMPLER_LIMIT + " textures");
 const FS = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D ${Object.values(ROLE).flatMap(([a, n]) => Array.from({ length: n }, (_, i) => "T" + (a + i))).join(", ")};
