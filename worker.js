@@ -3,4 +3,4 @@
  * off the page's thread, the way the Python program used a process pool. */
 // the engine's (px.js first: its namespace; arch: buildings in the terrain too; normals: for the lighting), then the game's,
 // then the builder's jobs
-importScripts("px.js", "gen.js", "materials.js", "camera.js", "sky.js", "climate.js", "arch.js", "normals.js", "lighting.js", "heightfield.js", "regions.js", "clock.js", "land.js", "builder.js");   // (clock.js: the moons' faces, for the sky)
+importScripts("engine/px.js", "engine/gen.js", "engine/materials.js", "engine/camera.js", "engine/sky.js", "engine/climate.js", "engine/arch.js", "engine/normals.js", "engine/lighting.js", "engine/heightfield.js", "regions.js", "clock.js", "land.js", "engine/builder.js");   // (clock.js: the moons' faces, for the sky)

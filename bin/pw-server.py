@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 PORT = int(os.environ.get("PW_PORT", "8810"))
+ROOTS = [HERE] + ([os.path.realpath(os.path.join(HERE, "engine"))] if os.path.isdir(os.path.join(HERE, "engine")) else [])
 HIDDEN = ("history", "tests", "tools", "bin", "systemd", ".")      # the app's workings, not its pages
 mimetypes.add_type("text/javascript", ".js")
 
@@ -30,7 +31,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts[0].startswith(HIDDEN):
             return None
         full = os.path.realpath(os.path.join(HERE, *parts))
-        if os.path.commonpath([full, HERE]) != HERE or not os.path.isfile(full):
+        # this folder, and the shared engine its engine/ link leads to (~/Apps/Pixel-Engine) - nothing else outside it
+        if not any(os.path.commonpath([full, r]) == r for r in ROOTS) or not os.path.isfile(full):
             return None
         return full
 

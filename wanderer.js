@@ -30,7 +30,7 @@ function load() {
     s.onload = ok; s.onerror = () => fail(new Error("could not load " + f));
     document.head.appendChild(s);
   });
-  loaded = one("parts.js").then(() => window.PW_PARTS.reduce((p, f) => p.then(() => one(f)), Promise.resolve()));
+  loaded = one("engine/parts.js").then(() => one("parts.js")).then(() => window.PW_PARTS.reduce((p, f) => p.then(() => one(f)), Promise.resolve()));   // (the engine's list first: engine/ is the shared engine)
   loaded.catch(() => { loaded = null; });
   return loaded;
 }
