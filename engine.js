@@ -1,0 +1,1036 @@
+/* Pixel Wanderer: its frame - the engine's stage (stage.js, PX.Stage) filled with this world's content: the countries'
+ * layers and crossings, the ponds, the sea and the beaches, the travelers, critters and catalog, the vistas, the dragon and
+ * the colossus, the clock in the world (ARCHITECTURE.md says how a frame is made; ENGINE.md where the line runs).
+ *
+ * Each frame: sky -> clouds -> seven parallax layers (pre-built chunks, lit on the chip: chiplight.js, with
+ * glowing pixels left unlit) -> creatures and travelers -> foreground, every colour carrying the
+ * contrast grade for fog and rain; then the effects (glows, weather, particles) at twice the art's resolution.
+ *
+ * The art is 480x270 and every art pixel stays a whole block on screen. The canvas is the art
+ * times SCALE, which lets the layers move in steps of 1/SCALE of an art pixel: the Python version
+ * moved whole art pixels (8 screen pixels on the TV), which read as a judder at walking pace. */
+(function (G) {
+"use strict";
+const PW = G.PW;
+const { W, H, HORIZON, G0, LAYERS, PAR, DEPTH, REG, HW, HH, WEATHER_CLOUDS, lerp, v3, sc3, clip3, clamp } = PW;
+const TRANS_EDGE = PW.TRANS_EDGE || 60;          // world.js: where a new country's edge starts
+const { FEET_Y } = PW;   // (gen.js: the shared rows)
+const { REC, CW, mkCanvas, css, q, w32, grade, lightKey, dirKey } = PW.STAGE_KIT;   // (the stage's own: stage.js)
+/* Blossom drifts in spring; the same meadows shed pollen in summer and leaves in autumn. */
+// what is in the air by season: blossom in spring; fireflies only in summer (in winter they were a fault: one physics) -
+// out of it a fen keeps its own light after dark, the marsh lights (wisps), and elsewhere nothing
+// (from the air and the plants, climate.js: fireflies on a warm evening, petals while the blossom is out, leaves as they
+// fall, pollen and seed in the summer's full leaf; out of it a fen keeps its own light after dark)
+const seasonal = (kind, w) => { const L = w.land, T = w.temp;
+  if (kind === "fireflies") return T >= 14 && !["rain", "storm", "snow"].includes(w.weather) ? kind : w.region === "glimmerfen" ? "wisps" : null;
+  if (kind !== "petals") return kind;
+  return L.bloom > 0 ? "petals" : L.turn > 0.3 && L.fall < 0.95 ? "leaves" : L.leaf >= 0.9 && T >= 12 ? "dust" : null; };
+// The countries with open water lying on a plane (engine.drawSea): in which layer it lies (drawn behind that layer's own
+// pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies
+// in its layer, at that layer's pace), its body's colour, how much of the sky it holds far and near, how the wind roughens it.
+const PLANES = PW.ENGINE_PLANES = {   // (exported: tools/r0lift.js reads a country's open water)
+  tidewatch: { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, body: (R) => (R.sea || [44, 130, 170]).map((v) => v * 0.82), ruffle: 1, fish: true, tidal: true,
+    rate: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y), depth: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y) },
+  glimmerfen: { layer: "water", when: (R) => !R.frozen, top: () => Math.floor(H * 0.66), bot: () => G0 + 2, body: () => [28, 62, 68], ruffle: 0.35, fish: true,
+    rate: () => PAR.water, depth: () => PAR.water },
+  saltglass: { layer: "water", when: (R) => !!R.mirror, top: () => Math.ceil(H * 0.70), bot: () => G0 + 2, body: () => [196, 210, 230], ruffle: 0.06,
+    rate: () => PAR.water, depth: () => PAR.water },
+};
+
+class Engine extends PW.Stage {
+  constructor(canvas, world, opts = {}) {
+    super(canvas, world, opts);
+    this.lakes = new PW.Lakes(this); this.water = this.lakes;   // the ponds (lakes.js): the stage's water
+    this.terrain = new PW.Terrain(this);                 // the land beyond the near trees as real terrain (terrain.js; where it is on)
+    this.charFrames = PW.allCharFrames();
+    this.critterImgs = {}; this.critters = []; this.critterLeft = 5;
+    this.big = { dragon: [0, 1, 2, 3, 4, 5, 6].map((f) => PW.bigSprite("dragon", f)),
+      colossus: [0, 1, 2, 3].map((f) => PW.bigSprite("colossus", f)) };
+    this.dragon = null; this.colossus = null;
+    this.pieceAssets = null;
+    this.events = new PW.Events(this);
+    this.life = new PW.Life(this, opts.analyser, opts.playing); this.env = this.life;   // the air near the ground (life.js): the stage's env
+  }
+  /* ---------------------------------------------------------------- the stage's hooks (stage.js), in the frame's order */
+  beginFrame(dtReal, dtWorld) {
+    const w = this.world;
+    // what lies just ahead of the travelers, for the small moments that need a place (world.updatePiece)
+    const fw = (w.facing || 1) < 0 ? -1 : 1, ahead = w.anchor + 10 * fw;   // (the way they face: a player may walk west)
+    w.streamAhead = (fw > 0 ? PW.streamsIn(w.region, w.seed, ahead, ahead + 30)[0] : PW.streamsIn(w.region, w.seed, ahead - 30, ahead).pop()) ?? null;
+    w.lakeAhead = !w.prev && !!this.lakes.at(w.scene, W * 0.42 + 34);
+    w.update(dtReal, dtWorld);
+    this.prefetchCrossing();
+  }
+  lightBegin(dtReal, dtWorld) {
+    const w = this.world;
+    const [sel, saz] = w.sun(), moon = this.moonNow = w.sky.moon(w.now), rose = this.roseNow = w.sky.rose(w.now);
+    // every moon in the sky, as drawn and as a light (clock.js moonList: the rose moon too, and what a catalog moment does to them)
+    const moons = this.moonsNow = PW.moonList(moon, rose, "twin" in w.events, this.events.sky);
+    const dayp = this.dayp = this.life.tintDay(PW.dayParams(w.now, w.seed));
+    const morning = this.morning = w.date().getHours() < 12;
+    // the air now (climate.js airState: its humidity and wind kept for half a world minute, as the temperature is)
+    const airOf = (region) => { const q = Math.floor(w.now / 30e3), c = this.clK || (this.clK = {}); if (c.q !== q || c.r !== region || c.wx !== w.weather) {
+      const sky = w.skyAt || PW.skyOf(w.weather), T = PW.tempAt(region, w.now, w.seed, w.weather === "clear" ? 0.1 : 1);
+      Object.assign(c, { q, r: region, wx: w.weather, cl: { rh: PW.relHumidity(T, PW.dewAt(region, w.now, w.seed, sky)), wind: PW.windAt(region, w.now, w.seed, sky) } }); }
+      return PW.airState(region, c.r === region ? c.cl : null, sel, w.weather, PW.REG[region] && PW.REG[region].canopy ? 1 : 0); };
+    // a vent in view last frame (drawLayer): its glow in the air over it lights the land from the dome (eased: a vent coming
+    // into view brightens the night over a few seconds, as the eye finds it)
+    this.ventGlow = (this.ventGlow || 0) + (Math.min(1, this.ventNow || 0) - (this.ventGlow || 0)) * Math.min(1, dtReal * 0.5); this.ventNow = 0;
+    const air0 = airOf(w.region), airX = Object.assign({}, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {});
+    const LS = PW.lightState(w.region, sel, w.weather, dayp, morning, moons, 0, w.weatherMix(), airX);
+    LS.wet = Math.round(this.life.wet * 4) / 4;
+    const under = this.events.mods && this.events.mods.engine.underlight; this.under = under ? Math.round(under * 8) / 8 : 0;   // (the shadow-only stretch: the light from above failing, in steps)          // how wet everything is (rain, then drying over the next twenty minutes): wet stone shines
+    this.lsLast = LS;
+    this.sdFrame = this.shadowDir(LS); this.shBudget = 2; this.profBudget = 3;   // the sun's shadow this frame, for every shadow on the ground (groundShadow)
+    // the scene's colour keys (lighting.js harmonize): the light (horizon), the land (the region's foliage), the shadow (sky overhead)
+    if (PW.csK && !(PW.off && PW.off.has("colourscript"))) {   // off unless chosen (subtle)
+      const hue = (c) => { const [r, g, b] = c.map((v) => v * 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b); if (mx === mn) return 0;
+        const h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+        return Math.round((h * 60 + 360) % 360 / 10) * 10; };
+      const sr = PW.seasonReg(w.region, w.scene[1]), land = (sr.fol && sr.fol[0]) || sr.grass || [120, 160, 90];
+      LS.keys = { hues: [hue(LS.horizon), hue(land.map((v) => v / 255)), hue(LS.top)], shadow: hue(LS.top), k: PW.csK ?? 0.5 };
+    }
+    return LS;
+  }
+  lightBlend(LS) {
+    const w = this.world, [sel] = w.sun();
+    if (w.prev && w.fade < 1) {                         // blend toward the new region's palette
+      const P = PW.lightState(w.prev[0], sel, w.weather, this.dayp, this.morning, this.moonsNow, 0, w.weatherMix(), PW.airState(w.prev[0], null, sel, w.weather, PW.REG[w.prev[0]] && PW.REG[w.prev[0]].canopy ? 1 : 0));
+      for (const k of ["top", "mid", "bot", "mult", "haze", "horizon"]) LS[k] = v3(P[k], LS[k], w.fade);
+      for (const k of ["D", "Hu", "Hd"]) LS.src[k] = v3(P.src[k], LS.src[k], w.fade);
+      LS.beta = P.beta + (LS.beta - P.beta) * w.fade; LS.hazeK = 1 - Math.exp(-LS.beta);
+    }
+  }
+  grade(LS) { this.world.rhythm.grade(LS, this.world); }   // the day's mood (rhythm.js)
+  lightSet(LS, dtWorld) { this.life.update(dtWorld, LS); this.life.surfaced = false; }   // (the ground's surface drawn once this frame: life.surface)
+  drawSky(LS) {
+    const g = this.g, w = this.world;
+    this.updateSky(LS, w.sun(), this.moonNow, this.roseNow);
+    this.low();
+    if (!PW.off || !PW.off.has("sky")) g.drawImage(this.sky, 0, 0);
+    if (this.life && (!PW.off || !PW.off.has("twinkle"))) this.life.twinkle(LS);   // over the sky, under the clouds and the land
+  }
+  drawAir(LS, dtWorld) {
+    this.events.update(dtWorld);
+    this.events.draw("space", LS, dtWorld); this.flushGlows();   // what is beyond the air (a comet): behind the clouds
+    if (!PW.off || !PW.off.has("clouds")) this.drawClouds(LS, dtWorld);
+    this.events.draw("sky", LS, dtWorld); this.flushGlows();
+  }
+  beforeLayers() {
+    const w = this.world;
+    this.beachGap = this.beachOpen();
+    if (!w.prev && w.vistaPlaces && !this.events.active.some((a) => a.c && a.c.id === "vista")) {   // a vista's place coming near: open it
+      // begun well ahead (VISTA.lead), so all of it comes in from the right; not where the region ends before it has gone by
+      const u0 = w.camX * PAR.near, lead = PW.VISTA.lead, sp = w.vistaPlaces(u0 - 200, u0 + W + 120 + lead).find((v) => v.a - u0 <= W + 60 + lead && v.b - u0 > -20 && v.key !== this.vistaDone);
+      if (sp) { this.vistaDone = sp.key; if (w.vistaOpens(sp)) { this.pendingVista = sp; this.events.force("vista"); } }
+    }                 // (a vista's clearing and a beach's bay are in the land's own data: regions.js openingsOf)
+  }
+  drawLayerNow(name, LS, dtWorld) {
+    const w = this.world;
+    const terr = !w.prev && this.terrain.on(w.region) && (name === "far" || name === "mid" || name === "water");
+    if (terr) { if (name === "far") this.terrain.draw(LS); }   // the terrain stands for the far, middle and water layers
+    else if (w.prev) this.drawWalkIn(name, LS);   // a new country coming in from the right
+    else this.drawLayer(w.scene, name, 1, LS, true);
+    if (name === "far") { this.drawBig(LS, dtWorld); this.events.draw("far", LS, dtWorld); }
+    // (the open shore's sea is the far layer's plane itself, showing where the land is cut away: drawn a second time over
+    // the gap it hid the middle layer's fading edge, a straight line down the sea - critic 26 Nov)
+    if (name === "water" && this.beachGap) {
+      // what is out on the sea (catalog-sea.js) drawn again on the open sea of a beach, which covers the far layer's
+      const gg = this.g, [ga, gb2] = this.beachGap;
+      for (const a of this.events.active) if (a.c && a.c.drawSea) { gg.save(); gg.beginPath();
+        gg.rect(Math.max(0, ga - 40), 0, Math.min(W, gb2 + 40) - Math.max(0, ga - 40), H); gg.clip();
+        try { a.c.drawSea(a, this, LS); } finally { gg.restore(); } } }
+  }
+  layerAfter(name, LS, dtWorld) {
+    const w = this.world, g = this.g;
+    this.life.after(name, LS);
+    this.mark("after-" + name);
+    if (name === "near") this.events.draw("back", LS, dtWorld);
+    if (name === "ground") { if (this.beachGap) this.drawSurf(LS); this.cloudDiscs(LS); this.spawnCritters(dtWorld);
+      if (PW.inTown && PW.inTown(w) && !this.events.active.some((a) => a.c && a.c.id === "townsfolk")) this.events.force("townsfolk");
+      this.events.draw("road", LS, dtWorld); this.drawActors(LS);
+      if (this.life.air && !(PW.off && PW.off.has("air"))) { this.life.air.draw(g, LS); } this.events.draw("ground", LS, dtWorld); this.shafts.draw(LS);
+      this.mark("actors");   // (the shafts behind the grass in front, as the air there is)
+    }
+  }
+  afterGround(LS) { if (PW.ui && PW.ui.drawWorld) { this.low(); PW.ui.drawWorld(this.g, LS); } }   // the clock, in the world, behind the foreground - after the ground's shadows are lit in, so none falls over it
+  // the clock's digits over the tallest grass (its feet stay in it), once every pass that lays the picture again from the
+  // G-buffer is done - the lamps', a second moon's, the air's: the clock is writing, not a surface the G-buffer knows, and
+  // laid over it they put back the grass beneath (on a night with the rose moon up the time all but vanished: critic 9 #1)
+  windStrength() { return this.life ? this.life.strength || 0 : 0; }   // (how hard the wind blows now, for the water's ruffle: water.js)
+  afterLight() { if (PW.ui && PW.ui.drawWorldTop) { this.low(); PW.ui.drawWorldTop(this.g); } }
+  effects() {
+    const w = this.world;
+    for (const k of Object.keys(w.events)) {
+      if (k === "_new_shooting") { this.fx.shootingStar(w.shower()); delete w.events[k]; }
+      else if (k === "_new_birds") { this.fx.flock(); delete w.events[k]; }
+    }
+  }
+  envFx(LS) { if (!PW.off || !PW.off.has("lifefx")) this.life.fx(LS); }
+  fxUpdate(LS, dtWorld) {
+    const w = this.world, [sel] = w.sun(), [pk, pi] = w.precip();
+    this.fx.update(dtWorld, pk, pi, w.wind, seasonal(REG[w.region].particles, w), LS.night, new Set(Object.keys(w.events)), w.speed,
+      Object.assign({}, this.events.mods, { fauna: { fly: sel > 6 && w.temp >= 12 && !w.night && !PW.seasonReg(w.region, w.scene[1]).snow && ["clear", "overcast"].includes(w.weather) && this.life.strength < 0.6 && !["saltglass", "cinderveil", "frostspire"].includes(w.region),
+        bats: sel < -1 && sel > -12 && w.weather !== "rain" && w.weather !== "storm" && w.date().getHours() > 12 }, gust: this.life.gust, airAt: (x) => this.life.airAt(x), airAt3: (x, z, h) => this.life.airAt3(x, z, h), landed: (x, y, z) => this.dropLands(x, y, z), gustAt: (x) => this.life.gustAt(x), strength: this.life.strength, settle: (x, y, col) => this.settleAt(x, y, col), canopy: !!LS.canopy, pulse: this.life.listen.active ? this.life.listen.pulse : 0, beat: this.life.listen.active && this.life.listen.beat }));
+  }
+  effectsAfter(LS, dtWorld) { this.events.draw("fx", LS, dtWorld); }
+  /* inside drawLayer (stage.js) */
+  layerUnder(scene, name, alpha, LS) {
+    if (name === "ground") this.lakes.draw(scene, alpha, LS);   // lakes.js
+    { const pp = PLANES[scene[0]]; if (pp && pp.layer === name && !(PW.off && PW.off.has("planes")) && this.planeOf(scene[0])) {   // open water lying in this layer: behind its pieces
+      const r0 = this.drawSpan || [0, W], ga = this.g.globalAlpha; this.g.globalAlpha = alpha; this.drawSea(LS, [r0[0] + 40, r0[1] - 40], scene[0]); this.g.globalAlpha = ga; } }
+  }
+  glides(name) { return (name === "far" || name === "skyfar") && !!(PW.settings && PW.settings.smooth); }   // the farthest layers glide (setting)
+  // the foreground grass comes in wind poses, each built whole (life.js picks one); until the wanted
+  // pose has arrived, the nearest one built stands in
+  pieceName(name) { return name === "fg" ? "fg@" + this.life.fgPose : name; }
+  pieceArgs(scene, key, name, lname, k) { return [scene[0], key.split("|")[1], lname, k, CW, this.world.seed, name === "far" ? this.world.stones : 0, this.opensOf(scene, name, k).list]; }   // (the land this piece is held to: key; the vistas opening it)
+  standIn(scene, name, k, key, args) {
+    if (name !== "fg") return null;
+    this.request(key, args); let c = null;
+    for (let d = 1; d < 6 && !c; d++) c = this.chunks.get(this.key(scene, "fg@" + (this.life.fgPose - d), k)) || this.chunks.get(this.key(scene, "fg@" + (this.life.fgPose + d), k));
+    return c || null;
+  }
+  layerAlpha(name) { const ex = this.events.mods ? this.events.mods.engine : {};
+    return name === "near" ? ex.nearAlpha : name === "mid" ? ex.midAlpha : null; }   // the glass grove turns the near trees to glass
+  drawPiece(c, x, name, key, LS) {
+    const g = this.g, ex = this.events.mods ? this.events.mods.engine : {};
+    if (name === "skyfar" && ex.flipSkyfar) {          // the inverted islands: the sky band turned over
+      g.save(); g.translate(0, H * 0.56); g.scale(1, -1);
+      g.drawImage(c.tinted, this.snap(x), 0);
+      g.restore(); this.low(); return true;
+    }
+    if (name === "near") {
+      this.life.drawNear(c.tinted, x, c.runs, c);                                   // treetops sway in the wind
+      if (LS.gold > 0.15 && !(PW.off && PW.off.has("rims"))) {                   // golden hour: the edges facing the sun catch it, swaying with the trees
+        const side = this.world.sun()[1] < 180 ? -1 : 1, rc = this.rimCanvas("chunk|" + key, c, false, side), ga = g.globalAlpha;
+        g.globalAlpha = ga * LS.gold * 0.55; this.life.drawNear(rc, x, c.runs, null, c.rigid); g.globalAlpha = ga;
+      }
+      return true;
+    }
+    if (name === "fg") { this.life.drawFg(c.tinted, x, c.runs); return true; }        // the tall grass leans
+    return false;
+  }
+  groundPiece(c, x, LS) { if (c.flowers) { this.flowersClose(c, x, LS); (this.visFlowers || (this.visFlowers = [])).push([c, x]); } }
+  pieceAfter(c, name, x, alpha) { this.life.snowOn(c, name, x, alpha); }
+  groundSurface(LS) { if (this.life && !this.life.surfaced) this.life.surface(LS); }
+  // the poses either side of the grass's present one, fetched and lit ahead, so a change of pose
+  // never waits on a build or a re-tint
+  layerAhead(scene, name, k0, k1, light) {
+    if (name === "fg" && !(PW.off && PW.off.has("fgposes"))) for (const p of [this.life.fgPose - 1, this.life.fgPose + 1]) for (let k = k0; k <= k1; k++) {
+      const key = this.key(scene, "fg@" + p, k), c = this.chunks.get(key);
+      if (!c) { this.request(key, [scene[0], scene[1], "fg@" + p, k, CW, this.world.seed, 0]); continue; }
+      c.used = this.t;
+      if (!c.empty) light(c, k);   // (its base from a builder, not here: the page's frame never waits on it)
+    }
+  }
+  depthFirst() { const w = this.world; return !w.prev && this.terrain && this.terrain.on(w.region) && this.terrain.depthOut; }   // the terrain's depths
+  depthMade(from, td) {
+    PW.stopHidden = (sx) => this.stopHidden(sx);
+    PW.standAt = (kind, x) => this.standAt(kind, x);
+    super.depthMade(from, td);
+  }
+  cloudShower(c, LS) { this.showerUnder(c, LS); }
+  /* ---------------------------------------------------------------- Pixel Wanderer's own */
+  /* The same question for a camera still to come (a signpost or an inn is put up off the right edge, so the
+   * depth map cannot see where it will stand). The only things nearer than the path that far up are the foreground
+   * layer (fg 1.35: every other layer and every sprite is at or behind the ground's depth there), and they
+   * are fixed in the world, so their built pieces say what will cover a screen span [a, b] when the camera is at cam.
+   * The share of covered cells, or null while a piece is still being built (asked for here). */
+  coverAt(cam, a, b) {
+    // The grass is drawn in whole wind poses (life.fgPose, -5..2) and the stop is reached in whatever pose the wind has
+    // then, not the one it has now: so the cover is the worst over every pose (a spot near the third flipped with the
+    // pose, and a stop foretold clear stood behind the grass). Every pose's piece is asked for; null until all are built.
+    const w = this.world, y0 = FEET_Y - 40, y1 = FEET_Y - 14, PAR_FG = PAR.fg, poses = PX.off && PX.off.has("fgposes") ? [0] : [-5, -4, -3, -2, -1, 0, 1, 2];
+    const k0 = Math.floor((cam * PAR_FG + a) / CW), k1 = Math.floor((cam * PAR_FG + b) / CW);
+    let ready = true;
+    for (const p of poses) for (let k = k0; k <= k1; k++) {
+      const key = this.key(w.scene, "fg@" + p, k);
+      if (!this.chunks.get(key)) { this.request(key, [w.scene[0], w.scene[1], "fg@" + p, k, CW, w.seed, 0]); ready = false; }
+    }
+    if (!ready) return null;
+    let worst = 0;
+    for (const p of poses) {
+      let n = 0, hid = 0;
+      for (let y = y0; y <= y1; y++) for (let sx = Math.floor(a); sx <= Math.floor(b); sx++) {
+        n++;
+        const lx = Math.floor(cam * PAR_FG + sx), k = Math.floor(lx / CW), c = this.chunks.get(this.key(w.scene, "fg@" + p, k));
+        if (!c || c.empty || !c.rgba || y >= c.h) continue;
+        if (c.rgba[(y * c.w + lx - k * CW) * 4 + 3] >= 128) hid++;   // (a surface as the G-buffer counts one: chunkSpans)
+      }
+      if (n && hid / n > worst) worst = hid / n;
+    }
+    return worst;
+  }
+  /* Whether something nearer than the path covers a spot on it (screen x, art px): a third or more of the cells
+   * around the travellers' height there belong to the foreground. */
+  stopHidden(sx, dx0 = -12, dx1 = 12) {
+    // asked of the last whole frame's records (what it drew, in order), laid into a box of a buffer of its own just
+    // around the spot - not of the frame's G-buffer, which lives on the chip (gbgl.js) and is not read back
+    const rec = this.gbLast; if (!rec) return false;
+    const y0 = FEET_Y - 40, y1 = FEET_Y - 14, x0 = Math.max(0, Math.floor(sx + dx0)), x1 = Math.min(W - 1, Math.floor(sx + dx1)); if (x1 < x0) return false;   // above the grass tips: only a framing shape reaches up there
+    const box = this.gbBox || (this.gbBox = new PX.GBuffer(W, H)); this.buildDepth(0, { x0, x1: x1 + 1, y0, y1: y1 + 1, gb: box, rec });
+    const Z = box.Z, GW = W;
+    let n = 0, hid = 0;
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      // nearer than the travelers themselves (they stand at the ground's depth at their feet): a tree out on the verge
+      // behind the path is nearer than the ground at the row it covers but still behind them, and was counted as hiding
+      if (cx < 0 || cx >= GW) continue; n++; if (Z[cy * GW + cx] > this.groundPar(FEET_Y) + 0.05) hid++;
+    }
+    return n > 0 && hid / n > 0.33;
+  }
+  /* One row of the sand the great ebb leaves (drawSea): wet sand that holds a sheen of the sky, ripple marks across it,
+   * pools and runnels still full - the sky's colour in them - fixed on the sand as it passes at the row's own pace; and
+   * along the new waterline the last of the sea, a pale band where it drains off. d: rows below the waterline. */
+  ebbRow(d32, y, gy, x0, x1, f, P, top, LS, m, zz, d) {
+    const sand = [198, 174, 126], sky = [0, 1, 2].map((i) => (LS.bot[i] * 0.7 + LS.mid[i] * 0.3) * 255), sheen = 0.34 - 0.22 * Math.pow(f, 0.5);
+    const tone = (k, s) => { const c = [0, 1, 2].map((i) => Math.min(255, (sand[i] * k * m[i] + zz[i]) * (1 - s) + sky[i] * s));
+      return 0xff000000 | (Math.round(c[2]) << 16) | (Math.round(c[1]) << 8) | Math.round(c[0]); };
+    const base = tone(1, sheen), dark = tone(0.8, sheen * 0.6), lite = tone(1.08, sheen * 0.7), pool = tone(0.9, 0.82), edge = tone(1.05, 0.6);
+    const off = this.world.camX * P.rate(this, gy, top), sc = 1 / Math.max(0.15, 0.15 + f * 0.85);   // (patterns shrink with distance)
+    let rp = 0;
+    for (let x = x0; x < x1; x++) {
+      const wx = (x + off) * sc, c = d < 2 ? edge                                                 // the draining edge
+        : PX.fbm1(wx / 40 + gy * 0.37, 6011, 2) > 0.68 ? pool                                    // pools and runnels
+        : (rp = Math.sin(wx / 3.2 + PX.fbm1(wx / 26, 6013 + gy, 2) * 7 + gy * 1.9)) > 0.8 ? dark : rp < -0.85 ? lite : base;   // ripple marks: short ridges, lit and shaded
+      d32[y * W + x] = c;
+    }
+  }
+  /* The vistas whose clearing opens this piece of the near or middle land (regions.js openingsOf builds it into the land):
+   * their near-layer spans, and a suffix for the piece's key (a piece with a clearing is its own piece). Only the places the
+   * world will open (world.vistaOpens). */
+  opensOf(scene, name, k) {
+    const none = { list: null, sfx: "" }, w = this.world;
+    if ((name !== "near" && name !== "mid") || scene[0] !== w.region || !w.vistaPlaces) return none;
+    const C = this.opensC || (this.opensC = new Map()), day = PW.dayOrdinal(w.now), ck = `${w.region}|${name}|${k}|${day}`;
+    let o = C.get(ck); if (o) return o;
+    const V = PW.VISTA, Pn = PAR.near, Pm = PAR.mid, len = V.len;
+    const [lo, hi] = name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : [V.sit + (k * CW - V.mid[1] - 80) * Pn / Pm, V.sit + ((k + 1) * CW - V.mid[0] + 80) * Pn / Pm];
+    const list = w.vistaPlaces(lo - len, hi + len).filter((v) => (name === "near" ? v.b > lo && v.a < hi : (v.a + v.b) / 2 > lo && (v.a + v.b) / 2 < hi) && w.vistaOpens(v));
+    o = list.length ? { list: list.map((v) => [v.a, v.b]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
+    if (C.size > 2000) C.clear(); C.set(ck, o); return o;
+  }
+  /* One layer while a new country comes in: its edge is fixed in that layer's own ground, so it
+   * enters from the right at the layer's parallax (the road first, the far hills last, as you walk
+   * further in). Behind the edge, the old country; ahead of it, the new; across a short seam the
+   * new comes up in steps over the old. */
+  drawWalkIn(name, LS) {
+    const w = this.world, band = 120;
+    // the ground's border is a line across the receding ground (groundSeam): its far rows draw it nearer the middle, so it
+    // starts far enough out that even its farthest row comes in from the right
+    const s0 = this.groundScale(G0 + 2), lead = name === "ground" ? Math.max(0, W / 2 + (W / 2 + 4) / s0 - W) : 0;
+    let bx = W + TRANS_EDGE + lead - (w.camX - w.transCam) * PAR[name];
+    // the seam finds a gap: just before it comes into view, it moves (within 80 px) to where both
+    // countries have least standing in that layer, so it slips between trees instead of through one
+    if (!w.transOff || w.transOff.cam !== w.transCam) w.transOff = { cam: w.transCam };
+    if (w.transOff[name] === undefined && bx < W + 160) {
+      const lname = name === "fg" ? "fg@" + this.life.fgPose : name, lx = bx + w.camX * PAR[name];
+      let ready = true;                                 // the new country's scenery there, asked for ahead
+      for (let k = Math.floor((lx - 90) / CW); k <= Math.floor((lx + 160) / CW); k++) {
+        const key = this.key(w.scene, lname, k);
+        if (!this.chunks.has(key)) { ready = false; this.request(key, [w.scene[0], w.scene[1], lname, k, CW, this.world.seed, name === "far" ? this.world.stones : 0]); }
+      }
+      if (ready || bx < W + 10) w.transOff[name] = this.seamGap(name, bx, band);
+    }
+    bx += w.transOff[name] || 0;
+    // The new country never comes in where its scenery is not built yet (that showed as pale blank blocks with
+    // straight edges): until every piece it would uncover across the screen is here, its edge waits just off the right.
+    if (!w.transOff["in|" + name] && bx < W + 4 + lead) {   // (the ground: before its farthest row comes in)      // checked until it has come in (a seam-gap shift can jump past any window)
+      const lname = name === "fg" ? "fg@" + this.life.fgPose : name, sxL = w.camX * PAR[name];
+      let ready = true;
+      for (let k = Math.floor((sxL + Math.max(0, bx - 8)) / CW); k <= Math.floor((sxL + (name === "ground" ? W / 2 + (W / 2 + 40) / s0 : W + 40)) / CW); k++) {
+        const key = this.key(w.scene, lname, k);
+        if (!this.chunks.has(key)) { ready = false; this.request(key, [w.scene[0], w.scene[1], lname, k, CW, w.seed, name === "far" ? w.stones : 0]); }
+      }
+      const t0 = w.transOff["t|" + name] ?? (w.transOff["t|" + name] = this.t);
+      if (!ready && this.t - t0 < 10) { w.transOff[name] = (w.transOff[name] || 0) + (W + 4 + lead - bx); bx = W + 4 + lead; }   // never waits more than ten seconds
+      else { w.transOff["in|" + name] = true; }
+    }
+    w.transLag = Math.max(w.transLag || 0, (w.transOff[name] || 0) / PAR[name]);   // how far behind its pace the slowest edge runs (world.js)
+    if (name === "ground") { this.groundSeam(bx, LS); return; }
+    if (bx >= W) { this.drawLayer(w.prev, name, 1, LS, true); return; }
+    if (bx + band <= 0) { this.drawLayer(w.scene, name, 1, LS, true); return; }
+    const edge = this.snap(bx);
+    // A transition zone, like terrain transition tiles: across the band the new country shows through an
+    // irregular, clumped mask (patches of it pushing into the old, fingers of the old reaching into the new),
+    // never a ruled line or a fade. Each layer has its own pattern so the seams do not stack into one edge.
+    // the old country up to the zone, then in the zone each country only where the mask gives it (the old through
+    // the inverse), so neither shows through the other's gaps
+    this.clipped(w.prev, name, 1, LS, 0, edge);
+    const S = this.S, tw = band * S, th = H * S, mask = this.transMask(name, band);
+    const zone = (scene, op, slot) => {
+      // one canvas per layer and side, re-rendered only when the zone has moved or the light changed: the far
+      // layers creep a pixel a second, so for most of their long crossing a zone is the same from frame to frame
+      this.zones = this.zones || {};
+      const zk = name + "|" + slot, z = this.zones[zk] || (this.zones[zk] = { c: null, edge: null, t: -9 });
+      z.c = this.g.target(tw, th, z.c);                  // (a picture of the chip's own, drawn into there)
+      const tc = z.c;
+      const animated = name === "near" || name === "fg" || name === "ground" || name === "water";   // swaying trees, grass, water cycling: always fresh
+      if (!animated && z.edge === edge && this.t - z.t < 1.5) { const m = this.g.getTransform(); this.g.setTransform(1, 0, 0, 1, 0, 0);
+        this.g.drawImage(tc, Math.round(edge * S), 0); this.g.setTransform(m); return; }
+      z.edge = edge; z.t = this.t;
+      {                                                 // the layer drawn into the zone's picture, the mask laid over it there
+        const g = this.g, ox0 = this.ox, on = this.gbOn, span = this.drawSpan; this.gbOn = false;   // (only the pieces go into the G-buffer, drawLayer: what else is drawn into the zone is cut by its mask)
+        g.beginTarget(tc); g.imageSmoothingEnabled = false; this.ox = -edge * S; this.low(); this.drawSpan = [edge - 2, edge + band + 2];
+        try { this.drawLayer(scene, name, 1, LS, false); } finally { this.ox = ox0; this.drawSpan = span; this.gbOn = on; }
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = op; g.drawImage(mask, 0, 0); g.globalCompositeOperation = "source-over"; g.endTarget(); this.low();
+        const m = g.getTransform(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(tc, Math.round(edge * S), 0); g.setTransform(m);
+        return;
+      }
+    };
+    zone(w.prev, "destination-out", 0);
+    zone(w.scene, "destination-in", 1);
+    this.clipped(w.scene, name, 1, LS, edge + band, W);
+    this.seamLandform(name, edge, band, LS);
+  }
+  /* The ground's border (each layer's change drawn as a transition that has a reason): a line
+   * across the land, running from the far fields to the near verge as a wall, hedge or stream would - so on the
+   * receding ground it lies at groundX(edge, row), slanting toward the middle as it goes back. The old country lies
+   * left of it, the new right, each cut along it in whole pixels; the boundary itself (seamLine) is drawn along it,
+   * with a gap where the road goes through. No mask: the line is the reason the ground changes. */
+  groundSeam(edge, LS) {
+    const w = this.world, L = new Int16Array(H + 1);
+    for (let y = 0; y <= H; y++) L[y] = Math.round(this.groundX(edge, Math.max(G0 + 2, y) + 0.5));
+    this.groundLine = { L, edge };
+    let lo = W, hi = 0; for (let y = 0; y < H; y++) { if (L[y] < lo) lo = L[y]; if (L[y] > hi) hi = L[y]; }
+    if (lo >= W) { this.drawLayer(w.prev, "ground", 1, LS, true); return; }
+    if (hi <= 0) { this.drawLayer(w.scene, "ground", 1, LS, true); this.seamLine(L, LS); return; }
+    this.clippedRows(w.prev, "ground", LS, (y) => [-4, L[y]], 0, hi);
+    this.clippedRows(w.scene, "ground", LS, (y) => [L[y], W + 4], lo, W);
+    this.seamLine(L, LS);
+  }
+  /* The boundary along the ground's border line L (per row): by the pair of countries a drystone wall (rock), a hawthorn
+   * hedge (farmland), a brook (wet country) or a stone wall, sized by its depth on every row (built far to near, so the
+   * nearer covers the farther), lit on its side toward the sun, with gateposts - or the brook's planks - at the road. */
+  /* A fork in the road at every border: the road splits there - a lane leaves it on the near country's side of
+   * the boundary and runs back across the land beside the wall, hedge or brook, narrowing with distance (groundX at every
+   * row, as the boundary is) - and a two-armed signpost stands in the angle, one arm along the road to the country the
+   * travelers take today, the other up the lane to another neighbour. Decided here: the borders the map leaves
+   * off (NEIGHBORS that are no map road) are where the lanes go - seen, never taken; where a country has none, the lane
+   * goes to another neighbour. Each arm painted in its country's emblem colour (ui.js EMBLEM), so it reads at a glance. */
+  forkLane(L, LS, from, to, css, PATH0, snowy) {
+    const g = this.g, M = PW.MAP, onMap = (a, b) => M.roads.some(([p, q]) => (p === a && q === b) || (p === b && q === a));
+    const nb = (PW.NEIGHBORS[from] || []).filter((r) => r !== to), off = nb.filter((r) => !onMap(from, r)), pool = off.length ? off : nb;
+    if (!pool.length) return;
+    const other = pool[Math.floor(PW.hash01(from.length * 31 + to.length, 991) * pool.length)];
+    const dirt = snowy ? [214, 214, 224] : PW.seasonReg(from, this.world.season).dirt || [150, 120, 90];
+    for (let y = G0 + 2; y < PATH0; y++) {             // the lane, two wheel-ruts and a grass crown, back to where the land ends
+      const s = this.groundScale(y), x = L[y]; if (x == null || x < -20 || x > W + 20) continue;
+      const lw = Math.max(1, Math.round(7 * s)), x0 = Math.round(x - 3 * s - lw);
+      g.fillStyle = css(dirt, (y & 1) ? 0.96 : 1.02); g.fillRect(x0, y, lw, 1);
+      if (lw >= 5) { g.fillStyle = css(snowy ? [236, 240, 248] : [110, 140, 80], 0.95); g.fillRect(x0 + (lw >> 1), y, 1, 1); }
+    }
+    const y = PATH0 - 1, s = this.groundScale(y), x = L[y]; if (x == null || x < -20 || x > W + 20) return;
+    const px = Math.round(x - 3 * s - 9 * s), ph = Math.round(13 * s), wood = [118, 88, 62], arm = (rg) => (PW.REG[rg] && PW.REG[rg].fol && PW.REG[rg].fol[0]) || (PW.REG[rg] && PW.REG[rg].mid) || [200, 180, 140];
+    g.fillStyle = css(wood, 0.9); g.fillRect(px, y - ph, Math.max(1, Math.round(s)), ph + 1);                  // the post
+    const aw = Math.max(3, Math.round(6 * s));
+    g.fillStyle = css(arm(to), 1.0); g.fillRect(px + 1, y - ph + 1, aw, Math.max(1, Math.round(1.6 * s)));     // an arm along the road, to today's country
+    g.fillStyle = css(arm(to), 1.2); g.fillRect(px + aw, y - ph + 2, 1, 1);
+    for (let k = 0; k < aw; k++) { g.fillStyle = css(arm(other), k ? 0.95 : 1.15);
+      g.fillRect(px - k, y - ph + 4 + Math.round(k * 0.6), 1, Math.max(1, Math.round(1.4 * s))); }   // the other up the lane, slanting back
+    // The fellow traveler's marks: once the travelers have met the hooded stranger (catalog-life.js "stranger"), every
+    // fork shows that the stranger came this way first - a chalk arrow on the post, pointing down the road the travelers
+    // take, and a strip of the stranger's dark cloak knotted to that arm, its tail stirring with the wind (slowly: a gust
+    // swings it a pixel). Seen from the first meeting on, at every border, for good.
+    const met = this.world.arcs && this.world.arcs.strangerDays;
+    if (met) {
+      const cy = y - Math.round(7 * s), chalk = css([226, 222, 206], 1.0), cloth = PW.NPCS && PW.NPCS.stranger ? PW.NPCS.stranger.pal.h : [64, 56, 74];
+      g.fillStyle = chalk; g.fillRect(px, cy, 1, 1);
+      if (s >= 0.8) { g.fillRect(px - 1, cy - 1, 1, 1); g.fillRect(px - 1, cy + 1, 1, 1); }   // (near enough to read: an arrowhead, as chalk would be scratched)
+      const kx = px + aw - 1, ky = y - ph + 1 + Math.max(1, Math.round(1.6 * s)), sway = this.life && this.life.gustAt ? Math.round(this.life.gustAt(kx) * Math.min(1, this.life.strength || 0) * 1.4) : 0;
+      g.fillStyle = css(cloth, 1.05); g.fillRect(kx, ky - 1, 1, 1);                               // the knot
+      g.fillStyle = css(cloth, 0.9); for (let q = 0; q < Math.max(2, Math.round(3 * s)); q++) g.fillRect(kx + (q >= 2 ? sway : 0), ky + q, 1, 1);   // its tail, hanging and stirring
+    }
+  }
+  seamLine(L, LS) {
+    const w = this.world; if (!w.prev) return;
+    const from = w.prev[0], to = w.scene[0], WET = ["reedwater", "glimmerfen", "tidewatch"], ROCK = ["frostspire", "skyreach", "cinderveil", "saltglass"],
+      FARM = ["greenmere", "applewick", "bramblemoor", "emberwood", "jadestep"], either = (S) => S.includes(from) || S.includes(to), both = (S) => S.includes(from) && S.includes(to);
+    const kind = either(WET) ? "brook" : either(ROCK) ? "drystone" : both(FARM) ? "hedge" : "wall";
+    const A = PW.seasonReg(from, w.season), B = PW.seasonReg(to, w.season), snowy = !!(A.snow || B.snow), mix = (a, b) => a.map((v, i) => Math.round((v + b[i]) / 2));
+    const fol = mix((A.fol && A.fol[0]) || A.mid, (B.fol && B.fol[0]) || B.mid), stone = snowy ? [176, 180, 192] : [150, 144, 132];
+    const cache = this.seamCss || (this.seamCss = new Map()), lk = lightKey(LS, 0); if (cache.size > 64) cache.clear();
+    const css = (c, k = 1) => { const key = c.join(",") + k + "|" + lk; let v = cache.get(key); if (!v) cache.set(key, v = PW.litCss(PW.ramp(c, k), LS)); return v; };
+    const g = this.g, sunE = w.sun()[1] < 180, { PATH0, PATH1 } = PW;
+    this.forkLane(L, LS, from, to, css, PATH0, snowy);
+    for (let y = G0 + 2; y < H; y++) {
+      const s = this.groundScale(y), x = L[y]; if (x < -8 || x > W + 8) continue;
+      const tk = Math.max(1, Math.round(2 * s)), litSide = (x > W / 2) === sunE;   // the side we see is the one facing the middle; lit when the sun is on that side
+      const road = y >= PATH0 && y < PATH1;
+      if (kind === "brook") {                          // flat water across the land, its banks a pixel either side; planks where the road crosses
+        const ww = Math.max(2, Math.round(4 * s));
+        if (road) { g.fillStyle = css([150, 112, 76], (y & 1) ? 0.92 : 1.05); g.fillRect(x - ww, y, ww * 2 + 1, 1); continue; }
+        g.fillStyle = css([110, 96, 70], 0.8); g.fillRect(x - ww - 1, y, 1, 1); g.fillRect(x + ww, y, 1, 1);
+        this.gbFace = this.gb.WATER; g.fillStyle = css(snowy ? [200, 214, 228] : [80, 128, 156], 1 + 0.06 * ((y >> 1) & 1)); g.fillRect(x - ww, y, ww * 2, 1); this.gbFace = null;
+        continue;
+      }
+      const post = (y === PATH0 - 1 || y === PATH1), hh = Math.max(1, Math.round((kind === "hedge" ? 8 : kind === "drystone" ? 5 : 6) * s * (post ? 1.6 : 1)));
+      if (road) continue;
+      const base = post ? stone : kind === "hedge" ? fol : stone, ptk = post ? tk + 1 : tk;
+      g.fillStyle = css(base, 0.82); g.fillRect(x, y - hh + 1, ptk, hh);                    // its body
+      g.fillStyle = css(base, litSide ? 1.12 : 0.9); g.fillRect(litSide ? x + ptk - 1 : x, y - hh + 1, 1, hh);   // the side toward the sun
+      g.fillStyle = css(snowy ? [236, 240, 248] : base, snowy ? 1 : 1.18); g.fillRect(x, y - hh + 1, ptk, 1);   // its top catching the light (snow on it)
+      if (kind === "hedge" && hh > 3 && PW.hash01(y, 977) > 0.6) { g.fillStyle = css(base, 1.06);
+        g.fillRect(x, y - hh + 2 + Math.floor(PW.hash01(y, 978) * (hh - 3)), ptk, 1); }   // a few leafy clumps
+      if (kind !== "hedge" && hh > 3 && (y % 3 === 0)) { g.fillStyle = css(base, 0.7); g.fillRect(x, y - Math.round(hh / 2), ptk, 1); }   // a course line
+    }
+  }
+  /* The change of country is hidden behind something that belongs to both, drawn into each layer at its seam
+   * (draw transitions that make logical sense): a hill shoulder far off, a wooded ridge in the middle
+   * distance, a copse of both countries' trees behind the road, and at the roadside a boundary - a wall with a gate,
+   * or a waymark stone. Made once per crossing from the two regions' colours and trees; lit and hazed as its layer. */
+  seamLandform(name, edge, band, LS) {
+    if (PW.off && PW.off.has("seamforms")) return;
+    const w = this.world, kinds = { far: "shoulder", mid: "ridge", near: "copse" }, kind = kinds[name];   // (the ground's: its border line, seamLine)
+    if (!kind || !w.prev) return;
+    const key = `seam|${kind}|${w.prev[0]}|${w.scene[0]}|${w.scene[1]}|${Math.round(w.transCam)}`;
+    this.seamForms = this.seamForms || new Map();
+    let f = this.seamForms.get(key);
+    if (!f) { f = PW.seamForm(kind, w.prev[0], w.scene[0], w.scene[1], Math.round(w.transCam) & 0xffff); if (this.seamForms.size > 12) this.seamForms.clear(); this.seamForms.set(key, f); }
+    if (!f) return;
+    const h = PW.CAM.lens.hazeOf(LS, PAR[name]), s = this.sprite(key, f, LS, h);
+    this.blit(s, this.snap(edge + band / 2 - f.w / 2), f.y);
+  }
+  seamGap(name, bx, band) {
+    if (!["near", "mid", "fg", "ground"].includes(name)) return 0;
+    // the zone goes where it cuts least: few things inside it (they would be broken up by the mask), and above all
+    // nothing standing across its two straight edges - the new country is cut off at its left edge and the old at
+    // its right, so a tree straddling either showed a flat side
+    const w = this.world, lx0 = Math.floor(bx + w.camX * PAR[name]) - 80, n = 160 + band, cols = [new Float32Array(n), new Float32Array(n)];
+    [w.prev, w.scene].forEach((scene, si) => { for (let i = 0; i < n; i++) {
+      const lx = lx0 + i, k = Math.floor(lx / CW), c = this.chunks.get(this.key(scene, name === "fg" ? "fg@" + this.life.fgPose : name, k));
+      if (!c || c.empty) continue;
+      const cx = lx - k * CW;
+      for (let y = 0; y < G0 + 4; y += 2) if (c.rgba[(y * c.w + cx) * 4 + 3] > 0) cols[si][i]++;
+    } });
+    const [old, nu] = cols, cut = (a, i) => (i >= 0 && i < n ? a[i] : 0) + (i > 0 ? a[i - 1] : 0) * 0.5 + (i + 1 < n ? a[i + 1] : 0) * 0.5;
+    let best = 0, bc = Infinity, run = 0;
+    for (let i = 0; i < band; i++) run += old[i] + nu[i];
+    for (let d = 0; d <= 160; d++) {
+      const mid = d + (band >> 1), cost = ["mid", "near", "fg"].includes(name) ? 6 * (cut(nu, mid) + cut(old, mid)) + Math.abs(d - 80) * 0.05   // (a clean cut: through a gap in both)
+        : run + 6 * (cut(nu, d) + cut(old, d + band - 1)) + Math.abs(d - 80) * 0.05;   // other things equal, stay put
+      if (cost < bc) { bc = cost; best = d - 80; }
+      if (d + band < n) run += old[d + band] + nu[d + band] - old[d] - nu[d];
+    }
+    return best;
+  }
+  /* Where something that stands in the landscape (PIECES[kind].stands) is put up, at or beyond x: the first spot where,
+   * once the travelers have walked up to it and stopped (anchor + 26 = x, world.js), neither their own spot nor the
+   * prop's footprint (PIECES[kind].span, from the stop) is a third or more behind a framing shape. null while the
+   * pieces to tell are being built; false if none clear within reach (the stop is let go). */
+  standAt(kind, x) {
+    const span = (PW.PIECES[kind] && PW.PIECES[kind].span) || [-8, 8], at = W * 0.42 + 26;
+    for (let d = 0; d <= 240; d += 4) {
+      const cam = x + d - at, u = this.coverAt(cam, at - 12, at + 12), v = u === null ? null : this.coverAt(cam, at + span[0], at + span[1]);   // (the flat span: within ~2 px of where its things stand on the verge's receding row)
+      if (u === null || v === null) return null;
+      if (u <= 0.33 && v <= 0.33) return x + d;
+    }
+    return false;
+  }
+  /* The beach in view, as the screen span of the open shore (the near layer's position of regions.js beachSpan), or null. */
+  beachOpen() {
+    const w = this.world; if (w.prev || !PW.beachSpan) return null;
+    const un0 = w.camX * PAR.near;
+    for (let u = un0 - 700; u < un0 + W + 700; u += 100) { const t = PW.beachSpan(w.region, u, w.seed); if (t) return [t.a - un0 + 40, t.b - un0 - 40]; }
+    return null;
+  }
+  /* Open water lying on a plane: the sea to the horizon (Tidewatch, behind its far layer's islands, and on down to the shore
+   * where a beach opens), a fen's mere and flooded flats (in their water layer, at its pace). One surface for each, on the
+   * one wave field (water.js PlaneWater: rain, the wind's ruffle, wakes; the mirror bent where it slopes), mirrored by the one
+   * mirror (reflect.js: it is water to the G-buffer, each row at its depth). Its colour its own body; what it mirrors - the
+   * sky nearly whole far off, at a grazing look - by the mirror's Fresnel; the sun's or moon's path glitters on it (the mirrors' glitter, gpass mirrorCol).
+   * The layer above holds only what stands in it (islands, a lighthouse, lily pads). PLANES says which, and where. */
+  planeOf(region) {
+    const R = PW.seasonReg(region, this.world.season), p = PLANES[region];
+    return p && (!p.when || p.when(R)) ? p : null;
+  }
+  plane(region) {                                       // its surface, made once and stepped once a frame
+    const P = this.planeOf(region); if (!P) return null;
+    const pw = (this.planeW || (this.planeW = {}))[region] || (this.planeW[region] = new PW.PlaneWater(this.world.seed + region.length * 977));
+    const top = P.top(), bot = P.bot(), cam = this.world.camX;
+    this.notePlane(pw);
+    return { P, pw: pw.frame(this, { x0: 0, x1: W, yW: top, yB: bot, cam, rate: (y) => P.rate(this, y, top), ruffle: P.ruffle, fish: P.fish }), top, bot };
+  }
+  drawSea(LS, gap, region = this.world.region, from = null) {   // from: the first row drawn (a beach's open shore: only below the far layer's own sea)
+    const pl = this.plane(region); if (!pl) return;
+    const { P, pw, bot } = pl, top0 = pl.top, top = from != null ? Math.max(top0, from) : top0, w = this.world, x0 = Math.max(0, Math.floor(gap[0] - 40)), x1 = Math.min(W, Math.ceil(gap[1] + 40)); if (x1 <= x0) return;
+    const HH = bot - top, Buf = this.seaBuf || (this.seaBuf = { cv: mkCanvas(W, 96) }), ctx = Buf.cv.getContext("2d", { willReadFrequently: true });
+    if (!Buf.img || Buf.img.height < HH) { Buf.cv.height = Math.max(96, HH); Buf.img = ctx.createImageData(W, Buf.cv.height); Buf.d32 = new Uint32Array(Buf.img.data.buffer); }
+    const d32 = Buf.d32; d32.fill(0);
+    const R = PW.seasonReg(region, w.season), body = P.body(R), Lp = PW.lightParams(LS, 0, false), m = Lp.m, zz = Lp.z;
+    // the great ebb (catalog "great-ebb"): the sea drawn back from the shore out to the horizon and past it - below the
+    // waterline the plane is wet sand, the far islands standing on it; it holds the sky in a sheen, in its pools and runnels
+    const ebb = P.tidal && this.events.mods ? this.events.mods.ebb || 0 : 0, yW = ebb > 0 ? Math.round(HH - ebb * HH) : HH;
+    for (let y = 0; y < HH; y++) {
+      const gy = top + y, f = Math.min(1, (gy - top0) / Math.max(1, bot - top0 - 1));   // (by the whole plane's rows, wherever this drawing starts)
+      if (y >= yW) { this.ebbRow(d32, y, gy, x0, x1, f, P, top, LS, m, zz, y - yW); continue; }
+      // its own body, lit: what it mirrors - nearly all of it far off, at a grazing look - is the mirror's (gpass mirrorCol,
+      // Fresnel's by the look's angle), laid over it once (it was painted in here too, "far off the sky's colour", and then
+      // mirrored again over that: the sky twice, the water's own colour lost - critic 8 #10, ruler bands not taking the sky)
+      const base = [0, 1, 2].map((i) => Math.min(255, body[i] * m[i] + zz[i]));
+      const row = 0xff000000 | (Math.round(base[2]) << 16) | (Math.round(base[1]) << 8) | Math.round(base[0]);
+      d32.fill(row, y * W + x0, y * W + x1);
+    }
+    ctx.putImageData(Buf.img, 0, 0);
+    this.low(); const g = this.g, sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = false;
+    Buf.cv.gnote = 1; g.drawImage(Buf.cv, x0, 0, x1 - x0, HH, x0, top, x1 - x0, HH); g.imageSmoothingEnabled = sm;
+    // into the G-buffer: open water, facing the sky, glossy; each row at its depth (the sand the ebb leaves: wet, not water)
+    if (yW > 0) this.gb.rec.push([REC.SURFACE, x0, top, x1, top + yW, (gy) => P.depth(this, gy, top), (PW.GLOSS.water << 24) | (128 << 16) | 128, this.curLayer, Buf.d32, Buf.cv]);
+    if (yW < HH) this.gb.rec.push([REC.SURFACE, x0, top + yW, x1, bot, (gy) => P.depth(this, gy, top), (PW.GLOSS.wetEdge << 24) | (128 << 16) | 128, this.curLayer, Buf.d32, Buf.cv]);
+    // its surface over what it shows (after the mirror): the shared wave field's crests, troughs and bends
+    pw.spans.push([x0, x1]);
+    if (pw.spans.length === 1) { const self = this;            // once a frame, over every span it was drawn in
+      this.afterMirror.push(function planeSurface() { pw.surface(self, LS, 0, W, (x, y) => !pw.spans.some(([a, b]) => x >= a && x < b) || !self.openWaterAt(x, y)); }); }
+  }
+  /* The surf on a beach: a line of foam along the waterline that runs a little way up the sand and back, slowly (about
+   * ten seconds a wave; speed <-> degree), broken into dashes, with the wet sheen it leaves behind as it draws back. */
+  drawSurf(LS) {
+    // The tide: the ground's waterline is low water; the sea comes up the sand and goes down twice a day (a pure
+    // function of the clock: PW.tideAt), leaving a band of wet sand that dries behind it and a wrack line - weed, shells -
+    // at the last high water; crabs come out of their burrows in the wet sand at low tide and go back as it rises. The
+    // swash runs up and draws back over the waterline, a wave every ten seconds (speed <-> degree), broken into dashes.
+    const w = this.world, g = this.g, Lp = PW.lightParams(LS, 0, false), lit = (c) => c.map((v, i) => Math.min(255, Math.round(v * Lp.m[i] + Lp.z[i])));
+    const R = PW.seasonReg(w.region, w.scene[1]), sea = R.sea || [44, 130, 170], sand = R.snow ? [214, 214, 222] : [226, 206, 160];
+    const foam = lit([246, 250, 252]), sheen = LS.bot.map((v, i) => Math.min(255, (v * 255 * 0.45 + [172, 156, 122][i] * 0.55) * Lp.m[i] + Lp.z[i]));
+    // (the great ebb: the sea gone out past its low water, no swash on the beach - the sand beyond it the plane's, drawSea)
+    const ebb = this.events.mods ? this.events.mods.ebb || 0 : 0, tide = PW.tideAt(w.now) * (1 - ebb), high = PW.tideHigh(w.now), cs = (c) => `rgb(${c.map(Math.round)})`;
+    const seaN = cs(lit(sea.map((v) => v * 0.9))), seaE = cs(lit(sea.map((v, i) => v * 0.8 + [200, 220, 230][i] * 0.2))), wetC = cs(lit(sand.map((v) => v * 0.78))), dampC = cs(lit(sand.map((v) => v * 0.88)));
+    const wrack = [cs(lit([86, 78, 52])), cs(lit([118, 96, 64])), cs(lit([232, 222, 206]))], crabC = cs(lit([206, 92, 60])), crabD = cs(lit([150, 60, 44]));
+    // by night the breaking swash glows faintly blue-green (sea sparkle: the plankton lit by the wave's touch; Tidewatch's
+    // own light after dark): light shining at a level, through the grade only, strongest where the wave is breaking hardest
+    const sparkle = LS.night > 0.3 ? PW.glowCss([110, 232, 214].map((v) => v * (0.45 + 0.45 * LS.night)), LS) : null;
+    this.low(); const fc = cs(foam), sc = cs(sheen), crabsAt = new Set();
+    for (let x = 0; x < W; x++) {
+      let row = G0 + 10, wx = 0;
+      for (let k = 0; k < 2; k++) { wx = W / 2 + (x + 0.5 - W / 2) / this.groundScale(row) + w.camX; const s = PW.beachShore(w.region, wx, w.seed); if (s == null) { row = -1; break; } row = s; }
+      if (row < G0 - 3) continue;                                              // (no sea here: dunes, sand to their foot)
+      const lo = Math.round(row), span = 2 + (row - G0 - 2) * 0.55;            // the beach's depth here: the tide covers more of a broad beach
+      const yT = Math.round(lo + tide * span), yH = Math.round(lo + high * span);
+      // (each band one fill down the column, not a fill a pixel)
+      const band = (a, b, c) => { if (b > a) { g.fillStyle = c; g.fillRect(x, a, 1, b - a); } };
+      band(lo, Math.max(lo, yT - 2), seaN); band(Math.max(lo, yT - 2), yT, seaE);                                   // the sea come up over the sand
+      band(yT + 3, Math.max(yT + 3, yH - 1), wetC); band(Math.max(yT + 3, yH - 1), yH + 1, dampC);               // wet where it has just been, drying toward the high-water mark
+      const hw = PW.hash01(Math.floor(wx / 3), 1531);                          // the wrack at the last high water: weed in short runs, a shell
+      if (yH > yT + 3 && hw > 0.45) { g.fillStyle = hw > 0.97 ? wrack[2] : hw > 0.7 ? wrack[1] : wrack[0]; g.fillRect(x, yH + 1, 1, 1); }
+      const ph = this.t * 0.6 + wx * 0.004, run = (Math.sin(ph) + 1) * 1.6, y = Math.round(yT + run);   // how far up the sand this wave has come
+      if (PW.hash01(Math.floor(wx / 6) + Math.floor(ph / 6.283) * 977, 1530) > 0.25 + ebb * 2.5) { g.fillStyle = sparkle && Math.sin(ph) > 0.2 && PW.hash01(Math.floor(wx / 2), 1535) > 0.4 ? sparkle : fc;
+        g.fillRect(x, y, 1, 1); }
+      if (Math.cos(ph) < 0 && ebb < 0.3) { g.fillStyle = sc; g.fillRect(x, y + 1, 1, Math.max(0, Math.round(3.2 - run))); }   // drawing back: the wet sheen
+      // crabs: each with its burrow in the wet sand; out while the tide is low, scuttling sideways in starts and stops
+      const cidx = Math.floor(wx / 40); if (crabsAt.has(cidx) || ((wx % 40) + 40) % 40 < 20) continue; crabsAt.add(cidx);   // (each crab once, at its burrow)
+      if (tide < 0.55 && PW.hash01(cidx, 1532) > 0.55) {
+        const cid = cidx, by = Math.round(Math.min(yH + 2, yT + 4 + PW.hash01(cid, 1533) * Math.max(1, yH - yT - 4))), cyc = (this.t * 0.12 + PW.hash01(cid, 1534)) % 1;
+        const out = Math.min(1, (0.55 - tide) * 6) * Math.max(0, Math.min(1, Math.min(cyc, 1 - cyc) * 8));   // out of the burrow, and back
+        g.fillStyle = crabD; g.fillRect(x, by + 1, 2, 1);                       // the burrow
+        if (out > 0.3) { const step = Math.floor(this.t * 1.5 + cid) % 4 < 2 ? 0 : 1, dx = Math.round(Math.sin(this.t * 0.4 + cid) * 6 * out) + step;
+          g.fillStyle = crabC; g.fillRect(x + dx - 1, by - 1, 3, 1); g.fillStyle = crabD; g.fillRect(x + dx - 2, by, 1, 1); g.fillRect(x + dx + 2, by, 1, 1); g.fillRect(x + dx, by - 2, 1, 1); }
+      }
+    }
+  }
+  /* Nothing appears out of nowhere: what a stop brings with it - a tent, a fire, a relic dug out, the props of
+   * a small moment - is put up over its first seconds and packed away over its last, 0..1. Things that stand in the
+   * landscape (PIECES .stands / .stays) were there all along: 1. */
+  revealOf(p) {
+    if (!p) return 1;
+    const pd = PW.PIECES && PW.PIECES[p.kind];
+    if (pd && (pd.stands || pd.stays)) return 1;
+    const u = Math.min(1, (p.t || 0) / 4, (p.left ?? 9) / 4), e = Math.max(0, u);
+    return e * e * (3 - 2 * e);
+  }
+
+  /* ---------------------------------------------------------------- sky */
+  updateSky(LS, sun, moon, rose) {
+    const w = this.world, hour = w.hour();
+    const key = [w.region, w.weather, w.fade.toFixed(1), w.weatherT.toFixed(1), Math.round(sun[0] * 2) / 2, Math.round(sun[1]),
+      Math.round(moon[0]), Math.trunc(hour * 6), LS.air ? Math.round(LS.air.beta * 5) : 0, "aurora" in w.events, "twin" in w.events, LS.contrast.toFixed(2), JSON.stringify(this.events.sky),
+      PW.off ? [...PW.off].filter((t) => t.startsWith("src-") || t === "painter").join(",") : ""].join("|");   // (pw ledger: a source switched off is a new sky)
+    if ((key === this.skyKey && this.skyAge < 120) || this.skyBusy) return;
+    // the stars through what lies over them: the clouds by the weather, and the air itself by how much thicker than a clear
+    // night's it is (LS.air beta: up to ~0.6 on a clear damp night, ~1 in a mist, ~2.3 in fog: exp(-1.5 (beta - 0.6))) - a
+    // fog hides them, a mist dims them, a clear night keeps every one (the maker, 28 Nov: the stars shine down to the horizon).
+    // (Fog was a flat 0.35: stars bright over a white fog, the maker's photo, 1 Dec.)
+    const beta = LS.air ? LS.air.beta : 0.2, clear = { clear: 1.0, fog: 1.0, overcast: 0.15, rain: 0.05, snow: 0.1, storm: 0.02 }[w.weather] * Math.exp(-1.5 * Math.max(0, beta - 0.6));
+    this.skyKey = key; this.skyAge = 0; this.skyBusy = true;
+    this.pool.run("sky", [LS, sun, this.moonsNow, hour, "aurora" in w.events ? 1 : 0, clear, [LS.gradeK, LS.gradeAdd]], (px) => {   // (the moons as the light has them: clock.js moonList)
+      this.skyBusy = false;
+      if (!px) return;
+      this.sky.getContext("2d").putImageData(new ImageData(px, W, H), 0, 0); this.sky.graw = px;   // (its colours kept: what mirrors show of it)
+      this.skyReady = true;
+    });
+  }
+
+  /* ---------------------------------------------------------------- actors */
+  spawnCritters(dt) {
+    const w = this.world;
+    this.critterLeft -= dt;
+    if (this.critterLeft <= 0) {
+      this.critterLeft = w.rng.uniform(25, 90) / w.rhythm.critters(w);   // more about on a wild day
+      // (one the land is home to, about at this hour and warm enough; none of the fox's prey while a fox is about: ecology.js)
+      const foxNear = this.critters.some((c) => c.kind === "fox"), kind = PW.critterNow(w, w.rng, foxNear);
+      if (!kind) return this.walkCritters(dt);
+      if (!this.critterImgs[kind]) this.critterImgs[kind] = PW.critterFrames(kind);
+      const vx = { fox: -18, crab: 6, beetle: 4, pony: 2, salamander: 3 }[kind] || 0;
+      let y = Math.trunc(w.rng.uniform(G0 + 8, H * 0.83));
+      // never on the water: below the tide's edge on a beach - a crab on the wet sand
+      // the sea has just left - and below a pond's near shore
+      const x0 = this.offRight(y, 30), sh = PW.beachShore(w.region, x0, w.seed);
+      if (sh != null) { const yT = sh + PW.tideAt(w.now) * (2 + (sh - G0 - 2) * 0.55); y = Math.max(y, Math.ceil(yT) + 2);
+        if (kind === "crab") y = Math.min(y, Math.round(sh + PW.tideHigh(w.now) * (2 + (sh - G0 - 2) * 0.55))); }
+      // in a town the rows behind the street are behind the house fronts (regions.js townGround: their feet at the
+      // pavement's far edge) - an animal there is hidden by them, and drawn over them it stood on a house's ledge (the maker's
+      // photo, 28 Nov): out in the street, then
+      const town = PW.townSpan && PW.townSpan(w.region, x0 - w.camX + w.camX * PAR.near, w.seed); if (town && town.e > 0.2) y = Math.max(y, Math.round(H * 0.835));
+      const pond = this.lakes.at(w.scene, x0 - w.camX); if (pond && y >= pond[0] - 1 && y <= pond[1] + 1) y = pond[1] + 2;   // (lakes.at takes the ground's own x from the camera, not the receding screen's: the frog sat on the river, 25 Nov)
+      if (kind === "sheep") {                          // sheep come as a herd: a few together, grazing, keeping near one another
+        const n = 3 + w.rng.integers(4), herd = { x: this.offRight(y, 30) + 10, y, next: 0 };
+        for (let k = 0; k < n; k++) { const yy = Math.round(Math.max(G0 + 8, Math.min(H * 0.83, y + w.rng.uniform(-5, 5))));
+          this.critters.push({ kind, x: herd.x + w.rng.uniform(-14, 14), y: yy, vx: 0, flip: false, t: 0, herd }); }
+      } else this.critters.push({ kind, x: this.offRight(y, 30), y, vx, flip: vx < 0, t: 0 });   // just past the edge at its own row (nothing appears out of nowhere)
+    }
+    this.walkCritters(dt);
+  }
+  walkCritters(dt) {
+    const w = this.world;
+    for (const c of this.critters) {
+      if (c.herd) {                                    // a herd: each sheep grazes, then ambles toward the herd's place, keeping a little apart; the herd drifts on now
+        const h = c.herd;                              // and then, and moves off from someone walking right by it (boids, slowly)
+        if (h.t !== this.t) { h.t = this.t; if ((h.next -= dt) <= 0) { h.next = 15 + w.rng.uniform(0, 25); h.x += w.rng.uniform(-30, 30); }
+          const near = w.cast.find((t) => Math.abs(t.x - h.x) < 26); if (near) h.x += Math.sign(h.x - near.x || 1) * 12 * dt; }
+        let sep = 0; for (const o of this.critters) if (o !== c && o.herd === h) { const d = c.x - o.x; if (Math.abs(d) < 6 && Math.abs(o.y - c.y) < 3) sep += Math.sign(d || 1) * (6 - Math.abs(d)); }
+        const want = (h.x - c.x) * 0.25 + sep * 1.5; c.vx = Math.abs(want) < 1.5 ? 0 : Math.max(-6, Math.min(6, want)); if (c.vx) c.flip = c.vx < 0;
+      }
+      // songbirds and rabbits scatter as the travelers come near
+      // (and from a fox: the species answer each other, ecology.js)
+      if (!c.fled && (c.kind === "songbird" || c.kind === "rabbit" || c.kind === "hare") && (w.cast.some((t) => Math.abs(t.x - c.x) < 26) || this.critters.some((f) => f.kind === "fox" && Math.abs(f.x - c.x) < 60 && Math.abs(f.y - c.y) < 20))) {
+        c.fled = true; c.vx = c.kind === "songbird" ? 40 : 34; c.vy = c.kind === "songbird" ? -30 : 0; c.flip = false;
+      }
+      const px = c.x; c.x += c.vx * dt; c.y += (c.vy || 0) * dt; c.t += dt; c.dist = (c.dist || 0) + Math.abs(c.vx) * dt;
+      // never onto the water: one walking into a pond or the river goes round it by its near shore (holding its x, it
+      // steps down the bank), as the travelers keep to the road (pw artifacts "on water")
+      if (!c.vy) { const pd = this.lakes.at(w.scene, c.x - w.camX); if (pd && c.y >= pd[0] - 1 && c.y <= pd[1] + 1) { c.x = px; c.y = Math.min(pd[1] + 2, c.y + 14 * dt); if (c.herd) c.herd.y = Math.max(c.herd.y, pd[1] + 2); } }
+      const gr = this.life && this.life.ground, n = Math.floor(c.dist / 3);   // a critter crossing the road leaves its prints, small ones
+      if (gr && gr.envNow && !c.vy && !c.fled && c.stepN != null && n !== c.stepN && c.y > G0 + 3) gr.footfall(Math.round(c.x), Math.round(c.y) + (n & 1), gr.envNow, c, 1);
+      c.stepN = n;
+    }
+    this.critters = this.critters.filter((c) => { const sx = this.groundX(c.x - w.camX, c.y); return sx > -40 && sx < W + 60 && c.y > -20; });
+  }
+
+  pieceProps() {
+    const p = this.world.piece, gr = this.life && this.life.ground;
+    if (!p) {                                            // a stop over: what it leaves on the ground (ground.js marks)
+      const lp = this.lastPiece; this.lastPiece = null;
+      if (lp && gr) { const wx = lp.x - this.world.camX + this.world.camX; if (lp.kind === "camp") { gr.mark("fire", lp.x);
+          gr.mark("tent", lp.x - 34); } else if (lp.kind === "cook") gr.mark("fire", lp.x);
+        else if (["rest", "fish", "skip", "stargaze"].includes(lp.kind)) gr.mark("sit", lp.x); }
+      this.pieceAssets = null; return null; }
+    this.lastPiece = { kind: p.kind, x: p.x };
+    if (!this.pieceAssets || this.pieceAssets.seed !== p.seed) {
+      const pa = { seed: p.seed, kind: p.kind };
+      if (p.kind === "camp" || p.kind === "cook") {
+        const L = new PW.Layer(48, 40), r = PW.genFire(L, 24, 37, p.seed, 0, 1, { base: true });   // the hearth drawn once; the flame is a heat automaton (air.js)
+        pa.fire = [L.arrays()]; pa.fireCol = r.col; pa.flame = new PW.Flame(r.w, r.hmax, r.pal, p.seed); pa.flameBase = r.base;
+      }
+      if (p.kind === "camp") {
+        const L = new PW.Layer(40, 24);
+        // an A-frame of canvas: the face toward the fire (right) warm and lit, the far face in shadow,
+        // seams down each face, a dark doorway, a pole above the ridge and guy lines pegged out
+        // (one canvas colour, each face's facing recorded: the scene's light shades it from wherever the sun is - painted in
+        // two fixed tones it was lit from the right at every hour)
+        const canvas = [184, 160, 118], seam = PW.ramp(canvas, 0.86);
+        for (let r = 0; r < 18; r++) {
+          const ww = Math.trunc(r * 1.1);
+          L.faced([-0.7, -0.35], () => { L.rect(20 - ww, 4 + r, 20, 5 + r, canvas); if (r > 3) L.px(20 - Math.trunc(ww / 2), 4 + r, seam); });
+          L.faced([0.7, -0.35], () => { L.rect(20, 4 + r, 20 + ww + 1, 5 + r, canvas); if (r > 3) L.px(20 + Math.trunc(ww / 2), 4 + r, seam); });
+        }
+        L.faced([0.4, 0], () => { for (let r = 0; r < 9; r++) L.rect(21, 13 + r, 21 + Math.trunc(r * 0.7) + 1, 14 + r, [44, 34, 30]); });   // the doorway
+        L.faced(PW.cylAt(20.5, 0.5), () => L.rect(20, 1, 21, 5, [110, 84, 60]));                                                    // the pole
+        L.faced([0, 0], () => { L.line(2, 22, 20, 4, [150, 130, 100]); L.line(38, 22, 21, 4, [150, 130, 100]); });                  // the guy lines
+        pa.tent = L.arrays();
+      }
+      if (p.kind === "relic") {
+        const L = new PW.Layer(70, 70), r = PW.genRelic(L, 35, 68, p.seed);
+        pa.relic = L.arrays(); pa.relicGlow = r.glow;
+      }
+      this.pieceAssets = pa;
+    }
+    return this.pieceAssets;
+  }
+
+  drawActors(LS) {
+    if (PW.off && PW.off.has("actors")) return;
+    const w = this.world, g = this.g, h = this.hazeOfRow(LS, FEET_Y), items = [];   // (the travelers and critters on the path)
+    for (const c of this.critters) {
+      const flying = c.kind === "songbird" && c.fled;
+      if (flying) {                                                     // in the air: wings beating fast, its shadow left on the ground beneath it
+        c.ground = c.ground ?? c.y;
+        const fly = this.flyFrames || (this.flyFrames = PW.birdFlyFrames()), fi = Math.trunc(c.t * 12) % 2, sx = c.x - w.camX, up = c.ground - c.y;
+        items.push([c.y, `fly|${c.kind}|${fi}`, fly[fi], sx, Math.round(c.y), c.flip, null, true]);
+        if (up < 60 && this.shadow) { const r = Math.max(1, Math.round(3 - up / 25)), x0 = Math.max(0, this.snap(sx - r)), x1 = Math.min(W, x0 + r * 2), gy = Math.round(c.ground);   // its shadow through the one light (shadow.js), fainter as it climbs
+          if (gy > G0 && gy < H && x1 > x0) this.shadow.layRun(gy, x0, x1, Math.round(255 * (1 - up / 60)), false); }
+        continue;
+      }
+      const frames = this.critterImgs[c.kind];
+      let fi = c.vx ? Math.trunc(c.dist / 3) % frames.length : 0, lift = 0;   // a step per 3 px covered: the feet stay put on the ground, never sliding
+      if (!c.vx) {                                     // standing about: every few seconds a small action of its own - a hop, a peck or nibble, a turn
+        if (c.next == null) { c.next = 1 + (c.x * 7.3 % 3); c.act = null; }
+        if (!c.act && c.t > c.next) { const hops = ["songbird", "rabbit", "hare", "frog"].includes(c.kind), r = (c.x * 13.7 + c.t * 3.1) % 1;
+          c.act = hops && r < 0.4 ? "hop" : r < 0.8 ? "peck" : "turn"; c.a0 = c.t; c.hx = (r < 0.2 ? -1 : 1) * 4; }
+        if (c.act) {
+          const u = (c.t - c.a0) / (c.act === "hop" ? 0.35 : 0.7);
+          if (c.act === "hop") { lift = Math.round(Math.sin(Math.min(1, u) * Math.PI) * 3); fi = frames.length > 1 ? 1 : 0; if (u >= 1) { c.x += c.hx; c.flip = c.hx < 0; } }
+          else if (c.act === "peck") { lift = u < 1 ? (Math.floor(u * 4) % 2 ? -1 : 0) : 0; fi = frames.length > 1 && Math.floor(u * 4) % 2 ? 1 : 0; }
+          else if (c.act === "turn" && u >= 0.5 && !c.turned) { c.flip = !c.flip; c.turned = true; }
+          if (u >= 1) { c.act = null; c.turned = false; c.next = c.t + 1.5 + ((c.x * 3.3 + c.t) % 4); }
+        }
+      }
+      const shore = this.lakes.at(w.scene, c.x - w.camX), cy = shore && c.y >= shore[0] - 1 ? Math.max(c.y, shore[1] + 2) : c.y;   // around the water, not across it
+      items.push([cy, `crit|${c.kind}|${fi}`, frames[fi], c.x - w.camX, cy - lift, c.flip]);
+    }
+    const pa = this.pieceProps(); let flameAt = null;
+    if (pa) {
+      const px = w.piece.x - w.camX, rv = this.revealOf(w.piece);   // pitched, dug out, kindled over the first seconds; packed away at the end
+      if (pa.tent) items.push([FEET_Y - 6, `tent|${pa.seed}`, pa.tent, px - 34, FEET_Y - 6, false, null, false, rv]);
+      if (pa.relic) {
+        items.push([FEET_Y - 2, `relic|${pa.seed}`, pa.relic, px + 6, FEET_Y - 2, false, null, false, rv]);
+        this.lights.push(this.held([px + 6, FEET_Y - 26, pa.relicGlow.map((v) => v / 255), 34, rv * (0.6 + 0.4 * Math.sin(this.t * 1.7))], FEET_Y - 2));
+      }
+      if (pa.fire) {
+        items.push([FEET_Y - 4, `fire|${pa.seed}`, pa.fire[0], px, FEET_Y - 1, false, null, false, rv]);
+        const wet = ["rain", "storm"].includes(w.weather), fuel = rv * (wet ? 0.6 : 1) * (w.piece.doused ? 0 : 1), dt = this.dtLast || 1 / 30, wind = this.life ? -this.life.airAt(px) : 0;
+        pa.flame.step(dt, fuel, wind); flameAt = [pa.flame, px, FEET_Y - 40 + pa.flameBase];   // (the flame: air.js Flame; drawn over the hearth below)
+        const heat = pa.flame.heat(), air = this.life && this.life.air;   // its smoke into the air over the road (air.js), and over a cooking pot its steam
+        if (air && rv > 0.3 && !wet) { air.add("smoke", px + (Math.random() - 0.5) * 3, FEET_Y - 16, 14 * dt * rv * Math.min(1.3, heat + 0.3));
+          if (w.piece.kind === "cook" || w.piece.cooking) air.add("steam", px + 2, FEET_Y - 14, 12 * dt * rv); }   // (a pot on a camp's fire too: game.js)
+        this.lights.push(this.held([px, FEET_Y - 10, pa.fireCol, 44 * (0.4 + 0.6 * rv), Math.min(1, 0.85 * heat) * rv], FEET_Y - 1));   // the light is the fire's heat: it brightens and sinks as the flames do
+      }
+    }
+    const lanterns = [];
+    const lead = w.lead;
+    for (const t of w.cast) {
+      if (w.hideParty && t.state === "party") continue;
+      const list = this.charFrames[t.kind][t.pose];
+      // Standing idle (after Sonic's waits): a steady breath in and out, a blink every few seconds, and once
+      // they have stood a while, now and then a glance back over the shoulder or a little bounce on the toes.
+      const ph = (t.kind.length * 1.37 + t.kind.charCodeAt(0) * 0.11) % 1;
+      t.standT = t.pose === "stand" ? (t.standT || 0) + (this.dtLast || 1 / 60) : 0;
+      let fi = t.pose === "walk" ? Math.trunc(t.dist / (PW.STRIDE / PW.WALK_FRAMES)) % PW.WALK_FRAMES : 0;
+      let idleFlip = null, bob = 0, blink = false;
+      if (t.pose === "stand") {
+        fi = Math.floor(this.t / 1.05 + ph * 2) % 2;                                   // in, out
+        blink = (this.t + ph * 4.3) % 4.3 < 0.14;
+        t.habit = 0;
+        if (t.standT > 4) { const c = (this.t + ph * 9) % 9;
+          if (c < 3) t.habit = c / 3;                                                   // their own habit, a few seconds in every nine (props.js decorate)
+          else if (c > 5 && c < 6.4 && ph < 0.5) idleFlip = !t.flip;                   // a look back the way they came
+          else if (c > 6 && c < 6.6 && ph >= 0.5) bob = (c - 6) < 0.15 || ((c - 6) > 0.3 && (c - 6) < 0.45) ? -1 : 0; }   // up on the toes, twice
+      }
+      let feet = FEET_Y + t.dy + bob; const lift = Math.round(t.lift || 0);   // (a jump, in game mode: drawn up off the ground, still sorted and placed by its feet's row)
+      if (t.state === "waiting" || t.prop === "rock") {
+        feet = Math.trunc(H * 0.86);
+        items.push([feet - 1, "rock", null, t.x - (t.state === "party" ? w.camXf : w.camX), feet, false]);
+        feet -= 3;
+      }
+      const img = blink ? this.blinkFrame(t.kind, fi, list[fi % list.length]) : list[fi % list.length];
+      items.push([feet, `char|${t.kind}|${t.pose}|${fi}${blink ? "|blink" : ""}`, img, t.x - (t.state === "party" ? w.camXf : w.camX), feet - lift, idleFlip ?? t.flip, t]);
+      const d = PW.CHARS[t.kind];
+      if (d.alwaysLight) {
+        const [ox, oy] = d.alwaysLight, s0 = list[0] || { w: 16, h: 24 }, hx = t.x - (t.state === "party" ? w.camXf : w.camX);
+        this.lights.push(this.held([hx + (t.flip ? -ox : ox), feet + oy, [1.0, 0.78, 0.45], 30, 0.9], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
+      } else if (LS.night > 0.4 && (d.lantern || t === lead)) {
+        // the one who leads carries a lantern every night, whatever they are (held at their side, half way up): out in the dark
+        // it is what one sees by - the road and the trunks within its pool, beyond it the silhouettes (the maker, 27 Nov). At a stop
+        // it is set down on the ground beside them, still lit (it went out at every stop: a night's sit by a vista had no light
+        // at all - the TV's Skyreach tick that sent none, 28 Nov)
+        const s0 = list[0] || { w: 16, h: 24 }, down = !!w.piece;
+        const [ox, oy] = down ? [Math.round(s0.w * 0.5) + 3, -3] : d.lantern || [Math.round(s0.w * 0.3), -Math.round(s0.h * 0.45)], lx = t.x - (t.state === "party" ? w.camXf : w.camX) + (t.flip ? -ox : ox);
+        lanterns.push([lx, feet + oy]);
+        // its flame's heat: settling toward a level that is nudged now and then, so the light breathes, never blinks
+        if ((t.lampKick = (t.lampKick || 0) - (this.dtLast || 1 / 30)) <= 0) { t.lampKick = 0.08 + Math.random() * 0.25; t.lampWant = 0.8 + Math.random() * 0.2; }
+        t.lampHeat = (t.lampHeat ?? 0.9) + ((t.lampWant ?? 0.9) - (t.lampHeat ?? 0.9)) * Math.min(1, (this.dtLast || 1 / 30) * 6);
+        const hx = t.x - (t.state === "party" ? w.camXf : w.camX);
+        this.lights.push(this.held([lx, feet + oy, [1.0, 0.75, 0.4], (t === lead ? 42 : 30) + 4 * t.lampHeat, t.lampHeat], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
+      }
+    }
+    // the fireflies' own light, as they flash (fx.js: they answer each other), on what is near them
+    if (LS.night > 0.3 && this.fx && this.fx.amb) for (const p of this.fx.amb) { if (p.look !== "firefly" || !(p.fl > 0)) continue;
+      // (a firefly lights a few pixels round itself, no more: at 9 px and 0.55 a swarm's flashes summed into large green
+      // patches that came and went with each flash - the critic's 8th, #1, critical)
+      const a = Math.sin(Math.PI * Math.min(1, p.fl / 0.8)); if (a > 0.3) this.lights.push([p.x / 2, p.y / 2, [0.78, 1.0, 0.45], 4, 0.3 * a]); }
+    items.sort((a, b) => a[0] - b[0]);
+    for (const it of items) if (!it[7]) it[3] = this.groundX(it[3], it[0]);   // each stands on the receding ground at its feet's row (on the road: as it was)
+    // shadows first, all of them, so none falls across someone standing in front
+    for (const it of items) {
+      const [, key, img, x, y, flip, who, airborne, rv] = it;
+      if (!img || airborne || key.startsWith("fire") || key.startsWith("relic") || (rv ?? 1) < 0.99) continue;   // (a thing still going up casts its shadow once it stands)
+      const f = who ? (this.life.facing(who, x) ?? flip) : flip;
+      it[5] = f;
+      this.shadow.addMoving(key, img, this.snap(x - img.w / 2), y - img.h + 1, it[0], f, LS);   // (it[0]: the ground under them - off the ground in a jump or a hop, the shadow stays down and parts from the feet)
+    }
+    // walkers dim as they pass through a tree's shadow (in three steps: lit, half, the sky's light alone - one shadow, as on the ground)
+    const sd = this.life.shadowDir(LS);
+    for (const [, key, img, x, y, flip, who, , rv] of items) {
+      this.reveal = rv ?? 1;
+      if (key === "rock") {                            // the stone a waiting traveler sits on: a shaded boulder, lit from the right
+        // a boulder of the country's own stone, rounded all round (a flat bar under it read as a grey slab under the
+        // walker's feet in every country, the same grey everywhere: critic 24 Nov), moss on its shoulder where it is green
+        const rg = this.world.region, nm = "sit-rock|" + rg;
+        // (small - narrower than the one sitting on it - and sat in the verge: the grass round its foot, a dark line where it
+        // meets the ground; wider than the traveler it still read as a grey slab under them in every scene: critic 24 Nov)
+        const sn = !!PW.seasonReg(rg, this.world.scene[1]).snow, nm2 = nm + (sn ? "|w" : "");
+        if (!PW.propReady(nm2)) PW.prop(nm2, 12, 8, (L) => { const st = PW.stoneOf(rg), R = PW.seasonReg(rg, sn ? "winter" : "summer"), gr = R.grass || [110, 140, 80];
+          PW.blob(L, 6, 5, 4.2, 2.8, st, { seed: 5, rough: 0.3 });
+          L.faced([0, 0.3], () => { for (let x = 2; x < 10; x++) L.px(x, 7, PW.mul(gr, 0.55)); });                     // where it meets the ground
+          L.faced([0, -0.4], () => { for (const x of [1, 2, 4, 8, 10]) { L.px(x, 6, PW.mul(gr, 0.92)); if (x % 4 === 0) L.px(x, 5, PW.mul(gr, 1.04)); } });   // grass round its foot
+          if (sn) L.faced([0, -0.8], () => { for (let x = 4; x < 9; x++) L.px(x, 2, [232, 238, 248]); }); });
+        PW.blitProp(this, nm2, x, y + 1, LS);
+        continue;
+      }
+      const s = this.sprite(key, img, LS, h, flip), sx0 = this.snap(x - s.width / 2), sy0 = y - s.height + 1;
+      this.blit(s, sx0, sy0);
+      if (sd) this.shadeSprite(key, img, h, flip, s, sx0, sy0, y, sd, LS);   // each pixel in the shade that reaches it
+      if (key.startsWith("char") || key.startsWith("crit")) this.life.rim(key, img, this.snap(x - s.width / 2), y - s.height + 1, flip, LS);
+      if (who && PW.decorate) PW.decorate(this, who, this.snap(x - s.width / 2), y - s.height + 1, s.width, LS);
+      if (who && this.life.snow > 0.3 && (who.standT || 0) > 15 && img.rgba) {   // standing about in the snow, it settles on a hat and shoulders
+        const cap = who.capTop || (who.capTop = new Map()); let tops = cap.get(key);
+        if (!tops) { tops = [];
+          for (let cx = 0; cx < img.w; cx++) for (let cy = 0; cy < img.h; cy++) if (img.rgba[(cy * img.w + cx) * 4 + 3] > 40) { tops.push([cx, cy]);
+            break; } cap.set(key, tops); }
+        g.fillStyle = `rgb(${[240, 244, 252].map((v, i) => Math.round(Math.min(255, v * LS.mult[i])))})`; const k = Math.min(1, ((who.standT || 0) - 15) / 40);
+        for (const [cx, cy] of tops) if (PW.hash01(cx, 2203) < k) g.fillRect(sx0 + (flip ? img.w - 1 - cx : cx), sy0 + cy, 1, 1); }
+    }
+    this.reveal = 1;
+    if (flameAt) { const [fl, fx, fb] = flameAt; fl.draw(g, this.groundX(fx, FEET_Y - 4), fb); }   // the flame and its embers over the hearth (own light: drawn as it is)
+    g.fillStyle = css(grade(LS, [1, 214 / 255, 120 / 255]).map((v) => v * 255));
+    // each a lantern you can read as one (not a bare coloured dot by the hand): a ring to hold it by, a
+    // dark cap, the lit glass, a dark foot
+    const lampGlass = g.fillStyle, lampIron = "rgb(118,84,54)";   // its frame, warm in its own light (dark iron could not be seen at night)
+    for (const [lx, ly] of lanterns) { const x = this.snap(Math.trunc(lx) - 1), y = Math.trunc(ly) - 1;
+      g.fillStyle = lampIron; g.fillRect(x, y - 2, 1, 1); g.fillRect(x + 1, y - 2, 1, 1); g.fillRect(x - 1, y - 1, 4, 1); g.fillRect(x, y + 3, 2, 1);
+      g.fillStyle = lampGlass; g.fillRect(x, y, 2, 3); }
+    if (w.piece && w.piece.kind === "fish") {
+      const party = w.cast.find((t) => t.state === "party");
+      if (party) {
+        const fx = this.snap(party.x - w.camXf);
+        this.pxLine(fx + 6, FEET_Y - 6, fx + 26, FEET_Y - 30, css(grade(LS, [110 * LS.mult[0], 80 * LS.mult[1], 56 * LS.mult[2]].map((v) => v / 255)).map((v) => v * 255)));
+        const pond = this.lakes.at(w.scene, fx + 34);      // the line goes into the pond in front, never the far water
+        if (pond) {
+          this.pxLine(fx + 26, FEET_Y - 30, fx + 34, pond[0] + 3, "rgb(210,210,210)");
+          const tp = Math.floor(this.t * 0.6); if (tp !== this.fishDip) { this.fishDip = tp; this.pokeWater(fx + 34, pond[0] + 3, 0.5); }   // the float bobbing: its rings are the water's (water.js)
+        }
+      }
+    }
+    if (w.piece && w.piece.kind === "skip") this.skipStone(w, LS);
+  }
+  settleAt(x, y, col) {
+    const w = this.world, gr = this.life && this.life.ground; if (!gr || y < G0 + 3) return false;
+    if (this.lakes && this.lakes.at(w.scene, x)) return false;   // (on water it floats away)
+    return gr.settle(Math.round(w.camX + W / 2 + (x - W / 2) / this.groundScale(y)), Math.round(y), col);
+  }
+  /* Flowers close at night: from dusk each flower head in the grass folds to a green bud, one here and one there
+   * as the light goes, and opens again as the sun comes up; nothing drawn by day. */
+  flowersClose(c, x, LS) {
+    const el = this.world.sun()[0], k = el > 6 ? 0 : el < -6 ? 1 : (6 - el) / 12; if (k <= 0) return;
+    const R = PW.seasonReg(this.world.region, this.world.scene[1]), bud = (R.grass || [100, 140, 70]).map((v, i) => Math.round(Math.min(255, v * 0.8 * LS.mult[i] + LS.haze[i] * 20)));
+    const g = this.g, f = c.flowers; g.fillStyle = `rgb(${bud})`;
+    for (let j = 0; j < f.length; j += 2) { if (PW.hash01((f[j] >> 1) + c.k * 256, f[j + 1]) > k) continue; const y = f[j + 1];
+      g.fillRect(this.snap(this.groundX(x + f[j], y)), y, 1, 1); }   // (both pixels of a head together)
+  }
+  /* Rain falling from a towering cloud's base to the far land: grey streaks slanting with the wind, broken, moving
+   * with the cloud; it comes and goes with the cloud itself. Far off: a few pixels wide, faint. */
+  showerUnder(c, LS) {
+    const g = this.g, base = Math.trunc(c.y + c.m.oy + c.m.h * 0.9), bot = Math.round(PW.HORIZON) + 6, x0 = c.x + c.m.ox + c.m.w * 0.3, x1 = c.x + c.m.ox + c.m.w * 0.7, lean = -(this.life ? this.life.airAt(W / 2) : 4) * 0.25;
+    const col = LS.mid.map((v, i) => Math.round(Math.min(255, (v * 0.6 + 0.25) * 255 * (0.8 + 0.2 * LS.mult[i]))));
+    g.fillStyle = `rgba(${col},${(0.22 * (c.vis ?? 1)).toFixed(2)})`;
+    for (let x = Math.floor(x0); x < x1; x += 2) { if (PW.hash01(Math.floor(x - c.x), 1901) < 0.35) continue;
+      for (let y = base; y < bot; y += 3) { const f = (y - base) / Math.max(1, bot - base), xx = Math.round(x + lean * f * 10 + Math.sin(this.t * 0.3 + x) * 0.5);
+        if (PW.hash01(xx, Math.floor((y + this.t * 30) / 3)) < 0.25 + f * 0.4) continue; g.fillRect(xx, y, 1, 2); } }
+  }
+  /* A footfall of something huge (the colossus, the moss turtle): k 0..1, how hard it lands here. The ponds in view ring
+   * from their middles (the wave field), snow loosens on the near boughs (life.shake: clumps drop), and a heavy one now
+   * and then puts the birds up (a skein off the fields). The cause shows: the world answers the step. */
+  quake(k) {
+    if (k <= 0.02) return;
+    const w = this.world;
+    for (let x = 20; x < W - 20; x += 36) { const p = this.lakes.at(w.scene, x); if (p) this.pokeWater(x, Math.round((p[0] + p[1]) / 2), 0.35 * k); }
+    if (this.life) this.life.shake = Math.max(this.life.shake || 0, k);
+    if (k > 0.5 && this.t - (this.birdsUpT ?? -1e9) > 90 && w.rng.random() < 0.35) { this.birdsUpT = this.t; w.events._new_birds = 1; }
+  }
+  /* A traveler skipping stones on the pond in front: every few seconds a flat stone goes out low over the
+   * water and hops - each hop shorter and lower and quicker than the last - and at every touch the water rings (the wave
+   * field: water.js), until it sinks with a last small ring. Speed vs degree: a small stone, a few pixels a hop. */
+  skipStone(w, LS) {
+    const party = w.cast.find((t) => t.state === "party"); if (!party) return;
+    const fx = this.snap(party.x - w.camXf), pond = this.lakes.at(w.scene, fx + 30); if (!pond) return;
+    const seed = (w.piece.seed || 1) + Math.floor(this.t / 7), n = 3 + Math.floor(PW.hash01(seed, 71) * 4), ph = this.t % 7;   // a throw every seven seconds
+    const yw = Math.round(pond[0] + 2 + PW.hash01(seed, 72) * Math.max(0, pond[1] - pond[0] - 4)), hops = [];
+    let x = fx + 6, t = 0.5, len = 12 + PW.hash01(seed, 73) * 6, ht = 3.5, dur = 0.45;
+    hops.push([x, FEET_Y - 10, x + 14, yw, 0, t, 6]); x += 14; t += 0.45;   // out of the hand, down to the water
+    for (let k = 0; k < n; k++) { hops.push([x, yw, x + len, yw, ht, dur, 0]); x += len; t += dur; len *= 0.68; ht *= 0.7; dur *= 0.78; }
+    let at = 0.5; const g = this.g; g.fillStyle = css(grade(LS, [0.42, 0.4, 0.38].map((v, i) => v * LS.mult[i])).map((v) => v * 255));
+    this.skipped = this.skipped || {};
+    for (let k = 0; k < hops.length; k++) {
+      const [xa, ya, xb, yb, hh, d, arc] = hops[k], start = k === 0 ? 0.5 : at, end = start + (k === 0 ? 0.45 : d);
+      if (ph >= start && ph < end) { const u = (ph - start) / (end - start), px = xa + (xb - xa) * u, py = ya + (yb - ya) * u - Math.sin(Math.PI * u) * (hh + arc);
+        g.fillRect(this.snap(px), Math.round(py), 2, 1); }
+      const key = seed + ":" + k;
+      if (ph >= end && !this.skipped[key]) { this.skipped[key] = 1; this.pokeWater(xb, yb, k === hops.length - 1 ? 0.6 : 0.9); }   // it touches the water (the last time, it sinks)
+      at = end;
+    }
+    if (ph < 0.2) this.skipped = {};
+  }
+  drawBig(LS, dt) {
+    const w = this.world;
+    if ("_new_dragon" in w.events && !this.dragon) {
+      delete w.events._new_dragon;
+      this.dragon = { x: W + 70, y: w.rng.uniform(H * 0.12, H * 0.3), vx: -w.rng.uniform(12, 20), t: 0 };
+    }
+    if ("_new_colossus" in w.events && !this.colossus) {
+      delete w.events._new_colossus;
+      const d = w.rng.random() < 0.5 ? 1 : -1;
+      this.colossus = { x: d > 0 ? -40 : W + 40, vx: 1.6 * d, t: 0 };
+    }
+    const h = PW.CAM.lens.hazeOf(LS, 0.18);   // (the dragon: over the middle hills, about 600 m off by the lens)
+    if (this.colossus) {
+      const c = this.colossus; c.x += c.vx * dt; c.t += dt;
+      // hazed as what stands between the far hills and the middle ones (it walks behind the middle hills), in the stone of
+      // the country it walks in (a far colour of its own: it fits in)
+      const reg = w.region, R = PW.seasonReg(reg, w.season), ck = reg + "|" + w.season;
+      if (this.colK !== ck) { this.colK = ck; const st = (R.far || [130, 150, 170]).map((v, i) => Math.round((v * 0.55 + [70, 80, 96][i] * 0.45) * 0.78));
+        this.big.colossus = [0, 1, 2, 3].map((f) => PW.bigSprite("colossus", f, st)); }
+      const fi = Math.trunc(c.t / 1.8) % 4, s = this.sprite(`colossus|${ck}|${fi}`, this.big.colossus[fi], LS, PW.CAM.lens.hazeOf(LS, PAR.skyfar), c.vx < 0)   /* (2.4 km: past the middle hills, before the far ranges) */;
+      if (fi !== c.fi && fi % 2 === 0 && c.fi != null) this.quake(0.75);   // a foot comes down (frames 0 and 2: the contacts of its stride)
+      c.fi = fi;
+      this.blit(s, c.x - s.width / 2, Math.trunc(HORIZON + 6 - s.height));
+      if (c.x < -80 || c.x > W + 80) this.colossus = null;
+    }
+    if (this.dragon) {
+      const d = this.dragon; d.x += d.vx * dt; d.t += dt; d.y += Math.sin(d.t * 0.8) * 3 * dt;
+      // three beats, then a long glide on spread wings, sinking a little; then beat again to climb
+      const cyc = d.t % 6.5, gliding = cyc > 2.4, fi = gliding ? 6 : Math.trunc(cyc * 7.5) % 6;
+      if (gliding) d.y += 2.2 * dt; else d.y -= 2.4 * dt;
+      const s = this.sprite(`dragon|${fi}`, this.big.dragon[fi], LS, h, true);
+      this.blit(s, d.x - s.width / 2, Math.trunc(d.y - s.height / 2));
+      if (d.x < -90) this.dragon = null;
+    }
+  }
+
+  /* The next country's scenery, built ahead: in the last forty seconds before a crossing, the pieces of every
+   * layer that its edge will uncover first are asked for, so it comes in drawn, not as blank blocks. */
+  prefetchCrossing() {
+    const w = this.world, gm = w.game;                  // (in a game, the player's border and the way chosen at the fork: game.js)
+    if (w.prev || w.pins.region || this.t - (this.preT || 0) < 1) return;
+    if (gm ? !gm.choice || gm.trigger - w.camXf > 700 : !w.visitEnd || w.visitEnd - w.now > 40e3) return;
+    this.preT = this.t;
+    const v = gm ? { region: gm.choice } : w.visitAt(w.visitEnd + 1), sc = [v.region, w.scene[1]];
+    if (v.region === w.region) return;
+    const cam = gm ? gm.trigger : w.camXf + w.speed * Math.max(0, (w.visitEnd - w.now) / 1000);   // where the camera will be when it starts
+    for (const [name] of PW.LAYERS) {
+      const lname = name === "fg" ? "fg@" + this.life.fgPose : name, x0 = cam * PAR[name] + W + TRANS_EDGE - 140;
+      for (let k = Math.floor(x0 / CW); k <= Math.floor((x0 + W * Math.min(1, PAR[name]) + 300) / CW); k++)
+        this.request(this.key(sc, lname, k), [sc[0], sc[1], lname, k, CW, w.seed, name === "far" ? w.stones : 0]);
+    }
+  }
+}
+
+Object.assign(PW, { Engine });
+})(typeof self !== "undefined" ? self : this);

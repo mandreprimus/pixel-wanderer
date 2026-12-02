@@ -1,0 +1,233 @@
+/* The climate: one state per country, a pure function of the world's time, from which everything about the air follows.
+ * (Before 25 Nov the season came from the game's own year, the temperature from the real calendar and the weather from
+ * odds tables, and they disagreed: the TV's Reedwater was in "spring" at November's temperatures, hard frost on a
+ * blossoming meadow.) Now:
+ *   - the season is the world's year for the country (clock.js worldSeason: eight rose moons, its own share of each season);
+ *   - the temperature follows that year (coldest in the middle of its winter, warmest in the middle of its summer), the
+ *     local hour (coldest before dawn, warmest mid-afternoon; a cloudy sky keeps the night warmer and the day cooler) and
+ *     a spell of milder or colder days;
+ *   - the air's moisture is a dew point: the day's mean temperature less a spread that is small in a damp country and on
+ *     a wet day, large in a dry one; how near the air is to it is the humidity;
+ *   - the wind is one field: the country's exposure, stronger in the afternoon, calmer at night, a gusty wet day, a storm,
+ *     the still air a fog lies in (life.js turns it into the gusts that stir the grass, the trees and the water);
+ *   - the weather is a spell's sky (world.weatherAt: clear, overcast, wet, fog or a storm, drawn from the country's odds)
+ *     made real by the air: what falls is snow when it is cold enough and rain when it is not; a thunderstorm needs warm
+ *     air; a fog needs the air at its dew point and no wind, and it forms on calm clear nights and mornings in a damp
+ *     country and burns off as the day warms.
+ * The country's character is its inputs (COUNTRY: how warm, how damp, how exposed), the rest is the rules. tests/checks.js
+ * 28 sweeps a year of every country for anything that disagrees. */
+(function (G) {
+"use strict";
+const PX = G.PX;
+const { clamp } = PX;
+const DAY = 864e5;                                     // (a day, ms)
+/* Each place's climate, as inputs (px.js setup climate.of: the project's): warm - degrees above or below the temperate
+ * lowland's mean (9 C); range - how far its year swings either side of that (11 C, a lakeside city's); damp - 0 a desert's air
+ * .. 1 a fen's; exposed - 0 deep in a wood .. 1 a bare height or a coast, how hard its wind blows; smoke - ash always in
+ * its air (a volcano's). A place not given takes the fallback. */
+const CL = PX.CLIMATES, CAL = PX.CALENDAR;
+const of = (region) => CL.of[region] || CL.fallback;
+/* The world's clock for the climate: whose year it is (the world's epoch, world.js sets it) and a season pinned by a
+ * preview or a test (the middle of that season). Without a world (node checks): the rose moon's epoch of 2026. */
+const clockOf = () => PX.climateClock || { epoch: new Date(2026, 0, 1).getTime(), pin: null };
+/* Where in its year a country is: 0 its coldest (a third into its winter, as the real year's coldest lags the solstice:
+ * about 20 January) .. 0.5 its warmest (a third into its summer) .. 1 the next coldest, as a cosine's phase (so a long
+ * winter is a long cold stretch, a short summer a short warm one). */
+function yearPhase(region, t) { return yearPos(region, t).p; }
+function yearPos(region, t) {   // { p: the phase, since: the share of the year since the last midwinter }
+  const ck = clockOf(), fr = CL.seasons[region] || [0.25, 0.25, 0.25, 0.25], b = [0]; for (const f of fr) b.push(b[b.length - 1] + f);
+  let d;
+  if (ck.pin && ck.pin.season) { const i = CAL.seasons.indexOf(ck.pin.season); d = (b[i] + b[i + 1]) / 2; }
+  else { const days = (t - ck.epoch) / DAY, Y = CAL.year; d = ((days % Y) + Y) % Y / Y; }
+  // (the coldest a third into winter and the warmest a third into summer, as the real year's lag after the solstices -
+  // coldest about 20 January, warmest about 20 July; the winter before this year's start, less a year)
+  const midW = b[3] + (b[4] - b[3]) / 3 - 1, midS = b[1] + (b[2] - b[1]) / 3;
+  let u = d; if (u < midW) u += 1; if (u >= midW + 1) u -= 1;     // from the last midwinter
+  const rise = midS - midW, fall = 1 - rise;
+  return { p: u - midW < rise ? 0.5 * (u - midW) / rise : 0.5 + 0.5 * (u - midW - rise) / fall, since: u - midW };
+}
+/* The local hour (the viewer's own clock: their sky, clock.js). */
+const localHour = (t) => { const d = new Date(t); return d.getHours() + d.getMinutes() / 60; };
+/* The day's mean temperature (C), without the hour: the year, the country, the spell of milder or colder days. */
+function meanAt(region, t, seed = 0) {
+  const c = of(region), day = t / DAY, p = yearPhase(region, t);
+  return 9 + c.warm - c.range * Math.cos(2 * Math.PI * p) + 3 * Math.sin(day * 0.83 + (seed % 97)) + 1.5 * Math.sin(day * 2.1 + (seed % 31));
+}
+/* How warm the air is (C) at a moment. cloud (0..1, optional): a cloudy sky keeps the night warmer and the day cooler. */
+function tempAt(region, t, seed = 0, cloud = 0) {
+  return meanAt(region, t, seed) - 4.5 * (1 - 0.55 * cloud) * Math.cos(2 * Math.PI * (localHour(t) - 15) / 24);
+}
+/* The air's dew point (C): the day's mean less a spread - small in a damp country and on a wet or foggy day, large in a
+ * dry one and under a clear sky. */
+const SPREAD = { clear: 1, overcast: 0.6, wet: 0.15, storm: 0.25, fog: 0.05 };
+function dewAt(region, t, seed = 0, sky = "clear") { const c = of(region); return meanAt(region, t, seed) - (1.5 + 9 * (1 - c.damp)) * (SPREAD[sky] ?? 0.8) - 0.5; }
+/* Relative humidity from the temperature and the dew point (Magnus). */
+const rh = (T, Td) => clamp(Math.exp(17.62 * Td / (243.1 + Td) - 17.62 * T / (243.1 + T)), 0, 1);
+/* The wind (art px/s at the ground; 4 is a breeze, 11 a kite's wind, 20 a gale): the country's exposure, the hour (the
+ * air mixes down in the afternoon, settles at night), a slow wander, and the sky: a wet day gusty, a storm a gale, a
+ * fog's air still. */
+const WIND_SKY = { clear: 1, overcast: 1.05, wet: 1.25, storm: 1.6, fog: 0.3 };
+function windAt(region, t, seed = 0, sky = "clear") {
+  const c = of(region), lh = localHour(t), day = t / DAY;
+  const v = (4 + 11 * c.exposed) * (0.75 + 0.35 * Math.sin(2 * Math.PI * (lh - 9) / 24)) * (0.85 + 0.2 * Math.sin(day * 5.3 + (seed % 13)) + 0.08 * Math.sin(day * 23 + (seed % 7)));
+  return v * (WIND_SKY[sky] ?? 1) + (sky === "storm" ? 9 : 0);
+}
+/* What is falling, and whether the air holds a fog, at a moment, for a spell's sky - the weather as the world names it
+ * (clear, overcast, rain, snow, storm, fog). Snow at 1.5 C and below (rain above: a wet flake melts on the way down);
+ * thunder needs 8 C (cold air brings rain or snow, not a thunderstorm); a fog where the air is at its dew point and the
+ * wind under a breeze; a clear or grey night in a damp country, calm and at its dew point, grows a fog of its own (and it
+ * lifts as the morning warms the air from its dew point). */
+const COLD_SNOW = 1.5, WARM_THUNDER = 8, FOG_WIND = 5.5;
+const skyCloud = (sky) => sky === "clear" ? 0.1 : sky === "fog" ? 0.9 : 1;   // (how much of the sky is cloud: what keeps the night warm. A fog grown on a clear night came after its cooling)
+function weatherOf(region, t, seed, sky) {
+  const T = tempAt(region, t, seed, skyCloud(sky));
+  if (sky === "wet" || sky === "storm") return T <= COLD_SNOW ? "snow" : sky === "storm" && T >= WARM_THUNDER ? "storm" : "rain";
+  const wind = windAt(region, t, seed, sky), Td = dewAt(region, t, seed, sky), h = rh(T, Td);
+  if (sky === "fog") return wind < FOG_WIND && h >= 0.9 ? "fog" : "overcast";
+  if (wind < FOG_WIND * 0.5 && h >= 0.97 && of(region).damp >= 0.6 && CAL.sunPos && CAL.sunPos(t)[0] < 6) return "fog";
+  return sky;
+}
+/* A country's own sky, spell by spell, by the clock: { sky, start, end }. Every country has weather whether or not the
+ * travelers are there (what fell on Reedwater yesterday lies there today: snowLying), in spells of 40-120 minutes (a
+ * wet spell 25-75, a storm 6-15), each drawn from the country's odds and, half the time, holding on from the one before;
+ * a storm never follows a storm. The spells run in blocks of eight hours, each block its own chain (so any moment is
+ * worked out from its block alone). lean(t): a day that leans wetter (rhythm.js: the week's day for weather). */
+const BLOCK = 8 * 3600e3, SKIES = ["clear", "overcast", "wet", "fog", "storm"], skyMemo = new Map();
+function skyAt(region, t, seed = 0, lean = null) {
+  const b = Math.floor(t / BLOCK), key = region + b + ":" + seed + (lean ? lean(b * BLOCK) : ""); let ch = skyMemo.get(key);
+  if (!ch) {
+    const o = CL.odds[region] || CL.oddsFallback, base = [o[0], o[1], o[2] + o[4], o[3], o[5]];
+    const odds = lean && lean(b * BLOCK) ? base.map((v, i) => v * (SKIES[i] === "clear" ? 0.6 : SKIES[i] === "wet" || SKIES[i] === "fog" ? 1.6 : 1)) : base;
+    const r = new PX.Rng([seed, PX.strHash ? PX.strHash(region) : region.length, b, 93]); ch = []; let at = b * BLOCK, w = null;
+    while (at < (b + 1) * BLOCK) {
+      const keep = w === "storm" ? "wet" : w;
+      w = keep && r.random() < 0.5 && odds[SKIES.indexOf(keep)] > 0 ? keep : r.choice(SKIES, odds);
+      const len = (w === "storm" ? r.uniform(6, 15) : w === "wet" ? r.uniform(25, 75) : r.uniform(40, 120)) * 60e3;
+      ch.push({ sky: w, start: at, end: Math.min(at + len, (b + 1) * BLOCK) }); at += len;
+    }
+    if (skyMemo.size > 400) skyMemo.clear(); skyMemo.set(key, ch);
+  }
+  for (const c of ch) if (t < c.end) return c;
+  return ch[ch.length - 1];
+}
+/* The weather in a country at a moment, by its own sky and its air (world.weatherAt asks this). */
+const countryWeather = (region, t, seed = 0, lean = null) => weatherOf(region, t, seed, skyAt(region, t, seed, lean).sky);
+/* How much snow lies on a country's open ground, 0..1 (1: a full cover), from what fell there and the warmth since: it
+ * builds while it snows (a cover in about two hours of steady snow), and goes as the air and the sun warm it (at 4 C in
+ * the shade about a day; the sun on it faster; below freezing it stays). Rain on it takes it sooner. Worked out an hour at
+ * a time over the last eight days, kept for ten minutes of world time. */
+const snowMemo = new Map();
+function snowLying(region, t, seed = 0, lean = null) {
+  const q = Math.floor(t / 600e3), key = region + q + ":" + seed; let v = snowMemo.get(key); if (v !== undefined) return v;
+  const HR = 3600e3; let d = 0;
+  for (let k = 8 * 24; k >= 0; k--) { const tt = q * 600e3 - k * HR, wx = countryWeather(region, tt, seed, lean), T = tempAt(region, tt, seed, wx === "clear" ? 0.1 : 1);
+    if (wx === "snow") d += 0.5;
+    else { const el = CAL.sunPos ? CAL.sunPos(tt)[0] : 0, sun = wx === "clear" && el > 0 ? Math.sin(el * Math.PI / 180) * 3 : 0;
+      d -= Math.max(0, T + sun) / 4 / 24 * (wx === "rain" || wx === "storm" ? 3 : 1); }
+    d = clamp(d, 0, 1.5); }
+  v = clamp(d, 0, 1); if (snowMemo.size > 200) snowMemo.clear(); snowMemo.set(key, v); return v;
+}
+/* How wet the ground is, 0..1, from the rain of the last day and the drying since (the warmth, the wind and the sun:
+ * the road dries in an hour or two of sun and wind, a cold grey day keeps it wet). And the melt of snow is wet. */
+const wetMemo = new Map();
+function groundWet(region, t, seed = 0, lean = null) {
+  const q = Math.floor(t / 300e3), key = region + q + ":" + seed; let v = wetMemo.get(key); if (v !== undefined) return v;
+  const ST = 900e3; let w = 0;
+  for (let k = 96; k >= 0; k--) { const tt = q * 300e3 - k * ST, wx = countryWeather(region, tt, seed, lean);
+    if (wx === "rain" || wx === "storm") w += 0.15;
+    else { const T = tempAt(region, tt, seed, wx === "clear" ? 0.1 : 1), el = CAL.sunPos ? CAL.sunPos(tt)[0] : 0, sun = wx === "clear" && el > 0 ? Math.sin(el * Math.PI / 180) : 0;
+      w -= 0.25 * (0.15 + Math.max(0, T) / 25 + sun * 0.6 + windAt(region, tt, seed, "clear") / 40) * (wx === "fog" ? 0.2 : 1); }
+    w = clamp(w, 0, 1); }
+  v = w; if (wetMemo.size > 200) wetMemo.clear(); wetMemo.set(key, v); return v;
+}
+/* The plants' year, from the warmth (the country's, not a date): { leaf, bloom, turn, fall } each 0..1 - how far through
+ * the trees of the country it has gone (each tree has its own threshold: gen.js treeBare, the foliage's colours in
+ * seasonReg, the blossom per tree). Leaves come out as warmth gathers after midwinter (growing degree-days over 5 C,
+ * the world's 90-day year counted as a real year: the first trees at 50, all by 230); blossom opens with the first leaves
+ * and goes (60..360), and a frost
+ * takes it - none while any of the last three nights went cold enough for frost (the air under 4 C: a clear night's
+ * grass is 4 under the air); after midsummer the cooling turns the leaves (degree-days under 12 C: the first at 20, all by
+ * 200) and they fall (150..420). Midwinter starts the count again. */
+const smooth = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+const phenMemo = new Map();
+function phenology(region, t, seed = 0) {
+  const dq = Math.floor(t / (DAY / 4)), key = region + dq + ":" + seed; let v = phenMemo.get(key); if (v) return v;
+  // (a pinned season - a preview, a test - is the same day of an unpinned year: the warmth gathered as the year would have)
+  const ck = clockOf(), Y = CAL.year * DAY; let t0 = dq * DAY / 4, keep = null;
+  if (ck.pin && ck.pin.season) { const yp0 = yearPos(region, t0); keep = PX.climateClock; PX.climateClock = { epoch: ck.epoch, pin: null };
+    const yp1 = yearPos(region, t0); t0 += ((yp0.since - yp1.since) % 1) * Y; }
+  try {
+    const yp = yearPos(region, t0), p = yp.p, K = 365.2422 / CAL.year;   // (degree-days of the world's year, counted as a real year's: its 90 days are a year)
+    let gdd = 0, cdd = 0;
+    for (let tt = t0 - yp.since * Y; tt <= t0; tt += DAY / 2) { const m = meanAt(region, tt, seed), q = yearPhase(region, tt);
+      gdd += Math.max(0, m - 5) * 0.5 * K; if (q >= 0.5) cdd += Math.max(0, 12 - m) * 0.5 * K; }
+    // (frost-capable: the air under 4 C on a clear night at any hour of the last three days or of this quarter-day the
+    // answer is kept for)
+    let frosty = false; for (let k = -6; k < 3 * 24 && !frosty; k++) if (tempAt(region, t0 - k * 3600e3, seed, 0.1) < 4) frosty = true;
+    const fall = p >= 0.5 ? smooth(150, 420, cdd) : 0, leaf = p >= 0.5 ? 1 - fall : smooth(50, 230, gdd);
+    const bloom = p < 0.5 && !frosty ? Math.min(smooth(60, 110, gdd), 1 - smooth(260, 360, gdd)) : 0;
+    v = { leaf, bloom, turn: p >= 0.5 ? smooth(20, 200, cdd) : 0, fall: p >= 0.5 ? fall : 1 - leaf, gdd, cdd };
+  } finally { if (keep) PX.climateClock = keep; }
+  if (phenMemo.size > 200) phenMemo.clear(); phenMemo.set(key, v); return v;
+}
+/* The land's state as a key for the pieces built of it (world.js scene): the season's tables, and what the climate has
+ * done to them - the share of trees in leaf, in blossom, turned and bare in quarters, and whether snow lies. "spring~l2b1t0f2s0". */
+const q4 = (x) => Math.round(clamp(x, 0, 1) * 4);
+// line: the freezing level over the valley in quarter-kilometres, 0-8 (9: above every range) - the day's mean temperature over
+// the air's lapse, 6.5 C a km: snow lies on the ranges above it (gen.js fillRidge), whatever the valley does
+const snowLineOf = (mean) => Math.max(0, Math.min(9, Math.floor(Math.max(0, mean) / 6.5 * 4)));
+function landKey(season, ph, snow, line = 9) { return `${season}~l${q4(ph.leaf)}b${q4(ph.bloom)}t${q4(ph.turn)}f${q4(ph.fall)}s${snow >= 0.5 ? 1 : 0}z${line}`; }
+function parseLand(key) {
+  const [season, code] = String(key).split("~"); if (!code) return { season, ph: null };
+  const m = /l(\d)b(\d)t(\d)f(\d)s(\d)(?:z(\d))?/.exec(code); if (!m) return { season, ph: null };
+  return { season, ph: { leaf: m[1] / 4, bloom: m[2] / 4, turn: m[3] / 4, fall: m[4] / 4, snow: +m[5], line: m[6] == null ? 9 : +m[6] } };
+}
+/* The whole state at a moment for a spell's sky: { temp, mean, dew, rh, wind, cloud, weather, precip ("rain"|"snow"|null) }. */
+function climateAt(region, t, seed, sky) {
+  const weather = weatherOf(region, t, seed, sky), cloud = skyCloud(sky);
+  const temp = tempAt(region, t, seed, cloud), dew = dewAt(region, t, seed, sky);
+  return { temp, mean: meanAt(region, t, seed), dew, rh: rh(temp, dew), wind: windAt(region, t, seed, sky), cloud, weather,
+    precip: weather === "snow" ? "snow" : weather === "rain" || weather === "storm" ? "rain" : null, sky };
+}
+/* ---- The air (TODO "One light, one shadow", step 2b): one state a moment, from the climate and the place, from which the
+ * haze, the sky's paleness, the sun's colour and strength through it, the split of the light between the sun and the sky,
+ * the beams of light and a lamp's halo all follow (before, a hand-set hazeK by day, its own turbidity for the sky and
+ * another for the beams). PX.airState(region, cl, el, weather, canopy) -> {
+ *   beta  how thick it is: extinction per unit of the picture's depth (the far layer stands at about 1), so a layer at
+ *         depth d keeps exp(-beta d) of its own light and takes the rest from the air (Koschmieder);
+ *   T     Preetham's turbidity for the sky's light (2 clear .. 6+ murky);
+ *   tauA  the aerosol's optical depth at the zenith (Angstrom), for the sun's colour and strength through it;
+ *   lie   how much of it lies low (mist in still damp air at dawn, under a canopy, over a fen): it thickens toward the ground;
+ *   col   its own colour, a tint on the light it scatters (green under leaves, warm in dust and ash, grey in rain);
+ *   scat  how much of the sun it scatters toward the eye (the beams' and halos' strength) }.
+ * The parts, each from a cause: the haze that damp air grows on its specks (humidity, Hanel's swelling: beta rises
+ * steeply past 80%), a fog's droplets, rain and snow, dust lifted by a dry wind, a volcano's ash; mist lies low when
+ * the air is still and near its dew point. Hand-set from tables (feedback_hand_weights): a clear dry day about 0.25, a
+ * humid summer day 0.6, a fog 2 or more. PX.off "src-air": none at all (clear air: no haze, no beams, the clearest sky). */
+function airState(region, cl, el = 30, weather = "clear", canopy = 0) {
+  if (PX.off && PX.off.has("src-air")) return { beta: 0, T: 2, tauA: 0, lie: 0, col: [1, 1, 1], scat: 0, parts: {} };
+  const c = of(region), rh0 = cl ? cl.rh : 0.6, wind = cl ? cl.wind : 6, wx = weather || (cl && cl.weather) || "clear";
+  const parts = {};
+  parts.haze = 0.18 + 0.4 * Math.pow(clamp((rh0 - 0.3) / 0.7, 0, 1), 2.2);      // the specks swelling with the damp
+  parts.fog = wx === "fog" ? 1.9 : 0;
+  // mist: the air near its dew point and still, most at dawn (the night's cooling), lying low (a damp wood: its humidity's)
+  const dawn = el < 10 ? 1 - clamp(el / 10, 0, 1) : 0, still = clamp(1 - wind / 8, 0, 1);
+  parts.mist = (wx !== "fog" ? 0.9 * clamp((rh0 - 0.85) / 0.15, 0, 1) * still * (0.25 + 0.75 * dawn) : 0);
+  parts.precip = wx === "rain" ? 0.45 : wx === "snow" ? 0.75 : wx === "storm" ? 0.85 : 0;
+  parts.dust = rh0 < 0.4 && wind > 9 ? Math.min(0.35, (0.4 - rh0) * (wind - 9) * 0.12) : 0;
+  parts.smoke = c.smoke || 0;
+  const beta = parts.haze + parts.fog + parts.mist + parts.precip + parts.dust + parts.smoke;
+  const lie = clamp((parts.mist + parts.fog * 0.3) / Math.max(0.3, beta), 0, 1);
+  // its colour: the sky's light it scatters, tinted by what it is (white droplets, warm dust and ash, green under leaves)
+  let col = [1, 1, 1]; const tint = (t, k) => { col = col.map((v, i) => v + (t[i] - v) * k); };
+  if (parts.dust + parts.smoke > 0) tint([1.12, 1.0, 0.82], clamp((parts.dust + parts.smoke) / beta, 0, 1));
+  if (parts.precip) tint([0.94, 0.97, 1.0], 0.5);
+  if (canopy) tint([0.86, 1.06, 0.8], 0.6);
+  const T = clamp(2 + beta * 4.2, 2, 9), tauA = 0.03 + 0.16 * Math.max(0, beta - 0.15);
+  const scat = Math.min(1.6, (parts.haze - 0.18) * 1.6 + parts.mist * 1.2 + parts.fog * 0.4 + parts.dust * 2.3 + parts.smoke * 1.5 + 0.3 * (beta > 0 ? 1 : 0));
+  return { beta, T, tauA, lie, col, scat, parts };
+}
+/* A spell's sky from a weather name (a pinned weather, an old name): what the air then makes of it. */
+const skyOf = (wx) => wx === "rain" || wx === "snow" || wx === "shower" ? "wet" : wx === "gale" ? "storm" : wx || "clear";
+Object.assign(PX, { airState, phenology, landKey, parseLand, snowLineOf, skyAt, countryWeather, snowLying, groundWet, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
+})(typeof self !== "undefined" ? self : this);

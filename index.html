@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pixel Wanderer">
+<title>Pixel Wanderer</title>
+<!-- Pixel Wanderer as an app of its own: the desktop window (bin/pixel-wanderer, run.py) or any browser it is served to.
+     The TV app opens the same world as an overlay instead (wanderer.js), so its music plays on under it; here, songs dropped
+     on the window, or the room's microphone, are its music (listen.js).
+     Keys: arrows; Enter or Esc opens the window (settings, the map, the journal, Screensaver / Game). In a game: left/right
+     walk, A runs (held), Z or space jumps, X touches, S opens what to do here, Shift the journal. A gamepad works the same,
+     by position (right button A touches, bottom B jumps, top X what to do, left Y runs, + the window, - the journal).
+     There are no touch controls: on a touch screen it is watched, or played with a keyboard or a pad. -->
+<link rel="stylesheet" href="wanderer.css">
+</head>
+<body>
+<div id="wanderer"></div>
+<div id="fail"></div>
+<script src="wanderer.js"></script>
+<script src="listen.js"></script>
+<script>
+"use strict";
+const el = document.getElementById("wanderer");
+function fail(msg) { const f = document.getElementById("fail"); f.textContent = "Pixel Wanderer couldn't start: " + msg + ". Close it and open it again; if it still won't, restart the computer."; f.style.display = "flex"; }
+let errs = 0, errAt = 0;                              // an error on every frame (3 s of them) is a stopped picture: say so
+window.addEventListener("error", (e) => { document.title = "ERR " + e.message; const t = performance.now(); errs = t - errAt < 500 ? errs + 1 : 1; errAt = t; if (errs === 90) fail(e.message); });
+Wanderer.open(el, {}).then(() => { if (window.PW && PW.settings.room) PWListen.room(true); }).catch((e) => fail(e.message || String(e)));
+
+/* One way in for every input (keys, the pad): the window and the map first, then the game, then the window opens. */
+function press(k) {
+  if (!Wanderer.active) return false;
+  if (Wanderer.menuKey(k)) return true;
+  if (Wanderer.gameKey(k, true)) return true;
+  if (k === "Enter" || k === "F10" || k === "Escape" || k === " ") { Wanderer.info(); return true; }
+  return false;
+}
+function release(k) { if (Wanderer.active) Wanderer.gameKey(k, false); }
+
+document.addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.key === "F11") return;
+  if (e.repeat && !e.key.startsWith("Arrow")) { e.preventDefault(); return; }   // a held key walks; a press is taken once
+  if (window.PW) PW.keyboard = true;                   // the prompts then name the keys, not the pad's letters
+  if (press(e.key)) e.preventDefault();
+});
+document.addEventListener("keyup", (e) => { release(e.key); });
+window.addEventListener("blur", () => { for (const k of ["ArrowLeft", "ArrowRight", "a"]) release(k); });
+
+/* A gamepad, by position (a Nintendo-layout pad's A is on the right): the same keys as the TV's pad bridge types. */
+const PAD = { 0: "z", 1: "x", 2: "a", 3: "s", 8: "Shift", 9: "Enter", 12: "ArrowUp", 13: "ArrowDown", 14: "ArrowLeft", 15: "ArrowRight" };
+const held = {};
+(function poll() {
+  requestAnimationFrame(poll);
+  if (!navigator.getGamepads || !document.hasFocus()) return;
+  const now = {};
+  for (const p of navigator.getGamepads()) {
+    if (!p || p.mapping !== "standard") continue;
+    for (const [b, k] of Object.entries(PAD)) if (p.buttons[b] && p.buttons[b].pressed) now[k] = true;
+    const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+    if (ax < -0.6) now.ArrowLeft = true; if (ax > 0.6) now.ArrowRight = true;
+    if (ay < -0.7) now.ArrowUp = true; if (ay > 0.7) now.ArrowDown = true;
+  }
+  for (const k of Object.keys(now)) if (!held[k]) { held[k] = true; if (window.PW) PW.keyboard = false; press(k); }
+  for (const k of Object.keys(held)) if (!now[k]) { delete held[k]; release(k); }
+})();
+
+window.addEventListener("pagehide", () => Wanderer.close());
+</script>
+</body>
+</html>

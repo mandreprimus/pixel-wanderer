@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pixel Wanderer
+GenericName=Game and screensaver
+Comment=An endless pixel-art walk under the real sky: watch it, or walk it yourself
+Exec=@HERE@/bin/pixel-wanderer
+Icon=@HERE@/icon.png
+Terminal=false
+Categories=Game;AdventureGame;
+Keywords=wanderer;pixel;screensaver;game;walk;

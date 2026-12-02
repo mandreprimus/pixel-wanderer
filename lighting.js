@@ -1,0 +1,305 @@
+/* The one lighting function. Every image in the world - each piece of land in the background builders, each
+ * sprite on the page - is lit by this, the same way:
+ *   - the scene's light colour and haze by depth, the contrast grade, and the warm-light / cool-shadow split
+ *     (Kazuo Oga's rule for Ghibli backgrounds)
+ *   - the sun, or the moon by night, falling on the normal map (normals.js) from where it stands in the sky:
+ *     the side toward it lifts, the far side drops, in a few steps so it stays pixel art
+ *   - material: each pixel's gloss (0 matte .. 254 mirror-like; ice, glass, obsidian, wet stone, water) gives a
+ *     specular highlight, a tight bright patch where the surface faces halfway between the light and the eye
+ *     (Blinn-Phong), in three steps; matte ground and bark get none
+ *   - glowing pixels are graded but not lit
+ * The normal map is packed RGBA: xyz as (n * 0.5 + 0.5) * 255, alpha 255 = glowing, else the gloss.
+ * (On the graphics chip: 17 ms an image against 2.8 here, all of it copying the result back into
+ * the 2D canvas; on this Pi the processor's other cores are the fast path.)
+ *   PX.lightParams(LS, h, lit) -> plain object (sent to the builders)
+ *   PX.lightPixels(w, h, rgba, nrm, P, flip, ..., shade) -> Uint8ClampedArray
+ * shade (optional, Uint8 a pixel, 0 .. 255): how much of the direct light is kept off each pixel (shadow.js, the one
+ * shadow): there the light is the sky's alone - the sun's term, its lift on the facing toward it, the rule's lit side and
+ * its shine all go with it - so a shadow is light that does not arrive, inside the lighting, never a darkening laid over it. */
+(function (G) {
+"use strict";
+const PX = G.PX;
+PX.lightParams = function (LS, h, lit = true, relight = false) {
+  const k = LS.gradeK, add = LS.gradeAdd.map((v) => v * 255), s = lit && LS.sunL, E = LS.src, tint = LS.tint || [1, 1, 1];
+  let sun = null;
+  if (s) {                                              // the half-vector for the highlight, between the light and the eye (0, 0, 1)
+    const hx = s.x, hy = s.y, hz = s.z + 1, hn = Math.hypot(hx, hy, hz);
+    sun = { x: s.x, y: s.y, z: s.z, kk: 0.8 * s.k, k: s.k, hx: hx / hn, hy: hy / hn, hz: hz / hn, col: E.D.map((v, i) => Math.min(0.92, PX.lin2srgb(v * tint[i]) * 0.95)) };
+    // how much of the direct light each facing takes at the sun's true height (TODO D2, 28 Nov): D is the light on a surface
+    // as the art was drawn for it - a sun 45 degrees up on its side, a little toward us (normals.js sunLight's frame) - and
+    // a lower sun gives a facing N.L(sun now) / N.L(that sun) of it: the ground and the tops of things take less and less
+    // (sin el), a side turned to the sun more (raking light), the far side none; a surface facing us is the same at any
+    // height. Above 45 degrees the art's own light (g = r). Dawn and dusk lit the land as at noon before: only the sky changed.
+    if (s.el != null && s.el < 45) { const vec = (e) => { const r = e * Math.PI / 180, lx = s.side * Math.cos(r), ly = -Math.sin(r), n = Math.hypot(lx, ly, 0.7); return [lx / n, ly / n, 0.7 / n]; };
+      sun.g = vec(s.el); sun.r = vec(45); }
+  }
+  const lampOn = PX.off && PX.off.has("src-lamps") ? 0 : Math.min(1, Math.max(0, LS.night * 1.6 - 0.15) + (LS.canopy ? 0.35 : 0) + (LS.grey > 0.6 ? 0.2 : 0));   // lamps lit at dusk (earlier under a canopy or a dark sky)
+  // the one light (sky.js): D the direct light (sun or moon) on a surface facing out, Hu / Hd the sky's from above and the
+  // bounce from below, linear and exposed; mt what the air leaves of it and zl the air's own light (Koschmieder, in linear
+  // light: seen = surface x (1 - h) + airlight x h), then the grade (k, add). m, z: the same light for a flat colour drawn
+  // as v * m + z (a surface facing out, in the sun)
+  return { m: LS.mult.map((v) => v * (1 - h) * k), z: LS.haze.map((v, i) => v * h * 255 * k + add[i]), add, k, sun, paint: LS.paint || PX.painterParams(LS, false), h, keys: LS.keys || null, relight, lampOn, wet: LS.wet || 0,
+    D: E.D.map((v, i) => v * tint[i]), Hu: E.Hu.map((v, i) => v * tint[i]), Hd: E.Hd.map((v, i) => v * tint[i]), mt: 1 - h, zl: LS.haze.map((v) => PX.srgb2lin(v) * h) };
+};
+/* The sky shut out of a picture, as the chip keeps it (chiplight aux b): what its drawing marked and its contact, the most. */
+PX.skyOcc = (occ, ao) => { if (!occ && !ao) return null; const n = (occ || ao).length, o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.max(occ ? occ[i] : 0, ao ? ao[i] : 0); return o; };
+/* The light as drawn: the direct light 1 on the colours as they are, no sky, no air, no grade, no painter - what the
+ * checks hold the drawing rules to (o: anything else in the params, sun among them). */
+PX.unitLight = (o = {}) => Object.assign({ m: [1, 1, 1], z: [0, 0, 0], add: [0, 0, 0], k: 1, sun: null, keys: null, relight: false, lampOn: 0, wet: 0,
+  D: [1, 1, 1], Hu: [0, 0, 0], Hd: [0, 0, 0], mt: 1, zl: [0, 0, 0], h: 0, paint: PX.painterParams(null, false) }, o);
+/* The colour script (each scene in two or three colour families): every hue pulled part of
+ * the way toward the nearest of the scene's keys (the light, the land, the shadow), the darks toward the shadow
+ * key. Only hue moves, so the pixel clusters stay as drawn. */
+function harmonize(r, g, b, keys) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, sat = mx ? (mx - mn) / mx : 0;
+  if (sat < 0.06) return [r, g, b];
+  let h = mx === mn ? 0 : mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+  h = (h * 60 + 360) % 360;
+  let best = keys.hues[0], bd = 999;
+  for (const kh of keys.hues) { const dd = Math.abs(((kh - h + 540) % 360) - 180); if (dd < bd) { bd = dd; best = kh; } }
+  const pull = (t, to, amt) => { const dd = ((to - t + 540) % 360) - 180; return (t + Math.sign(dd) * Math.min(Math.abs(dd), amt) + 360) % 360; };
+  h = pull(h, best, Math.min(bd, 32) * keys.k);
+  if (v < 0.42) h = pull(h, keys.shadow, (0.42 - v) / 0.42 * 40 * keys.k);
+  const c = v * sat, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), o = v - c, s6 = Math.floor(h / 60) % 6;
+  const [rr, gg, bb] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][s6];
+  return [(rr + o) * 255, (gg + o) * 255, (bb + o) * 255];
+}
+/* A leaf cluster's tone by its own rule (gen.js leafBundle), with the light (lx, ly) a unit vector in the picture, or
+ * (0, 0) for no direction (overcast, neutral): 0.58 deep, 0.72 dark, 1 mid, 1.2 lit. dx, dy: the pixel's place in it. */
+PX.leafTone = leafTone;   // (the leaves' flicker asks it too: life.js flicker)
+function leafTone(dx, dy, lx, ly, rule) {
+  const rr = Math.hypot(dx, dy), sdx = dx - 0.45 * lx, sdy = dy - 0.45 * ly;
+  let t = Math.hypot(sdx, sdy) > 0.98 ? 0.72 : 1;
+  if (Math.hypot(dx - 0.48 * lx, dy - 0.5 * ly) < 0.42) t = 1.2;
+  const edge = rule === 2 || rule === 10 || rule === 11;
+  if (edge && t === 0.72 && dy > 0.2 && dx * lx + dy * ly < 0.1) t = 0.58;   // the underside, deepest, only near the edge
+  if (t === 1 && (rule === 3 || rule === 10)) t = 1.2; else if (t === 1 && (rule === 4 || rule === 11)) t = 0.72;   // the leaf accents, only on the middle tone
+  return t;
+}
+/* A limb's tone by its own rule (gen.js limb): f = the pixel's facing across the limb (|f| = how far across); the
+ * band toward the light lit, the far one dark, a mid shade on wide limbs; 1.22 lit, 0.66 dark, 0.84 mid2, 1 base. */
+PX.limbTone = limbTone;   // (the painted path asks it too: gen.js Layer.limbPx)
+function limbTone(fx, fy, lx, ly, rule) {
+  const fl = Math.hypot(fx, fy); if (fl < 1e-3 || (lx === 0 && ly === 0)) return 1;
+  const fd = fx * lx + fy * ly, across = fl * (fd >= 0 ? 1 : -1), nl = Math.abs(fd) / fl;
+  const tLit = 0.95 - 0.7 * nl, tDark = -0.95 + 0.57 * nl;
+  return across > tLit ? 1.22 : across < tDark ? 0.66 : across < -0.1 && rule === 7 ? 0.84 : 1;
+}
+/* The shading rules - few and general (a cylinder is a cylinder): 1-4, 10, 11 a dome of leaves (leafTone),
+ * 6-7 a cylinder - trunks, branches, anything long and round (limbTone), 12-14 a textured dome - rocks, bushes (blobTone),
+ * 16 a facet - anything with faces: roofs, walls, ridges, stems, spires (facetTone), 9 lit by its facing alone. */
+/* A blob's tone (gen.js blob): its place (dx, dy) and texture term q with the light, by the same thresholds. */
+const BLOB_TONES = [[1.18, 1.0, 0.74], [1.0, 0.94, 0.86], [1.3, 1.0, 0.75]];
+function blobTone(dx, dy, q, lx, ly, set) {
+  const s = dx * lx * Math.SQRT2 * 0.7 + dy * ly * Math.SQRT2 * 0.9 + q, T = BLOB_TONES[set];
+  return s > 0.42 ? T[0] : s > -0.3 ? T[1] : T[2];
+}
+/* A facet's tone factor (rule 16) for facing nx, its packed tones t and thresholds h2, and the light's side rlx. */
+PX.facetTone = function (nx, t, h2, rlx) {
+  const lk = (t >> 16) / 100, mk = ((t >> 8) & 255) / 100, dk = (t & 255) / 100, tl = (h2 >> 8) / 100 - 1.28, td = (h2 & 255) / 100 - 1.28, sg = rlx > 0.05 ? 1 : rlx < -0.05 ? -1 : 0;
+  if (!sg) return mk;
+  const v = nx * sg; return v > tl ? lk : v < td ? dk : mk;
+};
+/* The pixel-art end: the light a pixel takes from the sun or moon by its facing is not a multiplier on its colour
+ * but a step along its colour's own ramp (gen.js ramp: lighter steps warmer and paler, darker ones cooler and deeper - the
+ * same ramps the drawing rules choose their tones from), in steps of STEP. Between two steps an ordered dither (Joel
+ * Yliluoma's arbitrary-palette dither, algorithm 1: the two colours either side and the ratio between, against a Bayer
+ * 4x4 threshold) decides which, only near the step's edge (a band EDGE of the step wide: hard steps with broken edges, not
+ * dithered gradients), in cells two pixels wide (horizontal clusters, never a checkerboard) anchored at the world's x
+ * (ax: the piece's place; Lucas Pope found screen-fixed dither crawls as the camera moves). */
+const STEP = 0.07, EDGE = 0.36, BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+PX.LIGHT_STEP = STEP; PX.LIGHT_EDGE = EDGE;   // (the chip's copy of the light: chiplight.js)
+/* An image lit, in two stages: ruleBase, the tones its drawing rules choose for the light's direction (only the
+ * direction: the sun's x and y in the picture - it changes a few times a day), and lightBase, the light itself on that
+ * (its colour, haze, grade, split, the sun on the facings, gloss, wet, shade - everything that changes from minute to
+ * minute). On the graphics chip lightBase is a shader (chiplight.js) and ruleBase is all the processor does. */
+PX.lightPixels = function (w, ht, rgba, nrm, P, flip, rule = null, post = null, form = null, formQ = null, formQ2 = null, shade = null, ax = 0, occ = null) {
+  return PX.lightBase(w, ht, PX.ruleBase(w, ht, rgba, nrm, P, rule, post, form, formQ, formQ2), nrm, P, flip, rule, shade, ax, occ);
+};
+/* The light's direction in the picture for the rules: the sun's (or moon's) x and y, made a unit vector ([0, 0] none). */
+PX.ruleDir = function (P) { const sun = P.sun, lh = sun ? Math.hypot(sun.x, sun.y) : 0; return lh > 0.05 ? [sun.x / lh, sun.y / lh] : [0, 0]; };
+/* The tones the shading rules give (and the layer's form and clean-up passes, post, on those tones): rgba as it is
+ * where there are no rules (the same array, not a copy). Depends on the light only through ruleDir(P). */
+PX.ruleBase = function (w, ht, rgba, nrm, P, rule = null, post = null, form = null, formQ = null, formQ2 = null) {
+  if (!rule || !nrm) return rgba;
+  const [rlx, rly] = PX.ruleDir(P), rcache = new Map();
+  // the pixel's recorded place in its shape: full precision when given (form: Int16 x32000 from the builders, or the
+  // layer's own Float32 for props), else from the normal map's bytes
+  const fs = form ? (form instanceof Float32Array ? 1 : 1 / 32000) : 0;
+  const fx = (o) => form ? form[(o >> 2) * 2] * fs : nrm[o] / 127.5 - 1, fy = (o) => form ? form[(o >> 2) * 2 + 1] * fs : nrm[o + 1] / 127.5 - 1;
+  const toneOf = (o, ru) => {
+    if (ru === 6 || ru === 7) return limbTone(fx(o) / 0.9, fy(o) / 0.9, rlx, rly, ru);
+    if (ru >= 12 && ru <= 14) return blobTone(fx(o) * 1.3, fy(o) * 1.3, formQ ? formQ[o >> 2] : 0, rlx, rly, ru - 12);
+    if (ru === 16) {                                    // a facet: three tones, two thresholds, mirrored with the side the light comes from
+      const t = formQ ? formQ[o >> 2] : 6579300, h2 = formQ2 ? formQ2[o >> 2] : 0, lk = (t >> 16) / 100, mk = ((t >> 8) & 255) / 100, dk = (t & 255) / 100;
+      const tl = (h2 >> 8) / 100 - 1.28, td = (h2 & 255) / 100 - 1.28, sg = rlx > 0.05 ? 1 : rlx < -0.05 ? -1 : 0;
+      if (!sg) return mk;
+      const v = fx(o) * sg; return v > tl ? lk : v < td ? dk : mk;
+    }
+    return leafTone(fx(o) * 1.2, fy(o) * 1.2, rlx, rly, ru);
+  };
+  const rampC = (r0, g0, b0, t) => { const key = (r0 << 16 | g0 << 8 | b0) + "|" + t; let c = rcache.get(key); if (!c) rcache.set(key, (c = PX.ramp([r0, g0, b0], t))); return c; };
+  const base = new Uint8ClampedArray(rgba);           // a ruled pixel: its tone chosen by its own rule with the real light
+  // (and the tone kept, x100, so the sky's light can take the pixel back to its neutral colour: the rule's lit and shaded
+  // sides are the sun's, and in shadow, or under a sky alone, they go - lightBase)
+  const tone = new Uint8Array(w * ht);
+  for (let i = 0; i < w * ht; i++) { const ru = rule[i]; if (!ru || ru === 9 || !base[i * 4 + 3]) continue; const o = i * 4, t = toneOf(o, ru);
+    tone[i] = Math.max(10, Math.min(250, Math.round(t * 100)));
+    if (t !== 1) { const c = rampC(base[o], base[o + 1], base[o + 2], t); base[o] = c[0]; base[o + 1] = c[1]; base[o + 2] = c[2]; } }
+  base.tone = tone;
+  if (!post) return base;
+  // then the layer's form and clean-up passes on the real tones
+  const L = new PX.Layer(w, ht); L.x0 = post.x0; if (post.cyc) L.cyc = new Uint8Array(post.cyc); if (post.leaf) L.leaf = new Uint8Array(post.leaf);
+  for (let i = 0; i < w * ht; i++) { L.rgb[i * 3] = base[i * 4] / 255; L.rgb[i * 3 + 1] = base[i * 4 + 1] / 255; L.rgb[i * 3 + 2] = base[i * 4 + 2] / 255;
+    L.a[i] = base[i * 4 + 3] / 255; L.emit[i] = PX.unpackGlow(nrm[i * 4 + 3]); }
+  // (the project's passes, in its order: px.js setup posts - Pixel Wanderer's brush strokes, the engine's forms, its depth's
+  // tones and clean-up; side: where the light comes from, 1 right, -1 left, 0 no direct)
+  const side = rlx > 0.05 ? 1 : rlx < -0.05 ? -1 : 0;
+  for (const [k, f] of PX.POSTS) if (post[k]) f(L, post, side);
+  for (let i = 0; i < w * ht; i++) { base[i * 4] = L.rgb[i * 3] * 255; base[i * 4 + 1] = L.rgb[i * 3 + 1] * 255; base[i * 4 + 2] = L.rgb[i * 3 + 2] * 255; }
+  return base;
+};
+/* The light on a base (ruleBase's): rule says which pixels are lit by their facing (land, relight: rule 9 only; sprites:
+ * those with no rule) - the ruled ones took their tone from their rule already (base.tone: which, x100).
+ * The one light (sky.js): in linear light, the direct source (sun or moon) on the colour its facing or its rule gives it,
+ * times what of it arrives (1 - shade), plus the sky on its neutral colour by where its facing looks (the dome's light from
+ * above, the bounce from below: Hu, Hd); then shown (sRGB), the haze and grade laid on. A shadow is the direct light not
+ * arriving, so in it the rule's lit side and the facing's lift go with the sun. */
+const s2l = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+const l2s = (v) => (v <= 0.0031308 ? 12.92 * Math.max(0, v) : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255, lum3 = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, ax = 0, occ = null, mid = null) {   // occ: the sky shut out, 0..255 a pixel (V_sky = 1 - occ / 255); mid: each pixel's material id (gen.js Layer.mid, materials.js)
+  const MT = mid && PX.materialTable ? PX.materialTable() : null;   // (the light's properties by id: what a cast shadow takes off it, and the light it lets through)
+  const d = new Uint8ClampedArray(w * ht * 4), { mt, zl, add, k, sun, keys, relight, D, Hu, Hd } = P, pa = P.paint || PX.painterParams(null, false), rcache = new Map(), tone = rgba.tone || null;
+  const rampC = (r0, g0, b0, t) => { const key = (r0 << 16 | g0 << 8 | b0) + "|" + t; let c = rcache.get(key); if (!c) rcache.set(key, (c = PX.ramp([r0, g0, b0], t))); return c; };
+  // the tone a pixel's facing gives it (below), for asking a neighbour whether it falls on the same step; null where the
+  // neighbour is not lit by its facing (a ruled pixel, a light source)
+  const tcAt = (j) => {
+    const q = j * 4, mj = nrm[q + 3]; if (mj === 255 || mj === 254) return null;
+    const rj = rule ? rule[j] : 0; if (relight ? rj !== 9 : rj) return null;
+    const nx = (nrm[q] / 127.5 - 1) * (flip ? -1 : 1), ny = nrm[q + 1] / 127.5 - 1, nz = PX.nzOf(nx, ny);   // (z's byte is the relief: normals.js)
+    const dd = relight ? nx * sun.x + ny * sun.y + nz * sun.z - (nx * 0.585 - ny * 0.585 + nz * 0.579) : nx * sun.x + ny * sun.y + nz * sun.z - sun.z, cap = relight ? 0.3 : 0.2;
+    return 1 + Math.max(-cap, Math.min(cap, dd * sun.kk * (relight ? 1.3 : 1)));
+  };
+  for (let y = 0; y < ht; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = i * 4, a = rgba[o + 3];
+    if (!a) continue;
+    const t = (y * w + (flip ? w - 1 - x : x)) * 4, mat = nrm ? nrm[o + 3] : 0;
+    if (mat === 255) { d[t] = rgba[o] * k + add[0]; d[t + 1] = rgba[o + 1] * k + add[1]; d[t + 2] = rgba[o + 2] * k + add[2]; d[t + 3] = a; continue; }   // all its own light: not lit
+    const lamp = mat === 254, glow = lamp ? P.lampOn || 0 : mat >= 128 ? (mat - 127) / 126 : 0;   // part its own light: lit in proportion (an ember's crust, a dim cap); a lamp by the hour
+    let r0 = lamp ? 58 : rgba[o], g0 = lamp ? 68 : rgba[o + 1], b0 = lamp ? 86 : rgba[o + 2];   // (an unlit lamp: dark glass, lit by the scene)
+    const wetM = P.wet && PX.WET[mat]; if (wetM) { const q = 1 - wetM.dark * P.wet; r0 *= q; g0 *= q; b0 *= q * 1.03; }   // stone, boards and brick darken as the rain wets them, each by its own (PX.WET; and shine: below)
+    const ru = rule ? rule[i] : 0;
+    let sh = shade ? shade[i] / 255 : 0;                  // how much of the direct light is kept off (shadow.js): V = 1 - sh
+    // the painter's broken colour: at a shadow's edge (a neighbour's shade a good step apart) the light and the shadow laid
+    // side by side by an ordered dither, two pixels wide and anchored to the world as the facing's steps are
+    if (pa.broken && shade && sh > 0 && sh < 1) {
+      let edge = false;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < ht - 1 ? i + w : -1]) if (j >= 0 && rgba[j * 4 + 3] && Math.abs(shade[j] / 255 - sh) > 0.25) { edge = true; break; }
+      if (edge) sh = sh > BAYER4[(y & 3) * 4 + (((x + ax) >> 1) & 3)] ? 1 : 0;
+    }
+    // its material (materials.js, P3): how much a cast shadow darkens it (a leaf in another's shadow still lets the light
+    // through its neighbours - its own shadow share) and how much of the direct light passes through it from behind
+    const mi = MT ? mid[i] : 0, shK = mi ? MT[(4 * 256 + mi) * 4 + 1] : 1, tr = mi ? MT[(256 + mi) * 4 + 1] : 0;
+    const V = 1 - sh * shK;
+    // the painter's masses: texture eased with distance (both terms) and inside a shadow (the sky's), each pixel pulled toward
+    // its neighbours' mean
+    const fd = pa.flatD * P.h, fs = Math.min(1, pa.flatS * sh + fd);
+    let r1 = r0, g1 = g0, b1 = b0, r2 = r0, g2 = g0, b2 = b0;
+    if (fs > 0) {
+      let ar = 0, ag = 0, ab = 0, n = 0;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < ht - 1 ? i + w : -1]) if (j >= 0 && rgba[j * 4 + 3]) { ar += rgba[j * 4]; ag += rgba[j * 4 + 1]; ab += rgba[j * 4 + 2]; n++; }
+      if (n) { ar /= n; ag /= n; ab /= n; r1 += (ar - r0) * fd; g1 += (ag - g0) * fd; b1 += (ab - b0) * fd; r2 += (ar - r0) * fs; g2 += (ag - g0) * fs; b2 += (ab - b0) * fs; }
+    }
+    const tn = ru && ru !== 9 && tone ? tone[i] || 100 : 100;     // a ruled pixel's tone: its neutral colour, for the sky's light
+    let sr = r1, sg = g1, sb = b1, nr = r2, ng = g2, nb = b2;
+    if (tn !== 100) { const c = rampC(Math.max(1, r2 | 0), Math.max(1, g2 | 0), Math.max(1, b2 | 0), 100 / tn); nr = c[0]; ng = c[1]; nb = c[2]; }
+    const ny = nrm ? nrm[o + 1] / 127.5 - 1 : 0, up = (1 - ny) / 2;   // the facing's share of the dome (image y down: up is -1)
+    let nx = 0, nz = 1, lifted = false;
+    if (sun && nrm && (relight ? ru === 9 : !ru)) {     // land: only what was drawn neutral by its facing; sprites: all (gentle lift)
+      nx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1); nz = PX.nzOf(nx, nrm[o + 1] / 127.5 - 1); lifted = true;
+      // how much more (or less) the pixel faces the light than a surface facing straight out, in steps. The land is drawn
+      // in neutral light (gen.js NEUTRAL), so the sun or moon alone gives it a lit and a shaded side, a little
+      // wider than the gentle lift the hand-lit sprites get; with no direct light (overcast) its term is nothing
+      // land drawn by its facing (rule 9) is defined as looking exactly as drawn under the reference light (upper right,
+      // the light every rule reproduces); any other light is measured from there. Sprites: from a surface facing out.
+      const dd = relight ? nx * sun.x + ny * sun.y + nz * sun.z - (nx * 0.585 - ny * 0.585 + nz * 0.579) : nx * sun.x + ny * sun.y + nz * sun.z - sun.z, cap = relight ? 0.3 : 0.2;
+      const tc = 1 + Math.max(-cap, Math.min(cap, dd * sun.kk * (relight ? 1.3 : 1)));   // the tone its facing gives it in the direct light
+      // Where the facing is the same all round (a flat road, a wall facing us) the tone is the same over the whole surface:
+      // there it takes the nearer step, whole. Dithered between a uniform surface's two steps it was a checkerboard over
+      // the whole road, and the ground's perspective (blitGround: each row resampled at its own scale) beat that into
+      // rings of crosshatch. Only where a neighbour falls on another step - the edge between two steps - is it broken
+      // by the dither.
+      const lo = 1 + Math.floor((tc - 1) / STEP + 1e-9) * STEP, fr = (tc - lo) / STEP, near = fr >= 0.5 ? lo + STEP : lo;
+      let tt = near;
+      if (fr > 0.5 - EDGE / 2 && fr < 0.5 + EDGE / 2) {
+        const k0 = Math.round((tc - 1) / STEP);
+        let edge = false;
+        for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < ht - 1 ? i + w : -1]) {
+          if (j < 0 || !rgba[j * 4 + 3]) continue;
+          const tj = tcAt(j); if (tj != null && Math.round((tj - 1) / STEP) !== k0) { edge = true; break; }
+        }
+        if (edge) { const e = Math.max(0, Math.min(1, (fr - 0.5) / EDGE + 0.5)); tt = e > BAYER4[(y & 3) * 4 + (((x + ax) >> 1) & 3)] ? lo + STEP : lo; }
+      }
+      const tq = Math.round(tt * 100) / 100;
+      if (tq !== 1) { const c = rampC(Math.max(1, r1 | 0), Math.max(1, g1 | 0), Math.max(1, b1 | 0), tq); sr = c[0]; sg = c[1]; sb = c[2]; }
+    }
+    // the sum (linear): the direct light on its colour, the sky (raised by the painter's fill) on the neutral one, each
+    // family tinted its own way (warm light, cool shadow)
+    let gk = 1;                                          // (the share of the direct light its facing takes at the sun's height: lightParams g)
+    if (sun && sun.g && nrm && !lamp) { const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), fz = PX.nzOf(fx, ny), a = fx * sun.g[0] + ny * sun.g[1] + fz * sun.g[2], b = fx * sun.r[0] + ny * sun.r[1] + fz * sun.r[2];
+      gk = Math.round(Math.max(0, Math.min(1.5, Math.max(0, a) / Math.max(0.2, b))) * 8) / 8; }   // (in eighths: painted steps)
+    const su = [s2l(sr) * D[0] * V * gk, s2l(sg) * D[1] * V * gk, s2l(sb) * D[2] * V * gk], fl = pa.fill;
+    if (tr > 0 && sun && nrm) {                          // light through it: a facing turned from the sun takes its share from behind (a leaf, paper, ice)
+      const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), bk = Math.max(0, -(fx * sun.x + ny * sun.y + PX.nzOf(fx, ny) * sun.z)) * tr * V;
+      if (bk > 0) { su[0] += s2l(nr) * D[0] * bk; su[1] += s2l(ng) * D[1] * bk; su[2] += s2l(nb) * D[2] * bk; } }
+    const vs = occ ? 1 - occ[i] / 255 : 1;              // the sky's visibility (contact, an eave, an arch's underside)
+    const sk = [s2l(nr) * (Hd[0] + (Hu[0] - Hd[0]) * up) * fl * vs, s2l(ng) * (Hd[1] + (Hu[1] - Hd[1]) * up) * fl * vs, s2l(nb) * (Hd[2] + (Hu[2] - Hd[2]) * up) * fl * vs];
+    let L = [0, 1, 2].map((c) => su[c] * pa.warm[c] + sk[c] * pa.cool[c]);
+    if (pa.term) {                                       // the terminator's band, most saturated
+      const ls = lum3(su), lk = lum3(sk), wsh = lk / Math.max(1e-9, ls + lk), t = pa.term * (1 - Math.abs(2 * wsh - 1)), Y = lum3(L);
+      L = L.map((v) => Y + (v - Y) * (1 + t));
+    }
+    if (P.alpen) { const wy = Math.max(0, Math.min(1, ((P.alpenY ?? PX.HORIZON - 70) - y) / 6 + 0.5)); if (wy > 0) L = L.map((v, c) => v + s2l([nr, ng, nb][c]) * P.alpen[c] * wy); }   // the last sun on what stands high enough to see it (engine: alpenY)
+    if (pa.scot) { const Ys = 0.05 * L[0] + 0.62 * L[1] + 0.33 * L[2]; L = L.map((v, c) => v + (Ys * pa.night[c] - v) * pa.scot); }   // the rods' sight
+    L = L.map((v, c) => Math.max(0, v) * mt + zl[c]);   // the air (Koschmieder)
+    if (pa.aerial) { const Y = lum3(L), q = pa.aerial * P.h; L = L.map((v, c) => v + (Y * pa.sky[c] - v) * q); }   // the painter's distance
+    let r = l2s(L[0]) * k + add[0], g = l2s(L[1]) * k + add[1], b = l2s(L[2]) * k + add[2];
+    if (lifted) {
+      // the gloss: its own, or - stone (PX.GLOSS.stone, 1) - matte while dry and shining while wet (P.wet: rain, then
+      // drying); a lamp's glass shines by day and gives way to its own light as the lamp is lit
+      const gl = lamp ? Math.round(PX.GLOSS.glass * (1 - (P.lampOn || 0))) : PX.WET[mat] ? Math.round(P.wet * PX.GLOSS.wet * PX.WET[mat].gloss) : mat;
+      if (gl > 0 && gl < 128) {                         // the shine: sharper and stronger the glossier the material
+        const ndh = Math.max(0, nx * sun.hx + ny * sun.hy + nz * sun.hz), sp2 = Math.pow(ndh, 6 + gl / 6) * (gl / 254) * sun.k;
+        const q = (sp2 > 0.5 ? 1 : sp2 > 0.25 ? 0.6 : sp2 > 0.1 ? 0.3 : 0) * V;
+        if (q) { r += q * 150 * sun.col[0]; g += q * 150 * sun.col[1]; b += q * 150 * sun.col[2]; }
+      }
+    }
+    // (open water holding the sky as it is now: reflect.js, the one way for every mirror)
+    // matte: more light makes a colour brighter, never whiter - a green lit hard only gets greener. Past
+    // the ceiling the whole colour stops together (hue and saturation kept), instead of each channel clipping, which
+    // drained bright greens toward white. Only gloss (the shine above) and light sources go white.
+    { const mx = Math.max(r, g, b); if (mx > 255) { const q = 255 / mx; r *= q; g *= q; b *= q; } }
+    if (keys) [r, g, b] = harmonize(Math.min(255, Math.max(0, r)), Math.min(255, Math.max(0, g)), Math.min(255, Math.max(0, b)), keys);
+    if (glow) { const q = 1 - glow; r = r * q + (rgba[o] * k + add[0]) * glow; g = g * q + (rgba[o + 1] * k + add[1]) * glow; b = b * q + (rgba[o + 2] * k + add[2]) * glow; }
+    d[t] = r; d[t + 1] = g; d[t + 2] = b; d[t + 3] = a;
+  }
+  return d;
+};
+/* ---- Colours for what is drawn straight onto the canvas as fills (catalog creatures, people, effects): lit by the scene
+ * as a matte surface facing out, or its own light (the G-buffer knows each kind by its colour: gbuffer.js noteLitStyle). */
+/* A colour lit by the scene (0..255 in), as CSS, for things drawn straight onto the canvas. left: the light that reaches
+ * it, per channel (engine.lightLeft: 1 in the sun, the sky's light alone in full shade) - a thing in a tree's shadow is
+ * lit by what is left there, as the ground under it is (a bee lit as if in the sun flashed in the shade: 25 Nov). */
+PX.litCss = (c, LS, a = 1, left = null) => { const v = c.map((x, i) => Math.round(Math.min(255, x * LS.mult[i] * (left ? left[i] : 1))));
+  if (a < 1) { const s = `rgba(${v},${Math.max(0, a).toFixed(2)})`; return PX.noteThinStyle ? PX.noteThinStyle(s) : s; }   // (a thin medium, lit: gbuffer.js)
+  const hex = "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join("");   // (the form the canvas hands back)
+  return left || !PX.noteLitStyle ? hex : PX.noteLitStyle(hex, v); };   // (in the sun's light only: a fill of it on the ground takes the shade where it stands, engine.shadeFill)   // a matte colour in the scene's light (a: a thin medium's share - mist, fog)
+/* A pale thing near the lamps at night (moths, a lamp's insects): lit by the warm lamplight it flies in, not the dark. */
+PX.lampLitCss = (c, LS) => { const m = LS.mult.map((v, i) => Math.max(v, [0.95, 0.8, 0.6][i] * Math.min(1, LS.night * 1.4))); return `rgb(${c.map((v, i) => Math.round(Math.min(255, v * m[i])))})`; };
+/* A colour that is its own light (a flame, a star, a spark, a glowing wisp): not lit (what glows is not lit),
+ * only the weather's grade (fog and rain lowering the contrast) touches it. a: its share of the pixel, as a level. */
+PX.glowCss = (c, LS, a = 1) => { const k = LS.gradeK ?? 1, ad = LS.gradeAdd || [0, 0, 0], v = c.map((x, i) => Math.round(Math.min(255, x * k + ad[i] * 255)));
+  if (a < 1) return `rgba(${v},${Math.max(0, a).toFixed(2)})`;
+  const hex = "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join("");   // (the form the canvas hands back: so the G-buffer knows it as light)
+  return PX.noteGlowStyle ? PX.noteGlowStyle(hex) : hex; };
+})(typeof self !== "undefined" ? self : this);

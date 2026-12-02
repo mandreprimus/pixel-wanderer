@@ -1,0 +1,27 @@
+#!/bin/bash
+# Pixel Wanderer in a window of its own (the desktop menu's Games > Pixel Wanderer, put there by install.sh). Its world and
+# its journal are its own (a separate browser profile). F11: full screen. Enter or Esc: its window.
+# On a Raspberry Pi that also runs the TV app: both share the graphics chip, so close this window when the TV is in use.
+set -u
+HERE="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+PORT="${PW_PORT:-8810}"
+URL="http://127.0.0.1:$PORT/"
+up() { curl -sf -m 3 -o /dev/null "$URL" 2>/dev/null || python3 -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=3)" "$URL" 2>/dev/null; }
+if ! up; then
+    systemctl --user start pixel-wanderer 2>/dev/null || (cd "$HERE" && nohup python3 bin/pw-server.py >/dev/null 2>&1 &)
+    for _ in $(seq 1 15); do up && break; sleep 1; done
+fi
+if ! up; then
+    msg="Pixel Wanderer's server won't start, so there is nothing to show. Run install.sh in the Pixel-Wanderer folder again, or start it with: python3 run.py"
+    zenity --error --title="Pixel Wanderer" --width=420 --text="$msg" 2>/dev/null || echo "$msg" >&2
+    exit 1
+fi
+# a Chromium-family browser as an app window (the Pi's graphics flags for it); otherwise any browser
+for b in chromium chromium-browser google-chrome google-chrome-stable microsoft-edge brave-browser; do
+    if command -v "$b" >/dev/null; then
+        exec "$b" --user-data-dir="$HOME/.local/state/pixel-wanderer-window" --app="$URL" --class=pixel-wanderer \
+            --window-size=1600,900 --no-first-run --no-default-browser-check \
+            --use-gl=angle --use-angle=gles --enable-gpu-rasterization --ignore-gpu-blocklist >/dev/null 2>&1
+    fi
+done
+exec xdg-open "$URL"

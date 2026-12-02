@@ -1,0 +1,12 @@
+[Unit]
+Description=Pixel Wanderer's web server (its desktop window and the island network)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env python3 @HERE@/bin/pw-server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
