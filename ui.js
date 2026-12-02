@@ -128,12 +128,15 @@ const RULE_WORDS = { rainbow: "a low sun after rain", moonbow: "a bright moon af
 /* (what to look for and where: "something in the sky, in Glimmerfen, by night"; "watch for a low sun after rain" -
  * "in anywhere" and "wherever there is midsummer nights" read wrong, playtest 2 Dec) */
 const WHERE_SEEN = { sky: "something in the sky", far: "something out across the land", back: "something out across the land", vista: "something out across the land",
-  mid: "something beside the way", road: "something on the road", ground: "something on the road", near: "something close by", sea: "something out at sea" };
+  mid: "something beside the way", road: "something on the road", ground: "something on the road", near: "something close by", sea: "something out at sea",
+  fx: "something in the air", none: "something in the air or the light" };
+/* The name as an I Spy clue: each word's first letter, the rest blanks ("P______ and m___") - small words kept whole. */
+const spy = (name) => String(name || "").split(" ").map((wd) => wd.length <= 3 ? wd : wd[0] + "_".repeat(Math.min(6, wd.length - 1))).join(" ");
 function riddle(c) {
-  if (c.nature === "emergent" && c.when && c.when.phys) return "watch for " + (RULE_WORDS[c.when.phys] || "the right weather");
+  if (c.nature === "emergent" && c.when && c.when.phys) return "watch for " + (RULE_WORDS[c.when.phys] || "the right weather") + (c.name ? ": " + spy(c.name) : "");
   const rs = c.regions || [], names = rs.length && rs.length < 6 ? "in " + rs.map((r) => (PW.REG[r] && PW.REG[r].name || r).split(" ")[0]).join(", ") : "in any country";
   const src = String(c.when || ""), hrs = /< -10|night\(/.test(src) ? "by night" : /dusk|dawn/.test(src) ? "at dusk or dawn" : /> 2|day\(/.test(src) ? "by day" : "";
-  return [WHERE_SEEN[c.layer] || "something", names, hrs].filter(Boolean).join(", ");
+  return [WHERE_SEEN[c.layer] || "something", names, hrs].filter(Boolean).join(", ") + (c.name ? ": " + spy(c.name) : "");
 }
 function drawJournal(g, now, page, sel) {
   const w = 300, h = 214, x = Math.round((W - w) / 2), y = Math.round((H - h) / 2), J = PW.game ? PW.game.journal() : { c: {}, p: {}, w: {} };

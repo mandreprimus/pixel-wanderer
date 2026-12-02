@@ -112,7 +112,7 @@ function here(w, E) {
     sx, pond, stream, tree, frozen: ice > 0.6, wet, raining: wet, clear: w.weather === "clear", day: el > 2, night: el < -10,
     snowy: !!(gr && gr.envNow && gr.envNow.white) || !!sr.snow || !!(E && E.life && E.life.snow > 0.3), winter: w.temp <= 0,   // (the cold: a paper boat not sailed, the water near freezing)   // (the road's own answer: ground.js env)
     beach: !!(E && E.beachGap), town: !!(PW.inTown && PW.inTown(w)),   // (on the sand itself: not the clifftop above it)
-    windy: w.wind > 10, warm: w.temp > 16,   // (the one wind: the same that bends the grass and streams the sky, climate.js)
+    windy: w.wind > 10, warm: w.temp > 16 || (el > 25 && w.temp > 10 && w.weather === "clear"),   // (warm in the sun: a high sun on a mild clear day - a sunny summer afternoon never was, playtest 2 Dec)   // (the one wind: the same that bends the grass and streams the sky, climate.js)
     blooming: (w.land.bloom > 0 || (w.land.leaf >= 0.9 && w.land.turn < 0.5)) && !sr.snow && !["cinderveil", "saltglass", "rustfield"].includes(w.region),
     boards: ((REG[w.region] || {}).path === "boardwalk"),
     lowTide: !!(PW.LAND && PW.LAND[w.region] && PW.LAND[w.region].coast) && PW.tideAt(w.now) < 0.3, tide: PW.tideAt(w.now),
@@ -283,25 +283,26 @@ const game = PW.game = {
       this.found("p", p.doused ? "douse" : "kindle"); return;
     }
     if (p) { this.tell("Their hands are full just now"); return; }
-    if (c.pond && !c.frozen) { w.piece = { kind: "skip", left: 9, x: w.anchor + 26, sit: false, seed: (Math.random() * 1e9) | 0, t: 0, player: true, credit: "skip" }; return; }   // (credited as the stone skips: drive)
-    if (c.lowTide) { this.found("p", "shell"); this.tell("A shell, left by the tide"); return; }
-    if (c.tree && !(c.town && (this.bellNext = !this.bellNext))) { this.shake(w, E, sx); this.found("p", "shake"); return; }   // (a tree in a town: the bough and the bell by turns)
-    if (c.town) { bell(); if (E.fx) E.fx.flock(); this.found("p", "bell"); return; }
-    if (c.blooming) { this.seeds(E, sx); this.found("p", "seed"); return; }
-    // nothing of the game's here: still the world answers - a creature within reach starts, hops or runs; else what is
-    // underfoot stirs (a little of the ground kicked up: grass, sand, snow), so a touch is never met with nothing
+    // what is in front answers first (a creature, someone on the way), then the place: the water, a bough overhead, a town's
+    // bell, a seed head (A meant for a dog shook a bough, A at a tree blew a seed: playtest 2 Dec)
     const near = (E.critters || []).find((k) => Math.abs(E.groundX(k.x - w.camX, k.y) - sx) < 40);
     if (near) { near.fled = true; near.vx = (near.x > lead.x ? 1 : -1) * 30; near.flip = near.vx < 0; this.tell("It startles and is off"); return; }
-    // someone or something of the catalog's beside them on the way (a peddler, a dog, a crab, a stranger): it answers - and a
-    // wonder touched is a wonder found
-    const ev = E.events && E.events.active.find((e) => e.c && e.x != null && !e.gone && e.c.layer !== "sky" && Math.abs(e.x - lead.x) < 48);
-    if (ev) { const nm = ev.c.name || "Someone"; this.tell(nm + (/dog|cat|fox|goat|mule|deer|crab|hare|bird|owl|sheep|horse|cow|pony|snail|salamander/i.test(nm) ? " - it looks up at them" : " - a nod and a word in passing"));
+    const ev = E.events && E.events.active.find((e) => e.c && e.x != null && !e.gone && ["road", "ground"].includes(e.c.layer) && Math.abs(e.x - lead.x) < 56);
+    if (ev) { const nm = ev.c.name || "Someone", animal = /dog|cat|fox|goat|mule|deer|crab|hare|bird|owl|sheep|horse|cow|pony|snail|salamander|hedgehog|frog|duck|goose|swan/i.test(nm);
+      this.tell(nm + (animal ? ": it looks up at them, and comes a step closer" : ": a nod, and a word about the road ahead"));
       if (ev.c.tier !== "common") this.found("w", ev.c.id); return; }
+    if (c.pond && !c.frozen) { w.piece = { kind: "skip", left: 9, x: w.anchor + 26, sit: false, seed: (Math.random() * 1e9) | 0, t: 0, player: true, credit: "skip" }; this.tell("A flat stone, sent skipping"); return; }   // (credited as the stone skips: drive)
+    if (c.lowTide) { this.found("p", "shell"); this.tell("A shell, left by the tide"); return; }
+    if (c.tree && !(c.town && (this.bellNext = !this.bellNext))) { this.shake(w, E, sx); this.found("p", "shake"); return; }   // (a tree in a town: the bough and the bell by turns)
+    if (c.town) { bell(); if (E.fx) E.fx.flock(); this.found("p", "bell"); this.tell("The bell rings out over the roofs, and the pigeons go up"); return; }
+    if (c.blooming && !c.snowy && !c.beach) { this.seeds(E, sx); this.found("p", "seed"); this.tell("A seed head, blown: the down drifts off on the air"); return; }
     const gr = E.life && E.life.ground, col = c.snowy ? [236, 240, 248] : c.beach ? [226, 206, 160] : (PW.seasonReg(w.region, w.scene[1]).grass || [120, 150, 90]);
     if (E.fx) for (let i = 0; i < 8; i++) E.fx.amb.push({ col, look: "flake", ph: Math.random() * 6.28, cam: 1, x: (sx + 6 + (Math.random() - 0.5) * 6) * 2, y: (FEET_Y - 1) * 2,
       vx: (Math.random() - 0.3) * 16, vy: -(6 + Math.random() * 10), dx: 0, drag: 1, follow: 0.3, life: 1.2, ground: (FEET_Y + 1) * 2 });
     if (gr && gr.envNow) gr.footfall(Math.round(lead.x + 6), FEET_Y, gr.envNow, lead);
-    this.tell(c.snowy ? "Snow, soft and cold" : c.beach ? "Warm sand" : "Grass and earth - nothing stirs");
+    const under = c.snowy ? ["Snow, soft and cold", "A handful of snow, packed and let fall", "Their mittens come away white"] : c.beach ? ["Warm sand, running out between the fingers", "Sand, and a piece of sea-glass - no, a pebble"]
+      : c.stream ? ["Cold water over the stones"] : c.town ? ["The cobbles, worn smooth", "A door, shut - no one in"] : ["Grass and earth - nothing stirs", "A stone turned over: a beetle hurries off", "Clover, and a bee that moves on"];
+    this.tell(under[(this.touchN = (this.touchN || 0) + 1) % under.length]);
   },
   /* A bough shaken: what it holds comes down over them - leaves, blossom, snow, or a few green leaves and the birds in it. */
   shake(w, E, sx) {
@@ -325,7 +326,7 @@ const game = PW.game = {
   options(w) {
     const c = here(w, this.E), out = [];
     const add = (kind, label, id, sit, extra) => out.push({ kind, label, id, sit, extra });
-    add("rest", "Rest a while", "rest", true);
+    add("rest", "Rest a while", null, true);   // (no find: resting is not on the journal's page - it was counted, "rest", and shown as found)
     if (!c.wet && !c.boards) add("camp", "Make camp", "camp", true);
     if (!c.wet && !c.boards && !c.night) add("cook", "Cook something", "camp", true);
     if (c.night && c.clear) add("stargaze", "Lie under the stars", "stargaze", true);
