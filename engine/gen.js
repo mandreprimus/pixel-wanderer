@@ -1191,14 +1191,17 @@ function genTree(L, x, gy, seed, fol, lightdir = 1, season = "summer", o = {}) {
   return kind;
 }
 
-/* A tree grown like painted examples (the forge's trees.py grow, ported; IMAGEGEN.md, Pixel Wanderer TODO 7L): kit is a
- * kind's examples, each cut from a painted sheet - its crown's outline row by row, its trunk and limbs as pixels, its leaf
- * clumps as stamps of tones - every tone a factor on its material's ramp. A new one: the example nearest the height asked
- * (o.h, px) - its outline varied in width, height, lean and a wobble, its trunk and limbs stretched to it; then as the
- * example was painted: the crown's shadow mass, and whole clumps on it back to front, lower and far-side clumps a step
- * into shade, the lit upper right last. Every pixel its tone on the country's ramp (fol: the season's foliage), its
- * material (leaf, bark), and its facing - a clump's own dome blended with the crown's (as leafBundle's), the trunk round.
- * Drawn neutral with its facing it is lit by rule 9: as painted under the reference light, moved by the hour's sun.
+/* A tree grown like painted examples, in 3D (the forge's trees.py kit; IMAGEGEN.md, Pixel Wanderer TODO 7L): kit is a
+ * kind's examples, each read from a painted sheet - its crown's outline and leaf coverage row by row, its wood (what joins
+ * the trunk) as pixels with their painted tones, its lobes (middle, half-width, half-height), its tones as value ramps and
+ * their shares. A new one: the example nearest the height asked (o.h, px), varied in width, height and lean; built as a
+ * thing in the round - the trunk and limbs tubes, each lobe a dome with a scalloped edge (tall ones tapering to a tip, up,
+ * or down where the leaves hang), the crown's mass set back behind them, all within the example's own coverage, the
+ * nearest surface winning each pixel - then lit as painted (the reference light, upper right): by facing, in shadow where
+ * a nearer surface stands toward the light, and the example's tones dealt out by that light in the example's shares.
+ * (Stamping the painting's own patches read as "green noise" with no 3D shape - the maker, 12 Dec: copy the shape, light it.)
+ * Every pixel its tone on the country's ramp (fol: the season's foliage), its material (leaf, bark), and its facing - drawn
+ * neutral with its facing it is lit by rule 9: as painted under the reference light, moved by the hour's sun.
  * o: { h, bark, paleBark (a pale-barked kind's: birch white by default), blossom, snow }. Returns false where it cannot (no examples): the caller draws its own. */
 function growTree(L, x, gy, seed, kit, fol, o = {}) {
   if (!kit || !kit.length) return false;
@@ -1208,56 +1211,86 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
   // material and its mean tone and facing - the example's clumps scaled with it, not stamped full size on a small crown)
   const red = Math.max(1, Math.min(6, Math.floor(E.h * 0.5 / want))), scale = want * red / E.h;
   const H = Math.max(6, trunc(E.h * scale * rng.uniform(0.85, 1.12))), sw = scale * rng.uniform(0.82, 1.18), lean = rng.uniform(-0.12, 0.12);
-  const W = trunc(E.w * sw * 1.3) + 8, cx = W / 2, sy = H / E.h, top = E.top * sy, bot = E.bot * sy, ph = rng.uniform(0, 6.28);
-  const T = new Int16Array(W * H).fill(-1), M = new Uint8Array(W * H), FX = new Float32Array(W * H), FY = new Float32Array(W * H);   // tone, material (1 leaf, 2 bark), facing
-  const half = (y) => { const p = E.prof[clamp(trunc(y / sy), 0, E.h - 1)]; if (!p) return null;
-    const wob = 1 + 0.12 * Math.sin(y * 0.23 + ph) + 0.08 * Math.sin(y * 0.61 + ph * 2);
-    return [cx + p[0] * sw * wob + lean * (H - y), cx + p[1] * sw * wob + lean * (H - y)]; };
-  for (let k = 0; k + 2 < E.wood.length; k += 3) {        // the trunk and limbs: the example's, stretched and leaning, its bark kept
-    const yy = trunc(E.wood[k + 1] * sy), xx = trunc(cx + E.wood[k] * sw + lean * (H - yy));
-    for (const y2 of sy > 1.05 ? [yy, yy + 1] : [yy]) if (y2 >= 0 && y2 < H && xx >= 0 && xx < W) { T[y2 * W + xx] = E.wood[k + 2]; M[y2 * W + xx] = 2; }
-  }
-  const st = E.stamps, nl = E.leaf.length, cTop = top, cBot = Math.max(top + 1, bot), cMid = (cTop + cBot) / 2, cHalf = (cBot - cTop) / 2;
-  // whether the example has leaf at the point the warp takes (xx, yy) back to: its row by height, across by where the point
-  // lies between the row's outline (the outline was stretched, leant and wobbled - its gaps go with it). The example's
-  // coverage keeps a willow's curtains and a birch's gaps: filling the outline solid made every kind a dome (12 Dec).
-  const leafAt = (xx, yy) => { const ey = clamp(trunc(yy / sy), 0, E.h - 1), c = E.cov && E.cov[ey]; if (!E.cov) return true; if (!c) return false;
-    const h2 = half(yy), p = E.prof[ey]; if (!h2 || !p) return false;
-    const ex = p[0] + (xx + 0.5 - h2[0]) / Math.max(1, h2[1] - h2[0]) * (p[1] - p[0]), tol = 0.5 / Math.max(0.5, sw);
-    for (let k = 0; k < c.length; k += 2) if (ex >= c[k] - 0.5 - tol && ex <= c[k + 1] + 0.5 + tol) return true;
-    return false; };
-  const crownF = (xx, yy) => { const h2 = half(yy), hw = h2 ? Math.max(1, (h2[1] - h2[0]) / 2) : 1, mx = h2 ? (h2[0] + h2[1]) / 2 : cx;
-    return [clamp((xx + 0.5 - mx) / hw, -1, 1), clamp((yy + 0.5 - cMid) / Math.max(1, cHalf), -1, 1)]; };
-  if (st.length) {
-    for (let y = trunc(top); y <= trunc(bot) && y < H; y++) {   // the crown's shadow mass, inset a little; the limbs show through it
-      const h2 = half(y); if (!h2) continue;
-      for (let xx = trunc(h2[0] + 1.5); xx <= trunc(h2[1] - 1.5); xx++) { if (xx < 0 || xx >= W || M[y * W + xx] === 2 || !leafAt(xx, y)) continue;
-        const i = y * W + xx; T[i] = rng.random() < 0.8 ? 0 : 1; M[i] = 1; const f = crownF(xx, y); FX[i] = f[0] * 0.8; FY[i] = f[1] * 0.8; }
-    }
-    const stamps = st.map((s) => { const w = s.w, h = s.t.length / w, t = new Int8Array(s.t.length); let n = 0, mx = -1;
-      for (let j = 0; j < s.t.length; j++) { const c = s.t[j]; t[j] = c === "." ? -1 : +c; if (t[j] >= 0) { n++; mx = Math.max(mx, t[j]); } } return { w, h, t, n, mx }; });
-    let good = stamps.filter((s) => s.mx >= nl - 2 && s.n >= 10 && s.n <= 160); if (!good.length) good = stamps;
-    const sizes = good.map((s) => s.n).sort((a, b) => a - b), rad = Math.sqrt(sizes[sizes.length >> 1]) * 0.62, pts = [];
-    for (let k = 0; k < 4000 && pts.length < 400; k++) {    // clump centres inside the outline, a clump apart
-      const y = rng.uniform(top + rad * 0.4, bot - rad * 0.3), h2 = half(y); if (!h2 || h2[1] - h2[0] < rad) continue;
-      const xx = rng.uniform(h2[0] + rad * 0.4, h2[1] - rad * 0.4), r2 = (rad * 1.25) ** 2;
-      if (leafAt(xx, y) && pts.every(([a, b]) => (xx - a) ** 2 + (y - b) ** 2 > r2)) pts.push([xx, y]);
-    }
-    pts.sort((p, q) => (q[1] - 0.4 * (q[0] - cx)) - (p[1] - 0.4 * (p[0] - cx)));   // back and low first; the lit upper right on top
-    for (const [px0, py0] of pts) {
-      const rel = (py0 - top) / Math.max(1, bot - top), s = good[rng.integers(good.length)];
-      const shade = (rel > 0.62 ? 1 : 0) + (px0 - cx < -W * 0.22 && rel > 0.3 ? 1 : 0);   // lower clumps and the far side a step into shade
-      const y0 = Math.round(py0 - s.h / 2), x0 = Math.round(px0 - s.w / 2);
-      for (let a = 0; a < s.h; a++) for (let b = 0; b < s.w; b++) { const v = s.t[a * s.w + b]; if (v < 0) continue;
-        const yy = y0 + a, xx = x0 + b; if (yy < 0 || yy >= H || xx < 0 || xx >= W || !leafAt(xx, yy)) continue;
-        const i = yy * W + xx, f = crownF(xx, yy), dx = (b + 0.5 - s.w / 2) / (s.w / 2), dy = (a + 0.5 - s.h * 0.6) / (s.h / 2);   // (its cap at its top: its middle a little below)
-        T[i] = clamp(v - shade, 0, nl - 1); M[i] = 1; FX[i] = clamp(0.55 * dx + 0.45 * f[0], -1, 1) * 0.8; FY[i] = clamp(0.55 * dy + 0.45 * f[1], -1, 1) * 0.8; }
-    }
-  }
-  // the trunk's round: each row of wood faces out from its own middle
-  for (let y = 0; y < H; y++) { let a = -1, b = -1; for (let xx = 0; xx < W; xx++) if (M[y * W + xx] === 2) { if (a < 0) a = xx; b = xx; }
-    if (a < 0) continue; const m = (a + b) / 2, hw = Math.max(0.5, (b - a) / 2 + 0.5);
-    for (let xx = a; xx <= b; xx++) if (M[y * W + xx] === 2) { FX[y * W + xx] = clamp((xx + 0.5 - m - 0.5) / hw, -1, 1) * 0.8; FY[y * W + xx] = 0; } }
+  const W = trunc(E.w * sw * 1.3) + 8, cx = W / 2, sy = H / E.h, N = W * H;
+  const T = new Int16Array(N).fill(-1), M = new Uint8Array(N), FX = new Float32Array(N), FY = new Float32Array(N);   // tone, material (1 leaf, 2 bark), facing
+  const Z = new Float32Array(N).fill(-1e9), NZ = new Float32Array(N);   // the surface's nearness (px toward the eye) and its normal's z
+  const gx = (ex, ey) => cx + ex * sw + lean * (H - ey * sy);           // the example's point (ex from its trunk, ey from its top) here
+  // The trunk and limbs as round things: each of the example's wood pixels covers its whole cell here (one pixel a row
+  // stretched left specks), then each pixel's round from the run it lies in - across a row where the wood is narrower that
+  // way (a trunk, a rising limb), down a column where it is narrower so (a level limb) - its surface that far toward us.
+  const WM = new Uint8Array(N), WT = new Int8Array(N);                 // (and its painted tone: the bark's furrows)
+  for (let k = 0; k + 2 < E.wood.length; k += 3) { const ex = E.wood[k], ey = E.wood[k + 1];
+    const xa = Math.floor(gx(ex, ey)), xb = Math.max(xa, Math.ceil(gx(ex + 1, ey)) - 1), ya = Math.floor(ey * sy), yb = Math.max(ya, Math.ceil((ey + 1) * sy) - 1);
+    for (let y = ya; y <= yb && y < H; y++) for (let xx = xa; xx <= xb; xx++) if (y >= 0 && xx >= 0 && xx < W) { WM[y * W + xx] = 1; WT[y * W + xx] = E.wood[k + 2]; } }
+  const runOf = (i, step, lim) => { let a = 0, b = 0; while (lim(i, -(a + 1)) && WM[i - step * (a + 1)]) a++; while (lim(i, b + 1) && WM[i + step * (b + 1)]) b++; return [a, b]; };
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!WM[i]) continue;
+    const [ra, rb] = runOf(i, 1, (_, d) => xx + d >= 0 && xx + d < W), [ca, cb] = runOf(i, W, (_, d) => y + d >= 0 && y + d < H);
+    const across = ra + rb <= ca + cb, a = across ? ra : ca, b = across ? rb : cb, hw = (a + b + 1) / 2, u = clamp((a + 0.5 - hw) / hw, -0.95, 0.95), nz = Math.sqrt(1 - u * u);
+    M[i] = 2; FX[i] = across ? u : 0; FY[i] = across ? 0 : u; NZ[i] = nz; Z[i] = nz * hw; }
+  // The crown as lobes in 3D (the maker, 12 Dec: the stamped patches read as "green noise" with no 3D shape): each of the
+  // example's lobes, moved a little and sized a little, a dome - an ellipsoid its own half-width and half-height, its edge
+  // scalloped by leaves, a tall one narrowing to its tip (up, or down where the leaves hang in strands: a willow) - standing
+  // as far toward us as the crown's own round puts it there (some behind the trunk); the nearest surface wins each pixel.
+  const top = E.top * sy, bot = E.bot * sy, ccy = (top + bot) / 2, ch = Math.max(2, (bot - top) / 2);
+  let cw = 2; for (const p of E.prof) if (p) cw = Math.max(cw, Math.max(-p[0], p[1]) * sw);
+  const hang = (E.run || 1) > 1.25;
+  // under the lobes, the crown's own mass where the example has leaf (its coverage, through the same warp): a dome set back
+  // behind the lobes, so what shows between them is the crown in their shadow, not sky
+  // (whether the example has leaf at the point the warp takes (xx, y) back to, within tol of its pixels)
+  const covAt = (xx, y, tol) => { const ey = Math.min(E.h - 1, Math.floor(y / sy)), c = E.cov && E.cov[ey]; if (!E.cov) return true; if (!c) return false;
+    const ex = (xx + 0.5 - cx - lean * (H - y)) / sw, t = 0.5 + tol / Math.max(0.5, sw);
+    for (let k = 0; k < c.length; k += 2) if (ex >= c[k] - t && ex <= c[k + 1] + t) return true; return false; };
+  for (let y = 0; y < H; y++) { if (!E.cov || !E.cov[Math.min(E.h - 1, Math.floor(y / sy))]) continue;
+    for (let xx = 0; xx < W; xx++) { if (!covAt(xx, y, 0)) continue;
+      const u = (xx + 0.5 - cx) / cw, v = (y + 0.5 - ccy) / ch, nz = Math.sqrt(Math.max(0.05, 1 - u * u - v * v)), n = Math.hypot(u, v, nz), zs = (nz - 1) * cw * 0.6, i = y * W + xx;
+      if (zs <= Z[i]) continue; M[i] = 1; Z[i] = zs; FX[i] = u / n; FY[i] = v / n; NZ[i] = nz / n; } }
+  const LB = new Uint8Array(N);                                         // (a lobe's surface, not the mass under them)
+  const lobe = (lx, ly, rx, ry) => {
+    const d2 = ((lx - cx) / cw) ** 2 + ((ly - ccy) / ch) ** 2, z0 = (rng.random() < 0.28 ? -1 : 1) * Math.sqrt(Math.max(0, 1 - d2)) * cw * 0.7 * rng.uniform(0.5, 1);
+    const tip = clamp((ry / rx - 0.9) * 1.5, 0, 0.7), bumps = Math.max(5, Math.round(Math.PI * (rx + ry) / 3)), ph = rng.uniform(0, 6.28), rr = Math.min(rx, ry);
+    for (let y = Math.floor(ly - ry - 1); y <= Math.ceil(ly + ry + 1); y++) for (let xx = Math.floor(lx - rx - 1); xx <= Math.ceil(lx + rx + 1); xx++) {
+      if (y < 0 || y >= H || xx < 0 || xx >= W) continue;
+      if (!covAt(xx, y, 1)) continue;                                   // (the painting's own edge and its holes: a birch's air)
+      const v = (y + 0.5 - ly) / ry, narrow = 1 - tip * Math.max(0, hang ? v : -v), u = (xx + 0.5 - lx) / (rx * Math.max(0.15, narrow));
+      const e = 1 + 0.07 * Math.sin(Math.atan2(v, u) * bumps + ph), q = (u * u + v * v) / (e * e); if (q > 1) continue;
+      const nz = Math.sqrt(1 - q), n = Math.hypot(u / e, v / e, nz) || 1, zs = z0 + nz * rr, i = y * W + xx;
+      if (zs <= Z[i]) continue;
+      M[i] = 1; LB[i] = 1; Z[i] = zs; FX[i] = u / e / n; FY[i] = v / e / n; NZ[i] = nz / n; } };
+  const LS = E.lobes || [];
+  // the lobes as big as the painting's, which cover its crown between them (each lit cap's watershed region is smaller
+  // than the lobe it tops): their areas brought to the crown's
+  let area = 0, sum = 0; for (let i = 0; i < N; i++) if (M[i] === 1) area++; for (const l of LS) sum += Math.PI * l[2] * sw * l[3] * sy;
+  const kz = sum ? clamp(Math.sqrt(area / sum), 1, 1.3) : 1;   // (no more: a cypress is many small flames, not a few big ones - the rest fill in below)
+  for (const l of LS) { if (rng.random() < 0.08) continue;
+    const f = kz * rng.uniform(0.85, 1.15), ey = l[1] + rng.normal(0, 0.3) * l[3];
+    lobe(gx(l[0] + rng.normal(0, 0.3) * l[2], ey), ey * sy, Math.max(1.2, l[2] * sw * f), Math.max(1.2, l[3] * sy * f)); }
+  // and wherever the crown is still bare of lobes, more of them, each the shape of one of the example's own (its painting
+  // has lobes over all its crown: the few round its highlights left the mass showing in broad smooth patches)
+  // (only into a hole a lobe wide: the narrow dark gaps between lobes are the painting's too, the limbs seen through them)
+  if (LS.length) for (let k = 0; k < 600; k++) { const xx = rng.integers(W), y = rng.integers(H), i = y * W + xx; if (M[i] !== 1 || LB[i]) continue;
+    const l = LS[rng.integers(LS.length)], f = kz * rng.uniform(0.8, 1.1), rx = Math.max(1.2, l[2] * sw * f), ry = Math.max(1.2, l[3] * sy * f);
+    let n = 0, bare = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const X = Math.round(xx + a * rx / 2.5), Y = Math.round(y + b * ry / 2.5); if (X < 0 || X >= W || Y < 0 || Y >= H) continue; const j = Y * W + X; if (M[j] === 1) { n++; if (!LB[j]) bare++; } }
+    if (n && bare / n > 0.6) lobe(xx + 0.5, y + 0.5, rx, ry); }
+  // Lit as painted (the reference light, upper right and toward us): each pixel by its facing, in shadow where a nearer
+  // surface stands between it and the light (a lobe's base under the lobes over it, the limbs inside the crown), the
+  // crown's far side a little darker; then the example's own tones dealt out by that light in the example's own shares,
+  // so the tree is as dark and as light as its painting (each material its own).
+  const LX = 0.5, LY = -0.6, LZ = 0.62, LL = Math.hypot(LX, LY, LZ), sx = LX / Math.hypot(LX, LY), syl = LY / Math.hypot(LX, LY), rise = LZ / Math.hypot(LX, LY);
+  let zmin = 1e9, zmax = -1e9; for (let i = 0; i < N; i++) if (M[i]) { zmin = Math.min(zmin, Z[i]); zmax = Math.max(zmax, Z[i]); }
+  const val = new Float32Array(N);
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!M[i]) continue;
+    let lam = Math.max(0, (FX[i] * LX + FY[i] * LY + NZ[i] * LZ) / LL);
+    let sh = 0; for (let s = 1; s <= 10; s++) { const a = Math.round(xx + sx * s), b = Math.round(y + syl * s); if (a < 0 || a >= W || b < 0) break;
+      const j = b * W + a; if (M[j] && Z[j] > Z[i] + rise * s + 0.5) { sh = 1 - (s - 1) / 14; break; } }
+    if (M[i] === 2) lam = 0.45 * lam + 0.55 * WT[i] / Math.max(1, E.bark.length - 1);   // (the bark's furrows as painted, on its round)
+    // a lobe's leaves: small clusters, longer than high, a step lighter or darker (inside, leaf shapes - not a smooth ball)
+    else if (LB[i]) lam *= 0.88 + 0.24 * hash01(Math.floor((xx + (y >> 1)) / 3) * 131 + (y >> 1), trunc(seed) + 4247);
+    val[i] = (0.25 + 0.75 * lam) * (1 - 0.6 * sh) * (0.8 + 0.2 * (Z[i] - zmin) / Math.max(1, zmax - zmin)) * (M[i] === 1 && !LB[i] ? 0.55 : 1); }   // (the mass under the lobes in their shade)
+  for (const [m, freq, nt] of [[1, E.lfreq, E.leaf.length], [2, E.bfreq, E.bark.length]]) {
+    const idx = []; for (let i = 0; i < N; i++) if (M[i] === m) idx.push(i); if (!idx.length) continue;
+    idx.sort((p, q) => val[p] - val[q]); const fr = freq && freq.length === nt ? freq : new Array(nt).fill(1 / nt), tot = fr.reduce((a, b) => a + b, 0) || 1;
+    let t = 0, cum = fr[0] / tot; idx.forEach((i, k) => { while (t < nt - 1 && (k + 0.5) / idx.length > cum) cum += fr[++t] / tot; T[i] = t; }); }
+  for (let i = 0; i < N; i++) { FX[i] *= 0.8; FY[i] *= 0.8; }
   if (red > 1) return drawGrown(L, x, gy, seed, E, fol, o, rng, ...reduceGrown(T, M, FX, FY, W, H, red));
   return drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H);
 }
