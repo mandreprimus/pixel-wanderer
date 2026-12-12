@@ -1211,7 +1211,7 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
   // material and its mean tone and facing - the example's clumps scaled with it, not stamped full size on a small crown)
   const red = Math.max(1, Math.min(6, Math.floor(E.h * 0.5 / want))), scale = want * red / E.h;
   const H = Math.max(6, trunc(E.h * scale * rng.uniform(0.85, 1.12))), sw = scale * rng.uniform(0.82, 1.18), lean = rng.uniform(-0.12, 0.12);
-  const W = trunc(E.w * sw * 1.3) + 8, cx = W / 2, sy = H / E.h, N = W * H;
+  const W = trunc(E.w * sw * 1.3) + 16, cx = W / 2, sy = H / E.h, N = W * H;
   const T = new Int16Array(N).fill(-1), M = new Uint8Array(N), FX = new Float32Array(N), FY = new Float32Array(N);   // tone, material (1 leaf, 2 bark), facing
   const Z = new Float32Array(N).fill(-1e9), NZ = new Float32Array(N);   // the surface's nearness (px toward the eye) and its normal's z
   const gx = (ex, ey) => cx + ex * sw + lean * (H - ey * sy);           // the example's point (ex from its trunk, ey from its top) here
@@ -1244,23 +1244,36 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
     for (let xx = 0; xx < W; xx++) { if (!covAt(xx, y, 0)) continue;
       const u = (xx + 0.5 - cx) / cw, v = (y + 0.5 - ccy) / ch, nz = Math.sqrt(Math.max(0.05, 1 - u * u - v * v)), n = Math.hypot(u, v, nz), zs = (nz - 1) * cw * 0.6, i = y * W + xx;
       if (zs <= Z[i]) continue; M[i] = 1; Z[i] = zs; FX[i] = u / n; FY[i] = v / n; NZ[i] = nz / n; } }
-  const LB = new Uint8Array(N);                                         // (a lobe's surface, not the mass under them)
+  const LB = new Uint8Array(N), LO = new Float32Array(N), ST = new Uint8Array(N);   // (a lobe's surface, not the mass under them; its own tone; a strand's lock)
+  // A clump of leaves is a cushion, not a ball (the maker, 12 Dec: balls read as truffula trees): its face nearly flat toward
+  // us, turning only at its rim - so it is painted as the oak in the sheet is, a lit band along its top, a flat middle, a
+  // dark band under it where it turns away - three marks, as Sargent paints a pearl, not a smooth ring of gradient. Where
+  // leaves hang (a willow) the clump's lower half falls as a curtain of strands in locks, each lock its own length.
   const lobe = (lx, ly, rx, ry) => {
     const d2 = ((lx - cx) / cw) ** 2 + ((ly - ccy) / ch) ** 2, z0 = (rng.random() < 0.28 ? -1 : 1) * Math.sqrt(Math.max(0, 1 - d2)) * cw * 0.7 * rng.uniform(0.5, 1);
-    const tip = clamp((ry / rx - 0.9) * 1.5, 0, 0.7), bumps = Math.max(5, Math.round(Math.PI * (rx + ry) / 3)), ph = rng.uniform(0, 6.28), rr = Math.min(rx, ry);
-    for (let y = Math.floor(ly - ry - 1); y <= Math.ceil(ly + ry + 1); y++) for (let xx = Math.floor(lx - rx - 1); xx <= Math.ceil(lx + rx + 1); xx++) {
+    const tip = clamp((ry / rx - 0.9) * 1.5, 0, 0.7), bumps = Math.max(4, Math.round(Math.PI * (rx + ry) / 4)), ph = rng.uniform(0, 6.28), rr = Math.min(rx, ry);
+    const own = rng.normal(0, 0.05), ls = rng.integers(1 << 20), P = 2.6, yEnd = hang ? ly + ry * 2.6 : ly + ry;
+    for (let y = Math.floor(ly - ry - 1); y <= Math.ceil(yEnd + 1); y++) for (let xx = Math.floor(lx - rx - 1); xx <= Math.ceil(lx + rx + 1); xx++) {
       if (y < 0 || y >= H || xx < 0 || xx >= W) continue;
-      if (!covAt(xx, y, 1)) continue;                                   // (the painting's own edge and its holes: a birch's air)
-      const v = (y + 0.5 - ly) / ry, narrow = 1 - tip * Math.max(0, hang ? v : -v), u = (xx + 0.5 - lx) / (rx * Math.max(0.15, narrow));
-      const e = 1 + 0.07 * Math.sin(Math.atan2(v, u) * bumps + ph), q = (u * u + v * v) / (e * e); if (q > 1) continue;
-      const nz = Math.sqrt(1 - q), n = Math.hypot(u / e, v / e, nz) || 1, zs = z0 + nz * rr, i = y * W + xx;
-      if (zs <= Z[i]) continue;
-      M[i] = 1; LB[i] = 1; Z[i] = zs; FX[i] = u / e / n; FY[i] = v / e / n; NZ[i] = nz / n; } };
+      if (!covAt(xx, y, 2.5)) continue;                                 // (the painting's own edge and its holes, a birch's air - loosely: a clump cut straight by the outline read as a cut)
+      const v = (y + 0.5 - ly) / ry, narrow = 1 - tip * Math.max(0, hang ? 0 : -v), u = (xx + 0.5 - lx) / (rx * Math.max(0.15, narrow));
+      let nx, ny, nz, zs, st = 0;
+      if (hang && v > 0) {                                              // a strand: round across the curtain, its lock's length
+        // (a real willow's curtain: long, fine, uneven, the limbs seen through it where a lock is short - photo, references/photos/tree-willow)
+        const lock = Math.floor((xx - Math.floor(lx - rx)) / 2), hl = hash01(lock * 31 + ls, 4251), len = 0.7 + 2.0 * hl - (hash01(xx * 17 + ls, 4252) < 0.35 ? 0.25 : 0);
+        if (Math.abs(u) > 1 || v > len || (v > 0.5 && hl < 0.12)) continue;
+        nx = u * 0.9; ny = 0.15; nz = Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny)); zs = z0 + rr * nz * 0.8 - v; st = 1 + (hash01(lock * 7 + ls, 4253) * 3 | 0);
+      } else {
+        const e = 1 + 0.05 * Math.sin(Math.atan2(v, u) * bumps + ph), au = Math.abs(u) / e, av = Math.abs(v) / e, d = (au ** P + av ** P) ** (1 / P); if (d > 1) continue;
+        const gu = Math.sign(u) * au ** (P - 1), gv = Math.sign(v) * av ** (P - 1), gn = Math.hypot(gu, gv) || 1, t = d ** 2.2;   // (the rim's turn)
+        nx = gu / gn * t; ny = gv / gn * t; nz = Math.sqrt(Math.max(0, 1 - t * t)); zs = z0 + rr * Math.sqrt(1 - d ** 4); }
+      const i = y * W + xx; if (zs <= Z[i]) continue;
+      M[i] = 1; LB[i] = 1; Z[i] = zs; FX[i] = nx; FY[i] = ny; NZ[i] = nz; LO[i] = own; ST[i] = st; } };
   const LS = E.lobes || [];
   // the lobes as big as the painting's, which cover its crown between them (each lit cap's watershed region is smaller
   // than the lobe it tops): their areas brought to the crown's
   let area = 0, sum = 0; for (let i = 0; i < N; i++) if (M[i] === 1) area++; for (const l of LS) sum += Math.PI * l[2] * sw * l[3] * sy;
-  const kz = sum ? clamp(Math.sqrt(area / sum), 1, 1.3) : 1;   // (no more: a cypress is many small flames, not a few big ones - the rest fill in below)
+  const kz = sum ? clamp(Math.sqrt(area / sum), 1, E.run > 1.05 ? 1.3 : 1.5) : 1;   // (no more: a cypress is many small flames, not a few big ones - the rest fill in below)
   for (const l of LS) { if (rng.random() < 0.08) continue;
     const f = kz * rng.uniform(0.85, 1.15), ey = l[1] + rng.normal(0, 0.3) * l[3];
     lobe(gx(l[0] + rng.normal(0, 0.3) * l[2], ey), ey * sy, Math.max(1.2, l[2] * sw * f), Math.max(1.2, l[3] * sy * f)); }
@@ -1279,13 +1292,20 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
   let zmin = 1e9, zmax = -1e9; for (let i = 0; i < N; i++) if (M[i]) { zmin = Math.min(zmin, Z[i]); zmax = Math.max(zmax, Z[i]); }
   const val = new Float32Array(N);
   for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!M[i]) continue;
-    let lam = Math.max(0, (FX[i] * LX + FY[i] * LY + NZ[i] * LZ) / LL);
+    // (a clump's rim lit from nearer overhead than the trunk: the painter's lit band runs along each clump's whole top)
+    let lam = LB[i] ? Math.max(0, FX[i] * 0.33 - FY[i] * 0.85 + NZ[i] * 0.41) : Math.max(0, (FX[i] * LX + FY[i] * LY + NZ[i] * LZ) / LL);
     let sh = 0; for (let s = 1; s <= 10; s++) { const a = Math.round(xx + sx * s), b = Math.round(y + syl * s); if (a < 0 || a >= W || b < 0) break;
       const j = b * W + a; if (M[j] && Z[j] > Z[i] + rise * s + 0.5) { sh = 1 - (s - 1) / 14; break; } }
     if (M[i] === 2) lam = 0.45 * lam + 0.55 * WT[i] / Math.max(1, E.bark.length - 1);   // (the bark's furrows as painted, on its round)
-    // a lobe's leaves: small clusters, longer than high, a step lighter or darker (inside, leaf shapes - not a smooth ball)
-    else if (LB[i]) lam *= 0.88 + 0.24 * hash01(Math.floor((xx + (y >> 1)) / 3) * 131 + (y >> 1), trunc(seed) + 4247);
-    val[i] = (0.25 + 0.75 * lam) * (1 - 0.6 * sh) * (0.8 + 0.2 * (Z[i] - zmin) / Math.max(1, zmax - zmin)) * (M[i] === 1 && !LB[i] ? 0.55 : 1); }   // (the mass under the lobes in their shade)
+    // each clump its own tone, and its leaves in small strokes a step lighter or darker
+    // (the big form first, as a real oak reads: the whole crown one dome, lit over its top and shaded under it, each clump
+    // only a smaller turn on it - lit alike wherever they stood, the clumps read as a heap of balls; references/photos/tree-oak)
+    if (M[i] === 1) { const u = (xx + 0.5 - cx) / cw, v = (y + 0.5 - ccy) / ch, cz = Math.sqrt(Math.max(0, 1 - Math.min(1, u * u + v * v)));
+      lam = 0.5 * lam + 0.5 * Math.max(0, (u * LX + v * LY + cz * LZ) / LL); }
+    if (ST[i]) lam += [0, -0.05, 0.03, 0.11][ST[i]] + LO[i];   // (a willow's locks, each its own tone)
+    else if (LB[i]) { const vert = (E.run || 1) > 1.05, cwid = vert ? 2 : 3, chgt = vert ? 3 : 2, row = Math.floor(y / chgt);   // leaves in small strokes, the painting's grain (upright in a poplar)
+      lam += LO[i] + 0.14 * (hash01(Math.floor((xx + row * 2) / cwid) * 131 + row, trunc(seed) + 4247) - 0.5); }
+    val[i] = (0.25 + 0.75 * lam) * (1 - 0.6 * sh) * (0.8 + 0.2 * (Z[i] - zmin) / Math.max(1, zmax - zmin)) * (M[i] === 1 && !LB[i] ? 0.4 : 1); }   // (the mass under the lobes in their shade)
   for (const [m, freq, nt] of [[1, E.lfreq, E.leaf.length], [2, E.bfreq, E.bark.length]]) {
     const idx = []; for (let i = 0; i < N; i++) if (M[i] === m) idx.push(i); if (!idx.length) continue;
     idx.sort((p, q) => val[p] - val[q]); const fr = freq && freq.length === nt ? freq : new Array(nt).fill(1 / nt), tot = fr.reduce((a, b) => a + b, 0) || 1;
