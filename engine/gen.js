@@ -1218,12 +1218,20 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
     for (const y2 of sy > 1.05 ? [yy, yy + 1] : [yy]) if (y2 >= 0 && y2 < H && xx >= 0 && xx < W) { T[y2 * W + xx] = E.wood[k + 2]; M[y2 * W + xx] = 2; }
   }
   const st = E.stamps, nl = E.leaf.length, cTop = top, cBot = Math.max(top + 1, bot), cMid = (cTop + cBot) / 2, cHalf = (cBot - cTop) / 2;
+  // whether the example has leaf at the point the warp takes (xx, yy) back to: its row by height, across by where the point
+  // lies between the row's outline (the outline was stretched, leant and wobbled - its gaps go with it). The example's
+  // coverage keeps a willow's curtains and a birch's gaps: filling the outline solid made every kind a dome (12 Dec).
+  const leafAt = (xx, yy) => { const ey = clamp(trunc(yy / sy), 0, E.h - 1), c = E.cov && E.cov[ey]; if (!E.cov) return true; if (!c) return false;
+    const h2 = half(yy), p = E.prof[ey]; if (!h2 || !p) return false;
+    const ex = p[0] + (xx + 0.5 - h2[0]) / Math.max(1, h2[1] - h2[0]) * (p[1] - p[0]), tol = 0.5 / Math.max(0.5, sw);
+    for (let k = 0; k < c.length; k += 2) if (ex >= c[k] - 0.5 - tol && ex <= c[k + 1] + 0.5 + tol) return true;
+    return false; };
   const crownF = (xx, yy) => { const h2 = half(yy), hw = h2 ? Math.max(1, (h2[1] - h2[0]) / 2) : 1, mx = h2 ? (h2[0] + h2[1]) / 2 : cx;
     return [clamp((xx + 0.5 - mx) / hw, -1, 1), clamp((yy + 0.5 - cMid) / Math.max(1, cHalf), -1, 1)]; };
   if (st.length) {
     for (let y = trunc(top); y <= trunc(bot) && y < H; y++) {   // the crown's shadow mass, inset a little; the limbs show through it
       const h2 = half(y); if (!h2) continue;
-      for (let xx = trunc(h2[0] + 1.5); xx <= trunc(h2[1] - 1.5); xx++) { if (xx < 0 || xx >= W || M[y * W + xx] === 2) continue;
+      for (let xx = trunc(h2[0] + 1.5); xx <= trunc(h2[1] - 1.5); xx++) { if (xx < 0 || xx >= W || M[y * W + xx] === 2 || !leafAt(xx, y)) continue;
         const i = y * W + xx; T[i] = rng.random() < 0.8 ? 0 : 1; M[i] = 1; const f = crownF(xx, y); FX[i] = f[0] * 0.8; FY[i] = f[1] * 0.8; }
     }
     const stamps = st.map((s) => { const w = s.w, h = s.t.length / w, t = new Int8Array(s.t.length); let n = 0, mx = -1;
@@ -1233,7 +1241,7 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
     for (let k = 0; k < 4000 && pts.length < 400; k++) {    // clump centres inside the outline, a clump apart
       const y = rng.uniform(top + rad * 0.4, bot - rad * 0.3), h2 = half(y); if (!h2 || h2[1] - h2[0] < rad) continue;
       const xx = rng.uniform(h2[0] + rad * 0.4, h2[1] - rad * 0.4), r2 = (rad * 1.25) ** 2;
-      if (pts.every(([a, b]) => (xx - a) ** 2 + (y - b) ** 2 > r2)) pts.push([xx, y]);
+      if (leafAt(xx, y) && pts.every(([a, b]) => (xx - a) ** 2 + (y - b) ** 2 > r2)) pts.push([xx, y]);
     }
     pts.sort((p, q) => (q[1] - 0.4 * (q[0] - cx)) - (p[1] - 0.4 * (p[0] - cx)));   // back and low first; the lit upper right on top
     for (const [px0, py0] of pts) {
@@ -1241,7 +1249,7 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
       const shade = (rel > 0.62 ? 1 : 0) + (px0 - cx < -W * 0.22 && rel > 0.3 ? 1 : 0);   // lower clumps and the far side a step into shade
       const y0 = Math.round(py0 - s.h / 2), x0 = Math.round(px0 - s.w / 2);
       for (let a = 0; a < s.h; a++) for (let b = 0; b < s.w; b++) { const v = s.t[a * s.w + b]; if (v < 0) continue;
-        const yy = y0 + a, xx = x0 + b; if (yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+        const yy = y0 + a, xx = x0 + b; if (yy < 0 || yy >= H || xx < 0 || xx >= W || !leafAt(xx, yy)) continue;
         const i = yy * W + xx, f = crownF(xx, yy), dx = (b + 0.5 - s.w / 2) / (s.w / 2), dy = (a + 0.5 - s.h * 0.6) / (s.h / 2);   // (its cap at its top: its middle a little below)
         T[i] = clamp(v - shade, 0, nl - 1); M[i] = 1; FX[i] = clamp(0.55 * dx + 0.45 * f[0], -1, 1) * 0.8; FY[i] = clamp(0.55 * dy + 0.45 * f[1], -1, 1) * 0.8; }
     }
@@ -1298,7 +1306,7 @@ function drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H) {
  *   o: { top: the row the strip's first row lies on, seed, tint(mat, rgb, i) -> rgb (the country's season on it) }
  * Every pixel its material, and its facing from the ridge's slope (up at the crest, toward us lower down). Returns the
  * ridge's row per column (.ext beyond the piece's edges), as fillRidge does. */
-const QUILT_BLOCK = 1024, QUILT_OV = 6;
+const QUILT_BLOCK = 1024, QUILT_OV = 6, QUILT_WHOLE = new Set(["plaster", "tile", "wood", "brick", "glass", "iron", "lamp"]);   // (built: kept whole, never seamed)
 function quiltPlan(kl, seed) {
   if (!kl._px) { const s = typeof atob === "function" ? atob(kl.px) : Buffer.from(kl.px, "base64").toString("binary"); kl._px = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) kl._px[i] = s.charCodeAt(i);
     kl._plans = new Map(); kl._seams = new Map();
@@ -1311,15 +1319,22 @@ function quiltPlan(kl, seed) {
       const cnt = {}; let best = own[0]; for (const q of own) { cnt[q] = (cnt[q] || 0) + 1; if (cnt[q] > cnt[best]) best = q; } P0[i] = best; } }
   const Ws = kl.w, Hs = kl.h, P = kl._px, pal = kl.pal, OV = QUILT_OV;
   const colOf = (sx, y) => P[y * Ws + sx];
+  // the things painted whole in the strip - a farm, a spire (anything built: QUILT_WHOLE) - never cut by a seam: their
+  // columns, joined across gaps of 3 and 2 wider each way, kept out of every run's ends (TODO 7L.2)
+  if (!kl._whole) { const hit = new Uint8Array(Ws), out = new Uint8Array(Ws);
+    for (let i = 0; i < P.length; i++) if (P[i] && QUILT_WHOLE.has(kl.mat[P[i] - 1])) hit[i % Ws] = 1;
+    let last = -99; for (let x = 0; x < Ws; x++) if (hit[x]) { const a0 = x - last <= 4 ? last : x; for (let q = Math.max(0, a0 - 2); q <= Math.min(Ws - 1, x + 2); q++) out[q] = 1; last = x; }
+    kl._whole = out; }
+  const W0 = kl._whole, cuts = (sx, len) => { for (const e of [sx, sx + len]) for (let j = -1; j <= OV; j++) if (W0[clamp(e + j, 0, Ws - 1)]) return true; return false; };
   const diff = (sa, sb) => { let d = 0; for (let y = 0; y < Hs; y++) { const a = colOf(sa, y), b = colOf(sb, y); if (!a !== !b) d += 4000; else if (a && b) { const p = pal[a - 1], q = pal[b - 1]; d += (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2; } } return d; };
   const block = (B) => { const key = seed + ":" + B; let runs = kl._plans.get(key); if (runs) return runs;
     runs = []; let a = B * QUILT_BLOCK, k = 0; const end = (B + 1) * QUILT_BLOCK;
     while (a < end) { let len = 90 + Math.floor(hash01(B * 97 + k, seed + 1201) * 90); if (end - (a + len) < 90) len = end - a;
       const hi = Ws - len - OV - 2; let sx;
-      if (!runs.length) sx = 2 + Math.floor(hash01(B * 97 + k, seed + 1202) * Math.max(1, hi - 2));   // (a block's first run by its own dice)
+      if (!runs.length) for (let c = 0; c < 40; c++) { sx = 2 + Math.floor(hash01(B * 97 + k + c * 7919, seed + 1202) * Math.max(1, hi - 2)); if (!cuts(sx, len)) break; }   // (a block's first run by its own dice)
       else { const p = runs[runs.length - 1], pe = p.sx + (a - p.a); let best = 1e18;   // the rest: where the ridge goes on and the paint meets the last run's
         for (let c = 0; c < 60; c++) { const s0 = 2 + Math.floor(hash01(B * 9973 + k * 61 + c, seed + 1203) * Math.max(1, hi - 2));
-          let d = 60 * Math.abs(kl.crest[s0] - kl.crest[pe]); for (let j = 0; j < OV; j += 2) d += diff(pe + j, s0 + j) / 3000;
+          let d = 60 * Math.abs(kl.crest[s0] - kl.crest[pe]) + (cuts(s0, len) ? 1e12 : 0); for (let j = 0; j < OV; j += 2) d += diff(pe + j, s0 + j) / 3000;
           if (d < best) { best = d; sx = s0; } } }
       runs.push({ a, sx, len }); a += len; k++; }
     kl._plans.set(key, runs); return runs; };
