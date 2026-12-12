@@ -1290,7 +1290,7 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
   // so the tree is as dark and as light as its painting (each material its own).
   const LX = 0.5, LY = -0.6, LZ = 0.62, LL = Math.hypot(LX, LY, LZ), sx = LX / Math.hypot(LX, LY), syl = LY / Math.hypot(LX, LY), rise = LZ / Math.hypot(LX, LY);
   let zmin = 1e9, zmax = -1e9; for (let i = 0; i < N; i++) if (M[i]) { zmin = Math.min(zmin, Z[i]); zmax = Math.max(zmax, Z[i]); }
-  const val = new Float32Array(N);
+  const val = new Float32Array(N), DM = new Float32Array(N);
   for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!M[i]) continue;
     // (a clump's rim lit from nearer overhead than the trunk: the painter's lit band runs along each clump's whole top)
     let lam = LB[i] ? Math.max(0, FX[i] * 0.33 - FY[i] * 0.85 + NZ[i] * 0.41) : Math.max(0, (FX[i] * LX + FY[i] * LY + NZ[i] * LZ) / LL);
@@ -1301,11 +1301,16 @@ function growTree(L, x, gy, seed, kit, fol, o = {}) {
     // (the big form first, as a real oak reads: the whole crown one dome, lit over its top and shaded under it, each clump
     // only a smaller turn on it - lit alike wherever they stood, the clumps read as a heap of balls; references/photos/tree-oak)
     if (M[i] === 1) { const u = (xx + 0.5 - cx) / cw, v = (y + 0.5 - ccy) / ch, cz = Math.sqrt(Math.max(0, 1 - Math.min(1, u * u + v * v)));
-      lam = 0.5 * lam + 0.5 * Math.max(0, (u * LX + v * LY + cz * LZ) / LL); }
+      // Big shapes of light and dark first, the clumps stated only where they matter (Albala: "paint the large shapes of
+      // light and dark that the leaves create"; lost and found edges): the crown's dome gives the light mass and the
+      // shadow mass; a clump's own turn shows strongly only near the turn between them, and faintly inside either -
+      // there the clumps merge into one flat light or one flat shadow, as painters' trees do
+      const D = Math.max(0, (u * LX + v * LY + cz * LZ) / LL), wgt = 0.12 + 0.55 * Math.exp(-(((D - 0.5) / 0.16) ** 2));
+      DM[i] = D; lam = D + wgt * (lam - 0.55); }
     if (ST[i]) lam += [0, -0.05, 0.03, 0.11][ST[i]] + LO[i];   // (a willow's locks, each its own tone)
     else if (LB[i]) { const vert = (E.run || 1) > 1.05, cwid = vert ? 2 : 3, chgt = vert ? 3 : 2, row = Math.floor(y / chgt);   // leaves in small strokes, the painting's grain (upright in a poplar)
-      lam += LO[i] + 0.14 * (hash01(Math.floor((xx + row * 2) / cwid) * 131 + row, trunc(seed) + 4247) - 0.5); }
-    val[i] = (0.25 + 0.75 * lam) * (1 - 0.6 * sh) * (0.8 + 0.2 * (Z[i] - zmin) / Math.max(1, zmax - zmin)) * (M[i] === 1 && !LB[i] ? 0.4 : 1); }   // (the mass under the lobes in their shade)
+      lam += LO[i] + 0.08 * (hash01(Math.floor((xx + row * 2) / cwid) * 131 + row, trunc(seed) + 4247) - 0.5); }
+    val[i] = (0.25 + 0.75 * lam) * (1 - (M[i] === 1 ? 0.35 : 0.6) * sh) * (0.8 + 0.2 * (Z[i] - zmin) / Math.max(1, zmax - zmin)) * (M[i] === 1 && !LB[i] ? 0.5 + 0.35 * DM[i] : 1); }   // (the gaps between clumps dark in the shadow mass, lost in the light)   // (the mass under the lobes in their shade)
   for (const [m, freq, nt] of [[1, E.lfreq, E.leaf.length], [2, E.bfreq, E.bark.length]]) {
     const idx = []; for (let i = 0; i < N; i++) if (M[i] === m) idx.push(i); if (!idx.length) continue;
     idx.sort((p, q) => val[p] - val[q]); const fr = freq && freq.length === nt ? freq : new Array(nt).fill(1 / nt), tot = fr.reduce((a, b) => a + b, 0) || 1;
