@@ -1,7 +1,12 @@
 /* The G-buffer on the graphics chip (Phase 2, R2; TODO.md): the same buffers as gbuffer.js - depth, facing,
  * material, stage, lit colour, baked shade, foot row - made by the chip from the same records of what the frame drew
- * (engine.gbChip walks gb.rec as buildDepth does), into three render targets at the art's size (480x270, a cell an art
- * pixel), so the passes that read the G-buffer can move to shaders (R3) and the processor's copy can go.
+ * (engine.gbChip walks gb.rec as buildDepth does), into render targets of GX cells an art pixel across and GY down
+ * (engine opts.gbScale: by default one, the art's size, 480 x 270; [2, 1] the screen's own columns at the TV's scale, so
+ * the passes that read it light what is shown where it is shown - ENGINE.md "Motion" for what each costs). Each record is
+ * placed on that grid where it is drawn; a cell knows which art pixel of its picture it holds. (At the art's size every
+ * pass that repaints a colour from it - the bounce, the lamps, the moving shadows - lays it on the art's grid while the
+ * picture under it moves by half pixels: a lit bush steps "=00" against its own leaves - the motion critic, 3 Dec;
+ * the maker, 4 Dec: "try the buffer at full res" - TODO P-motion 2.)
  *   target 0  RGBA8    the facing and material, the bytes of gbuffer.js's N (normals.js packing; the fourth the material)
  *   target 1  RGBA8    the colour as lit, the bytes of C (alpha 0 where it is not known)
  *   target 2  RGBA32F  (Z, S, FT, SH): depth, stage, foot row (-1: a surface of its own), shade kept from the sun 0..255
@@ -52,6 +57,9 @@ const FS = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D ${Object.values(ROLE).flatMap(([a, n]) => Array.from({ length: n }, (_, i) => "T" + (a + i))).join(", ")};
 uniform vec2 R;
+uniform vec2 GS;     // cells an art pixel, across and down
+uniform float FOC;   // the lens's focal length, art px (PX.CAM.F): a pixel's relief in px of its picture is FOC-ths of its distance
+uniform vec4 SNOWM[16]; uniform float SNOW; uniform vec3 SNOWC, SNOWR;   // snow lying on the ground (chiplight.js snowAt): by material, how much at most, its colour (0..1), the trodden rows
 uniform vec3 MULT;   // (the light on a surface facing out, shown: what a colour not lit on the chip was lit by - its albedo is its colour over it)
 flat in vec4 b0, b1, b2, b3, b4; flat in vec2 b5, b6;
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
@@ -62,7 +70,8 @@ ${Object.entries(ROLE).map(([r, [a, n]]) => `vec4 at_${r}(int s, ivec2 q) {
 vec4 word(float lo, float hi) { int L = int(lo + 0.5), H = int(hi + 0.5); return vec4(float(L & 255), float(L >> 8), float(H & 255), float(H >> 8)) / 255.0; }
 vec4 unpre(vec4 c) { return c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0); }   // (the lit pictures are uploaded premultiplied)
 void main() {
-  ivec2 px = ivec2(gl_FragCoord.xy), t = px - ivec2(b0.xy);
+  vec2 fa = gl_FragCoord.xy / GS;                     // where this cell lies, in art pixels (b0's origin is on the screen's grid)
+  ivec2 px = ivec2(floor(fa)), t = ivec2(floor(fa - b0.xy));
   int kind = int(b0.z + 0.5), cs = int(b1.z + 0.5), ns = int(b1.w + 0.5), ss = int(b2.x + 0.5);
   float z = b0.w, sh = 0.0;
   vec4 N = word(b3.x, b3.y), C = word(b3.z, b3.w), A = vec4(-1.0); int as_ = int(b6.x + 0.5), ms = int(b6.y + 0.5); float mid = b6.y < -1.5 ? -b6.y - 2.0 : 0.0;   // mid: its material id (materials.js; a fill's given)
@@ -73,12 +82,18 @@ void main() {
     if (b6.y >= 0.0) mid = floor(at_m(ms, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5)).a * 255.0 + 0.5);   // its material (the chip light's aux, a)
     if (b6.x >= 0.0) A = at_a(as_, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5));   // its own colour (the chip light's base: as drawn, by its rules)
     C = b2.z > 0.5 ? unpre(c) : vec4(0.0);
+    if (b2.x >= 0.0) sh = floor(at_s(ss, fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t).r * 255.0 + 0.5);   // (a land piece's own shade, baked into its light)
   } else if (kind == 2) {
-    float u = R.x * 0.5 + (float(px.x) + 0.5 - R.x * 0.5) / b2.w - b4.x;   // the source column under this cell (blitGround)
+    float u = R.x * 0.5 + (fa.x - R.x * 0.5) / b2.w - b4.x;   // the source column under this cell (blitGround)
     ivec2 q = ivec2(int(clamp(floor(u), 0.0, b4.y - 1.0)), px.y);
     if (b1.w >= 0.0) N = at_n(ns, q + ivec2(b5));
     if (b6.x >= 0.0) A = at_a(as_, q + ivec2(b5));
-    if (b6.y >= 0.0) mid = floor(at_m(ms, q + ivec2(b5)).a * 255.0 + 0.5);
+    vec4 X = b6.y >= 0.0 ? at_m(ms, q + ivec2(b5)) : vec4(0.0);
+    if (b6.y >= 0.0) mid = floor(X.a * 255.0 + 0.5);
+    // the snow lying, in its own colour as the chip light lays it into its lit colour (chiplight.js snowAt): what the lamps light
+    if (SNOW > 0.0 && b6.x >= 0.0 && floor(N.a * 255.0 + 0.5) < 254.0) { int mi = int(mid); float ny = floor(N.g * 255.0 + 0.5) / 127.5 - 1.0, y = float(q.y);
+      float sn = SNOW * SNOWM[mi >> 2][mi & 3] * (1.0 - X.b) * clamp(0.3 - 0.7 * ny, 0.0, 1.0) * (y >= SNOWR.x && y < SNOWR.y ? SNOWR.z : 1.0);
+      A.rgb += (SNOWC - A.rgb) * sn; }
     C = b2.z > 0.5 ? unpre(at_c(cs, q + ivec2(b4.zw))) : vec4(0.0);
     if (b2.x >= 0.0) sh = floor(at_s(ss, q).r * 255.0 + 0.5);
   } else if (kind == 4) {
@@ -89,6 +104,11 @@ void main() {
   } else if (kind == 5) {
     C = b2.z > 0.5 ? unpre(at_c(cs, t + ivec2(b4.zw))) : vec4(0.0);
   }
+  // each pixel at its own depth: its picture's, brought nearer by its relief (the facings integrated into how far it stands
+  // out toward the eye, px of the picture: normals.js reliefOf, the z byte 128 + 2 h) - a crown's dome, a peak's face
+  // receding up its slope, a tower's round - so the lamps, the air, the shadows' marches and the mirrors meet the shape,
+  // not a sheet (until 5 Dec only the lamps added it, each on its own)
+  if ((kind == 1 || kind == 2) && FOC > 0.0) z /= max(0.25, 1.0 - (floor(N.b * 255.0 + 0.5) - 128.0) * 0.5 / FOC);
   oN = N; oC = C; oZ = vec4(z, b1.x, b1.y, sh);
   oA = vec4(A.x >= 0.0 ? A.rgb : min(vec3(1.0), C.rgb / max(MULT, vec3(0.02))), mid / 255.0);   // albedo: the source's own colour, or what lit it taken off; a: its material id (P3)
 }`;
@@ -97,34 +117,48 @@ void main() {
 const FS_PACK = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gZ;
+uniform ivec2 GS;
 out vec4 o;
 void main() {
-  ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0);
+  ivec2 c = ivec2(gl_FragCoord.xy) * GS; vec4 z = texelFetch(gZ, c, 0);   // (an art pixel's first cell)
   uint w = uint(clamp(z.x, 0.0, 3.999) * 524288.0 + 0.5) | ((uint(z.y + 0.5) & 7u) << 21u), m = uint(texelFetch(gN, c, 0).a * 255.0 + 0.5);
   o = vec4(float(w & 255u), float((w >> 8u) & 255u), float((w >> 16u) & 255u), float(m)) / 255.0;
 }`;
 const PACK_UNITS = [10, 12];   // (gN, gZ: the units gpass.js reads them from too)
 /* The last frame's G-buffer as read back (PACK): the questions the processor asks of a cell j, as gbuffer.js's GBuffer
- * answers them (z, s, m). */
+ * answers them (z, s, m) - for this frame: each cell asked where what is there now stood when it was made (cam: the
+ * camera then, the path's px; dx: the camera's move since, set by engine.gbAsk). Everything moves across the screen by
+ * the camera's move times its own pace (a layer's PAR; a ground row's groundPar; the depth z is that pace), so what stood
+ * at x now stood at x + dx z then: reprojected, as a renderer's temporal passes reproject the last frame (Nehab et al.,
+ * "Accelerating real-time shading with reverse reprojection caching", 2007) - exact for all that stands still; a thing
+ * walking with the camera is off by its own step (under a pixel). Until 6 Dec the questions were answered a frame late:
+ * a particle hidden by a crown's edge a pixel off, a light's depth taken from the land beside it. */
 class LateGB {
-  constructor(W, H) { this.W = W; this.H = H; this.u8 = new Uint8Array(W * H * 4); this.u32 = new Uint32Array(this.u8.buffer); this.n = 0; }
-  z(j) { return (this.u32[j] & 0x1fffff) / 524288; }
-  s(j) { return (this.u32[j] >>> 21) & 7; }
-  m(j) { return this.u32[j] >>> 24; }
+  constructor(W, H) { this.W = W; this.H = H; this.u8 = new Uint8Array(W * H * 4); this.u32 = new Uint32Array(this.u8.buffer); this.n = 0; this.cam = null; this.dx = 0; }
+  at(j) {                                              // the cell that held what is at j now
+    const dx = this.dx; if (!dx) return j;
+    const W = this.W, y = (j / W) | 0, x = j - y * W, r = y * W, cl = (v) => (v < 0 ? 0 : v >= W ? W - 1 : v), zr = (k) => (this.u32[k] & 0x1fffff) / 524288;
+    const p = zr(j), k1 = r + cl(Math.round(x + dx * p)), p1 = zr(k1);   // (asked again at its own depth: an edge, where the cell beside holds another pace)
+    return p1 === p ? k1 : r + cl(Math.round(x + dx * p1));
+  }
+  z(j) { return (this.u32[this.at(j)] & 0x1fffff) / 524288; }
+  s(j) { return (this.u32[this.at(j)] >>> 21) & 7; }
+  m(j) { return this.u32[this.at(j)] >>> 24; }
 }
 
 class GBufGL {
-  constructor(g2d, W, H) {
+  constructor(g2d, W, H, GS = 1) {                   // GS: cells an art pixel, across and down ([gx, gy], or one number for both)
     const gl = this.gl = g2d.gl; this.g2d = g2d; this.W = W; this.H = H;
+    const [GX, GY] = Array.isArray(GS) ? GS : [GS, GS]; this.GX = GX; this.GY = GY; this.GS = [GX, GY];
     if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("no float render targets");
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
     const pr = this.prog = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
     gl.bindAttribLocation(pr, 0, "p"); gl.linkProgram(pr);
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
-    gl.useProgram(pr); gl.uniform2f(gl.getUniformLocation(pr, "R"), W, H);
+    gl.useProgram(pr); gl.uniform2f(gl.getUniformLocation(pr, "R"), W, H); gl.uniform2f(gl.getUniformLocation(pr, "GS"), GX, GY); gl.uniform1f(gl.getUniformLocation(pr, "FOC"), PX.CAM ? PX.CAM.F : 0);
     for (const [a, n] of Object.values(ROLE)) for (let i = a; i < a + n; i++) gl.uniform1i(gl.getUniformLocation(pr, "T" + i), i);
-    this.uMult = gl.getUniformLocation(pr, "MULT");
+    this.uMult = gl.getUniformLocation(pr, "MULT"); this.uSnow = ["SNOWM", "SNOW", "SNOWC", "SNOWR"].map((n) => gl.getUniformLocation(pr, n));
     this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
     this.vbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf); gl.bufferData(gl.ARRAY_BUFFER, MAXQ * 4 * FLOATS * 4, gl.DYNAMIC_DRAW);
     const at = (name, n, off) => { const l = gl.getAttribLocation(pr, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, off * 4); };
@@ -134,7 +168,7 @@ class GBufGL {
     gl.bindVertexArray(g2d.vao); gl.useProgram(g2d.prog);
     this.verts = new Float32Array(MAXQ * 4 * FLOATS); this.nq = 0; this.slots = { c: [], n: [], s: [], a: [], m: [] }; this.draws = 0; this.quads = 0; this.ups = 0;   // (counted for tools)
     // the three targets and their framebuffer
-    const target = (fmt, type, base) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UP); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, W, H);
+    const target = (fmt, one = false) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UP); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, one ? W : W * GX, one ? H : H * GY);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); return t; };
     this.tN = target(gl.RGBA8); this.tC = target(gl.RGBA8); this.tZ = target(gl.RGBA32F); this.tA = target(gl.RGBA8);
     this.fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
@@ -150,8 +184,8 @@ class GBufGL {
 void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0); gl_Position = vec4(q, 0.0, 1.0); }`);
     const pp = this.packProg = gl.createProgram(); gl.attachShader(pp, vs); gl.attachShader(pp, fs); gl.linkProgram(pp);
     if (!gl.getProgramParameter(pp, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pp));
-    gl.useProgram(pp); gl.uniform1i(gl.getUniformLocation(pp, "gN"), PACK_UNITS[0]); gl.uniform1i(gl.getUniformLocation(pp, "gZ"), PACK_UNITS[1]); gl.useProgram(g2d.prog);
-    this.tP = target(gl.RGBA8); this.fbP = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbP);
+    gl.useProgram(pp); gl.uniform1i(gl.getUniformLocation(pp, "gN"), PACK_UNITS[0]); gl.uniform1i(gl.getUniformLocation(pp, "gZ"), PACK_UNITS[1]); gl.uniform2i(gl.getUniformLocation(pp, "GS"), GX, GY); gl.useProgram(g2d.prog);
+    this.tP = target(gl.RGBA8, true); this.fbP = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbP);   // (the processor's copy at the art's size)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tP, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     // the read-backs in a ring of three buffers: one is never read while another the chip may still be writing shares its
     // memory (one buffer, read the frame after it was asked for, made the driver wait on it 0.7 times a frame: pw stalls)
@@ -164,21 +198,23 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   /* ---- a build: begin (cleared when it is a new frame's), quads, end */
   begin(clear) {
     const gl = this.gl; this.g2d.flush();                   // (what the 2D stand-in holds is drawn first, with its own state)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, this.W, this.H);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, this.W * this.GX, this.H * this.GY);
     gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.useProgram(this.prog); gl.bindVertexArray(this.vao);
     if (clear) { const f = this.FACE_OUT; gl.clearBufferfv(gl.COLOR, 0, [(f & 255) / 255, ((f >> 8) & 255) / 255, ((f >> 16) & 255) / 255, (f >>> 24) / 255]);
       gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 2, [0, 0, -1, 0]); gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]); }
     gl.uniform3fv(this.uMult, this.mult || [1, 1, 1]);
+    { const S = this.snow, [lm, ls, lc, lr] = this.uSnow; gl.uniform1f(ls, S ? S.snow : 0);   // (snow lying on the ground: engine.gbChip, the ground layer's light)
+      if (S) { if (this.snowV !== PX.materialsVersion()) { gl.uniform4fv(lm, PX.snowTable()); this.snowV = PX.materialsVersion(); } gl.uniform3fv(lc, (S.snowCol || PX.material("snow").colour).map((v) => v / 255)); gl.uniform3fv(lr, S.snowRow || [0, 0, 1]); } }
   }
-  end(pack = false) {   // pack: the frame's G-buffer is whole: packed and read back for the processor (late)
+  end(pack = false) {   // pack: the frame's G-buffer is whole: packed and read back for the processor (late; this.cam: the camera it was made under, LateGB)
     this.flush(); const gl = this.gl, g = this.g2d;
     const free = this.ring.find((r) => !r.fence);
     if (pack && free && !(PX.off && PX.off.has("gbread"))) {   // (all three still out: this frame's is not asked for; PX.off "gbread": none, to measure it)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbP); gl.useProgram(this.packProg); gl.bindVertexArray(this.noVao);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbP); gl.viewport(0, 0, this.W, this.H); gl.useProgram(this.packProg); gl.bindVertexArray(this.noVao);
       gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[0]); gl.bindTexture(gl.TEXTURE_2D, this.tN); gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[1]); gl.bindTexture(gl.TEXTURE_2D, this.tZ);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, free.b); gl.readPixels(0, 0, this.W, this.H, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      free.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.flying.push(free); gl.flush();   // (sent to the chip now, not with the frame's end)
+      free.cam = this.cam ?? null; free.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.flying.push(free); gl.flush();   // (sent to the chip now, not with the frame's end)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.resize();
     gl.enable(gl.BLEND); g.setBlend(g.blend === "brighten" ? g.st.op : g.blend); g.applyClip(g.clipOn || 0);
@@ -190,7 +226,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   }
   full(role, tex) { const L = this.slots[role]; return tex && !L.includes(tex) && L.length >= ROLE[role][1]; }
   holds(tex) { const S = this.slots; return S.c.includes(tex) || S.n.includes(tex) || S.s.includes(tex) || S.a.includes(tex) || S.m.includes(tex); }
-  /* One quad [x0, x1) x [y0, y1) in art cells. o: { kind, ox, oy, z, st, ft, c (colour texture), n (facing texture),
+  /* One quad [x0, x1) x [y0, y1) in art pixels, on the G-buffer's grid (across a multiple of 1 / GX, down of 1 / GY). o: { kind, ox, oy, z, st, ft, c (colour texture), n (facing texture),
    * s (shade texture), flipW, col (has colour), sc, gx, cw, face, word }. */
   quad(x0, y0, x1, y1, o) {
     if (x1 <= x0 || y1 <= y0) return;
@@ -260,19 +296,24 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     let got = null;                                      // the newest finished: the older ones let go unread
     while (this.flying.length) { const r = this.flying[0], st = gl.clientWaitSync(r.fence, 0, 0); if (st === gl.TIMEOUT_EXPIRED) break;
       gl.deleteSync(r.fence); r.fence = null; this.flying.shift(); if (st !== gl.WAIT_FAILED) got = r; }
-    if (got) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, got.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.late.u8); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.late.n++; }
+    if (got) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, got.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.late.u8); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.late.n++; this.late.cam = got.cam; }
     else if (this.flying.length) this.lateMiss++;
     return this.late.n ? this.late : null;
   }
-  /* ---- reading back (tools only: it makes the processor wait for the chip). The same shape as gbuffer.js's GBuffer. */
-  read() {
-    const gl = this.gl, W = this.W, H = this.H; this.g2d.flush();
+  /* ---- reading back (tools only: it makes the processor wait for the chip). The same shape as gbuffer.js's GBuffer: at
+   * the art's size, each art pixel's first cell (phase: which of its GX x GY cells, [0, 0] the first). */
+  read(phase = [0, 0]) {
+    const gl = this.gl, W = this.W, H = this.H, kx = this.GX, ky = this.GY, WK = W * kx, HK = H * ky; this.g2d.flush();
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fbo);
-    const N = new Uint8Array(W * H * 4), Cb = new Uint8Array(W * H * 4), F = new Float32Array(W * H * 4);
-    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, N);
-    gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, Cb);
-    gl.readBuffer(gl.COLOR_ATTACHMENT2); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, F);
+    const Nb = new Uint8Array(WK * HK * 4), Cbb = new Uint8Array(WK * HK * 4), Fb = new Float32Array(WK * HK * 4);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, WK, HK, gl.RGBA, gl.UNSIGNED_BYTE, Nb);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, WK, HK, gl.RGBA, gl.UNSIGNED_BYTE, Cbb);
+    gl.readBuffer(gl.COLOR_ATTACHMENT2); gl.readPixels(0, 0, WK, HK, gl.RGBA, gl.FLOAT, Fb);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    const pick = (A, T) => { if (kx === 1 && ky === 1) return A; const o = new T(W * H * 4);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const s = ((y * ky + phase[1]) * WK + x * kx + phase[0]) * 4, d = (y * W + x) * 4; o[d] = A[s]; o[d + 1] = A[s + 1]; o[d + 2] = A[s + 2]; o[d + 3] = A[s + 3]; }
+      return o; };
+    const N = pick(Nb, Uint8Array), Cb = pick(Cbb, Uint8Array), F = pick(Fb, Float32Array);
     const Z = new Float32Array(W * H), S = new Uint8Array(W * H), FT = new Int16Array(W * H), SH = new Uint8Array(W * H);
     for (let i = 0; i < W * H; i++) { Z[i] = F[i * 4]; S[i] = F[i * 4 + 1]; FT[i] = F[i * 4 + 2]; SH[i] = F[i * 4 + 3]; }
     return { W, H, GW: W, GH: H, CS: 1, Z, N, N32: new Uint32Array(N.buffer), S, C: new Uint32Array(Cb.buffer), SH, FT, chip: true };

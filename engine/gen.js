@@ -226,7 +226,9 @@ class Layer {
     if (this.occK) (this.occ || (this.occ = new Uint8Array(this.W * this.H)))[i] = this.occK; else if (this.occ) this.occ[i] = 0;
     // what it is made of (materials.js: its id, 0 matte): the material drawn with (Layer.material), else the one its gloss
     // or its leaves stand for - every pixel a material (TODO P3)
-    const mid = this.matId ?? (this.leafMode ? MAT_LEAF() : this.gloss ? MAT_OF_GLOSS(this.gloss) : 0);
+    // (and what the whole shape is made of, Layer.madeOf, where nothing nearer says: a trunk's bark under its leaves, a
+    // house's plaster under its glass)
+    const mid = this.matId ?? (this.leafMode ? MAT_LEAF() : (this.gloss && MAT_OF_GLOSS(this.gloss)) || this.matDef || 0);   // (a gloss no material stands for: what the shape is made of)
     if (mid) (this.mid || (this.mid = new Uint8Array(this.W * this.H)))[i] = mid; else if (this.mid) this.mid[i] = 0;
     if (this.leafMode) (this.leaf || (this.leaf = new Uint8Array(this.W * this.H)))[i] = 1;   // foliage: light comes through its shadow
     else if (this.leaf) this.leaf[i] = 0;
@@ -373,6 +375,10 @@ class Layer {
   /* Drawn with a material (materials.js, by name or id): what is painted in draw is made of it - its id kept a pixel
    * (Layer.mid), its shine as glossy gives it (PX.materialByte), its light through as a leaf's when it lets light through
    * in bands (a leaf, grass: lighting.js leafTone). As faced and glossy, it nests and is put back after. */
+  /* What a whole shape is made of, the least said about its pixels (VISTAS-LIFE.md step 0, "nothing dead"): what draw()
+   * paints takes this material unless a nearer word says otherwise - an explicit material (Layer.material, which an outer
+   * madeOf never overrides), its leaves (leafMode), its gloss. Nested, the inner one is nearer and wins. */
+  madeOf(name, draw) { const o = this.matDef; this.matDef = PX.material(name).id; try { return draw(); } finally { this.matDef = o; } }
   material(name, draw) { const m = PX.material(name), o = [this.matId, this.gloss, this.leafMode], b = PX.materialByte(m.id);
     this.matId = m.id; this.gloss = b > 0 && b < 127 ? b : this.gloss; this.leafMode = m.transmit > 0 && m.bands >= 2 ? true : this.leafMode;
     try { return draw(); } finally { [this.matId, this.gloss, this.leafMode] = o; } }
@@ -535,6 +541,9 @@ function scatter(ctx, spacing, seed, margin = 96) {
     // cattails, posts, sticks, bamboo stems, critic 9 #8. A field at about four spacings, by each scatter's own seed; small
     // things only (under 30 px apart): trees keep to the slow stretches, a grove and then a clearing.
     if (zoned) a = Math.min(0.999, a ** Math.pow(2, -(zoneAt(wx * 0.55 / (ctx.par || 0.55), ctx.seed) - 0.5) * 3 - (spacing < 30 ? (fbm1(wx / (spacing * 3.7), seed + 7, 2) - 0.5) * 3.2 : 0)));
+    // (nothing rooted where the land opens - a vista's clearing, a bay - decided by its root's world x, the same in every piece
+    // it reaches into: decided after, piece by piece, a tree over two pieces was kept in one and cut from the other)
+    if (ctx.open && ctx.open(wx - off) > 0.02) continue;
     out.push([wx - off, i, a, hash01(i, seed + 2)]);
   }
   return out;
@@ -590,7 +599,8 @@ function fillRidge(L, ctx, baseY, amp, scale, seed, colLit, colShade, o = {}) {
   const valleys = peaks.slice(0, -1).map((a2, j) => valleyOf(a2, peaks[j + 1]));
   const split = (j, y) => { const v = valleys[j], dy = y - t[v]; return v + (dy > 0 ? (fbm1(y / 7.0 + (v + ctx.x0) * 0.31, seed + 8, 2) - 0.5) * Math.min(8, dy * 0.3) : 0); };
   const lit = C(colLit), shade = C(colShade), snowLit = C(o.snowLit || [236, 240, 250]), snowShade = C(o.snowShade || [180, 192, 220]), snowD = o.snowDepth || 6;
-  const litS = C(ramp(colLit, 0.9)), shadeS = C(ramp(colShade, 0.9)), crest = C(ramp(colLit, 1.1)), crestS = C(ramp(colShade, 1.06));
+  const litS = C(ramp(colLit, o.strata ? 0.8 : 0.9)), shadeS = C(ramp(colShade, o.strata ? 0.82 : 0.9)),   // (strata a real step apart: at 0.9 the far air took the bands away)
+    crest = C(ramp(colLit, 1.1)), crestS = C(ramp(colShade, 1.06));
   const lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, kq = Math.max(0, Math.min(50, Math.round((Math.max(0.5, Math.min(1, lum(shade) / Math.max(1e-3, lum(lit)))) - 0.5) * 100)));   // how much darker the shaded face is
   const tops = new Float64Array(Wd);
   let p = 0; L.landMode = true;                          // (its pixels are land: Layer.set)
@@ -611,7 +621,13 @@ function fillRidge(L, ctx, baseY, amp, scale, seed, colLit, colShade, o = {}) {
       // (lighting.js: 40-90 a face lit under the reference light, 100-150 one in shade), so it is exact under that light
       const face = o.soft ? 0 : isLit ? 1 : -1;
       let c = isLit ? lit : shade;
-      if (o.strata && Math.floor(y / 5) % 2 !== 0) c = isLit ? litS : shadeS;
+      // strata as rock lays them (the Grand Canyon's walls: cliff bands and slope bands of many thicknesses, each wandering
+      // a little, streaks washed down the cliffs - ruled 5 px stripes read as a pattern, a flat mesa as no rock at all), in the
+      // ridge's own two tones so the far layer keeps its few values
+      if (o.strata) { const yy = y + 2.2 * (fbm1((X + ctx.x0) / 41, seed + 61, 2) - 0.5) * 2, B = [5, 3, 7, 2, 4, 6, 3], per = 30, m = ((yy % per) + per) % per;
+        let acc = 0, band = 0; while (band < B.length && m >= acc + B[band]) { acc += B[band]; band++; }
+        const streak = !(band % 2) && hash01((X + ctx.x0) >> 1, seed + 62) < 0.1 && hash01(Math.floor(yy / per) * 7 + ((X + ctx.x0) >> 1), seed + 63) < 0.7;
+        if (band % 2 || streak) c = isLit ? litS : shadeS; }
       if (y - top < 1.5) c = isLit ? crest : crestS;                    // the crest
       // (its lower edge broken a pixel here and there, as a brush leaves it: following a smooth curve it stepped evenly down
       // a shallow slope - the critic's staircases on the far ranges)
@@ -765,6 +781,9 @@ function willow(L, x, gy, h, col, seed, bare = false) {
       L.faced([dx / Math.max(1, r) * 0.6, 0], () => { for (let y = top; y <= cy + drop; y++) L.px(x + dx, y, y < cy ? wd : whip); }); }
     return;
   }
+  // the locks hang most of the way down all round, the hem level a little above the ground (a weeping willow is a haystack
+  // of falling locks, its trunk seen low and through the gaps: locks short in the middle left a crown on a pole - the maker's
+  // "far trees on stalks", 6 Dec)
   // each its own: the crown lopsided (wider one side, its middle off the trunk), its top in a few lumps, the locks of
   // uneven width with uneven gaps, a lock or two hanging much longer (symmetric domes with a lock every third pixel,
   // in rows, read as copies: critic 26 Nov)
@@ -775,12 +794,45 @@ function willow(L, x, gy, h, col, seed, bare = false) {
     const top = cy - trunc(Math.sqrt(Math.max(0, 1 - u * u)) * r * 0.5 * (0.85 + 0.3 * fbm1((dx + seed) / 4, seed, 2)));
     // (a lock is one bundle: it ends on one row, its tip a cluster across it - ended column by column down the dome's slope,
     // each tip pixel stood alone, a speckle along every crown's hem: check 22 once groves overlapped)
-    if (lockLeft <= 0) { gap = !gap && rng.random() < 0.55; lockLeft = gap ? 1 : rng.integers(2, 5); drop = trunc(h * (0.45 + rng.uniform(0, 0.45)) * (rng.random() < 0.12 ? 1.35 : 1)) * (0.4 + 0.6 * a); }
+    if (lockLeft <= 0) { gap = !gap && rng.random() < 0.55; lockLeft = gap ? 1 : rng.integers(2, 5); drop = Math.min(h - 2, trunc(h * (0.66 + rng.uniform(0, 0.22)) * (rng.random() < 0.12 ? 1.2 : 1)) * (0.8 + 0.2 * a)); }
     lockLeft--;
     const bottom = cy + (gap ? 1 : Math.round(drop));
     L.facetRect(x + ox + dx, top, x + ox + dx + 1, bottom, col, u, a > 0.3 ? 1.12 : 1.0, 0.8);   // the crown's round, by facets
     if (!gap) L.facetPx(x + ox + dx, bottom, col, u, 1.3, 1.05);
   }
+}
+
+/* A broadleaf tree seen far off (a few pixels to a dozen across): its distance model, not the near tree shrunk (pixel-art
+ * skill 7d - keep what says what it is and how it stands, in fewer, bigger marks). Far trees over water and across a fen
+ * read as broad dark crowns low on short trunks, the bank's scrub at their feet (Constable's Hay Wain, Corot's
+ * Mortefontaine, Kensett's Lake George: the far trees are masses wider than tall, the trunk a short dark mark, the foot lost
+ * in the undergrowth on the bank - never a ball on a pole). A leafy tree scaled down kept its trunk a third of its height
+ * with a crown of the same width on it: a lollipop (the maker, 6 Dec: Glimmerfen's far trees "on stalks", "a real issue").
+ * h: its height; col: its leaf colour; o.trunk: its bark; o.scrub: undergrowth at its foot (a carr, a bank); o.bare. */
+const mix3 = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+function farTree(L, x, gy, h, col, seed, o = {}) {
+  x = Math.floor(x); gy = Math.floor(gy);
+  const rng = new Rng(Math.abs(trunc(seed)) + 913), bark = o.trunk || mul(col, 0.42);
+  const bare = o.bare != null ? o.bare : treeBare(seed, "summer"), th = Math.max(2, Math.round(h * rng.uniform(0.18, 0.28)));
+  const tw = h >= 14 ? 2 : 1;
+  L.faced(cylAt(x + tw / 2, tw / 2 + 0.5), () => L.rect(x, gy - th - 2, x + tw, gy, bark));   // the trunk, short and dark (into the crown)
+  const ch = h - th, rx = Math.max(2, h * rng.uniform(0.36, 0.48)), ry = Math.max(1.5, ch * 0.5), cy = gy - th - ry + 1, lean = rng.uniform(-0.15, 0.15) * rx;
+  if (bare) {                                           // bare: far off the twigs fuse into one soft dome of their own colour, the
+    // limbs darker inside it (painters' far winter trees: a purple-brown haze in the crown's shape, never a fan of sticks)
+    const twig = o.twig || mix3(bark, o.sky || [190, 196, 210], 0.45);
+    leafBundle(L, x + lean, cy, rx * 0.95, ry * 0.95, twig, { seed: seed * 3 + 4 });
+    const n = 2 + rng.integers(0, 2), top = gy - th;
+    for (let k = 0; k < n; k++) { const a = Math.PI / 2 + (k / Math.max(1, n - 1) - 0.5) * rng.uniform(0.9, 1.3), ln = ch * rng.uniform(0.5, 0.75);
+      const bx = x + lean * 0.5 + Math.cos(a) * ln * 0.9, by = top - Math.sin(a) * ln;
+      L.faced(segFacing(x, top, bx, by, 0.5), () => L.line(x, top, bx, by, bark)); }
+  } else {                                              // the crown: broad masses, the back one in shade, the lit one upper right
+    leafBundle(L, x + lean - rx * 0.25, cy + ry * 0.15, rx * 0.8, ry * 0.85, ramp(col, 0.84), { seed: seed * 3 + 1 });
+    leafBundle(L, x + lean + rx * 0.3, cy + ry * 0.1, rx * 0.75, ry * 0.8, ramp(col, 0.94), { seed: seed * 3 + 2 });
+    leafBundle(L, x + lean + rx * 0.05, cy - ry * 0.3, rx * 0.68, ry * 0.7, ramp(col, 1.06), { seed: seed * 3 + 3 });
+  }
+  if (o.scrub) { const sw = Math.max(3, h * 0.55), sc = o.scrub;   // the undergrowth it stands in: low, wider than tall, the bank under it
+    for (let k = 0; k < 3; k++) { const sx = x + (k - 1) * sw * 0.55 + rng.uniform(-1, 1), r = Math.max(1.5, sw * rng.uniform(0.3, 0.45));
+      leafBundle(L, sx, gy - r * 0.35, r, Math.max(1.2, r * 0.55), ramp(sc, 0.9 + k * 0.06), { seed: seed * 5 + k }); } }
 }
 
 function floatingIsland(L, x, y, w, seed, grass = [150, 170, 70], rock = [196, 156, 106]) {
@@ -1139,6 +1191,177 @@ function genTree(L, x, gy, seed, fol, lightdir = 1, season = "summer", o = {}) {
   return kind;
 }
 
+/* A tree grown like painted examples (the forge's trees.py grow, ported; IMAGEGEN.md, Pixel Wanderer TODO 7L): kit is a
+ * kind's examples, each cut from a painted sheet - its crown's outline row by row, its trunk and limbs as pixels, its leaf
+ * clumps as stamps of tones - every tone a factor on its material's ramp. A new one: the example nearest the height asked
+ * (o.h, px) - its outline varied in width, height, lean and a wobble, its trunk and limbs stretched to it; then as the
+ * example was painted: the crown's shadow mass, and whole clumps on it back to front, lower and far-side clumps a step
+ * into shade, the lit upper right last. Every pixel its tone on the country's ramp (fol: the season's foliage), its
+ * material (leaf, bark), and its facing - a clump's own dome blended with the crown's (as leafBundle's), the trunk round.
+ * Drawn neutral with its facing it is lit by rule 9: as painted under the reference light, moved by the hour's sun.
+ * o: { h, bark, paleBark (a pale-barked kind's: birch white by default), blossom, snow }. Returns false where it cannot (no examples): the caller draws its own. */
+function growTree(L, x, gy, seed, kit, fol, o = {}) {
+  if (!kit || !kit.length) return false;
+  const rng = new Rng(Math.abs(trunc(seed)) + 77), want = o.h || kit[0].h;
+  let E = kit[0]; for (const e of kit) if (Math.abs(e.h - want) < Math.abs(E.h - want)) E = e;
+  // (smaller than half its example: grown at half the example's size and then brought down whole, each cell its commonest
+  // material and its mean tone and facing - the example's clumps scaled with it, not stamped full size on a small crown)
+  const red = Math.max(1, Math.min(6, Math.floor(E.h * 0.5 / want))), scale = want * red / E.h;
+  const H = Math.max(6, trunc(E.h * scale * rng.uniform(0.85, 1.12))), sw = scale * rng.uniform(0.82, 1.18), lean = rng.uniform(-0.12, 0.12);
+  const W = trunc(E.w * sw * 1.3) + 8, cx = W / 2, sy = H / E.h, top = E.top * sy, bot = E.bot * sy, ph = rng.uniform(0, 6.28);
+  const T = new Int16Array(W * H).fill(-1), M = new Uint8Array(W * H), FX = new Float32Array(W * H), FY = new Float32Array(W * H);   // tone, material (1 leaf, 2 bark), facing
+  const half = (y) => { const p = E.prof[clamp(trunc(y / sy), 0, E.h - 1)]; if (!p) return null;
+    const wob = 1 + 0.12 * Math.sin(y * 0.23 + ph) + 0.08 * Math.sin(y * 0.61 + ph * 2);
+    return [cx + p[0] * sw * wob + lean * (H - y), cx + p[1] * sw * wob + lean * (H - y)]; };
+  for (let k = 0; k + 2 < E.wood.length; k += 3) {        // the trunk and limbs: the example's, stretched and leaning, its bark kept
+    const yy = trunc(E.wood[k + 1] * sy), xx = trunc(cx + E.wood[k] * sw + lean * (H - yy));
+    for (const y2 of sy > 1.05 ? [yy, yy + 1] : [yy]) if (y2 >= 0 && y2 < H && xx >= 0 && xx < W) { T[y2 * W + xx] = E.wood[k + 2]; M[y2 * W + xx] = 2; }
+  }
+  const st = E.stamps, nl = E.leaf.length, cTop = top, cBot = Math.max(top + 1, bot), cMid = (cTop + cBot) / 2, cHalf = (cBot - cTop) / 2;
+  const crownF = (xx, yy) => { const h2 = half(yy), hw = h2 ? Math.max(1, (h2[1] - h2[0]) / 2) : 1, mx = h2 ? (h2[0] + h2[1]) / 2 : cx;
+    return [clamp((xx + 0.5 - mx) / hw, -1, 1), clamp((yy + 0.5 - cMid) / Math.max(1, cHalf), -1, 1)]; };
+  if (st.length) {
+    for (let y = trunc(top); y <= trunc(bot) && y < H; y++) {   // the crown's shadow mass, inset a little; the limbs show through it
+      const h2 = half(y); if (!h2) continue;
+      for (let xx = trunc(h2[0] + 1.5); xx <= trunc(h2[1] - 1.5); xx++) { if (xx < 0 || xx >= W || M[y * W + xx] === 2) continue;
+        const i = y * W + xx; T[i] = rng.random() < 0.8 ? 0 : 1; M[i] = 1; const f = crownF(xx, y); FX[i] = f[0] * 0.8; FY[i] = f[1] * 0.8; }
+    }
+    const stamps = st.map((s) => { const w = s.w, h = s.t.length / w, t = new Int8Array(s.t.length); let n = 0, mx = -1;
+      for (let j = 0; j < s.t.length; j++) { const c = s.t[j]; t[j] = c === "." ? -1 : +c; if (t[j] >= 0) { n++; mx = Math.max(mx, t[j]); } } return { w, h, t, n, mx }; });
+    let good = stamps.filter((s) => s.mx >= nl - 2 && s.n >= 10 && s.n <= 160); if (!good.length) good = stamps;
+    const sizes = good.map((s) => s.n).sort((a, b) => a - b), rad = Math.sqrt(sizes[sizes.length >> 1]) * 0.62, pts = [];
+    for (let k = 0; k < 4000 && pts.length < 400; k++) {    // clump centres inside the outline, a clump apart
+      const y = rng.uniform(top + rad * 0.4, bot - rad * 0.3), h2 = half(y); if (!h2 || h2[1] - h2[0] < rad) continue;
+      const xx = rng.uniform(h2[0] + rad * 0.4, h2[1] - rad * 0.4), r2 = (rad * 1.25) ** 2;
+      if (pts.every(([a, b]) => (xx - a) ** 2 + (y - b) ** 2 > r2)) pts.push([xx, y]);
+    }
+    pts.sort((p, q) => (q[1] - 0.4 * (q[0] - cx)) - (p[1] - 0.4 * (p[0] - cx)));   // back and low first; the lit upper right on top
+    for (const [px0, py0] of pts) {
+      const rel = (py0 - top) / Math.max(1, bot - top), s = good[rng.integers(good.length)];
+      const shade = (rel > 0.62 ? 1 : 0) + (px0 - cx < -W * 0.22 && rel > 0.3 ? 1 : 0);   // lower clumps and the far side a step into shade
+      const y0 = Math.round(py0 - s.h / 2), x0 = Math.round(px0 - s.w / 2);
+      for (let a = 0; a < s.h; a++) for (let b = 0; b < s.w; b++) { const v = s.t[a * s.w + b]; if (v < 0) continue;
+        const yy = y0 + a, xx = x0 + b; if (yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+        const i = yy * W + xx, f = crownF(xx, yy), dx = (b + 0.5 - s.w / 2) / (s.w / 2), dy = (a + 0.5 - s.h * 0.6) / (s.h / 2);   // (its cap at its top: its middle a little below)
+        T[i] = clamp(v - shade, 0, nl - 1); M[i] = 1; FX[i] = clamp(0.55 * dx + 0.45 * f[0], -1, 1) * 0.8; FY[i] = clamp(0.55 * dy + 0.45 * f[1], -1, 1) * 0.8; }
+    }
+  }
+  // the trunk's round: each row of wood faces out from its own middle
+  for (let y = 0; y < H; y++) { let a = -1, b = -1; for (let xx = 0; xx < W; xx++) if (M[y * W + xx] === 2) { if (a < 0) a = xx; b = xx; }
+    if (a < 0) continue; const m = (a + b) / 2, hw = Math.max(0.5, (b - a) / 2 + 0.5);
+    for (let xx = a; xx <= b; xx++) if (M[y * W + xx] === 2) { FX[y * W + xx] = clamp((xx + 0.5 - m - 0.5) / hw, -1, 1) * 0.8; FY[y * W + xx] = 0; } }
+  if (red > 1) return drawGrown(L, x, gy, seed, E, fol, o, rng, ...reduceGrown(T, M, FX, FY, W, H, red));
+  return drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H);
+}
+function reduceGrown(T, M, FX, FY, W, H, k) {
+  const w = Math.ceil(W / k), h = Math.ceil(H / k), t = new Int16Array(w * h).fill(-1), m = new Uint8Array(w * h), fx = new Float32Array(w * h), fy = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const n = [0, 0, 0], tc = [new Int16Array(16), new Int16Array(16), new Int16Array(16)], ax = [0, 0, 0], ay = [0, 0, 0];   // (anchored at the foot: the bottom row of cells ends on the tree's last row)
+    for (let b = 0; b < k; b++) for (let a = 0; a < k; a++) { const yy = H - h * k + y * k + b, xx = x * k + a; if (yy < 0 || xx >= W) continue;
+      const i = yy * W + xx, q = M[i]; n[q]++; if (q) { tc[q][clamp(T[i], 0, 15)]++; ax[q] += FX[i]; ay[q] += FY[i]; } }
+    const q = n[2] * 2 >= n[1] && n[2] ? 2 : n[1] ? 1 : 0;   // (the trunk kept where it is a cell's half: a small tree still stands on one)
+    if (!q || n[0] > k * k * 0.6) continue;
+    let best = 0; for (let v = 1; v < 16; v++) if (tc[q][v] > tc[q][best]) best = v;   // (its commonest tone: a mean of a lit cap and a dark gap is a flat middle)
+    const j = y * w + x; m[j] = q; t[j] = best; fx[j] = ax[q] / n[q]; fy[j] = ay[q] / n[q];
+  }
+  return [t, m, fx, fy, w, h];
+}
+function drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H) {
+  const cx = W / 2, nl = E.leaf.length;
+  const base = jitter(fol[rng.integers(fol.length)], rng, 0.05), bark = E.barkCol ? o.paleBark || [226, 222, 212] : jitter(o.bark || [92, 66, 50], rng, 0.08);   // (a pale bark - birch, beech - by its own tones on the birch's white: the sheet's own colour carried the key's pink)
+  const x0 = Math.round(x - cx), y0 = Math.round(gy) - H + 1, snow = [236, 240, 248];
+  const leafCols = E.leaf.map((k) => ramp(base, k)), barkCols = E.bark.map((k) => ramp(bark, k));
+  // lone pixels joined, as a pixel artist cleans a sprite (the land's lint: under 50 a thousand - the grown trees left
+  // 68-89, 11 Dec): a cell alone in its material goes; a tone no 4-neighbour shares takes its neighbours' commonest
+  for (let pass = 0; pass < 2; pass++) for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx, m = M[i]; if (!m) continue;
+    const nb = [[xx - 1, y], [xx + 1, y], [xx, y - 1], [xx, y + 1]].filter(([a, b]) => a >= 0 && a < W && b >= 0 && b < H && M[b * W + a] === m).map(([a, b]) => T[b * W + a]);
+    if (!nb.length) { M[i] = 0; continue; }
+    if (nb.includes(T[i])) continue;
+    const cnt = {}; let best = nb[0]; for (const v of nb) { cnt[v] = (cnt[v] || 0) + 1; if (cnt[v] > cnt[best]) best = v; } T[i] = best; }
+  const draw = (m) => { for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (M[i] !== m) continue;
+    let col = m === 1 ? leafCols[T[i]] : barkCols[clamp(T[i], 0, barkCols.length - 1)];
+    if (m === 1 && o.snow && FY[i] < -0.45) col = snow;                                                       // snow lies on what faces the sky
+    else if (m === 1 && o.blossom && T[i] >= nl - 2 && hash01(trunc(seed) * 31 + i, 4244) < 0.3) col = o.blossom;   // in flower: on the lit caps
+    L.faced([FX[i], FY[i]], () => L.px(x0 + xx, y0 + y, col)); } };
+  L.material("bark", () => draw(2));
+  L.material("leaf", () => draw(1));
+  return true;
+}
+
+/* Land grown like a painted strip (the forge's hills.py extend, ported; TODO 7L): kl is one receding layer of a country's
+ * hills, painted whole by Gemini (its hidden parts painted in) - a ridge, a palette, each colour's material, the pixels.
+ * The layer is made as wide as the world from its own painting: long runs of it moved across only (never sheared, never
+ * stepped), each run's start where its ridge goes on from the run before and its paint meets best, the join the path of
+ * least difference through their overlap (Efros & Freeman's image quilting, 2001: the seams run along hedgerows). All of it
+ * by world x - the runs planned a block at a time from the block's own dice - so a piece of land is the same however the
+ * world is cut into pieces. Below the strip the land goes on down, its last rows again, behind whatever is in front.
+ *   o: { top: the row the strip's first row lies on, seed, tint(mat, rgb, i) -> rgb (the country's season on it) }
+ * Every pixel its material, and its facing from the ridge's slope (up at the crest, toward us lower down). Returns the
+ * ridge's row per column (.ext beyond the piece's edges), as fillRidge does. */
+const QUILT_BLOCK = 1024, QUILT_OV = 6;
+function quiltPlan(kl, seed) {
+  if (!kl._px) { const s = typeof atob === "function" ? atob(kl.px) : Buffer.from(kl.px, "base64").toString("binary"); kl._px = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) kl._px[i] = s.charCodeAt(i);
+    kl._plans = new Map(); kl._seams = new Map();
+    // lone pixels joined once, in the strip itself (a painted strip snapped to the grid kept the painter's specks: 60 a
+    // thousand in Greenmere's mid land, the lint's cap 50 - 11 Dec): a colour no 4-neighbour shares takes their commonest
+    const P0 = kl._px, w0 = kl.w, h0 = kl.h;
+    for (let pass = 0; pass < 2; pass++) for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) { const i = y * w0 + x, v = P0[i]; if (!v) continue;
+      const nb = []; if (x > 0) nb.push(P0[i - 1]); if (x < w0 - 1) nb.push(P0[i + 1]); if (y > 0) nb.push(P0[i - w0]); if (y < h0 - 1) nb.push(P0[i + w0]);
+      const own = nb.filter((q) => q); if (!own.length || own.includes(v)) continue;
+      const cnt = {}; let best = own[0]; for (const q of own) { cnt[q] = (cnt[q] || 0) + 1; if (cnt[q] > cnt[best]) best = q; } P0[i] = best; } }
+  const Ws = kl.w, Hs = kl.h, P = kl._px, pal = kl.pal, OV = QUILT_OV;
+  const colOf = (sx, y) => P[y * Ws + sx];
+  const diff = (sa, sb) => { let d = 0; for (let y = 0; y < Hs; y++) { const a = colOf(sa, y), b = colOf(sb, y); if (!a !== !b) d += 4000; else if (a && b) { const p = pal[a - 1], q = pal[b - 1]; d += (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2; } } return d; };
+  const block = (B) => { const key = seed + ":" + B; let runs = kl._plans.get(key); if (runs) return runs;
+    runs = []; let a = B * QUILT_BLOCK, k = 0; const end = (B + 1) * QUILT_BLOCK;
+    while (a < end) { let len = 90 + Math.floor(hash01(B * 97 + k, seed + 1201) * 90); if (end - (a + len) < 90) len = end - a;
+      const hi = Ws - len - OV - 2; let sx;
+      if (!runs.length) sx = 2 + Math.floor(hash01(B * 97 + k, seed + 1202) * Math.max(1, hi - 2));   // (a block's first run by its own dice)
+      else { const p = runs[runs.length - 1], pe = p.sx + (a - p.a); let best = 1e18;   // the rest: where the ridge goes on and the paint meets the last run's
+        for (let c = 0; c < 60; c++) { const s0 = 2 + Math.floor(hash01(B * 9973 + k * 61 + c, seed + 1203) * Math.max(1, hi - 2));
+          let d = 60 * Math.abs(kl.crest[s0] - kl.crest[pe]); for (let j = 0; j < OV; j += 2) d += diff(pe + j, s0 + j) / 3000;
+          if (d < best) { best = d; sx = s0; } } }
+      runs.push({ a, sx, len }); a += len; k++; }
+    kl._plans.set(key, runs); return runs; };
+  // the run at world column X, and the one before it (perhaps the last of the block before)
+  const runAt = (X) => { const B = Math.floor(X / QUILT_BLOCK), rs = block(B); let i = rs.length - 1; while (i > 0 && rs[i].a > X) i--;
+    const prev = i > 0 ? rs[i - 1] : block(B - 1)[block(B - 1).length - 1]; return [rs[i], prev]; };
+  const seam = (p, r) => { let cut = kl._seams.get(seed + ":" + r.a); if (cut) return cut;
+    const E = new Float64Array(Hs * OV), D = new Float64Array(Hs * OV), pa = p.sx + (r.a - p.a);
+    for (let y = 0; y < Hs; y++) for (let j = 0; j < OV; j++) { const a = colOf(pa + j, y), b = colOf(r.sx + j, y);
+      E[y * OV + j] = !a !== !b ? 4000 : a && b ? (pal[a - 1][0] - pal[b - 1][0]) ** 2 + (pal[a - 1][1] - pal[b - 1][1]) ** 2 + (pal[a - 1][2] - pal[b - 1][2]) ** 2 : 0; }
+    for (let j = 0; j < OV; j++) D[j] = E[j];
+    for (let y = 1; y < Hs; y++) for (let j = 0; j < OV; j++) { let m = D[(y - 1) * OV + j]; if (j > 0) m = Math.min(m, D[(y - 1) * OV + j - 1]); if (j < OV - 1) m = Math.min(m, D[(y - 1) * OV + j + 1]); D[y * OV + j] = E[y * OV + j] + m; }
+    cut = new Uint8Array(Hs); let k = 0; for (let j = 1; j < OV; j++) if (D[(Hs - 1) * OV + j] < D[(Hs - 1) * OV + k]) k = j;
+    for (let y = Hs - 1; y >= 0; y--) { cut[y] = k; if (y) { let b = k; for (const j of [k - 1, k + 1]) if (j >= 0 && j < OV && D[(y - 1) * OV + j] < D[(y - 1) * OV + b]) b = j; k = b; } }
+    kl._seams.set(seed + ":" + r.a, cut); return cut; };
+  // the strip's source column for world column X at strip row y (the seam decides near a join)
+  const src = (X, y) => { const [r, p] = runAt(X), j = X - r.a; if (j < OV && p) { const cut = seam(p, r); if (j < cut[y]) return p.sx + (X - p.a); } return r.sx + j; };
+  const crestAt = (X) => { for (let y = 0; y < Hs; y++) if (colOf(src(X, y), y)) return y; return Hs; };   // (the first painted row of the joined column)
+  return { src, crestAt, colOf, Ws, Hs };
+}
+function quiltLand(L, ctx, kl, o = {}) {
+  const Q = quiltPlan(kl, o.seed || 0), W = L.W, Hd = L.H, top = o.top || 0, pal = kl.pal, mats = kl.mat, Hs = Q.Hs;
+  const drop = (x) => (ctx.open ? ctx.open(x) * (o.openDrop || 30) : 0);   // (where the land opens - a vista's valley - it falls away: regions.js openingsOf)
+  const ridge = (x) => top + Q.crestAt(Math.floor(x) + ctx.x0) + drop(x);
+  const tops = new Float64Array(W); if (!L.ridgeTop) L.ridgeTop = ridge;
+  const byMat = {}; for (let x = 0; x < W; x++) {
+    const X = x + ctx.x0, c0 = ridge(x), dy = Math.round(drop(x)); tops[x] = c0;
+    // the hill's rise across, from its broad form (its every nick, column by column, lit the land in vertical stripes: 11 Dec)
+    const dc = (ridge(x + 20) + ridge(x + 12) - ridge(x - 12) - ridge(x - 20)) / 64;
+    for (let y = Math.max(0, Math.ceil(c0)); y < Hd; y++) {
+      let sy = y - top - dy; if (sy < 0) continue; if (sy >= Hs) sy = Hs - 8 + ((sy - Hs) % 8);   // (below the strip: its last rows again)
+      const v = Q.colOf(Q.src(X, sy), sy); if (!v) continue;
+      const k = y - c0, nx = clamp(dc * Math.exp(-k / 14), -0.4, 0.4), ny = -0.4 * Math.exp(-k / 4) - 0.08, m = mats[v - 1];   // (seen from the eye's height far land mostly faces us: only its crest turns up to the sky)
+      (byMat[m] || (byMat[m] = [])).push(x, y, v, nx, ny); }
+  }
+  for (const m of Object.keys(byMat)) { const a = byMat[m];
+    L.material(m === "crop" ? "grass" : m, () => { for (let i = 0; i < a.length; i += 5) { const v = a[i + 2], c = o.tint ? o.tint(m, pal[v - 1], v) : pal[v - 1];
+      L.faced([a[i + 3], a[i + 4]], () => L.px(a[i], a[i + 1], c)); } }); }
+  tops.ext = ridge;
+  return tops;
+}
+
 /* ------------------------------------------------------------------ mushrooms */
 
 const CAP_SHAPES = ["dome", "cone", "plate", "funnel", "bell", "parasol", "puffball"];
@@ -1386,7 +1609,9 @@ const FIRE_PALETTES = {
 
 function genFire(L, x, gy, seed, t = 0.0, s = 1.0, o = {}) {   // o.base: only the hearth (stones, wood, brazier); the flame is the heat automaton's (air.js Flame)
   const rng = new Rng(Math.abs(trunc(seed)));
-  const kind = rng.choice(Object.keys(FIRE_PALETTES), [0.55, 0.03, 0.03, 0.03, 0.18, 0.18]);   // mostly honest flame; a magic fire now and then
+  // mostly honest flame; a magic fire now and then (o.magic false: wood burning as wood burns - a traveler's own campfire,
+  // whose green flame nothing in the world explained: playtest 2 Dec)
+  const kind = rng.choice(Object.keys(FIRE_PALETTES), o.magic === false ? [0.55, 0, 0, 0, 0.18, 0.18] : [0.55, 0.03, 0.03, 0.03, 0.18, 0.18]);
   const pal = FIRE_PALETTES[kind];
   const layout = rng.choice(["teepee", "cross", "log", "ring", "brazier"]);
   x = Math.round(x); gy = Math.round(gy);
@@ -1692,17 +1917,24 @@ const kitRec = (name, f) => function (L, ...a) {
   R.open(name, a, L); try { return f.call(this, L, ...a); } finally { R.close(); } };
 blob = kitRec("blob", blob); leafBundle = kitRec("leafBundle", leafBundle); limb = kitRec("limb", limb); stampLine = kitRec("stampLine", stampLine);
 fillRidge = kitRec("fillRidge", fillRidge); rollingHills = kitRec("rollingHills", rollingHills); leafyTree = kitRec("leafyTree", leafyTree);
-mushroom = kitRec("mushroom", mushroom); crystal = kitRec("crystal", crystal); willow = kitRec("willow", willow); floatingIsland = kitRec("floatingIsland", floatingIsland);
-genTree = kitRec("genTree", genTree); genMushroom = kitRec("genMushroom", genMushroom); oneMushroom = kitRec("oneMushroom", oneMushroom);
+farTree = kitRec("farTree", farTree); mushroom = kitRec("mushroom", mushroom); crystal = kitRec("crystal", crystal); willow = kitRec("willow", willow); floatingIsland = kitRec("floatingIsland", floatingIsland);
+genTree = kitRec("genTree", genTree); growTree = kitRec("growTree", growTree); quiltLand = kitRec("quiltLand", quiltLand); genMushroom = kitRec("genMushroom", genMushroom); oneMushroom = kitRec("oneMushroom", oneMushroom);
 genRelic = kitRec("genRelic", genRelic); genFire = kitRec("genFire", genFire); genCloud = kitRec("genCloud", genCloud); shadeForms = kitRec("shadeForms", shadeForms);
 PX.KitRecord = KitRecord;
+// what each of the kit's shapes is made of, the least said about its pixels (Layer.madeOf: its leaves, its gloss and any
+// material the caller names say more): a tree's wood is bark, a mushroom's flesh fungus, a crystal crystal, a cloud cloud,
+// a relic and a floating island stone (every pixel a material: Pixel Wanderer VISTAS-LIFE.md step 0)
+const madeOfK = (name, f) => function (L, ...a) { return L && L.madeOf ? L.madeOf(name, () => f.call(this, L, ...a)) : f.call(this, L, ...a); };
+genTree = madeOfK("bark", genTree); leafyTree = madeOfK("bark", leafyTree); willow = madeOfK("bark", willow); farTree = madeOfK("bark", farTree);   // (not limb: it draws ferns and reeds too - its caller says)
+genMushroom = madeOfK("fungus", genMushroom); oneMushroom = madeOfK("fungus", oneMushroom); mushroom = madeOfK("fungus", mushroom);
+crystal = madeOfK("crystal", crystal); genCloud = madeOfK("cloud", genCloud); genRelic = madeOfK("stone", genRelic); floatingIsland = madeOfK("stone", floatingIsland);
 
 /* The engine's own pass on a piece's toned base (px.js setup posts; lighting.js ruleBase): flat shapes given form. */
 PX.formPost = (L, post, side) => shadeForms(L, post.seed, post.form, post.near, side);
 Object.assign(PX, { treeBare, treeBloom, detailAt, barkDetail, GLOSS, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, ramp01, beamFlash, limb, rgb2hsv, hsv2rgb,
   posmod, clamp, hash01, hash2, zoneAt, shadeForms, leafBundle, vnoise1, fbm1, vnoise2, fbm2, bayer, smooth1d, lerp, C, mul,
-  Rng, strHash, Layer, Ctx, scatter, ridgeTops, fillRidge, leafyTree, mushroom, crystal, willow,
-  floatingIsland, jitter, stampLine, blob, genTree, genMushroom, genRelic, genFire, genCloud,
+  Rng, strHash, Layer, Ctx, scatter, ridgeTops, fillRidge, leafyTree, farTree, mushroom, crystal, willow,
+  floatingIsland, jitter, stampLine, blob, genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire, genCloud,
   inPoly, segDist,
 });
 })(typeof self !== "undefined" ? self : this);

@@ -81,21 +81,35 @@ precision highp float; precision highp int;
 uniform highp sampler2D uBase, uNrm, uAux; uniform ivec2 uSrc;   // uSrc: where the source lies in its textures (a small one shares an atlas page)   // aux: r the pixel's rule (0 none, 9 lit by its facing, else its tone x100), g its shade, b the sky shut out
 uniform ivec2 uSize, uOff; uniform bool uFlip; uniform int uAx;   // uOff: where the picture lies in its page
 uniform vec3 uZl, uAdd, uD, uHu, uHd; uniform float uK, uMt, uH;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
-uniform vec3 uWarm, uCool, uNight, uSkyH; uniform float uFill, uTerm, uBroken, uFlatS, uFlatD, uScot, uAerial;   // the painter (sky.js painterParams)
+uniform vec3 uWarm, uCool, uNight, uSkyH; uniform float uFill, uTerm, uFlatS, uFlatD, uScot, uAerial;   // the painter (sky.js painterParams)
 uniform vec3 uAlpen; uniform float uAlpenY;   // the peaks' afterglow after sunset (engine step 7), by the pixel's height above the horizon
 uniform bool uSun, uRelight, uKeys; uniform vec3 uSunV, uSunH, uSunCol; uniform float uSunKK, uSunK;
 uniform bool uSunLow; uniform vec3 uSunG, uSunR;   // the sun's true height: each facing's share of the direct light (lighting.js lightParams g)
 uniform float uLampOn, uWet, uGlass, uWetGloss;
-uniform vec2 uMatL[64];   // by material id (aux a; materials.js PX.materialTable): what a cast shadow takes off it, the light it lets through
+uniform vec4 uMatL[64];   // by material id (aux a; materials.js PX.materialTable): what a cast shadow takes off it, the light it lets through, how much darker wet, its wet film's share of the gloss
+uniform vec4 uMatW[16];   // how far round past the shade the light reaches (wrap; 0 for a banded one), four ids a vector
+uniform vec4 uMatS[16];   // how readily lying snow covers it (materials.js PX.snowOf), four ids a vector
+uniform float uSnow; uniform vec3 uSnowCol, uSnowRow;   // snow lying on it: how much at most (0: none), its colour, the trodden rows (y0, y1, the share they keep)
 uniform vec3 uKeyHues; uniform int uNHues; uniform float uKeyShadow, uKeyK;
 out vec4 o;
 const float STEP = ${PX.LIGHT_STEP}, EDGE = ${PX.LIGHT_EDGE};
 ` + COLOUR + `
-float by(int i) { const float B[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.); return (B[i] + 0.5) / 16.0; }
+const int STONE = 1, BRICK = 2;   // (a picture drawn before every pixel had a material: its gloss byte 1, 2 - materials.js's ids, kept in order)
+int midOf(vec4 A, float m) { int i = int(b255(A.a)); return i > 0 ? i : m == 1.0 ? STONE : m == 2.0 ? BRICK : 0; }
+float wrapOf(int i) { return i > 0 ? uMatW[i >> 2][i & 3] : 0.0; }
+// snow lying: laid into the surface's own colour (so the sun, the shadows, the hour and the lamps light it as they light the
+// ground) where it faces the sky, by what it is made of and how much of the sky it sees - gbgl.js lays the same into the
+// albedo, lighting.js the same on the processor
+float snowAt(int y, vec4 N, int mi, float vs) {
+  if (uSnow <= 0.0) return 0.0;
+  float ny = b255(N.g) / 127.5 - 1.0, row = float(y) >= uSnowRow.x && float(y) < uSnowRow.y ? uSnowRow.z : 1.0;
+  return uSnow * uMatS[mi >> 2][mi & 3] * vs * clamp(0.3 - 0.7 * ny, 0.0, 1.0) * row;
+}
 float pull(float t, float to, float amt) { float d = mod(to - t + 540.0, 360.0) - 180.0; return mod(t + sign(d) * min(abs(d), amt) + 360.0, 360.0); }
 `+ HARMONIZE + `vec3 nOf(vec4 n) { float x = b255(n.r) / 127.5 - 1.0, y = b255(n.g) / 127.5 - 1.0; return vec3(x * (uFlip ? -1.0 : 1.0), y, sqrt(max(0.0, 1.0 - x * x - y * y))); }   // (z from x, y: z's byte is the relief, normals.js)
-float tcOf(vec3 n) {   // the tone a facing gives in the direct light (lightBase tc)
+float tcOf(vec3 n, float wr) {   // the tone a facing gives in the direct light (lightBase tc); wr: its material's wrap
   float dd = uRelight ? dot(n, uSunV) - (n.x * 0.585 - n.y * 0.585 + n.z * 0.579) : dot(n, uSunV) - uSunV.z, cap = uRelight ? 0.3 : 0.2;
+  if (dd < 0.0) dd /= 1.0 + wr;
   return 1.0 + clamp(dd * uSunKK * (uRelight ? 1.3 : 1.0), -cap, cap);
 }
 float s2l(float v) { v /= 255.0; return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
@@ -115,29 +129,28 @@ void main() {
   else {
     bool lamp = mat == 254.0; float glow = lamp ? uLampOn : mat >= 128.0 ? (mat - 127.0) / 126.0 : 0.0;
     vec3 c0 = lamp ? vec3(58, 68, 86) : c;
-    float wetDark = mat == 1.0 ? ${PX.WET[1].dark.toFixed(3)} : mat == 2.0 ? ${PX.WET[2].dark.toFixed(3)} : 0.0, wetGl = mat == 1.0 ? ${PX.WET[1].gloss.toFixed(3)} : mat == 2.0 ? ${PX.WET[2].gloss.toFixed(3)} : 0.0;   // (PX.WET)
-    if (wetDark > 0.0 && uWet > 0.0) { float q = 1.0 - wetDark * uWet; c0 *= vec3(q, q, q * 1.03); }
+    int mi = midOf(A, mat); vec4 ML = mi > 0 ? uMatL[mi] : vec4(1.0, 0.0, 0.0, 0.0);   // its material (P3): shadow share, transmit, wet dark, wet gloss
+    float vs = 1.0 - b255(A.b) / 255.0;   // the sky's visibility (V_sky: contact, an eave, an arch's underside)
+    { float sn = lamp ? 0.0 : snowAt(y, N, mi, vs); if (sn > 0.0) c0 += (uSnowCol - c0) * sn; }   // (before the rain: snow lying is not wet ground)
+    float wet = uWet * vs * clamp(0.3 - 0.7 * (b255(N.g) / 127.5 - 1.0), 0.0, 1.0);   // (the rain reaches what sees the sky; what faces up is soaked, a wall takes the slant of it: lightBase the same)
+    if (ML.z > 0.0 && wet > 0.0) { float q = 1.0 - ML.z * wet, m = (c0.r + c0.g + c0.b) / 3.0, sa = 1.0 + 0.8 * ML.z * wet; c0 = clamp((m + (c0 - m) * sa) * vec3(q, q, q * 1.03), 0.0, 255.0); }   // (darker and deeper in colour)
     float sh = b255(A.g) / 255.0;   // how much of the direct light is kept off
     const ivec2 NB[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
-    if (uBroken > 0.0 && sh > 0.0 && sh < 1.0) {   // the painter's broken colour at a shadow's edge
-      bool edge = false;
-      for (int i = 0; i < 4; i++) { ivec2 q = p + NB[i]; if (q.x < 0 || q.y < 0 || q.x >= uSize.x || q.y >= uSize.y) continue;
-        if (texelFetch(uBase, q + uSrc, 0).a == 0.0) continue; if (abs(b255(texelFetch(uAux, q + uSrc, 0).g) / 255.0 - sh) > 0.25) { edge = true; break; } }
-      if (edge) sh = sh > by((y & 3) * 4 + (((x + uAx) >> 1) & 3)) ? 1.0 : 0.0;
-    }
-    int mi = int(b255(A.a)); vec2 ML = mi > 0 ? uMatL[mi] : vec2(1.0, 0.0);   // its material (P3): shadow share, transmit
     float V = 1.0 - sh * ML.x;
     float fd = uFlatD * uH, fs = min(1.0, uFlatS * sh + fd);   // the painter's masses: texture eased with distance and in shadow
     vec3 c1 = c0, c2 = c0;
     if (fs > 0.0) { vec3 av = vec3(0.0); float n = 0.0;
       for (int i = 0; i < 4; i++) { ivec2 q = p + NB[i]; if (q.x < 0 || q.y < 0 || q.x >= uSize.x || q.y >= uSize.y) continue; vec4 Bq = texelFetch(uBase, q + uSrc, 0);
-        if (Bq.a == 0.0) continue; av += vec3(b255(Bq.r), b255(Bq.g), b255(Bq.b)); n += 1.0; }
+        if (Bq.a == 0.0) continue; vec3 cq = vec3(b255(Bq.r), b255(Bq.g), b255(Bq.b));
+        if (uSnow > 0.0) { vec4 Nq = texelFetch(uNrm, q + uSrc, 0), Aq = texelFetch(uAux, q + uSrc, 0); float mq = b255(Nq.a);
+          if (mq < 254.0) cq += (uSnowCol - cq) * snowAt(q.y, Nq, midOf(Aq, mq), 1.0 - b255(Aq.b) / 255.0); }   // (its neighbours snowed as it is)
+        av += cq; n += 1.0; }
       if (n > 0.0) { av /= n; c1 += (av - c0) * fd; c2 += (av - c0) * fs; } }
     vec3 cS = c1, cN = c2;   // the colour the direct light falls on (its facing's step), and the neutral one the sky lights (a rule's tone undone)
     if (ru >= 10.0 && ru != 100.0) cN = ramp(max(vec3(1.0), trunc(c2)), 100.0 / ru);
     vec3 n = nOf(N); bool lifted = uSun && litByFacing(ru);
     if (lifted) {
-      float tc = tcOf(n);
+      float tc = tcOf(n, wrapOf(mi));
       float lo = 1.0 + floor((tc - 1.0) / STEP + 1e-6) * STEP, fr = (tc - lo) / STEP, t = fr >= 0.5 ? lo + STEP : lo;
       if (fr > 0.5 - EDGE / 2.0 && fr < 0.5 + EDGE / 2.0) {   // near a step's edge: broken by the dither where a neighbour falls on another step
         float k0 = floor((tc - 1.0) / STEP + 0.5); bool edge = false;
@@ -147,16 +160,15 @@ void main() {
           if (texelFetch(uBase, q + uSrc, 0).a == 0.0) continue;
           vec4 Nj = texelFetch(uNrm, q + uSrc, 0), Aj = texelFetch(uAux, q + uSrc, 0); float mj = b255(Nj.a);
           if (mj == 255.0 || mj == 254.0 || !litByFacing(b255(Aj.r))) continue;
-          float tj = tcOf(nOf(Nj));
+          float tj = tcOf(nOf(Nj), wrapOf(midOf(Aj, mj)));
           if (floor((tj - 1.0) / STEP + 0.5) != k0) { edge = true; break; }
         }
-        if (edge) { float e = clamp((fr - 0.5) / EDGE + 0.5, 0.0, 1.0); t = e > by((y & 3) * 4 + (((x + uAx) >> 1) & 3)) ? lo + STEP : lo; }
+        if (edge) { float e = clamp((fr - 0.5) / EDGE + 0.5, 0.0, 1.0); t = lo + STEP * e * e * (3.0 - 2.0 * e); }   // (each pixel its own tone across the edge: lighting.js)
       }
       float tq = floor(t * 100.0 + 0.5) / 100.0;
       if (tq != 1.0) cS = ramp(max(vec3(1.0), trunc(c1)), tq);
     }
     float up = (1.0 - n.y) / 2.0;   // the facing's share of the dome (image y down: up is -1)
-    float vs = 1.0 - b255(A.b) / 255.0;   // the sky's visibility (V_sky: contact, an eave, an arch's underside)
     float gk = 1.0;
     if (uSun && uSunLow && !lamp) { float ga = dot(n, uSunG), gb = dot(n, uSunR); gk = floor(clamp(max(0.0, ga) / max(0.2, gb), 0.0, 1.5) * 8.0 + 0.5) / 8.0; }
     vec3 su = s2l(cS) * uD * V * gk;
@@ -171,7 +183,7 @@ void main() {
     if (uAerial > 0.0) { float Y = dot(L, LW), q = uAerial * uH; L = L + (Y * uSkyH - L) * q; }   // the painter's distance
     vec3 r = l2s(L) * uK + uAdd;
     if (lifted) {
-      float gl = lamp ? floor(uGlass * (1.0 - uLampOn) + 0.5) : wetGl > 0.0 ? floor(uWet * uWetGloss * wetGl + 0.5) : mat;
+      float gl = lamp ? floor(uGlass * (1.0 - uLampOn) + 0.5) : max(mat < 128.0 ? mat : 0.0, floor(wet * uWetGloss * ML.w + 0.5));   // (wet: its film's shine)
       if (gl > 0.0 && gl < 128.0) {   // the shine
         float ndh = max(0.0, dot(n, uSunH)), sp2 = ndh > 0.0 ? pow(ndh, 6.0 + gl / 6.0) * (gl / 254.0) * uSunK : 0.0;
         float q = (sp2 > 0.5 ? 1.0 : sp2 > 0.25 ? 0.6 : sp2 > 0.1 ? 0.3 : 0.0) * V;
@@ -333,15 +345,16 @@ class ChipLight {
     gl.uniform2i(u.uSize, w, h); gl.uniform2i(u.uSrc, M.sx, M.sy); gl.uniform1i(u.uFlip, flip ? 1 : 0); gl.uniform1i(u.uAx, (opts.ax || 0) | 0);
     gl.uniform3fv(u.uZl, P.zl); gl.uniform3fv(u.uAdd, P.add); gl.uniform1f(u.uK, P.k); gl.uniform1f(u.uH, P.h || 0);
     { const pa = P.paint; gl.uniform3fv(u.uWarm, pa.warm); gl.uniform3fv(u.uCool, pa.cool); gl.uniform3fv(u.uNight, pa.night); gl.uniform3fv(u.uSkyH, pa.sky);
-      gl.uniform1f(u.uFill, pa.fill); gl.uniform1f(u.uTerm, pa.term); gl.uniform1f(u.uBroken, pa.broken); gl.uniform1f(u.uFlatS, pa.flatS); gl.uniform1f(u.uFlatD, pa.flatD); gl.uniform1f(u.uScot, pa.scot); gl.uniform1f(u.uAerial, pa.aerial); }
+      gl.uniform1f(u.uFill, pa.fill); gl.uniform1f(u.uTerm, pa.term); gl.uniform1f(u.uFlatS, pa.flatS); gl.uniform1f(u.uFlatD, pa.flatD); gl.uniform1f(u.uScot, pa.scot); gl.uniform1f(u.uAerial, pa.aerial); }
     gl.uniform3fv(u.uAlpen, P.alpen || [0, 0, 0]); gl.uniform1f(u.uAlpenY, P.alpenY ?? PX.HORIZON - 70);
     gl.uniform3fv(u.uD, P.D); gl.uniform3fv(u.uHu, P.Hu); gl.uniform3fv(u.uHd, P.Hd); gl.uniform1f(u.uMt, P.mt);
     const s = P.sun; gl.uniform1i(u.uSun, s ? 1 : 0);
     if (s) { gl.uniform3f(u.uSunV, s.x, s.y, s.z); gl.uniform3f(u.uSunH, s.hx, s.hy, s.hz); gl.uniform3fv(u.uSunCol, s.col); gl.uniform1f(u.uSunKK, s.kk); gl.uniform1f(u.uSunK, s.k);
       gl.uniform1i(u.uSunLow, s.g ? 1 : 0); if (s.g) { gl.uniform3fv(u.uSunG, s.g); gl.uniform3fv(u.uSunR, s.r); } }
     else gl.uniform1i(u.uSunLow, 0);
-    if (this.matV !== PX.materialsVersion()) { const T = PX.materialTable(), v = new Float32Array(128); for (let id = 0; id < 64; id++) { v[id * 2] = T[(4 * 256 + id) * 4 + 1]; v[id * 2 + 1] = T[(256 + id) * 4 + 1]; } gl.uniform2fv(u.uMatL, v); this.matV = PX.materialsVersion(); }
+    if (this.matV !== PX.materialsVersion()) { const T = PX.materialTable(), v = new Float32Array(256), wv = new Float32Array(64); for (let id = 0; id < 64; id++) { v.set([T[(4 * 256 + id) * 4 + 1], T[(256 + id) * 4 + 1], T[(4 * 256 + id) * 4 + 2], T[(4 * 256 + id) * 4 + 3]], id * 4); wv[id] = T[(256 + id) * 4 + 2] < 2 ? T[(256 + id) * 4] : 0; } gl.uniform4fv(u.uMatL, v); gl.uniform4fv(u.uMatW, wv); gl.uniform4fv(u.uMatS, PX.snowTable()); this.matV = PX.materialsVersion(); }
     gl.uniform1i(u.uRelight, P.relight ? 1 : 0); gl.uniform1f(u.uLampOn, P.lampOn || 0); gl.uniform1f(u.uWet, P.wet || 0);
+    gl.uniform1f(u.uSnow, P.snow || 0); if (P.snow) { gl.uniform3fv(u.uSnowCol, P.snowCol || PX.material("snow").colour); gl.uniform3fv(u.uSnowRow, P.snowRow || [0, 0, 1]); }
     const K = P.keys; gl.uniform1i(u.uKeys, K ? 1 : 0);
     if (K) { const hs = K.hues.slice(0, 3); gl.uniform3f(u.uKeyHues, hs[0] || 0, hs[1] || 0, hs[2] || 0); gl.uniform1i(u.uNHues, hs.length);
       gl.uniform1f(u.uKeyShadow, K.shadow); gl.uniform1f(u.uKeyK, K.k); }

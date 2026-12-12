@@ -20,6 +20,7 @@ const CAST_COUNTS = [0, 1, 2, 3, 4], CAST_ODDS = [0.04, 0.58, 0.22, 0.11, 0.05];
 const STATE_KEY = "wanderer-world";
 const VISIT_MIN = 45, VISIT_MAX = 90;    // minutes in each region
 const WALK_EPOCH = 20758;                // the first day of the unbroken walk (1 Nov 2026, as a day number)
+const STEER = 3, STEER_NEW = 72 * 3600e3;   // the walk's lean toward the country left longest ago (dayVisits); one not yet seen counts as three days away
 const dayStart = (d) => { const u = new Date(d * DAY); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), 5).getTime(); };   // five in the morning of day number d
 const JOURNEY_PACE = 11.5;               // ground px per second on average, the walking (13) less the stops
 PW.TRANS_EDGE = 60; const TRANS_EDGE = 60;                    // a new country's edge starts this far off the right of the screen (art px)
@@ -141,17 +142,21 @@ class World {
   /* The visits: one unbroken walk from country to neighbouring country along the map's roads, 45-90 minutes in each,
    * drawn from the world's seed and the day, so they are the same whenever they are looked at. The walk never
    * starts over (that would be the same country at the same hour every day):
-   * each day goes on from where the last one ended, and the roads' odds (rhythm.js ROAD_ODDS) make every country
-   * as likely as every other at every hour. Each visit has an id, so things can happen once per visit (a vista). */
+   * each day goes on from where the last one ended. At each fork the travelers lean toward the country they have been
+   * away from longest (STEER: each road's odds - rhythm.js ROAD_ODDS, which keep the corners as likely as the crossroads - times the hours since they were last there, cubed), so every country comes round about
+   * as often as every other within days, not only over a year. (Until 4 Dec a random walk on the roads' odds, rhythm.js
+   * ROAD_ODDS - even over a year, but it wandered in one corner for days: on the TV over eleven days Saltglass five
+   * times as long as Emberwood - the maker: "I tend to see some areas more than others".) Each visit has an id, so things
+   * can happen once per visit (a vista). */
   dayVisits(d) {
     if (this.visitDay && this.visitDay.d === d) return this.visitDay;
     const ends = this.dayEnds || (this.dayEnds = new Map());
-    const endOf = (k) => {                                       // the country day k ends in: walked on from the last day known, back to the walk's first
-      if (k < WALK_EPOCH) return new Rng([this.seed, 78, k]).choice(ORDER);          // (a day before the first is its own beginning)
+    const endOf = (k) => {                                       // where day k ends - the country, and when each was last seen: walked on from the last day known, back to the walk's first
+      if (k < WALK_EPOCH) return { at: new Rng([this.seed, 78, k]).choice(ORDER), seen: {} };          // (a day before the first is its own beginning)
       let j = k; while (j >= WALK_EPOCH && !ends.has(j)) j--;
-      let at = j < WALK_EPOCH ? endOf(j) : ends.get(j);
-      for (j++; j <= k; j++) { at = this.walkDay(j, at).last; ends.set(j, at); }
-      return at;
+      let st = j < WALK_EPOCH ? endOf(j) : ends.get(j);
+      for (j++; j <= k; j++) { const o = this.walkDay(j, st); st = { at: o.last, seen: o.seen }; ends.set(j, st); }
+      return st;
     };
     const out = this.walkDay(d, endOf(d - 1), true); out.d = d;
     return (this.visitDay = out);
@@ -159,7 +164,8 @@ class World {
   /* One day of the walk (five in the morning to five the next: 23 or 25 hours when the clocks change), from the
    * country the day before ended in: its visits and where it ends. The last visit runs on to five rather than leave
    * one shorter than the shortest. */
-  walkDay(d, at, keep) {
+  walkDay(d, st, keep) {
+    let at = st.at; const seen = Object.assign({}, st.seen);   // (when each country was last left)
     // a branch in the day cuts the visit it falls in, and the walk goes on from the branch's country; a day with
     // none is drawn exactly as it always was
     const start = dayStart(d), end = dayStart(d + 1), visits = [], brs = this.branches.filter((b) => b.t >= start && b.t < end);
@@ -171,12 +177,12 @@ class World {
         const r = new Rng(s ? [this.seed, d, i, 77, s] : [this.seed, d, i, 77]);
         let n = r.uniform(VISIT_MIN, VISIT_MAX) * 60e3;
         if (last ? end - (t + n) < VISIT_MIN * 60e3 : t + n > stop) n = stop - t;
-        at = first ? brs[s - 1].region : r.choice(NEIGHBORS[at], PW.ROAD_ODDS[at]);
+        at = first ? brs[s - 1].region : r.choice(NEIGHBORS[at], NEIGHBORS[at].map((b, q) => PW.ROAD_ODDS[at][q] * ((t - (seen[b] ?? t - STEER_NEW)) / 3600e3 + 1) ** STEER));
         if (keep) visits.push({ id: d * 1000 + i, region: at, start: t, end: t + n });
-        t += n;
+        t += n; seen[at] = t;
       }
     }
-    return { visits, last: at, start, end };
+    return { visits, last: at, seen, start, end };
   }
   visitAt(t) {
     let d = dayOrdinal(t - 5 * 3600e3);
@@ -194,11 +200,18 @@ class World {
    * cools). In a game, the country is the player's (game.js visit). Asked of the present, it sets when to ask again and
    * the spell's sky (this.skyAt: the wind's); asked of another time (the frost asks of past hours), only answers. */
   weatherAt(t, v = this.game ? this.game.visit : this.visitAt(t)) {
-    const region = this.pins.region || v.region, lean = this.rhythm ? this.weatherLean || (this.weatherLean = (tt) => this.rhythm.day(tt).theme.drama ? 1 : 0) : null;
+    const region = this.pins.region || v.region, lean = this.rhythm ? this.weatherLean || (this.weatherLean = (tt) => this.stormView(tt) ? 2 : this.rhythm.day(tt).theme.drama ? 1 : 0) : null;
     const sp = PW.skyAt(region, t, this.seed, lean);
     if (Math.abs(t - this.now) < 5e3) { this.weatherEnd = Math.min(sp.end, t + 10 * 60e3); this.skyAt = sp.sky; }   // (within ten minutes: the air changes within a spell)
     return PW.weatherOf(region, t, this.seed, sp.sky);
   }
+  /* Whether the walk passes a view of a storm (the chapel on its moor: VISTAS.md 18 - its brief is the storm) in the eight
+   * hours from t: the weather leans stormy there (climate.js skyAt lean 2). The road is the clock's (roadAt), so this is
+   * too; asked once a block. */
+  stormView(t0) { const m = this.stormMemo || (this.stormMemo = new Map()); if (m.has(t0)) return m.get(t0); let yes = false;
+    try { for (let t = t0; t < t0 + 8 * 3600e3 && !yes; t += 4 * 60e3) { const v = this.visitAt(t); if (!v || PW.VISTA.none.includes(v.region)) continue;
+      const sp = PW.vistaSpan(v.region, this.roadAt(t) * PW.PAR.near + W * 0.42, this.seed); if (sp && sp.kind === "storm") yes = true; } } catch (e) { yes = false; }
+    if (m.size > 64) m.clear(); m.set(t0, yes); return yes; }
   /* The air and the land now, for what depends on them (climate.js): the temperature (C, kept for half a world minute),
    * the plants' state (leaf, bloom, turn, fall, snow: the land key's, as the pieces are built), whether the year is rising
    * (from its coldest to its warmest: buds, nests, the spring's migrations) or falling. */
@@ -213,7 +226,9 @@ class World {
     const q = Math.floor(this.now / 15e3); if (this.landQ === q && this.landS === season && this.landR === this.region) return this.landK;
     const snow = this.pins.weather === "snow" ? 1 : PW.snowLying(this.region, this.now, this.seed, this.weatherLean);   // (a pinned snowfall: lying)
     this.landQ = q; this.landS = season; this.landR = this.region;
-    return (this.landK = PW.landKey(season, PW.phenology(this.region, this.now, this.seed), snow, PW.snowLineOf(PW.meanAt(this.region, this.now, this.seed))));
+    // (snow lying in the valley lies on the ranges above it too - it is colder up there: a snowed valley under bare peaks broke
+    // the world's own rule, the critic's 5 Dec, Frostspire at dawn and dusk; else the freezing level by the day's mean)
+    return (this.landK = PW.landKey(season, PW.phenology(this.region, this.now, this.seed), snow, snow >= 0.5 ? 0 : PW.snowLineOf(PW.meanAt(this.region, this.now, this.seed))));
   }
   seasonNow() {
     if (this.pins.season) { this.seasonLeft = this.pins.seasonLeft ?? 10; this.seasonSince = this.pins.seasonSince ?? 10; return [this.pins.season, 3]; }
@@ -244,10 +259,10 @@ class World {
     met[t.kind] = { n: (m ? m.n : 0) + 1, at: this.now };
     if (m && away > 3 * DAY && PW.say && !this.pins.preview) PW.say([`${CHAR_NAMES[t.kind] || "an old friend"} is back`, `met ${m.n === 1 ? "once" : m.n === 2 ? "twice" : m.n + " times"} before`], 6000);
   }
-  /* The camera as drawn sits on the display's pixel grid (snapS: device pixels per art pixel), so
-   * anything standing still in the world keeps a fixed pixel offset from the ground it stands on
-   * instead of rounding differently from it frame to frame (the half-pixel wobble). */
-  get camX() { const s = this.snapS || 2; return Math.round(this.camXf * s) / s; }
+  /* The camera where it truly is: each layer, and each row of the receding ground, puts its own scroll on the screen's
+   * grid once (stage.js snap, groundX). A camera rounded first and each layer's scroll rounded again on top of it stepped
+   * unevenly - at 0.71 px a frame, runs of five steps then two frames still (the motion critic, 3 Dec). */
+  get camX() { return this.camXf; }
   set camX(v) { this.camXf = v; }
   get anchor() { return this.camXf + W * 0.42; }      // the continuous camera: the party is drawn against it
   /* The vistas whose clearing falls between near-layer positions u0 and u1: the region's own places (regions.js
@@ -260,7 +275,8 @@ class World {
     for (const [t, dawn] of sv.list) {
       const un = this.roadAt(t) * PW.PAR.near + W * 0.42 + 26 * PW.PAR.near, v = this.visitAt(t);
       if (!v || v.region !== this.region || PW.VISTA.none.includes(v.region)) continue;
-      if (un + len / 2 > u0 && un - len / 2 < u1) out.push({ a: un - len / 2, b: un + len / 2, key: "s" + day + (dawn ? "d" : "e"), seed: (day * 31 + (dawn ? 1 : 2)) >>> 0, sun: true });
+      const kind = PW.VISTA.kindAt(v.region, day * 2 + (dawn ? 0 : 1)); if (!kind) continue;
+      if (un + len / 2 > u0 && un - len / 2 < u1) out.push({ a: un - len / 2, b: un + len / 2, key: "s" + day + (dawn ? "d" : "e"), seed: (day * 31 + (dawn ? 1 : 2)) >>> 0, sun: true, kind });
     }
     return out;
   }
@@ -480,8 +496,9 @@ class World {
     if (this.pieceNext || this.standWant || this.pieceLeft > 0 || this.holdLeft > 0 || !this.cast.some((t) => t.state === "party")) return;
     const opts = [["rest", 2.0, [40, 110], true]];
     const wooden = ((PW.REG || {})[this.region] || {}).path === "boardwalk";   // never an open fire on a wooden deck
-    if (el < 2 && !wet && !wooden) opts.push(["camp", 3.0, [240, 600], true]);
-    if (el > -4 && el < 25 && !wet && !wooden) opts.push(["cook", 2.0, [90, 180], true]);
+    const atWater = this.streamAhead != null;   // (a fire and a tent on dry ground, never pitched over a stream's crossing)
+    if (el < 2 && !wet && !wooden && !atWater) opts.push(["camp", 3.0, [240, 600], true]);
+    if (el > -4 && el < 25 && !wet && !wooden && !atWater) opts.push(["cook", 2.0, [90, 180], true]);
     if (!wet) opts.push(["relic", ["skyreach", "rustfield", "frostspire", "jadestep", "mycelium"].includes(this.region) ? 2.0 : 0.6, [50, 120], false]);
     const openWater = this.lakeAhead && !wet && iceCover(this.region, this.now, this.seed) < 0.5;   // (not on a frozen pond)
     if (openWater) opts.push(["fish", 2.5, [90, 200], true]);   // only with a pond right in front to fish in

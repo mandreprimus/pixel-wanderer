@@ -482,7 +482,7 @@ PW.CATALOG.push(
       if (e.stage === 5 && !a.painting.done) { a.painting.done = true; a.hang = { at: E.world.now, home: e.home, season: E.world.season }; }   // finished: it will turn up in a town (catalog-story.js)
     },
     draw(e, E, LS) {
-      const ok = fixed(E, e, "painter", VERGE_Y, LS), x0 = Math.round(E.groundX(e.x - E.world.camX, VERGE_Y) - 15) + 16, y0 = VERGE_Y - 23 + 7, g = E.g;
+      const ok = fixed(E, e, "painter", VERGE_Y, LS), x0 = E.groundX(e.x - E.world.camX, VERGE_Y) + 1, y0 = VERGE_Y - 23 + 7, g = E.g;
       const R = PW.seasonReg(e.home, E.world.season), c = (rgb) => PW.litCss(rgb, LS);
       const sky = R.sky[1], top = R.sky[0], land = R.grass || [120, 160, 90], fol = (R.fol && R.fol[0]) || mul(land, 0.8);
       g.fillStyle = c([150, 146, 140]);
@@ -583,7 +583,7 @@ PW.CATALOG.push(
     init(e, E) { e.x = ahead(E); e.v = new Rng(e.seed + 5).integers(3); },
     draw(e, E, LS) {
       const ok = fixed(E, e, ["sleeper", "sleeper2", "hammock"][e.v], VERGE_Y + (e.v === 2 ? 0 : 0), LS), z = (E.t * 0.4) % 1;
-      E.g.fillStyle = PW.litCss([246, 246, 240], LS); E.g.fillRect(E.snap(E.groundX(e.x - E.world.camX, VERGE_Y) + 8 + z * 4), VERGE_Y - 10 - z * 10, 2, 1);
+      E.g.fillStyle = PW.litCss([246, 246, 240], LS); E.g.fillRect(E.groundX(e.x - E.world.camX, VERGE_Y) + 8 + z * 4, VERGE_Y - 10 - z * 10, 2, 1);
       return ok;
     } },
   { id: "stranger", name: "The same stranger", tier: "legendary", regions: any, when: day, dur: 60, layer: "ground",

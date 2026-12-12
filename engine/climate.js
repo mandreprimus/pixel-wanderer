@@ -91,13 +91,14 @@ function weatherOf(region, t, seed, sky) {
  * travelers are there (what fell on Reedwater yesterday lies there today: snowLying), in spells of 40-120 minutes (a
  * wet spell 25-75, a storm 6-15), each drawn from the country's odds and, half the time, holding on from the one before;
  * a storm never follows a storm. The spells run in blocks of eight hours, each block its own chain (so any moment is
- * worked out from its block alone). lean(t): a day that leans wetter (rhythm.js: the week's day for weather). */
+ * worked out from its block alone). lean(t): 1 a day that leans wetter (rhythm.js: the week's day for weather), 2 stormier. */
 const BLOCK = 8 * 3600e3, SKIES = ["clear", "overcast", "wet", "fog", "storm"], skyMemo = new Map();
 function skyAt(region, t, seed = 0, lean = null) {
   const b = Math.floor(t / BLOCK), key = region + b + ":" + seed + (lean ? lean(b * BLOCK) : ""); let ch = skyMemo.get(key);
   if (!ch) {
     const o = CL.odds[region] || CL.oddsFallback, base = [o[0], o[1], o[2] + o[4], o[3], o[5]];
-    const odds = lean && lean(b * BLOCK) ? base.map((v, i) => v * (SKIES[i] === "clear" ? 0.6 : SKIES[i] === "wet" || SKIES[i] === "fog" ? 1.6 : 1)) : base;
+    const lv = lean ? lean(b * BLOCK) : 0;   // (1: a wetter day; 2: a stormy one - a place whose view is a storm passed in this block: Pixel Wanderer's chapel)
+    const odds = lv ? base.map((v, i) => v * (SKIES[i] === "clear" ? (lv === 2 ? 0.5 : 0.6) : SKIES[i] === "wet" || SKIES[i] === "fog" ? 1.6 : SKIES[i] === "storm" && lv === 2 ? 3 : 1)) : base;
     const r = new PX.Rng([seed, PX.strHash ? PX.strHash(region) : region.length, b, 93]); ch = []; let at = b * BLOCK, w = null;
     while (at < (b + 1) * BLOCK) {
       const keep = w === "storm" ? "wet" : w;
@@ -204,7 +205,7 @@ function climateAt(region, t, seed, sky) {
  * steeply past 80%), a fog's droplets, rain and snow, dust lifted by a dry wind, a volcano's ash; mist lies low when
  * the air is still and near its dew point. Hand-set from tables (feedback_hand_weights): a clear dry day about 0.25, a
  * humid summer day 0.6, a fog 2 or more. PX.off "src-air": none at all (clear air: no haze, no beams, the clearest sky). */
-function airState(region, cl, el = 30, weather = "clear", canopy = 0) {
+function airState(region, cl, el = 30, weather = "clear", canopy = 0, ash = 0) {   // ash: what a volcano has put into the air now (the world's: an eruption loads it, it settles over half an hour)
   if (PX.off && PX.off.has("src-air")) return { beta: 0, T: 2, tauA: 0, lie: 0, col: [1, 1, 1], scat: 0, parts: {} };
   const c = of(region), rh0 = cl ? cl.rh : 0.6, wind = cl ? cl.wind : 6, wx = weather || (cl && cl.weather) || "clear";
   const parts = {};
@@ -215,7 +216,7 @@ function airState(region, cl, el = 30, weather = "clear", canopy = 0) {
   parts.mist = (wx !== "fog" ? 0.9 * clamp((rh0 - 0.85) / 0.15, 0, 1) * still * (0.25 + 0.75 * dawn) : 0);
   parts.precip = wx === "rain" ? 0.45 : wx === "snow" ? 0.75 : wx === "storm" ? 0.85 : 0;
   parts.dust = rh0 < 0.4 && wind > 9 ? Math.min(0.35, (0.4 - rh0) * (wind - 9) * 0.12) : 0;
-  parts.smoke = c.smoke || 0;
+  parts.smoke = (c.smoke || 0) + ash;   // (c.smoke: what the land gives off whatever happens - a quiet vent's fumes, a burning seam)
   const beta = parts.haze + parts.fog + parts.mist + parts.precip + parts.dust + parts.smoke;
   const lie = clamp((parts.mist + parts.fog * 0.3) / Math.max(0.3, beta), 0, 1);
   // its colour: the sky's light it scatters, tinted by what it is (white droplets, warm dust and ash, green under leaves)

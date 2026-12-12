@@ -117,7 +117,9 @@ const FIELD = (L, m, snow) => {                         // seen across at the ro
   L.rect(52, 1, 57, 2, [90, 70, 50]);   // the scarecrow in its red coat
 };
 for (let m = 0; m < 12; m++) for (const s of [0, 1]) prop("story-field" + m + (s ? "s" : ""), 126, 23, (L) => FIELD(L, m, s));
-prop("paperboat", 5, 4, (L) => { L.rect(1, 2, 5, 4, [240, 236, 226]); L.rect(1, 3, 5, 4, [214, 208, 196]); L.rect(2, 0, 4, 2, [246, 242, 234]); L.px(0, 2, [230, 226, 216]); }, false);
+// (a folded paper boat, its peak and its hull - at 5 x 4 a speck on the stream: playtest 2 Dec)
+prop("paperboat", 7, 5, (L) => { const P = [246, 242, 234], S = [214, 208, 196]; L.px(3, 0, P); L.rect(2, 1, 4, 2, P); L.px(4, 1, S); L.rect(1, 2, 5, 3, P); L.px(5, 2, S);
+  L.rect(0, 3, 7, 4, P); L.rect(1, 4, 6, 5, S); }, false);
 prop("story-boatagain", 16, 18, (L) => { npcOnto(L, "child", 8, 17); L.rect(10, 9, 15, 11, [240, 236, 226]); L.rect(11, 7, 13, 9, [246, 242, 234]); }, false);
 prop("story-doghome", 30, 18, (L) => { npcOnto(L, "child", 8, 17, { pose: "sit" }); L.rect(14, 12, 21, 15, [60, 50, 40]); L.rect(20, 10, 23, 13, [60, 50, 40]);
   L.rect(14, 12, 18, 14, [240, 236, 226]); for (const x of [14, 16, 19, 21]) L.rect(x, 15, x + 1, 17, [60, 50, 40]); L.line(12, 10, 14, 12, [60, 50, 40]); });
@@ -180,7 +182,7 @@ PW.CATALOG.push(
       if (e.trail.length > 24) e.trail.shift();
       const g = E.g;
       for (const [tx, tt] of e.trail) { const a = Math.max(0, 1 - (e.t - tt) / 200); if (a <= 0) continue;     // the silver trail catches the sky, then dries off
-        g.fillStyle = PW.litCss([200, 206, 216], LS, 0.6 * a); g.fillRect(Math.round(E.groundX(tx - 3 - E.world.camX, e.row)), e.row, 1, 1); }
+        g.fillStyle = PW.litCss([200, 206, 216], LS, 0.6 * a); g.fillRect(E.groundX(tx - 3 - E.world.camX, e.row), e.row, 1, 1); }
       return fixed(E, e, "snail", e.row, LS);
     } },
   /* ---- Uncommon */
@@ -193,7 +195,10 @@ PW.CATALOG.push(
     draw(e, E, LS) {
       const g = E.g, k = fade(e, 30), air = E.world.wind || 8, col = PW.litCss([240, 238, 228], LS), dk = PW.litCss([200, 196, 186], LS);
       for (const s of e.s) {
-        const near = (s.y - HORIZON_Y) / (FEET_Y - HORIZON_Y), x = s.x0 - e.t * air * 0.5 * s.sp * (0.4 + near), y = s.y + Math.sin(e.t * 0.5 + s.ph) * 3 - near * 0;
+        // (carried by the wind where it is, gust by gust - life.js airAt - each seed's own drag; lifted and dropped by the air's eddies)
+        const near = (s.y - HORIZON_Y) / (FEET_Y - HORIZON_Y), dt = Math.min(0.1, E.dtLast || 1 / 30), sx0 = (((s.x ?? s.x0) % (W * 1.6)) + W * 1.6) % (W * 1.6) - W * 0.3;
+        const u = E.life && E.life.airAt ? E.life.airAt(Math.max(0, Math.min(W, sx0))) : air; s.x = (s.x ?? s.x0) - u * 0.5 * s.sp * (0.4 + near) * dt; s.vy = (s.vy || 0) * 0.98 + (PW.hash01(Math.floor(e.t * 2 + s.ph * 10), 77) - 0.5) * 6 * dt; s.yy = (s.yy ?? s.y) + s.vy * dt;
+        const x = s.x, y = Math.max(HORIZON_Y + 2, Math.min(FEET_Y, s.yy));
         const X = Math.round(((x % (W * 1.6)) + W * 1.6) % (W * 1.6) - W * 0.3), Y = Math.round(y);
         if (X < 0 || X >= W || PW.hash01(s.ph * 100 | 0, 3) > k) continue;
         g.fillStyle = col; g.fillRect(X, Y, near > 0.6 ? 2 : 1, 1); if (near > 0.6) { g.fillStyle = dk; g.fillRect(X, Y + 1, 1, 1); }
@@ -206,19 +211,17 @@ PW.CATALOG.push(
       e.b = Array.from({ length: 9 + r.integers(6) }, (_, k) => ({ dx: r.uniform(-14, 14), dy: r.uniform(-3, 2), ph: r.uniform(0, 6.3), d: r.uniform(0, 0.6) }));
       e.up = -1; },
     draw(e, E, LS) {
-      const g = E.g, lead = E.world.lead, sx = E.groundX(e.x - E.world.camX, VERGE_Y);
+      // (boids, engine agents.js: feeding in the verge; the travelers coming put them up - they flee from the lead and
+      // settle again on the far side, a flock that keeps together; their own wingbeats)
+      const g = E.g, lead = E.world.lead, sx = E.groundX(e.x - E.world.camX, VERGE_Y), n = e.b.length;
       if (e.up < 0 && lead && lead.x > e.x - 26) e.up = e.t;
+      const flushed = e.up >= 0, home = flushed ? [sx + 40, FEET_Y + 6] : [sx, VERGE_Y - 1], ls = lead ? E.groundX(lead.x - E.world.camX, FEET_Y) : -999;
+      const F = PW.flockOn(e, "finches", n, home, { rx: 16, ry: 3, speed: 22, sep: 2.5, view: 12, ali: 1, coh: 0.8 }, E, { perch: flushed && e.t - e.up > 2.5 ? home : !flushed ? home : null, flee: flushed && e.t - e.up < 2.5 ? [[ls, FEET_Y - 4, 60]] : [] });
       const col = PW.litCss([120, 96, 70], LS), wing = PW.litCss([200, 180, 120], LS);
-      for (const b of e.b) {
-        let x = sx + b.dx, y = VERGE_Y - 1 + b.dy * 0.3, flying = false;
-        if (e.up >= 0) { const u = Math.max(0, (e.t - e.up - b.d) / 3.5); if (u > 0) { flying = u < 1; const p = Math.min(1, u);
-          x += p * 30; y = VERGE_Y - 1 - Math.sin(p * Math.PI) * 26 + p * 22 + Math.abs(Math.sin(e.t * 6 + b.ph)) * -3; if (p >= 1) { y = FEET_Y + 6; } } }
-        if (y > H) continue;
-        const X = Math.round(x), Y = Math.round(y);
+      for (const b of F.birds) { const X = Math.round(b.x), Y = Math.round(b.y), flying = Math.hypot(b.vx, b.vy) > 4; if (Y > H) continue;
         g.fillStyle = col; g.fillRect(X, Y, 2, 1);
-        if (flying) { g.fillStyle = wing; g.fillRect(X - 1, Y - (Math.sin(e.t * 18 + b.ph) > 0 ? 1 : 0), 1, 1); g.fillRect(X + 2, Y - (Math.sin(e.t * 18 + b.ph) > 0 ? 1 : 0), 1, 1); }
-        else if (Math.sin(e.t * 2 + b.ph) > 0.6) { g.fillStyle = col; g.fillRect(X + 1, Y + 1, 1, 1); }   // pecking
-      }
+        if (flying) { g.fillStyle = wing; const up = Math.sin(b.ph * 3) > 0 ? 1 : 0; g.fillRect(X - 1, Y - up, 1, 1); g.fillRect(X + 2, Y - up, 1, 1); }
+        else if (Math.sin(e.t * 2 + b.ph) > 0.6) { g.fillStyle = col; g.fillRect(X + 1, Y + 1, 1, 1); } }   // pecking
       return sx > -40;
     } },
   /* A murmuration at dusk: starlings over the reeds, one cloud of a few hundred, its shape folding slowly (each bird near
@@ -227,18 +230,12 @@ PW.CATALOG.push(
   { id: "murmuration", name: "Murmuration", tier: "uncommon", regions: ["reedwater", "glimmerfen", "greenmere", "applewick"], when: (w) => dusk(w) && ((!w.rising && w.land.turn > 0.3) || cold(6)(w)) && !wetSky(w.weather), dur: 420, layer: "sky",
     init(e) { const r = new Rng(e.seed); e.cx = r.uniform(W * 0.3, W * 0.7); e.b = Array.from({ length: 320 }, () => [r.uniform(0, 6.283), Math.sqrt(r.random()), r.uniform(-1, 1)]); },
     draw(e, E, LS) {
-      const g = E.g, t = e.t, k = fade(e, 40, 60), down = Math.max(0, (e.t - (e.dur - 70)) / 70);
-      const cx = e.cx + Math.sin(t * 0.03) * 70, cy = HORIZON_Y - 46 + Math.sin(t * 0.05) * 10 + down * 60;
-      const ax = 34 + Math.sin(t * 0.07) * 14, ay = 12 + Math.cos(t * 0.09) * 6, rot = Math.sin(t * 0.02) * 0.8;
+      // (boids: each bird answering its nearest few - a strong alignment and a short view make the waves that run through a
+      // murmuration, Ballerini et al. 2008 - wheeling over the reeds, pouring down into them to roost as the light goes)
+      const g = E.g, t = e.t, k = fade(e, 40, 60), roost = e.t > e.dur - 70, cx = e.cx + Math.sin(t * 0.03) * 70, cy = HORIZON_Y - 46 + Math.sin(t * 0.05) * 10;
+      const F = PW.flockOn(e, "starlings", e.b.length, [cx, cy], { rx: 70, ry: 16, speed: 16, sep: 1.5, view: 6, ali: 2, coh: 1, from: -200 }, E, { perch: roost ? [e.cx, HORIZON_Y + 4] : null });
       g.fillStyle = PW.litCss([28, 26, 36], LS);
-      for (const [a, r, z] of e.b) {
-        if (PW.hash01((a * 1e4) | 0, 9) > k) continue;
-        const lobe = 1 + 0.35 * Math.sin(a * 2 + t * 0.11) + 0.2 * Math.sin(a * 3 - t * 0.07 + z);
-        let x = Math.cos(a) * r * ax * lobe, y = Math.sin(a) * r * ay * lobe * (1 - down * 0.6) + z * 3;
-        const X = Math.round(cx + x * Math.cos(rot) - y * Math.sin(rot)), Y = Math.round(cy + x * Math.sin(rot) + y * Math.cos(rot) - (1 - down) * 0);
-        if (Y > HORIZON_Y + 4) continue;
-        g.fillRect(X, Y, 1, 1);
-      }
+      F.birds.forEach((b, i) => { if (PW.hash01(i, 9) > k) return; const X = Math.round(b.x), Y = Math.round(b.y); if (Y > HORIZON_Y + 4) return; g.fillRect(X, Y, 1, 1); });
     } },
   /* The charcoal burner's smoke: in wooded country, a thread of blue-grey smoke going up from the far woods all the
    * afternoon (a burn takes days), leaning with the one wind; at dusk the clamp's glow shows at its foot. */
@@ -260,10 +257,9 @@ PW.CATALOG.push(
     draw(e, E, LS) {
       const x = EV.farX(E, e), y = (E.topOf("far", x) ?? Math.round(HORIZON_Y) - 5) + 1, g = E.g;
       const up = Math.min(1, e.t / 4) * Math.max(0, Math.min(1, (e.dur - e.t) / 30));
-      g.fillStyle = PW.litCss([40, 38, 46], LS);
-      for (const [a, r, s] of e.b) { const aa = a + e.t * 0.4 * s;
-        const X = Math.round(x + Math.cos(aa) * r * up), Y = Math.round(y - 6 - (r * 0.5 + Math.sin(aa) * r * 0.3) * up);
-        if (up > 0.05) g.fillRect(X, Y, 1, 1); }
+      // (startled up by the bells: a flock wheeling over their wood and settling back into it as the ringing ends - boids)
+      const F = PW.flockOn(e, "rooks", e.b.length, [x, y - 10], { rx: 14, ry: 5, speed: 6, sep: 2, view: 8, fromY: 8 }, E, { perch: e.t > e.dur - 30 ? [x, y] : null });
+      g.fillStyle = PW.litCss([40, 38, 46], LS); if (up > 0.05) for (const b of F.birds) g.fillRect(Math.round(b.x), Math.round(b.y), 1, 1);
       return true;
     } },
 
@@ -276,7 +272,7 @@ PW.CATALOG.push(
       const { E, g, cols, sx, axis, col, F, sim } = P; if (cols.length < 40) return;
       if (e.wx == null) { const c = cols[Math.floor(cols.length * 0.15)]; e.wx = c[3]; e.r = Math.round((c[1] + c[2]) / 2) - axis; e.end = cols[Math.floor(cols.length * 0.85)][3]; }
       e.wx = Math.min(e.end, e.wx + 0.9 * (E.dtLast || 1 / 30));
-      const y = axis + e.r, x = Math.round(E.groundX(e.wx - sx, y)), u = PW.personAt(y), s = Math.max(1, Math.round(u / 9));
+      const y = axis + e.r, x = E.groundX(e.wx - sx, y), u = PW.personAt(y), s = Math.max(1, Math.round(u / 9));
       if (!P.onWater(x, y)) return;
       const fur = [140, 100, 70], ant = [200, 180, 140];
       g.fillStyle = col(fur); g.fillRect(x, y - 2 * s, s * 2, 2 * s); g.fillRect(x + 2 * s, y - 3 * s, s * 2, s);   // the neck and the head stretched forward
@@ -365,7 +361,7 @@ PW.CATALOG.push(
       if (e.wx == null) { e.a = cols[Math.floor(cols.length * 0.1)][3]; e.b = cols[Math.floor(cols.length * 0.9)][3];
         const c = cols[Math.floor(cols.length / 2)]; e.r = Math.round((c[1] + c[2]) / 2); e.wx = e.a; }
       const span = e.b - e.a, u = (e.t * 0.6 % (span * 2)) / span, along = u < 1 ? u : 2 - u, wx = e.a + along * span, face = u < 1 ? 1 : -1;
-      const y = e.r, x = Math.round(E.groundX(wx - sx, y)), len = Math.round(PW.personAt(y) * 3), k = fade(e, 30) * 0.32;
+      const y = e.r, x = E.groundX(wx - sx, y), len = Math.round(PW.personAt(y) * 3), k = fade(e, 30) * 0.32;
       for (let i = 0; i < len; i++) { const q = i / len, th = Math.max(1, Math.round(3 * Math.sin(Math.PI * Math.min(1, q * 1.2)))), xx = x - face * Math.round(i - len / 2);
         g.fillStyle = PW.litCss([30, 40, 52], LS, k); g.fillRect(xx, y - Math.floor(th / 2), 1, th);
         if (i % 5 === 2 && q < 0.8) { g.fillStyle = PW.litCss([120, 140, 120], LS, k * 0.8); g.fillRect(xx, y - Math.floor(th / 2), 1, 1); } }
@@ -375,7 +371,7 @@ PW.CATALOG.push(
 
   /* ---- Common: a paper boat down a stream - folded by someone upstream, carried down past the road on the current */
   { id: "paper-boat", gapH: 3, name: "Paper boat down a stream", tier: "common", regions: any, when: (w) => w.streamAhead != null && warm(3)(w) && w.hour() > 8 && w.hour() < 19, dur: 90, layer: "road",
-    init(e, E) { e.sx = E.world.streamAhead; const a = E.world.arcs; if (!a.paperBoat) a.paperBoat = { at: E.world.now, region: E.world.region }; },
+    init(e, E) { e.sx = E.world.streamAhead; const a = E.world.arcs, pc = E.world.piece; e.player = !!(pc && pc.kind === "boat" && pc.player); if (!a.paperBoat) a.paperBoat = { at: E.world.now, region: E.world.region }; },
     draw(e, E, LS) {
       if (!e.path) {   // the stream's cells near its crossing, row by row: its middle at each row, far to near
         const rows = new Map(), CW = PW.CHUNK_W || 256, w = E.world;
@@ -383,6 +379,9 @@ PW.CATALOG.push(
           for (let j = 0; j < c.water.length; j += 2) { const wx = k * CW + c.water[j]; if (Math.abs(wx - e.sx) > 120) continue;
             const r = c.water[j + 1], q = rows.get(r) || [0, 0]; q[0] += wx; q[1]++; rows.set(r, q); } }
         e.path = [...rows.entries()].sort((p, q) => p[0] - q[0]).map(([r, [s, n]]) => [s / n, r]);
+        // (one the travelers set going themselves: put in where they stand at the road's edge and carried on toward the eye -
+        // from the stream's far end it was a speck a long way off: playtest 2 Dec)
+        if (e.player) { const k = e.path.findIndex(([, r]) => r >= VERGE_Y - 2); if (k > 0 && e.path.length - k >= 4) e.path = e.path.slice(k); }
         if (e.path.length < 4) return false;
       }
       const p = Math.min(e.path.length - 1, e.t * 0.12 * e.path.length / 10), i = Math.floor(p), [wx, r] = e.path[i];
@@ -450,8 +449,11 @@ PW.CATALOG.push(
   { id: "stork-thermal", name: "Storks on a thermal", tier: "uncommon", regions: ["rustfield"], when: (w) => midday(w) && warm(16)(w) && w.weather === "clear", dur: 240, layer: "sky",
     init(e) { const r = new Rng(e.seed); e.cx = r.uniform(W * 0.3, W * 0.7); e.b = Array.from({ length: 6 }, (_, k) => [k * 1.05 + r.uniform(0, 0.4), r.uniform(10, 22)]); },
     draw(e, E, LS) {
+      // (soaring in the thermal's column: it rises and drifts downwind, they wheel in it - boids kept to the column, which
+      // moves; no wingbeats, they ride it)
       const g = E.g, cx = e.cx - e.t * 0.12 * (E.world.wind || 6), base = HORIZON_Y - 20 - e.t * 0.3, k = fade(e, 20, 40);
-      for (const [a0, r] of e.b) { const a = a0 + e.t * 0.21, x = Math.round(cx + Math.cos(a) * r), y = Math.round(base - k * 0 + Math.sin(a) * r * 0.3 - (a0 * 4));
+      const F = PW.flockOn(e, "storks", e.b.length, [cx, base], { rx: 22, ry: 7, speed: 7, sep: 6, view: 20, ali: 0.2, coh: 0.1 }, E);
+      for (const b of F.birds) { const x = Math.round(b.x), y = Math.round(b.y);
         g.fillStyle = PW.litCss([240, 238, 232], LS); g.fillRect(x - 1, y, 3, 1); g.fillStyle = PW.litCss([40, 36, 40], LS); g.fillRect(x - 3, y, 2, 1);
         g.fillRect(x + 2, y, 2, 1);   // white body, black flight feathers
       }

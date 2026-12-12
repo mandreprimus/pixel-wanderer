@@ -44,11 +44,11 @@ const keepJ = () => { const w = PW.game && PW.game.world; if (!(w && w.pins && (
 const PLAY = [
   { id: "snowman", name: "Build a snowman", hint: "where snow lies", can: (c) => c.snowy && !c.wet,
     icon: ["....kkk....", "....kkk....", "...WWWWW...", "...WyWyW...", "...WWWOO...", "..WWWWWWW.b", ".WWWWkWWWb.", ".WWWWWWWW..", "WWWWWkWWWWW", "WWWWWWWWWWW", ".WWWWWWWWW."] },
-  { id: "sandcastle", name: "Build a sandcastle", hint: "on a beach", can: (c) => c.beach && !c.wet,
+  { id: "sandcastle", name: "Build a sandcastle", hint: "on the sand by the sea", can: (c) => (c.beach || c.sand) && !c.wet,
     icon: ["....Rr.....", "....b......", "....b......", ".SS.SSS.SS.", ".SS.SSS.SS.", ".SSSSSSSSS.", ".SSSSdSSSS.", ".SSSdddSSS.", "SSSSdddSSSS", "SSSSSSSSSSS", "sssssssssss"] },
-  { id: "dam", name: "Dam a stream", hint: "at a stream", can: (c) => c.stream && !c.frozen,
+  { id: "dam", name: "Dam a stream", hint: "that is not frozen", can: (c) => c.stream && !c.frozen,
     icon: ["...........", "...........", "...........", "....GG.....", "...GgGG....", "BBBGGgG....", "BcBGgGGG...", "BBBGGGGgCcC", "BBBGGGgGCCC", "BBBBBBBBBBB", "..........."] },
-  { id: "boat", name: "Sail a paper boat", hint: "at a stream", can: (c) => c.stream && !c.frozen && !c.winter,
+  { id: "boat", name: "Sail a paper boat", hint: "on a stream, not in winter", can: (c) => c.stream && !c.frozen && !c.winter,
     icon: ["...........", ".....W.....", "....WWC....", "...WWWCC...", "W..WWWCC..C", "WWWWWWCCCCC", ".WWWWWCCCC.", "..WWWWCCC..", "BBBBBBBBBBB", "BCBBBBBBCBB", "BBBBCBBBBBB"] },
   { id: "kite", name: "Fly a kite", hint: "on a windy day", can: (c) => c.windy && c.day && !c.wet,
     icon: [".....R.....", "....RRr....", "...RRRrr...", "..RRRYrrr..", "...RRrrr...", "....Rrr....", ".....r.....", "......b....", ".......y...", "........b..", ".........y."] },
@@ -62,7 +62,7 @@ const PLAY = [
     icon: ["..W.W.W....", ".W.WWW.W...", "..WWWWW....", ".W.WWW.W...", "..W.W.W....", "....g......", "....g...W..", "....g.W....", "...gg......", "....g......", "...ggg....."] },
   { id: "bell", name: "Ring a bell", hint: "in a town", can: (c) => c.town,
     icon: ["....bbb....", ".....b.....", "....YYY....", "...YYYYY...", "...YYYYY...", "...YYYYY...", "..YYYYYYY..", ".YYYYYYYYY.", "YYYYYYYYYYY", ".....y.....", "....yyy...."] },
-  { id: "camp", name: "Make camp", hint: "anywhere dry", can: (c) => !c.wet && !c.boards,
+  { id: "camp", name: "Make camp", hint: "anywhere dry", can: (c) => !c.wet && !c.boards && !c.stream && !c.pond,   // (dry ground: not on a stream's plank bridge - a tent pitched over the water, playtest 2 Dec)
     icon: [".....b.....", ".....b.....", "....SSs....", "...SSSss...", "..SSSksss..", ".SSSSkksss.", "SSSSSkkssss", "...........", "....RYR....", "...RRYRR...", "...bbbbb..."] },
   { id: "douse", name: "Put out a fire", hint: "at a camp", can: (c) => c.fire,
     icon: ["...W..W....", "..W..W.W...", "...W..W....", "..W.W..W...", "...........", "..c..c..c..", "...........", "..bbbbbbb..", ".bbdbbbdbb.", "..rbbbbbr..", "..........."] },
@@ -72,11 +72,11 @@ const PLAY = [
     icon: ["..Y.....YY.", ".YYY...YY..", "..Y....YY..", "......Y....", "Y..........", "....Y...Y..", "...........", "...........", "..PP.RRRRbb", "..PPRRRRRbb", "ggggggggggg"] },
   { id: "nap", name: "Nap in the sun", hint: "on a warm day", can: (c) => c.day && c.warm && !c.wet,
     icon: [".......YYY.", "......YYYYY", "..kk..YYYYY", "...k...YYY.", "..kk.......", "...........", "...........", "..RR.......", ".RRRRbbbbb.", ".PPSSSSSSb.", "ggggggggggg"] },
-  { id: "shelter", name: "Shelter from the rain", hint: "under a tree in the rain", can: (c) => c.raining && c.tree,
+  { id: "shelter", name: "Shelter from the rain", hint: "under a tree", can: (c) => c.raining && c.tree,
     icon: ["..ggggggg..", ".ggggGgggg.", "ggggggggggg", ".C..bbb..C.", "....bbb....", ".C..bkb..C.", "....bkb....", "C...bbb...C", "...bbbbb...", "..C.....C..", "ggggggggggg"] },
   { id: "ice", name: "Slide over the ice", hint: "at a frozen stream", can: (c) => c.stream && c.frozen,
     icon: ["...........", ".....PP....", ".....PP....", "....RRRR...", "...RRRRRR..", "cc..RRRR...", "....b..b...", "...b....b..", "CCCCCCCCCCC", "cWccccWcccW", "CCCCCCCCCCC"] },
-  { id: "shell", name: "Find a shell at low water", hint: "on a coast when the tide is out", can: (c) => c.lowTide,
+  { id: "shell", name: "Find a shell at low water", hint: "on a coast", can: (c) => c.lowTide,
     icon: ["...........", "...........", "...........", "....hhh....", "...hPPPh...", "..hPpPpPh..", "..PpPpPpP..", "...sppps...", "....sss....", "SSSSSSSSSSS", "sSsSsSsSsSs"] },
   { id: "puddle", name: "Jump in a puddle", hint: "on a road after rain", can: (c) => c.puddles,
     icon: ["...........", "..c.....c..", ".c...c...c.", "...c...c...", "....bbb....", "....bbb....", "...bbbb.c..", "c..bbbb..c.", ".BBBBBBBBB.", "BBCBBBBCBBB", ".BBBBBBBBB."] },
@@ -104,17 +104,25 @@ function here(w, E) {
   // overhead - the verge's trees, or the near layer's crowns drawn over the space above their head (the G-buffer)
   const wx = lead ? lead.x : w.camXf + W * 0.42, stream = w.streamAhead != null || (PW.streamsIn(w.region, w.seed, wx - 60, wx + 60).length > 0);   // (±60: some five seconds at a walk - a second at ±30 was too brief to notice: playtest 2 Dec)
   const q = E && E.gbAsk && E.gbAsk(), SI = PW.GB_STAGE_ID; let crown = false;
-  if (q) for (let dy = 22; dy <= 50 && !crown; dy += 4) for (const dx of [-3, 0, 3]) { const xx = Math.round(sx + dx), yy = FEET_Y - dy; if (xx < 0 || xx >= W || yy < 0) continue;
-    const st = q.s(yy * W + xx); if (st === SI.near) { crown = true; break; } }   // (the near layer's crowns only: the far ground's rows above their head read as a crown - "under a tree" in the open, playtest 2 Dec)
-  const tree = BOUGHS.has(w.region) && (crown || !!(E && (E.vergeTrees || []).some((x) => Math.abs(x - sx) < 16)));
+  // (a crown is a mass over their head, most of the space from just above it to twice their height, and up to its top:
+  // one near-layer cell there was enough, and the near layer's own strip of land behind the road, a few rows above their
+  // head, read as a crown - "under a tree" on Frostspire's open road for a minute, playtest 2 Dec)
+  if (q) { let n = 0, top = false, all = 0; for (let dy = 26; dy <= 54; dy += 4) for (const dx of [-3, 0, 3]) { const xx = Math.round(sx + dx), yy = FEET_Y - dy; if (xx < 0 || xx >= W || yy < 0) continue;
+      all++; if (q.s(yy * W + xx) === SI.near) { n++; if (dy >= 42) top = true; } }
+    crown = top && n >= all * 0.5; }   // (the near layer's crowns only: the far ground's rows above their head read as a crown - "under a tree" in the open, playtest 2 Dec)
+  const inTown = !!(PW.inTown && PW.inTown(w));   // (in a town the near layer is its houses: a mass over their head there is a roof - "shake a bough" in a town with no tree near, playtest 2 Dec)
+  const tree = BOUGHS.has(w.region) && ((crown && !inTown) || !!(E && (E.vergeTrees || []).some((x) => Math.abs(x - sx) < 16)));
   const gr = E && E.life && E.life.ground;
   return {
     sx, pond, stream, tree, frozen: ice > 0.6, wet, raining: wet, clear: w.weather === "clear", day: el > 2, night: el < -10,
     snowy: !!(gr && gr.envNow && gr.envNow.white) || !!sr.snow || !!(E && E.life && E.life.snow > 0.3), winter: w.temp <= 0,   // (the cold: a paper boat not sailed, the water near freezing)   // (the road's own answer: ground.js env)
-    beach: !!(E && E.beachGap), town: !!(PW.inTown && PW.inTown(w)),   // (on the sand itself: not the clifftop above it)
+    beach: !!(E && E.beachGap), town: inTown,   // (on the sand itself: not the clifftop above it)
     windy: w.wind > 10, warm: w.temp > 16 || (el > 25 && w.temp > 10 && w.weather === "clear"),   // (warm in the sun: a high sun on a mild clear day - a sunny summer afternoon never was, playtest 2 Dec)   // (the one wind: the same that bends the grass and streams the sky, climate.js)
     blooming: (w.land.bloom > 0 || (w.land.leaf >= 0.9 && w.land.turn < 0.5)) && !sr.snow && !["cinderveil", "saltglass", "rustfield"].includes(w.region),
     boards: ((REG[w.region] || {}).path === "boardwalk"),
+    // (a coast's sand track: sand by the sea underfoot, if not the open beach - Tidewatch's pale sand read "on the road" and
+    // no sandcastle was offered there, playtest 2 Dec)
+    sand: !!(PW.LAND && PW.LAND[w.region] && PW.LAND[w.region].coast) && (REG[w.region] || {}).path === "sand" && !inTown,
     lowTide: !!(PW.LAND && PW.LAND[w.region] && PW.LAND[w.region].coast) && PW.tideAt(w.now) < 0.3, tide: PW.tideAt(w.now),
     puddles: !!(gr && gr.level > 0.25), fire: !!(w.piece && ["camp", "cook"].includes(w.piece.kind) && !w.piece.doused),
     doused: !!(w.piece && ["camp", "cook"].includes(w.piece.kind) && w.piece.doused),
@@ -294,13 +302,15 @@ const game = PW.game = {
     if (c.pond && !c.frozen) { w.piece = { kind: "skip", left: 9, x: w.anchor + 26, sit: false, seed: (Math.random() * 1e9) | 0, t: 0, player: true, credit: "skip" }; this.tell("A flat stone, sent skipping"); return; }   // (credited as the stone skips: drive)
     if (c.lowTide) { this.found("p", "shell"); this.tell("A shell, left by the tide"); return; }
     if (c.tree && !(c.town && (this.bellNext = !this.bellNext))) { this.shake(w, E, sx); this.found("p", "shake"); return; }   // (a tree in a town: the bough and the bell by turns)
-    if (c.town) { bell(); if (E.fx) E.fx.flock(); this.found("p", "bell"); this.tell("The bell rings out over the roofs, and the pigeons go up"); return; }
-    if (c.blooming && !c.snowy && !c.beach) { this.seeds(E, sx); this.found("p", "seed"); this.tell("A seed head, blown: the down drifts off on the air"); return; }
-    const gr = E.life && E.life.ground, col = c.snowy ? [236, 240, 248] : c.beach ? [226, 206, 160] : (PW.seasonReg(w.region, w.scene[1]).grass || [120, 150, 90]);
+    if (c.town) { bell(); if (E.fx) E.fx.flock();
+      if (!w.piece) { w.piece = { kind: "handbell", left: 2.8, x: w.anchor + 26, sit: false, seed: 0, t: 0, player: true }; w.targetSpeed = 0; }   // (a bell in the hand, rung: seen as well as heard - playtest 2 Dec)
+      this.found("p", "bell"); this.tell("The bell rings out over the roofs, and the pigeons go up"); return; }
+    if (c.blooming && !c.snowy && !c.beach && !c.sand) { this.seeds(E, sx); this.found("p", "seed"); this.tell("A seed head, blown: the down drifts off on the air"); return; }
+    const gr = E.life && E.life.ground, col = c.snowy ? [236, 240, 248] : c.beach || c.sand ? [226, 206, 160] : (PW.seasonReg(w.region, w.scene[1]).grass || [120, 150, 90]);
     if (E.fx) for (let i = 0; i < 8; i++) E.fx.amb.push({ col, look: "flake", ph: Math.random() * 6.28, cam: 1, x: (sx + 6 + (Math.random() - 0.5) * 6) * 2, y: (FEET_Y - 1) * 2,
       vx: (Math.random() - 0.3) * 16, vy: -(6 + Math.random() * 10), dx: 0, drag: 1, follow: 0.3, life: 1.2, ground: (FEET_Y + 1) * 2 });
     if (gr && gr.envNow) gr.footfall(Math.round(lead.x + 6), FEET_Y, gr.envNow, lead);
-    const under = c.snowy ? ["Snow, soft and cold", "A handful of snow, packed and let fall", "Their mittens come away white"] : c.beach ? ["Warm sand, running out between the fingers", "Sand, and a piece of sea-glass - no, a pebble"]
+    const under = c.snowy ? ["Snow, soft and cold", "A handful of snow, packed and let fall", "Their mittens come away white"] : c.beach || c.sand ? ["Warm sand, running out between the fingers", "Sand, and a piece of sea-glass - no, a pebble"]
       : c.stream ? ["Cold water over the stones"] : c.town ? ["The cobbles, worn smooth", "A door, shut - no one in"] : ["Grass and earth - nothing stirs", "A stone turned over: a beetle hurries off", "Clover, and a bee that moves on"];
     this.tell(under[(this.touchN = (this.touchN || 0) + 1) % under.length]);
   },
@@ -327,12 +337,12 @@ const game = PW.game = {
     const c = here(w, this.E), out = [];
     const add = (kind, label, id, sit, extra) => out.push({ kind, label, id, sit, extra });
     add("rest", "Rest a while", null, true);   // (no find: resting is not on the journal's page - it was counted, "rest", and shown as found)
-    if (!c.wet && !c.boards) add("camp", "Make camp", "camp", true);
+    if (!c.wet && !c.boards && !c.stream && !c.pond) add("camp", "Make camp", "camp", true);
     if (!c.wet && !c.boards && !c.night) add("cook", "Cook something", "camp", true);
     if (c.night && c.clear) add("stargaze", "Lie under the stars", "stargaze", true);
     else if (!c.wet) add("nap", "Lie down", c.day && c.warm ? "nap" : null, true);   // (a nap in the sun only on a warm day: the journal keeps to the rule)
     if (c.snowy && !c.wet) add("snowman", "Build a snowman", "snowman", false);
-    if (c.beach && !c.wet) add("sandcastle", "Build a sandcastle", "sandcastle", false);
+    if ((c.beach || c.sand) && !c.wet) add("sandcastle", "Build a sandcastle", "sandcastle", false);
     if (c.stream && !c.frozen) { add("dam", "Dam the stream", "dam", false); if (!c.winter) add("boat", "Sail a paper boat", "boat", true); }
     if (c.windy && c.day && !c.wet) add("kite", "Fly a kite", "kite", false);
     if (c.pond && !c.frozen) { add("fish", "Go fishing", "fish", true); add("skip", "Skip stones", "skip", false); }
@@ -430,7 +440,7 @@ const game = PW.game = {
   },
   where(w) {
     const c = this.c || {}; const bits = [nameOf(w.region)];
-    bits.push(c.town ? "in a town" : c.stream ? (c.frozen ? "at a frozen stream" : "at a stream") : c.pond ? "by a pond" : c.tree ? "under a tree" : c.beach ? "by the sea" : "on the road");
+    bits.push(c.town ? "in a town" : c.stream ? (c.frozen ? "at a frozen stream" : "at a stream") : c.pond ? "by a pond" : c.tree ? "under a tree" : c.beach ? "by the sea" : c.sand ? "on the sand" : "on the road");
     // what the gates depend on, as it is now: the tide on a coast, the wind, the weather
     const coast = PW.LAND && PW.LAND[w.region] && PW.LAND[w.region].coast, extra = [];
     if (coast && c.tide != null) extra.push(c.tide < 0.3 ? "the tide out" : c.tide > 0.7 ? "high tide" : PW.tideAt(w.now + 600e3) < c.tide ? "the tide going out" : "the tide coming in");
@@ -467,7 +477,7 @@ const game = PW.game = {
       let xx = x; if (this.note.icon && PW.ui && PW.ui.picture) { PW.ui.picture(g, this.note.icon, INK, x + 6, y + 4, 2); xx += 15; }
       for (const l of PW.font.wrap(this.note.text, 290).slice(0, 2)) { g.drawImage(text(l, GOLD, 1, INKC), xx, y); y += 10; } g.globalAlpha = 0.85; }
     if (now < this.hintUntil) { g.globalAlpha = 0.85 * Math.min(1, (this.hintUntil - now) / 1500);
-      const hint = PW.keyboard ? "arrows walk · A run · Z jump · X touch · S do · Enter settings · Shift journal" : "left/right walk · Y run · B jump · A touch · X do · + settings · - journal";
+      const hint = PW.keyboard ? "arrows walk · A run · Z jump · X touch · S do · Enter settings · Shift journal" : "left/right walk · Y run · B jump · A touch · X do · + settings and the journal";
       g.drawImage(text(hint, DIM, 1, INKC), Math.round((W - PW.font.measure(hint)) / 2), H - 22); }
     // a find, also large in the middle for its first seconds: its picture and its name, over the place it happened (a corner
     // icon alone went unnoticed, playtest 2 Dec)
@@ -501,7 +511,19 @@ Object.assign(PW.PIECES, {
   sandcastle: { layer: "road", stays: true, draw(p, E, LS) { const stage = Math.min(2, Math.floor(p.t / (p.player ? 6 : 20))); /* (a player's: takes shape in a quarter minute, so it reads as what it is: playtest 25 Nov) */ blitProp(E, "sandcastle" + stage, sxOf(E, p, 10), FEET_Y + 1, LS); } },
   // stones laid across the stream where it meets the road's edge, a few at a time; the water stays behind them
   dam: { layer: "road", stays: true, draw(p, E, LS) { if (p.t > 3 || p.player === false) blitProp(E, "dam-stones", sxOf(E, p, 0, VERGE_Y + 1), VERGE_Y + 2, LS); } },
-  boat: { layer: "road", draw() {} },                // the boat itself is the catalog's (paper-boat), set going down the stream
+  boat: { layer: "road", draw() {} },
+  // a hand bell held up and rung: swinging on its handle, the sound going out from it in rings, dying away with the note
+  handbell: { layer: "ground", draw(p, E, LS) {
+    const w = E.world, lead = w.lead; if (!lead) return;
+    const hx = E.snap(lead.x - w.camXf + 5), hy = FEET_Y - 19, die = Math.max(0, 1 - p.t / 2.6), sw = Math.round(Math.sin(p.t * 11) * 1.4 * die);
+    const g = E.g, gold = PW.litCss([236, 192, 76], LS), dark = PW.litCss([164, 116, 40], LS), wood = PW.litCss([120, 84, 52], LS);
+    g.fillStyle = wood; g.fillRect(hx, hy, 1, 3);                                                 // the handle, in the hand
+    g.fillStyle = gold; g.fillRect(hx - 1 + sw, hy + 3, 3, 1); g.fillRect(hx - 2 + sw, hy + 4, 5, 2);   // the bell, swinging
+    g.fillStyle = dark; g.fillRect(hx - 2 + sw, hy + 6, 5, 1); g.fillRect(hx + 1 + sw, hy + 4, 1, 2);
+    g.fillStyle = PW.litCss([252, 236, 180], LS);
+    for (let k = 0; k < 2; k++) { const u = (p.t * 1.6 + k * 0.5) % 1; if (die <= 0) break;     // the rings of its sound going out
+      E.pxRing(hx + sw + 0.5, hy + 5, 3 + u * 9, 2 + u * 6, (1 - u) * 0.8 * die); }
+  } },                // the boat itself is the catalog's (paper-boat), set going down the stream
   // a kite on a string from the lead's hand, climbing over its first seconds and leaning with the wind (the gusts move it)
   kite: { layer: "ground", draw(p, E, LS) {
     const w = E.world, lead = w.lead; if (!lead) return;

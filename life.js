@@ -151,10 +151,12 @@ class Life {
   }
 
   /* ---------------------------------------------------------------- wind on the layers */
-  /* The near layer's treetops sway: drawn in strips, each shifted a little; the higher, the more. */
+  /* The near layer's treetops sway: its leaves drawn in strips, each shifted a little; the higher, the more. Only the
+   * leaves: the rest of the piece - a house, a wall, a trunk - stands still under them (the whole strip moved, so the back
+   * row of a town sheared in the wind, its rows sliding a pixel against each other: the motion critic, 3 Dec). */
   drawNear(img, x, runs, c, rigid = c && c.rigid) {
     img.gnote = 1;                                      // (in the G-buffer as its piece: engine.drawLayer)
-    if (rigid) { this.E.blitRuns(img, runs, x, 0, H); return; }   // stone and glass stand still (regions.js: a near layer with nothing that sways)
+    if (rigid || (c && !c.leaf)) { this.E.blitRuns(img, runs, x, 0, H); return; }   // stone and glass stand still (regions.js: a near layer with nothing that sways), and a piece with no leaves
     // trees sway at their own natural frequency; the wind sets how far, and bends them downwind
     const g = this.E.g, E = this.E, gN = this.gustAt(W * 0.5), s = this.strength, step = 6;
     const bend = s * (0.5 + 1.5 * gN), amp = 0.2 + s * (0.3 + 0.9 * gN), ph = this.t * 2 * Math.PI * 0.32;
@@ -175,17 +177,30 @@ class Life {
       on = fl.map((cv, i) => cv && fa * (0.5 + 0.5 * Math.sin((c.flPh + i / fl.length) * Math.PI * 2)) > 0.45);
       if (!on.some(Boolean)) on = null;
     }
-    const flush = (y1) => {
-      if (o0 === null || y1 <= y0) return;
-      E.blitRuns(img, runs, x, y0, y1, o0);
-      if (on) for (let i = 0; i < fl.length; i++) if (on[i]) E.blitRuns(fl[i], runs, x, y0, y1, o0);
-    };
+    const strips = [];                                  // [y0, y1, shift]: rows that move by the same whole pixels, as one
     for (let y = 0; y < G0; y += step) {
       const k = Math.pow(1 - y / G0, 1.6), o = Math.round(k * (amp * Math.sin(ph + y * 0.03) - bend) + 0.25 * amp * k * Math.sin(this.t * 2.2 + y * 0.2));
-      if (o !== o0) { flush(y); y0 = y; o0 = o; }
+      if (o !== o0) { if (o0 !== null) strips.push([y0, y, o0]); y0 = y; o0 = o; }
     }
-    flush(G0);
+    strips.push([y0, G0, o0]);
+    const parts = strips.some((s) => s[2] !== 0) ? this.swayParts(c, img) : null;   // (in calm air, or lit off the chip: the piece as it is)
+    if (!parts) { for (const [a, b, o] of strips) E.blitRuns(img, runs, x, a, b, o); }
+    else { E.blitRuns(parts.rigid, runs, x, 0, G0); for (const [a, b, o] of strips) E.blitRuns(parts.leaves, runs, x, a, b, o); }
+    if (on) for (const [a, b, o] of strips) for (let i = 0; i < fl.length; i++) if (on[i]) E.blitRuns(fl[i], runs, x, a, b, o);   // (turning leaves go with the leaves)
     E.blitRuns(img, runs, x, G0, H);
+  }
+  /* A near piece as two pictures on the chip, made again when it is lit again: what stands still (everything but its
+   * leaves) and its leaves - each pixel of the lit piece in one or the other (chip.flicker's subsets at their own tone). */
+  swayParts(c, img) {
+    if (!img.isLit || !c.leaf) return null;
+    const chip = this.E.chip, key = c.tk + "|" + (img.v || 0);
+    if (c.sway && c.sway.key === key && c.sway.rigid && c.sway.rigid.chip && c.sway.rigid.chip.t) return c.sway;
+    let plane = c.sway && c.sway.plane;
+    if (!plane) { const n = c.w * c.h, px = new Uint8Array(n * 2); for (let i = 0; i < n; i++) { px[i * 2] = c.leaf[i] ? 2 : 1; px[i * 2 + 1] = 10; }   // (set 0 still, set 1 leaves; tone 1 to 1)
+      plane = { px, t: null }; }
+    const was = c.sway || {};
+    c.sway = { key, plane, rigid: chip.flicker(img, plane, 0, was.rigid), leaves: chip.flicker(img, plane, 1, was.leaves) };
+    return c.sway;
   }
   /* A near chunk's six sets of turning leaves, as they look in this light: for each, the leaves of that set whose tone
    * changes when tilted (half the sets toward the light, half away), in that tone - the lit image's own colour moved
@@ -378,8 +393,16 @@ class Life {
     if (LS.night > 0.4 && temp > 6) {
       g.fillStyle = PW.lampLitCss([236, 228, 206], LS); let n = 0;
       for (const [lx, ly, , rad, a] of E.lights) { if ((rad || 0) < 9 || (a ?? 1) < 0.3 || n > 40 || !E.nearLight(lx, ly)) continue;   // (only round near lights)
-        for (let k = 0; k < 3; k++) { const ph = hash01(Math.round(lx) * 7 + k, Math.round(ly)) * 6.28, r = 3 + k * 2, t = this.t * (1.7 + k * 0.4) + ph;
-          const x = lx + Math.cos(t) * r + Math.sin(t * 2.3 + ph) * 2, y = ly + Math.sin(t * 1.3) * r * 0.6 + Math.cos(t * 3.1) * 1.5; g.fillRect(Math.round(x), Math.round(y), 1, 1); n++; } }
+        // (each moth its own: flying with its back turned to the light, it is held in an orbit round it that keeps breaking -
+        // stalls, loops, dives - Fabian et al. 2024, filming moths at lamps; a jinking random walk on top)
+        const M = this.moths || (this.moths = new Map()), dt = Math.min(0.1, E.dtLast || 1 / 30);
+        for (let k = 0; k < 3; k++) { const key = Math.round(lx) * 131 + Math.round(ly) * 7 + k; let m = M.get(key);
+          if (!m) M.set(key, (m = { x: lx + (k - 1) * 4, y: ly - 3, vx: (k - 1) * 6, vy: 0, seen: 0 }));
+          m.seen = this.t; m.x += lx - (m.lx ?? lx); m.y += ly - (m.ly ?? ly); m.lx = lx; m.ly = ly;   // (it goes with its lamp as the lamp scrolls)
+          const dx = m.x - lx, dy = m.y - ly, d = Math.hypot(dx, dy) || 1, tx = -dy / d, ty = dx / d;   // (the tangent: its back to the light keeps it turning)
+          m.vx += (tx * 30 - dx * 1.2 + (Math.random() - 0.5) * 220) * dt - m.vx * 1.5 * dt; m.vy += (ty * 30 - dy * 1.6 + (Math.random() - 0.5) * 220) * dt - m.vy * 1.5 * dt;
+          m.x += m.vx * dt; m.y += m.vy * dt; g.fillRect(Math.round(m.x), Math.round(m.y), 1, 1); n++; } }
+      if (this.moths && this.moths.size > 200) for (const [k2, m] of this.moths) if (this.t - m.seen > 5) this.moths.delete(k2);
     }
     if (LS.night < 0.3 && temp > 12 && (w.land.bloom > 0 || w.land.leaf >= 0.9) && fl.length) {
       const B = this.bees || (this.bees = []), pts = [];
@@ -481,7 +504,7 @@ class Life {
     for (let y = G0 + 6; y < H - 3; y += 3) { if (y >= P0 - 1 && y <= P0 + PW.GROUND_ROWS + 1) continue;   // (not on the road)
       const sc = E.groundScale(y), a = Math.floor((cam + W / 2 - W / 2 / sc + drift) / 13) - 1, b = Math.ceil((cam + W / 2 + W / 2 / sc + drift) / 13) + 1;
       for (let k = a; k <= b; k++) { if (hash01(k, y) < 0.35) continue;
-        const wx = k * 13 + Math.floor(hash01(k, y + 7) * 6) - drift, x = Math.round(E.groundX(wx - cam, y)), n = Math.max(2, Math.round(3 * sc));
+        const wx = k * 13 + Math.floor(hash01(k, y + 7) * 6) - drift, x = E.groundX(wx - cam, y), n = Math.max(2, Math.round(3 * sc));
         g.fillStyle = hi; g.fillRect(x, y, n, 1); g.fillStyle = lo; g.fillRect(x + 1, y + 1, n, 1); } }
   }
   /* Wind across the meadow: bands of brighter grass rolling downwind. */
@@ -509,19 +532,23 @@ class Life {
     if (this.wet > 0.02) {
       E.wetLay(0, PATH0, W, PATH1 - PATH0, Math.round(255 * 0.22 * this.wet));   // the road darker wet: its own colour darkened (engine.wetLay), not a dark wash over it
     }
-    // the verges whiten as it settles - not where it cannot lie: salt melts it (Saltglass's flats), the lava field is warm
-    // (Cinderveil), and an open beach is wet sand down to the sea (the audit: snow lying on lava, salt and the beach)
-    if (this.snow > 0.05 && !["saltglass", "cinderveil"].includes(w.region)) {
-      const beach = E.beachOpen && E.beachOpen(), xa = beach ? Math.max(0, Math.round(beach[0])) : W, xb = beach ? Math.min(W, Math.round(beach[1])) : W;
-      const span = (y0, y1) => { if (xa > 0) g.fillRect(0, y0, xa, y1 - y0); if (xb < W) g.fillRect(xb, y0, W - xb, y1 - y0); };
-      g.fillStyle = `rgba(240,244,252,${0.55 * this.snow})`; span(G0 + 2, PATH0); span(PATH1, H);
-      g.fillStyle = `rgba(236,240,250,${0.35 * this.snow})`; span(PATH0, PATH1);
-    }
+    // (the snow lying on the verges and the road is the ground's own colour, lit as the ground is: snowLie, engine.js)
     this.wetGround(LS);                              // the ground darker where it is wet, drying unevenly
     this.frost(LS);                                  // rime after a freezing night, going first where the sun reaches
     this.ripples(LS);                                // sand ripples creeping downwind
     this.ground.draw(LS, this);                      // puddles in the road's hollows, everyone's footprints
     if (this.E.lakes) this.E.lakes.surface(LS);       // all the water as one surface: lakes, streams, puddles (lakes.js)
+  }
+
+  /* The snow lying on the ground, for the ground's light (engine LS.snowLie; the engine's chiplight.js snowAt lays it into
+   * the ground's own colour where it faces the sky, by what each pixel is made of - none on the beach's wet sand, on salt or
+   * water): how much at most, in eighths (each step lights the ground's pieces again), and the road's rows, trodden, keeping
+   * under two thirds of it. Not on ground with its own fire (Cinderveil's warm field) nor on a salt basin's flats (salt melts
+   * it: their ground is not drawn as salt pixel by pixel). Until 6 Dec a pale wash over the lit picture: a lantern's pool,
+   * lit from the G-buffer's colour, stopped at its edge, and at night it glowed. */
+  snowLie() {
+    const L = (PW.LAND && PW.LAND[this.E.world.region]) || {}, k = L.basin === "salt" || (L.heat || 0) > 0.5 ? 0 : Math.round(this.snow * 0.55 * 8) / 8;
+    return k > 0 ? { snow: k, snowRow: [PATH0, PATH1, 0.64] } : null;
   }
 
   /* ---------------------------------------------------------------- snow settling on everything */

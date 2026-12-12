@@ -21,6 +21,12 @@
  *             leaf's lit / middle / dark), the tones' edges spread evenly over bandSpread (in the facing's dot with the
  *             light, -1..1) about bandBias - a leaf's lit patch a small disc toward the light (lighting.js leafTone: its
  *             lit / middle / dark shares on a clump seen from the front, fitted - 82% of its pixels agree);
+ *             snowHold 0..1 (how readily lying snow covers it; null: worked out - none on a liquid, a gas or what is
+ *             hotter than 373 K, else all: PX.snowOf),
+ *             porosity 0..1 and rough 0..1 (what rain does to it: water fills its pores - darker by how porous, the light
+ *             that went in caught by the water's surface, 1 - 1/n^2 of it (Lekner and Dorf, 1988) - and a film on top once
+ *             they are full shines as smooth as what is under it; slate a mirror when wet, brick soaks it up and goes dark,
+ *             moss darker still, a leaf glossy and no darker: PX.wetOf),
  *             shadow 0..1 (how much a cast shadow darkens it; null: 1 - transmit - a crown's own leaves shade it only a
  *             little, its tones carry its form, as Pixel Wanderer's crowns never shade themselves)   (how it is painted is not the material's: paint.js)
  *   matter    state ("solid", "liquid", "gas", "powder"), density kg/m3, hardness (Mohs 0..10), friction 0..1, bounce 0..1
@@ -47,7 +53,8 @@
 "use strict";
 const PX = G.PX || (G.PX = {});
 const DEF = PX.MATERIAL_DEFAULTS = { colour: null, opacity: 1, gloss: 0, glow: 0, glowColour: null, lamp: false,
-  wrap: 0, transmit: 0, transmitColour: null, bands: 0, bandBias: 0, bandSpread: 2 / 3, shadow: null,
+  wrap: 0, transmit: 0, transmitColour: null, porosity: 0.1, rough: 0.6, bands: 0, bandBias: 0, bandSpread: 2 / 3, shadow: null,
+  snowHold: null,
   state: "solid", density: 1000, hardness: 2, friction: 0.6, bounce: 0.3, temperature: 288, melts: null, boils: null, ignites: null, conductivity: 1, heatCapacity: 1000,
   melted: null, frozen: null, boiled: null, condensed: null, burnt: null, burnTime: 4, breaks: null, shards: null, stiffness: 1e9, thickness: 0.01 };
 const LIST = [], BY = new Map();
@@ -74,13 +81,31 @@ PX.blackbody = function (T) {
 const heatGlow = (T) => Math.max(0, Math.min(1, (T - 798) / 1000));
 const glowOf = (m) => Math.max(m.glow, heatGlow(m.temperature));
 
+/* How readily lying snow covers it, 0..1 (snowHold, or worked out from the rest): none on what is not solid (water, a gas,
+ * a flame) or too hot to keep it (above 373 K as it rests: lava, an ember); a material may give its own (salt
+ * melts it: 0). The light lays it into the surface's own colour where it faces the sky (chiplight, lighting.js, gbgl). */
+PX.snowOf = function (k) { const m = typeof k === "object" ? k : PX.material(PX.matId(k));
+  if (m.snowHold != null) return m.snowHold;
+  return m.state === "liquid" || m.state === "gas" || m.temperature > 373 || m.glow >= 0.999 ? 0 : 1; };
+/* The snow-hold of every id, 64 of them, for the chip's uniforms. */
+PX.snowTable = function () { const v = new Float32Array(64); for (let id = 0; id < 64; id++) v[id] = LIST[id] ? PX.snowOf(LIST[id]) : 1; return v; };
+
 PX.materialByte = function (k) { const m = PX.material(PX.matId(k));
   if (m.lamp) return 254; const g = glowOf(m); if (g >= 0.999) return 255; if (g > 0) return 128 + Math.max(1, Math.round(g * 125));
   return Math.max(0, Math.min(126, Math.round(m.gloss * 127))); };
 
+/* What rain does to it (gen.js WET before, for two classes by their gloss byte; now every material by its own): dark,
+ * how much of its colour full wetness takes; gloss, its film's share of the wet gloss (GLOSS.wet). Nothing for what is
+ * not solid (water is wet already; a gas, a flame) or too hot to stay wet. */
+const WATER_N = 1.333;
+PX.wetOf = function (k) { const m = typeof k === "object" ? k : PX.material(PX.matId(k));
+  if (m.state === "liquid" || m.state === "gas" || m.temperature > 373 || m.glow >= 0.999) return { dark: 0, gloss: 0 };
+  return { dark: +((1 - 1 / (WATER_N * WATER_N)) * (1 - Math.exp(-m.porosity / 0.08))).toFixed(3), gloss: +((1 - m.rough) * (1 - m.porosity)).toFixed(3) }; };
+
 /* the light's properties by id, for the chip: row 0 [gloss, glow, lamp, opacity], row 1 [wrap, transmit, bands, bandBias],
  * row 2 [glow colour r, g, b (0..1), 1 if it is its own colour's], row 3 [transmit colour r, g, b, 1 if its own colour's],
- * row 4 [bandSpread, shadow (how much a cast shadow darkens it), 0, 0] */
+ * row 4 [bandSpread, shadow (how much a cast shadow darkens it), wet: how much darker, wet: its film's share of the
+ * wet gloss (PX.wetOf)] */
 let tab = null, tabV = -1;
 PX.materialTable = function () {
   if (tab && tabV === version) return tab;
@@ -88,7 +113,7 @@ PX.materialTable = function () {
   for (let id = 0; id < 256; id++) { const m = LIST[id] || DEF, g = glowOf(m), heat = m.glow < heatGlow(m.temperature);
     const gc = m.glowColour || (heat ? PX.blackbody(m.temperature) : null), tc = m.transmitColour;
     put(0, id, [m.gloss, g, m.lamp ? 1 : 0, m.opacity]); put(1, id, [m.wrap, m.transmit, m.bands < 2 && m.shadow != null && m.shadow !== 1 - m.transmit ? 1 : m.bands, m.bandBias]);   // (bands 1: as 0, but not the plain path - its shadow its own)
-    put(2, id, gc ? [gc[0] / 255, gc[1] / 255, gc[2] / 255, 0] : [0, 0, 0, 1]); put(3, id, tc ? [tc[0] / 255, tc[1] / 255, tc[2] / 255, 0] : [0, 0, 0, 1]); put(4, id, [m.bandSpread, m.shadow ?? 1 - m.transmit, 0, 0]); }
+    put(2, id, gc ? [gc[0] / 255, gc[1] / 255, gc[2] / 255, 0] : [0, 0, 0, 1]); put(3, id, tc ? [tc[0] / 255, tc[1] / 255, tc[2] / 255, 0] : [0, 0, 0, 1]); put(4, id, [m.bandSpread, m.shadow ?? 1 - m.transmit, PX.wetOf(m).dark, PX.wetOf(m).gloss]); }
   tabV = version; return tab; };
 
 /* The library: the engine's own. Numbers from the world where it has them (densities, hardness, melting and burning
@@ -99,13 +124,16 @@ const L = (name, p, like) => PX.defineMaterial(name, p, like);
 L("matte", { colour: [150, 150, 150],});
 L("stone", { colour: [138, 136, 142], gloss: 1 / 127, density: 2600, hardness: 6, friction: 0.7, bounce: 0.25, melts: 1500, conductivity: 2.5, heatCapacity: 800 });
 L("brick", { colour: [168, 84, 62], gloss: 2 / 127, density: 1900, hardness: 5, friction: 0.75, bounce: 0.2, melts: 1800, conductivity: 0.7, heatCapacity: 840 });
+if (PX.matId("stone") !== 1 || PX.matId("brick") !== 2) throw new Error("materials: stone and brick are ids 1 and 2 (chiplight.js, gpass.js read them so)");
 L("earth", { colour: [124, 98, 72], density: 1500, hardness: 1.5, friction: 0.8, bounce: 0.1, state: "powder", conductivity: 1, heatCapacity: 1500 });
 L("sand", { colour: [214, 196, 150], density: 1600, hardness: 7, friction: 0.65, bounce: 0.05, state: "powder", melts: 1970, conductivity: 0.3, heatCapacity: 830 });
 L("wood", { colour: [150, 108, 70], density: 600, hardness: 2.5, friction: 0.55, bounce: 0.35, ignites: 573, conductivity: 0.15, heatCapacity: 1700 });
 L("bark", { colour: [104, 78, 58], density: 700, hardness: 2, friction: 0.8, bounce: 0.3, ignites: 573, conductivity: 0.15, heatCapacity: 1700 });
 L("leaf", { colour: [86, 168, 64], wrap: 8, transmit: 0.5, bands: 3, bandBias: 0.49, bandSpread: 0.68, shadow: 0.25, density: 500, hardness: 0.5, friction: 0.5, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
-L("grass", { colour: [112, 184, 76], wrap: 1, transmit: 0.4, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
-L("moss", { colour: [92, 130, 60], wrap: 0.8, transmit: 0.2, bands: 3, bandBias: 0, density: 300, hardness: 0.2, friction: 0.9, bounce: 0.05 });
+// (grass and moss: a blade lets light through, but a sward under a tree's shadow is near as dark as bare earth - a
+// lawn's shadows read dark (11 Dec: the land given its materials lightened every shadow on the meadows))
+L("grass", { colour: [112, 184, 76], wrap: 1, transmit: 0.4, shadow: 0.9, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
+L("moss", { colour: [92, 130, 60], wrap: 0.8, transmit: 0.2, shadow: 0.9, bands: 3, bandBias: 0, density: 300, hardness: 0.2, friction: 0.9, bounce: 0.05 });
 L("snow", { colour: [236, 240, 248], gloss: 4 / 127, wrap: 0.6, transmit: 0.2, density: 300, hardness: 0.5, friction: 0.25, bounce: 0.05, state: "powder", temperature: 268, melts: 273, conductivity: 0.2, heatCapacity: 2100 });
 L("ice", { colour: [190, 220, 240], gloss: 96 / 127, opacity: 0.85, transmit: 0.3, density: 917, hardness: 1.5, friction: 0.05, bounce: 0.2, temperature: 268, melts: 273, conductivity: 2.2, heatCapacity: 2100 });
 L("water", { colour: [70, 120, 170], gloss: 104 / 127, opacity: 0.7, transmit: 0.5, state: "liquid", density: 1000, hardness: 0, friction: 0.05, bounce: 0, melts: 273, boils: 373, conductivity: 0.6, heatCapacity: 4186 });
@@ -157,4 +185,23 @@ for (const [n, E, t] of [["stone", 5e10, 0.1], ["brick", 1.5e10, 0.1], ["earth",
   ["metal", 2e11, 0.004], ["rust", 1e11, 0.004], ["lacquer", 1.1e10, 0.02], ["cloth", 3e6, 4e-4], ["paper", 3e9, 1e-4], ["skin", 1e6, 0.002], ["fur", 1e6, 0.01],
   ["crystal", 7e10, 0.02], ["glowcap", 3e6, 0.02], ["ember", 3e9, 0.02], ["rubber", 1e7, 0.005], ["glass shards", 7e10, 0.004], ["ash", 1e5, 0.001]]) L(n, { stiffness: E, thickness: t }, n);
 L("reed", { colour: [120, 150, 90], wrap: 1, transmit: 0.3, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, burnt: "ash", burnTime: 1.5, conductivity: 0.2, heatCapacity: 2500, stiffness: 3e9, thickness: 0.004 });   // (a reed's or a tall stem's culm)
+// a house's and a town's: lime plaster and stucco, fired roof tile, slate; a fungus's flesh; salt (Saltglass's flats)
+L("plaster", { colour: [226, 216, 196], density: 1700, hardness: 2, friction: 0.7, bounce: 0.2, conductivity: 0.7, heatCapacity: 840, stiffness: 5e9, thickness: 0.02 });
+L("tile", { colour: [176, 86, 60], gloss: 2 / 127, density: 1900, hardness: 5, friction: 0.6, bounce: 0.2, melts: 1800, conductivity: 0.8, heatCapacity: 840, stiffness: 1.5e10, thickness: 0.015 });
+L("slate", { colour: [84, 86, 98], gloss: 8 / 127, density: 2800, hardness: 4, friction: 0.5, bounce: 0.25, melts: 1300, conductivity: 2, heatCapacity: 760, stiffness: 3e10, thickness: 0.008 });
+L("fungus", { colour: [200, 170, 150], wrap: 0.6, transmit: 0.15, density: 500, hardness: 0.4, friction: 0.7, bounce: 0.2, ignites: 560, burnt: "ash", burnTime: 3, stiffness: 3e6, thickness: 0.02 });
+L("salt", { colour: [240, 236, 230], snowHold: 0, gloss: 6 / 127, density: 2160, hardness: 2.5, friction: 0.6, bounce: 0.1, melts: 1074, conductivity: 6, heatCapacity: 880, stiffness: 3e10, thickness: 0.05 });
+// what rain does to each (porosity, roughness of the surface under the film): stone dense and smooth, brick and plaster
+// porous, earth and moss soak it up, slate and tile hold a film (a slate roof shines wet), metal and glass are glossy
+// already, a leaf's cuticle sheds it and shines, cloth and paper soak and go dark (gen.js WET_MATS: stone 0.06/0, brick 0.3/0.7)
+for (const [n, po, ro] of [["matte", 0.1, 0.6], ["stone", 0.06, 0], ["brick", 0.3, 0.7], ["earth", 0.4, 0.9], ["sand", 0.35, 0.8], ["wood", 0.25, 0.6],
+  ["bark", 0.3, 0.8], ["leaf", 0, 0.3], ["grass", 0.05, 0.4], ["moss", 0.6, 0.9], ["snow", 0, 1], ["ice", 0, 0], ["wet", 0.06, 0], ["wet edge", 0.06, 0],
+  ["glass", 0, 0], ["lamp glass", 0, 0], ["metal", 0, 0.1], ["rust", 0.15, 0.6], ["lacquer", 0, 0.1], ["cloth", 0.5, 0.95], ["paper", 0.6, 0.95],
+  ["skin", 0, 0.5], ["fur", 0.5, 0.95], ["crystal", 0, 0], ["glowcap", 0.1, 0.5], ["cel", 0, 1], ["rubber", 0, 0.3], ["ash", 0.5, 0.95],
+  ["glass shards", 0, 0.2], ["reed", 0.05, 0.4], ["plaster", 0.25, 0.7], ["tile", 0.08, 0.15], ["slate", 0.01, 0.02], ["fungus", 0.1, 0.5], ["salt", 0.2, 0.4]])
+  L(n, { porosity: po, rough: ro }, n);
+// falling and broken water: full of air, white, scattering, not a mirror (a fall's curtain, a cataract's spray, surf)
+L("white water", { colour: [236, 242, 246], gloss: 6 / 127, opacity: 0.9, wrap: 0.6, transmit: 0.4, porosity: 0, rough: 1 }, "water");
+// the sand a sea wets twice a day: salt in it, never dry - snow does not lie on it (a beach's, down to the water)
+L("wet sand", { colour: [190, 172, 132], porosity: 0.35, rough: 0.5, snowHold: 0 }, "sand");
 })(typeof self !== "undefined" ? self : this);

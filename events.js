@@ -666,7 +666,12 @@ function walker(E, e, LS, vx, y, run = false) {
 }
 
 /* Whether the travelers are in a town now (regions.js townSpan, by the near layer's position at the leader). */
-PW.inTown = (w) => { const sx = w.lead ? w.lead.x - w.camX : W / 2, t = PW.townSpan && PW.townSpan(w.region, sx + w.camX * PW.PAR.near, w.seed); return !!t && t.e > 0.3; };
+/* In a town: the town's paving under their feet - the street, or the pavement beside it where the old road runs on down
+ * the street (regions.js townPaved, the paving's own test) - at the ground layer's column where the leader stands. (Until
+ * 6 Dec the town's span by the near layer, a third open: "in a town" past the last cobble, in a meadow with sheep -
+ * playtest 2 Dec.) */
+PW.inTown = (w) => { const sx = w.lead ? w.lead.x - w.camX : W / 2, u = sx + w.camX * PW.PAR.ground, P0 = Math.round(PW.H * 0.835);
+  return !!PW.townPaved && (PW.townPaved(w.region, u, PW.FEET_Y, w.seed) || PW.townPaved(w.region, u, P0 - 3, w.seed)); };
 
 /* ---------------------------------------------------------------- frequency rules */
 /* How likely someone is watching, 0..1, by the clock: evenings, weekend days and mornings by default; nights and

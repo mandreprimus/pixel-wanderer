@@ -5,7 +5,7 @@
 (function (G) {
 "use strict";
 const PW = G.PW;
-const { W, G0 } = PW;
+const { W, H, G0 } = PW;
 const CW = 256;                                         // chunk width, as engine.js
 const mkCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 
@@ -144,7 +144,7 @@ class Lakes {
       // snow, its many ponds part-frozen, 25 ms a frame; down the columns the ground's perspective broke every run)
       const rows = new Map();
       for (const [, t0, b0, wx] of cols) { const cells = iceOf.get(wx); if (!cells) continue;
-        for (let y = t0; y < b0; y++) { if (!cells[y - t0]) continue; const x = E.snap(E.groundX(wx - sx, y)); if (x < 0 || x >= W) continue;
+        for (let y = t0; y < b0; y++) { if (!cells[y - t0]) continue; const x = E.groundX(wx - sx, y); if (x < 0 || x >= W) continue;
           const edge = (y > t0 && !cells[y - t0 - 1]) || (y + 1 < b0 && !cells[y - t0 + 1]) || !(iceOf.get(wx - 1) || [])[y - t0] || !(iceOf.get(wx + 1) || [])[y - t0];
           let r = rows.get(y); if (!r) rows.set(y, r = []); r.push(x, edge ? rim : body); } }
       E.gbFace = E.gb && E.gb.ICE;                      // (ice to the G-buffer: flat and dull, not open water - nothing walks on water, frost may lie on it)
@@ -192,7 +192,7 @@ class Lakes {
     if (LS.night < 0.6) for (let i = i0; i < i0 + W / sp + 3; i++) {
       if (PW.hash01(i, 821) > 0.45) continue;
       let d = D.get(i);
-      if (!d) { const wx = i * sp + PW.hash01(i, 822) * 40, x0 = Math.round(E.groundX(wx - sx, axis + 8)), c = at.get(x0) || at.get(x0 - 1); if (!c || c[2] - c[1] < 6) continue;
+      if (!d) { const wx = i * sp + PW.hash01(i, 822) * 40, x0 = E.groundX(wx - sx, axis + 8, 1), c = at.get(x0) || at.get(x0 - 1); if (!c || c[2] - c[1] < 6) continue;
         const y0 = Math.round(c[1] + 2 + PW.hash01(i, 823) * (c[2] - c[1] - 5));
         let room = 0; for (let k = -8; k <= 8; k++) if (wetAt(wx + k, y0 - axis)) room++; if (room < 14) continue;   // only where its row has water to paddle along (a stranded duck would turn on the spot)
         d = { wx, r: y0 - axis, face: PW.hash01(i, 825) > 0.5 ? 1 : -1, pause: 0 }; D.set(i, d); }
@@ -201,7 +201,7 @@ class Lakes {
       d.pause -= dtD; if (d.pause < -8 + PW.hash01(i, 826) * 4) d.pause = 2 + PW.hash01(i + Math.floor(E.t / 10), 827) * 4;
       if (d.pause <= 0) { if (wetAt(nwx + d.face * 3, d.r) && wetAt(nwx - d.face * 2, d.r)) d.wx = nwx;
         else if (wetAt(d.wx - d.face * 3, d.r)) d.face = -d.face; else d.pause = 3; }   // the shore turns it; hemmed in both ways (the water drawn back), it rests, never turning on the spot
-      const y = axis + d.r, x = Math.round(E.groundX(d.wx - sx, y)); if (!onWater(x, y)) continue;
+      const y = axis + d.r, x = E.groundX(d.wx - sx, y); if (!onWater(x, y)) continue;
       const bob = Math.sin(E.t * 2 + i) > 0.7 ? 1 : 0, face = d.face;
       const drake = PW.hash01(i, 824) > 0.5, body = drake ? [236, 232, 220] : [150, 116, 84], head = drake ? [40, 110, 70] : [120, 92, 66];
       const fwx = d.wx, moving = d.pause <= 0;   // where it is on the water itself
@@ -229,9 +229,9 @@ class Lakes {
     const drift = E.t * 2;
     if (E.world.region === "reedwater") for (let i = Math.floor((sx - drift) / 260) - 1; i < Math.floor((sx - drift) / 260) + W / 260 + 2; i++) {
       if (PW.hash01(i, 831) > 0.55) continue;
-      const wx = i * 260 + PW.hash01(i, 832) * 120 + drift, x0 = Math.round(E.groundX(wx - sx, axis + 8)), c = at.get(x0) || at.get(x0 - 1);
+      const wx = i * 260 + PW.hash01(i, 832) * 120 + drift, x0 = E.groundX(wx - sx, axis + 8, 1), c = at.get(x0) || at.get(x0 - 1);
       if (!c || c[2] - c[1] < 10) continue;
-      const y = Math.round(c[1] + (c[2] - c[1]) * (0.4 + 0.3 * PW.hash01(i, 833))), x = Math.round(E.groundX(wx - sx, y)); if (!onWater(x, y)) continue;
+      const y = Math.round(c[1] + (c[2] - c[1]) * (0.4 + 0.3 * PW.hash01(i, 833))), x = E.groundX(wx - sx, y); if (!onWater(x, y)) continue;
       const sail = PW.hash01(i, 834) > 0.5, bob = Math.sin(E.t * 1.5 + i) > 0.6 ? 1 : 0;
       g.fillStyle = col([96, 66, 46]); g.fillRect(x - 6, y - 1 + bob, 12, 2); g.fillRect(x - 5, y + 1 + bob, 10, 1);
       g.fillStyle = col([140, 104, 72]); g.fillRect(x - 6, y - 1 + bob, 12, 1);
@@ -244,7 +244,7 @@ class Lakes {
     // or blue) with cream trim, a stovepipe, windows lit after dusk. Fixed by where they are (moored, not drifting)
     if (E.world.region === "reedwater") for (let i = Math.floor(sx / 230) - 1; i < Math.floor(sx / 230) + W / 230 + 2; i++) {
       if (PW.hash01(i, 871) < 0.72) continue;
-      const wx = i * 230 + PW.hash01(i, 872) * 150, x = Math.round(E.groundX(wx - sx, axis + 2)), c = at.get(x) || at.get(x - 1);
+      const wx = i * 230 + PW.hash01(i, 872) * 150, x = E.groundX(wx - sx, axis + 2, 1), c = at.get(x) || at.get(x - 1);
       if (!c || c[2] - c[1] < 8) continue;
       const y = c[1] + 2, body = [[66, 104, 78], [146, 60, 52], [58, 78, 124]][Math.floor(PW.hash01(i, 873) * 3)], x0 = x - 8;
       g.fillStyle = col([44, 46, 52]); g.fillRect(x0, y - 1, 17, 2); g.fillRect(x0 + 1, y + 1, 15, 1);   // the hull, its ends raked
@@ -261,13 +261,13 @@ class Lakes {
     // ferry hauled along it, a ferryman at the rope, resting a while at each bank
     if (E.world.region === "reedwater") for (let i = Math.floor(sx / 1400) - 1; i < Math.floor(sx / 1400) + 2; i++) {
       if (PW.hash01(i, 861) > 0.4) continue;
-      const wx = i * 1400 + 300 + PW.hash01(i, 862) * 600, x0 = Math.round(E.groundX(wx - sx, axis + 8)), c = at.get(x0) || at.get(x0 - 1);
+      const wx = i * 1400 + 300 + PW.hash01(i, 862) * 600, x0 = E.groundX(wx - sx, axis + 8, 1), c = at.get(x0) || at.get(x0 - 1);
       if (!c || c[2] - c[1] < 12) continue;
       const rope = PW.litCss([170, 150, 110], LS);
-      for (let y = c[1] - 2; y <= c[2] + 1; y++) { g.fillStyle = rope; g.fillRect(Math.round(E.groundX(wx - sx, y)), y - 3, 1, 1); }   // the rope, a little above the water all the way across
-      for (const y of [c[1] - 2, c[2] + 1]) { g.fillStyle = col([110, 84, 60]); g.fillRect(Math.round(E.groundX(wx - sx, y)), y - 5, 1, 5); }   // a post on each bank
+      for (let y = c[1] - 2; y <= c[2] + 1; y++) { g.fillStyle = rope; g.fillRect(E.groundX(wx - sx, y), y - 3, 1, 1); }   // the rope, a little above the water all the way across
+      for (const y of [c[1] - 2, c[2] + 1]) { g.fillStyle = col([110, 84, 60]); g.fillRect(E.groundX(wx - sx, y), y - 5, 1, 5); }   // a post on each bank
       const per = 160, ph = ((E.t + i * 37) % per) / per, u = ph < 0.3 ? 0 : ph < 0.5 ? (ph - 0.3) / 0.2 : ph < 0.8 ? 1 : 1 - (ph - 0.8) / 0.2;
-      const s = u * u * (3 - 2 * u), y = Math.round(c[1] + 3 + s * (c[2] - c[1] - 5)), x = Math.round(E.groundX(wx - sx, y)), hw = Math.max(4, Math.round(PW.personAt(y) * 0.45));
+      const s = u * u * (3 - 2 * u), y = Math.round(c[1] + 3 + s * (c[2] - c[1] - 5)), x = E.groundX(wx - sx, y), hw = Math.max(4, Math.round(PW.personAt(y) * 0.45));
       g.fillStyle = col([130, 96, 66]); g.fillRect(x - hw, y - 1, hw * 2, 2); g.fillStyle = col([160, 124, 88]); g.fillRect(x - hw, y - 1, hw * 2, 1);   // the deck, its boards lit
       const ph2 = PW.personAt(y), fh = Math.max(4, Math.round(ph2 * 0.55));
       g.fillStyle = col([80, 96, 120]); g.fillRect(x - 1, y - 1 - fh, 2, fh); g.fillStyle = col([220, 186, 150]); g.fillRect(x - 1, y - 2 - fh, 2, 1);   // the ferryman, hauling
@@ -290,7 +290,7 @@ class Lakes {
           const sp = Math.hypot(f.vx, f.vy * 3); if (sp > 6) { f.vx *= 6 / sp; f.vy *= 6 / sp; }
           const nx = f.x + f.vx * dtL, ny = f.y + f.vy * dtL; if (wetOpen(nx, ny) && wetOpen(nx + Math.sign(f.vx) * 2, ny)) { f.x = nx;
             f.y = ny; } else { f.vx = -f.vx; f.vy = -f.vy * 0.5; }   // the shore turns them
-          if (LS.night < 0.6) { const y = Math.round(axis + f.y), X = E.snap(E.groundX(f.x - sx, y)); g.fillStyle = `rgba(20,30,34,${0.3 * (1 - LS.night)})`; g.fillRect(X, y, 2, 1); }
+          if (LS.night < 0.6) { const y = Math.round(axis + f.y), X = E.groundX(f.x - sx, y); g.fillStyle = `rgba(20,30,34,${0.3 * (1 - LS.night)})`; g.fillRect(X, y, 2, 1); }
         }
         if (Math.random() < 0.01 && LS.night < 0.8) { const f = S[Math.floor(Math.random() * S.length)]; F.poke(f.x, f.y, 1.8); }   // a fish rising
       }
@@ -321,7 +321,7 @@ class Lakes {
       // its column: somewhere in the pond's middle half, by world position; it stands at the near shore of that column
       const c = cols[R0 + Math.floor(n * (0.25 + 0.5 * PW.hash01(key, 852)))], wx = c[3];
       if (pick < 0.38) {                                // a grey heron in the shallows, side-on, neck folded or out
-        const y = c[2] - 2, u = unit(y), s = Math.max(5, Math.round(u * 0.55)), x = Math.round(E.groundX(wx - sx, y)), face = PW.hash01(key, 853) > 0.5 ? 1 : -1;
+        const y = c[2] - 2, u = unit(y), s = Math.max(5, Math.round(u * 0.55)), x = E.groundX(wx - sx, y), face = PW.hash01(key, 853) > 0.5 ? 1 : -1;
         if (!onWater(x, y)) continue;
         const per = 14 + PW.hash01(key, 854) * 10, ph = (E.t + key * 0.37) % per, strike = ph > per - 0.6, alert = ph > per - 3;
         const grey = [150, 158, 170], dk = PW.mul(grey, 0.66), white = [226, 228, 230], blk = [44, 42, 50], bill = [220, 184, 80];
@@ -337,7 +337,7 @@ class Lakes {
         if (strike && sim && !this.struck[key]) F.poke(wx + face * 3, y - axis, 1.2);
         this.struck[key] = strike;
       } else if (c[2] - c[1] >= 4) {                    // a kingfisher on a stick at the near edge; now and then a dive
-        const y = c[2] - 1, u = unit(y), x = Math.round(E.groundX(wx - sx, y)), stick = Math.max(3, Math.round(u * 0.35)), face = PW.hash01(key, 855) > 0.5 ? 1 : -1;
+        const y = c[2] - 1, u = unit(y), x = E.groundX(wx - sx, y), stick = Math.max(3, Math.round(u * 0.35)), face = PW.hash01(key, 855) > 0.5 ? 1 : -1;
         g.fillStyle = col([110, 84, 60]); g.fillRect(x, y - stick, 1, stick + 1); g.fillRect(x - face, y - stick, 1, 1);   // the stick, a twig off it
         const per = 18 + PW.hash01(key, 856) * 14, ph = (E.t + key * 0.53) % per, dive = ph > per - 1.2;
         const bx = dive ? x + face * Math.round(Math.sin((ph - per + 1.2) / 1.2 * Math.PI) * 4) : x, by = dive ? y - stick - 1 + Math.round(Math.sin((ph - per + 1.2) / 1.2 * Math.PI) * (stick + 1)) : y - stick - 1;
@@ -382,12 +382,20 @@ class Lakes {
     const light = col([240, 246, 255], 0.5), faint = col([240, 246, 255], 0.26), dark = "rgba(20,30,50,0.2)", S = E.S, RWp = PW.WAVE_ROWS;
     const marks = [[], [], []];
     F.each(wa, wb, (wx, r, lv) => {
-      const y = axis + r, x = E.snap(E.groundX(wx - sx, y)); if (x < 1 || x >= W - 1) return;
+      const y = axis + r, x = E.groundX(wx - sx, y); if (x < 1 || x >= W - 1) return;
       marks[lv === 2 ? 0 : lv === 1 ? 1 : 2].push(x, y);
     });
     // (the picture the water holds is bent where it slopes by the mirror itself: reflect.js reads this same field)
-    // (the marks lie on the surface, over what it mirrors: drawn once the mirror is laid, engine.afterMirror)
-    E.afterMirror.push(function waterMarks() { [light, faint, dark].forEach((st, q) => { g.fillStyle = st; const m = marks[q];
+    // (the marks lie on the surface, over what it mirrors, and only where it is the water: the chip lays them in the
+    // mirrors' pass, held to the G-buffer's water - gpass marked(). Painted over the screen they lay on whatever stood in
+    // the water too, a dark pattern running over the stems and stilts with the waves: the maker's TV film, 5 Dec. Without the
+    // chip, as before.)
+    if (E.gpass) { const WM = E.waterMarks || (E.waterMarks = { buf: new Uint8Array(W * H), n: 0 }); WM.buf.fill(0); WM.n = 0; WM.used = false;
+      const ml = (rgb, a) => [...rgb.map((v, i) => v * lit[i] / 255), a]; WM.cols = [ml([240, 246, 255], 0.5), ml([240, 246, 255], 0.26), [20 / 255, 30 / 255, 50 / 255, 0.2]];
+      marks.forEach((m, q) => { for (let j = 0; j < m.length; j += 2) { WM.buf[m[j + 1] * W + m[j]] = q + 1; WM.n++; } });
+      E.afterMirror.push(function waterMarksLeft() { if (WM.used || !WM.n) return; [light, faint, dark].forEach((st, q) => { g.fillStyle = st; const m = marks[q];
+          for (let j = 0; j < m.length; j += 2) g.fillRect(m[j], m[j + 1], 1, 1); }); });   // (no mirrors this frame to take them: as before)
+    } else E.afterMirror.push(function waterMarks() { [light, faint, dark].forEach((st, q) => { g.fillStyle = st; const m = marks[q];
         for (let j = 0; j < m.length; j += 2) g.fillRect(m[j], m[j + 1], 1, 1); }); });   // (crests and troughs: the water's own surface, not light or shade)
   }
 }

@@ -52,15 +52,19 @@ class Falls {
       const mpp = PX.CAM.lens.size(par), hz = PX.CAM.lens.hazeOf(LS, par), haze = LS.haze.map((v) => v * 255);
       const tone = (c) => lit(c, 1).map((v, i) => Math.round(v + (haze[i] - v) * hz));
       const C0 = tone(S.frozen ? [206, 224, 238] : [176, 212, 240]), C1 = tone(S.frozen ? [232, 242, 250] : [222, 240, 255]), C2 = tone([240, 248, 255]);
-      const flow = S.flow, wpx = Math.max(1, Math.round(w0 * (0.5 + 0.5 * flow)));
+      const flow = S.flow, wpx = o && o.wide ? w0 : Math.max(1, Math.round(w0 * (0.5 + 0.5 * flow)));   // (o.wide: a river's whole lip - its width the river's, only its water thinner when low)
       // (it holds together for about 80-200 m, more with more water - a tall fall goes to spray below that; frozen, it stands
       // as ice down a third of it)
+      const SR = Math.max(0.3, Math.min(6, VT / (8 * mpp)));   // (streak phases a second: a streak ~8 px long)
       const sheet = Math.min(len, Math.round((S.frozen ? 40 : 80 + 120 * flow) / mpp)), end = S.frozen ? sheet : len;
       for (let r = 0; r < end; r++) {
         const T = fallTime((r + 0.5) * mpp), dx = S.wind * (T - TAU * (1 - Math.exp(-T / TAU))) / mpp;   // (the wind taken up as it falls)
         const out = r - sheet, y = y0 + dir * r;
         for (let k = 0; k < wpx + (out > 0 ? Math.floor(out * 0.12) : 0); k++) {
-          const ph = Math.floor((t - T) * 6 + PX.hash01(k * 31 + x0 * 7, 81) * 3);     // the streaks carried down at the water's speed
+          // the streaks carried down at the water's speed, each some 8 px long at any distance (the water's time down a pixel is
+          // mpp / its speed: at a fixed 6 a second a near fall's phase changed every row or two - a curtain of speckle, the
+          // critic's "flat slab", 6 Dec)
+          const ph = Math.floor((t - T) * SR + PX.hash01(k * 31 + x0 * 7, 81) * 3);
           const h = PX.hash2(k, ph, 82);
           let xx = x0 + k + dx, col;
           if (out <= 0) { if (S.frozen && r > sheet * (0.4 + 0.6 * PX.hash01(k, 84))) continue;   // (an icicle: its columns end raggedly)

@@ -57,12 +57,17 @@ class GBuffer {
       Z.fill(z, o + a, o + b); S.fill(st, o + a, o + b); this.SH.fill(0, o + a, o + b);
       if (src) N32.set(src.subarray(sb + a, sb + b), o + a); else N32.fill(FACE_OUT, o + a, o + b);
       if (col) C.set(col.subarray(cb + a, cb + b), o + a); else C.fill(0, o + a, o + b);
+      if (src) this.relief(o + a, o + b, z);
       return;
     }
     // a short one: one loop, not several fills (most runs are a few pixels, where a call costs more than the writes)
     const SH = this.SH;
     for (let p = a; p < b; p++) { const j = o + p; Z[j] = z; S[j] = st; SH[j] = 0; N32[j] = src ? src[sb + p] : FACE_OUT; C[j] = col ? col[cb + p] : 0; }
+    if (src) this.relief(o + a, o + b, z);
   }
+  /* each pixel at its own depth: brought nearer by its relief (the facing's z byte, 128 + 2 h px of its picture; gbgl.js the same) */
+  relief(j0, j1, z) { const F = PX.CAM ? PX.CAM.F : 0; if (!F) return; const N = this.N, Z = this.Z;
+    for (let j = j0; j < j1; j++) { const h = (N[j * 4 + 2] - 128) * 0.5; if (h) Z[j] = z / Math.max(0.25, 1 - h / F); } }
 }
 /* The material byte of a fill: its own light when its colour came from PX.glowCss (lit windows, embers drawn as pixels),
  * else matte. glowCss notes each colour it hands out (a bounded set: the colours repeat frame to frame). */

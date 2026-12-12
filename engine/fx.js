@@ -247,8 +247,11 @@ class FX {
     if (fa.bats) this.spawn(this.fauna, 8, Math.floor(0.6 * dt + r.random()), () => ({ kind: "bat", x: this.u(-20, HW + 20), y: this.u(HH * 0.35, HH * 0.6), vx: this.u(-60, 60), dx: 0, cam: 0.3, vy: 0, life: 20, ph: this.u(0, 6.28) }));
     for (const p of this.fauna) {
       p.ph += dt;
-      if (p.kind === "fly") { p.vy = Math.sin(p.ph * 2.3) * 14 + Math.sin(p.ph * 5.1) * 8; p.dx = -10 + Math.sin(p.ph * 0.7) * 25; }
-      else { if (r.random() < dt * 1.5) p.vx = this.u(-70, 70); p.vy = Math.sin(p.ph * 6) * 30; }
+      // (each its own mind, not a curve: a butterfly's flight is a jinking random walk - each wingbeat a push in a new
+      // direction, its speed relaxing between - kept to the meadow's band of air; a bat hunts, sharp turns after what it
+      // hears, dips and climbs, kept to the air over the trees)
+      if (p.kind === "fly") { p.vy += (r.random() - 0.5) * 260 * dt - p.vy * 3 * dt + (HH * 0.78 - p.y) * 0.6 * dt; p.dx += (r.random() - 0.5) * 160 * dt - (p.dx + 10) * 1.5 * dt; }
+      else { if (r.random() < dt * 1.5) p.vx = this.u(-70, 70); p.vy += (r.random() - 0.5) * 900 * dt - p.vy * 4 * dt + (HH * 0.47 - p.y) * 1.5 * dt; }
     }
     this.fauna = move(this.fauna, 0);
     for (const b of this.bolts) b.life -= dt;

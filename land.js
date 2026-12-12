@@ -135,11 +135,21 @@ function subjectOf(rg) { return once("subj" + rg, () => { const L = landIn(rg), 
   if (L.ore) return "pithead";
   if (L.relief >= 0.6 && L.farmed >= 0.6) return "terraces";
   if (L.woods === "fungal") return "shroom";
+  if (L.dense) return "glade";
   if (hasRiver(rg)) return "lake";
   if (L.woods === "ember") return "tree";
   if (L.woods === "heath") return "stones";
   if (L.farmed >= 0.85) return "mills";
   return "castle"; }); }
+/* Each country's two vistas (the maker, 4 Dec: "a second vista for each area"): its subject, and a second view of the same
+ * land, each after a master's picture of its kind (TODO V) - only those painted so far (PAINTED: vistas.js compose
+ * draws each; check 14 holds it to that), so a place never opens on an empty card. A place takes one of the two by its
+ * own cell (regions.js vistaSpan). Here, not in vistas.js: the land's builders (the workers) ask it too. */
+const SECOND = { castle: "oxbow", glade: "clove", tree: "hillcity", drowned: "canalcity", shroom: "grotto", ice: "glacier", cloudsea: "skycity",
+  mirror: "glasscity", stones: "storm", harbour: "lighthouse", caldera: "lavafall", terraces: "karstcity", pithead: "canyon", mills: "orchard", lake: "cataract" };
+const PAINTED = new Set(["castle", "tree", "shroom", "mills", "lake", "harbour", "stones", "drowned", "ice", "cloudsea", "mirror", "caldera", "terraces", "pithead",
+  "glade", "oxbow", "clove", "hillcity", "canalcity", "grotto", "glacier", "skycity", "glasscity", "storm", "lighthouse", "lavafall", "karstcity", "canyon", "orchard", "cataract"]);
+function subjectsOf(rg) { const a = subjectOf(rg); return [a, SECOND[a]].filter((k) => k && PAINTED.has(k)); }
 /* The rows of open water lying behind the land (a marsh's, the salt's film, the flooded terraces), where its glints
  * travel (life.js glints): from the water layer as the land builds it (regions.js; engine.js PLANES). */
 function waterRows(rg, R) { const L = landIn(rg), { H, G0 } = PW;
@@ -175,5 +185,5 @@ function streamsAlong(rg, seed, x0, x1) {
 function streamDrop(rg, x, seed) { const L = landIn(rg), h = heightAt(rg, x, seed);
   let rim = h; for (const d of [-500, -300, 300, 500]) rim = Math.max(rim, heightAt(rg, x + d, seed));
   return clamp01((rim - h) * 1.6 * 1.4 * Math.pow(L.relief, 1.3)); }
-Object.assign(PW, { streamDrop, materialsOf, ofLand, heightAt, lowness, streamsAlong, LAND, ROCK, soilOf, hasStreams, streamKind, hasRiver, hotSpring, lakeThreshold, pondBanks, stoneOf, beachOf, roofsOf, subjectOf, waterRows });
+Object.assign(PW, { streamDrop, materialsOf, ofLand, heightAt, lowness, streamsAlong, LAND, ROCK, soilOf, hasStreams, streamKind, hasRiver, hotSpring, lakeThreshold, pondBanks, stoneOf, beachOf, roofsOf, subjectOf, subjectsOf, waterRows, VISTA_PAINTED: PAINTED });
 })(typeof self !== "undefined" ? self : this);

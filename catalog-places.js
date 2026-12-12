@@ -534,7 +534,11 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
     } },
   { id: "lake-lanterns", name: "Lake lanterns", tier: "rare", regions: ["glimmerfen"], when: night, dur: 900, layer: "fx",
     init(e) { const r = new Rng(e.seed); e.l = Array.from({ length: 16 }, () => [r.uniform(0, HW), r.uniform(H * 0.67 * 2, (G0 - 2) * 2), r.uniform(0, 6)]); },
-    draw(e, E) { for (const l of e.l) { l[0] -= 0.05; E.fx.glow.draw(E.g, l[0], l[1] + Math.sin(E.t + l[2]) * 1.5, 5, [255, 200, 120], 0.8 * fade(e, 30)); } } },
+    // (each floating, blown along by the wind where it is - its paper and frame a sail of a few square centimetres on a raft:
+    // a small share of the wind's speed - rocking on the water's swell; 960-space, as the glows are)
+    draw(e, E) { const dt = Math.min(0.1, E.dtLast || 1 / 30); for (const l of e.l) { const ax = Math.max(0, Math.min(W, l[0] / 2)), u = E.life && E.life.airAt ? E.life.airAt(ax) : 2;
+      l[0] -= u * 0.08 * 2 * dt; if (l[0] < -20) l[0] += HW + 40; if (l[0] > HW + 20) l[0] -= HW + 40;
+      E.fx.glow.draw(E.g, l[0], l[1] + Math.sin(E.t * (0.8 + 0.4 * Math.min(1, Math.abs(u) / 8)) + l[2]) * 1.5, 5, [255, 200, 120], 0.8 * fade(e, 30)); } } },
   { id: "moon-fragment", name: "Fallen moon fragment", tier: "legendary", regions: ["frostspire", "mycelium"], when: night, dur: 300, layer: "back",
     init(e, E) { e.x = startBack(E); prop("moon-rock", 40, 16, (L) => { for (let r = 0; r < 3; r++) L.rect(4 + r * 2, 13 + r, 36 - r * 2, 14 + r, [90, 86, 96]);
         PW.blob(L, 20, 9, 7, 5, [226, 230, 240], { seed: 4, rough: 0.3, emit: true });

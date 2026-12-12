@@ -8,7 +8,9 @@
  *       pivot }] }], palette }                         Aseprite's .ase/.aseprite (aseprite/docs/ase-file-specs.md):
  *                                                       RGBA, grey and indexed; raw, linked and compressed cels
  *   PX.frameOf(ase, i, layers?) -> { w, h, rgba }       a frame's visible layers laid one over another (normal blend)
- *   PX.artAsset({ w, h, rgba, normal?, height?, emit?, gloss? }, { green: "up" }) -> asset   the light's contract:
+ *   PX.artAsset({ w, h, rgba, normal?, height?, emit?, gloss?, material? }, { green: "up", material?, materialKey? })
+ *     -> asset   the light's contract (and the world's: a.mid each pixel's material, a.relief its height, a.materialFrom;
+ *     PX.artComplete(a) -> { ok, why }: every opaque pixel made of something and faced from more than its shape):
  *     { w, h, rgba, nrmPacked (normals.js's packing: what stage.sprite lights), facingsFrom: "painted" | "height" |
  *       "shape", greenFlipped? }. Facings painted (a normal layer - green up, as Sprite Illuminator, Blender and the
  *       Siege's painters make them; { green: "down" } for DirectX's), or found from a painted height (Sobel), or - the
@@ -99,12 +101,12 @@ PX.frameOf = function (ase, i, layers = null) {
       for (let k = 0; k < 3; k++) out[d + k] = (c.rgba[s + k] * a + out[d + k] * da * (1 - a)) / oa; out[d + 3] = oa * 255; } }
   return { w, h, rgba: out };
 };
-const AUX = /^(normals?|height|emit|glow|gloss)$/i;
+const AUX = /^(normals?|height|emit|glow|gloss|materials?)$/i;
 PX.aseAssets = function (ase, o = {}) {
   const has = (re) => ase.layers.some((L) => re.test(L.name));
   return ase.frames.map((fr, i) => { const col = PX.frameOf(ase, i, (n) => !AUX.test(n) && ase.layers.find((L) => L.name === n).visible);
     const one = (re) => has(re) ? PX.frameOf(ase, i, (n) => re.test(n)).rgba : null;
-    return { asset: PX.artAsset({ w: ase.w, h: ase.h, rgba: col.rgba, normal: one(/^normals?$/i), height: one(/^height$/i), emit: one(/^(emit|glow)$/i), gloss: one(/^gloss$/i) }, o), dur: fr.dur }; });
+    return { asset: PX.artAsset({ w: ase.w, h: ase.h, rgba: col.rgba, normal: one(/^normals?$/i), height: one(/^height$/i), emit: one(/^(emit|glow)$/i), gloss: one(/^gloss$/i), material: one(/^materials?$/i) }, o), dur: fr.dur }; });
 };
 /* the light's contract (decision 5): colour, facings (painted, from a height, or from the shape - said which), own light,
  * gloss, packed as normals.js packs them (x, y as (n * 0.5 + 0.5) * 255 in image axes - y down - the relief byte, alpha
@@ -123,7 +125,25 @@ PX.artAsset = function (L, o = {}) {
     out[i * 4] = Math.round((nx * 0.5 + 0.5) * 255); out[i * 4 + 1] = Math.round((ny * 0.5 + 0.5) * 255); out[i * 4 + 2] = 128;
     out[i * 4 + 3] = L.emit && L.emit[i * 4 + 3] ? Math.max(128, Math.round(128 + L.emit[i * 4] / 255 * 127)) : L.gloss ? Math.min(127, L.gloss[i * 4] >> 1) : 0; }
   a.nrmPacked = out; a.facingsFrom = from; if (from === "painted" && nSeen > 8) a.greenFlipped = flipCorr / nSeen < -0.02;
+  // what each pixel is made of and how far it stands out (every pixel a material and a place: the maker, 4 and 11 Dec) - a
+  // material layer (ids, Uint8Array; or a painted layer whose colours o.materialKey names, "#rrggbb": "stone"), else one
+  // material for the whole drawing (o.material), else none, said: a.materialFrom; its relief toward the eye from the
+  // height layer (0..1, near 1: a.relief). PX.artComplete(a) is what may go into a world: every opaque pixel made of
+  // something and faced from more than its shape (generated art: tools/forge/forge.py gives both)
+  const mid = new Uint8Array(N); let mFrom = "none";
+  if (L.material && L.material.length === N) { mFrom = "painted"; for (let i = 0; i < N; i++) mid[i] = L.material[i]; }
+  else if (L.material && o.materialKey) { mFrom = "painted"; const key = {};
+    for (const [hex, name] of Object.entries(o.materialKey)) key[parseInt(hex.replace("#", ""), 16)] = PX.matId(name);
+    for (let i = 0; i < N; i++) if (L.material[i * 4 + 3] >= 128) mid[i] = key[(L.material[i * 4] << 16) | (L.material[i * 4 + 1] << 8) | L.material[i * 4 + 2]] || 0; }
+  else if (o.material) { mFrom = "whole"; const id = PX.matId(o.material); for (let i = 0; i < N; i++) if (a.rgba[i * 4 + 3] >= 128) mid[i] = id; }
+  a.mid = mid; a.materialFrom = mFrom;
+  if (L.height) { a.relief = new Float32Array(N); for (let i = 0; i < N; i++) a.relief[i] = L.height[i * 4] / 255; }
   return a;
+};
+PX.artComplete = function (a) {
+  let n = 0, m = 0; for (let i = 0; i < a.w * a.h; i++) if (a.rgba[i * 4 + 3] >= 128) { n++; if (a.mid && a.mid[i]) m++; }
+  const why = []; if (m < n) why.push(`${n - m} of ${n} px with no material`); if (a.facingsFrom === "shape") why.push("facings guessed from the shape");
+  return { ok: !why.length, why };
 };
 
 /* Shelves on pages: each asset where it fits on the current shelf, else a new shelf, else a new page; a pixel between */

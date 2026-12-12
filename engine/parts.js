@@ -18,9 +18,9 @@ const ENGINE = [
   "water.js",
   // things in the world as entities with components (H4), hand-made art brought in (H6), animation (H7), collision (H8), scripts and hot reload (H9), levels (H10), the editor (H11), pixel UI and text (H12), input (H13), grid and turns (H14), saving (H15); the frame: streaming the pieces, drawing the layers, the
   // G-buffer and the passes over it; a project extends it
-  "entities.js", "art.js", "anim.js", "collide.js", "script.js", "level.js", "editor.js", "pxui.js", "input.js", "grid.js", "save.js", "stage.js",
+  "entities.js", "art.js", "anim.js", "collide.js", "script.js", "level.js", "editor.js", "pxui.js", "input.js", "grid.js", "agents.js", "save.js", "stage.js",
   // what things are made of (their light, heat and matter), quality by the frame's time (H5), the free camera (H3)
-  "materials.js", "reactions.js", "quality.js", "camera3d.js",
+  "materials.js", "reactions.js", "flow.js", "lavalake.js", "quality.js", "camera3d.js",
 ];
 if (typeof module !== "undefined" && module.exports) module.exports = ENGINE;
 else root.PX_PARTS = ENGINE;

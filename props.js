@@ -19,7 +19,9 @@ const HAND = {
     { h: [178, 174, 180], G: [134, 130, 138], g: [104, 100, 110], s: [90, 88, 100] }],
   "cairn-base": [["....hhhhhhhh......", "..hhGGGGGGGGhh....", "hhGGGGGGgGGGGGGh..", "GGGGGGGGGGGGGGGGs.", "ssssssssssssssssss"],
     { h: [176, 170, 162], G: [134, 128, 120], g: [100, 96, 90], s: [88, 84, 80] }],
-  snowman0: [["....hhhh....", "..hhWWWWh...", ".hWWWWWWWh..", "hWWWWWWWWWs.", "WWWWWWWWWss.", "sWWWWWWWsss.", ".sssssssss.."],
+  // (the first stage the snowball rolled up for the bottom, round, its shade side and its rolled crust - a low heap read as
+  // a dark lump on the road: playtest 2 Dec)
+  snowman0: [["....hhhh....", "..hhWWWWh...", ".hWWWWWWWs..", ".hWWWWWWWWs.", "hWWWWWWWWWs.", "WWWWWWsWWWs.", "WWWWWWWWWss.", "sWWWWWWWsss.", ".sWWWWWsss..", "..sssssss..."],
     { h: [255, 255, 255], W: [234, 240, 248], s: [176, 190, 214] }],
   snowman1: [["....hhh.....", "...hWWWh....", "...WWWWs....", "...sWWss....", "...hhhhh....", "..hWWWWWh...", ".hWWWWWWWh..",
     "hWWWWWWWWWs.", "WWWWWWWWWss.", "sWWWWWWWsss.", ".sssssssss.."], { h: [255, 255, 255], W: [234, 240, 248], s: [176, 190, 214] }],
@@ -28,7 +30,9 @@ const HAND = {
     "hWWWWWWWWWWWs...", "WWWWWWWWWWWss...", "sWWWWWWWWWsss...", ".sssssssssss...."],
     { h: [255, 255, 255], W: [234, 240, 248], s: [176, 190, 214], y: [24, 24, 30], O: [240, 140, 40], k: [44, 40, 48], R: [200, 60, 54], r: [140, 40, 36], b: [110, 80, 56] }],
   /* the game's toys (game.js): a sandcastle patted up in three stages, a dam's stones, a diamond kite */
-  sandcastle0: [["....hhhh....", "..hhSSSSh...", ".hSSSSSSSh..", "hSSSSSSSSSs.", "SSSSSSSSSss.", ".ssssssssss."], { h: [246, 230, 186], S: [224, 200, 150], s: [180, 152, 108], d: [140, 112, 80], R: [200, 60, 54], r: [150, 44, 40], b: [110, 80, 56] }],
+  // (its first stage a bucket's turret upturned and lifted off, the pail's ridges in it, the spade stuck in beside it - a
+  // low heap read as a pale bun: playtest 2 Dec)
+  sandcastle0: [["...hhhhh....", "...SSSSSs...", "...dddddsr..", "...SSSSSsr..", "..hSSSSSSsr.", "..SSdSSdSsr.", "..SSSSSSSsR.", ".hSSSSSSSSsR", ".sssssssssss"],  { h: [246, 230, 186], S: [224, 200, 150], s: [180, 152, 108], d: [140, 112, 80], R: [200, 60, 54], r: [150, 44, 40], b: [110, 80, 56] }],
   sandcastle1: [["..hh......hh....", "..SS......SS....", ".hSSh....hSSh...", ".SSSs....SSSs...", ".SSSShhhhSSSs...", ".SSSSSSSSSSSs...", "hSSSSSddSSSSSs..", "SSSSSdddSSSSss..", "sSSSSdddSSSsss..", ".sssssssssssss.."], { h: [246, 230, 186], S: [224, 200, 150], s: [180, 152, 108], d: [140, 112, 80], R: [200, 60, 54], r: [150, 44, 40], b: [110, 80, 56] }],
   sandcastle2: [["......Rr........", "......RRr.......", "......b.........", "......b.........", "..hh.hSSh..hh...", "..SS.SSSs..SS...", ".hSShSSSshhSSh..", ".SSSSSSSSSSSSs..", ".SSSSSdSSSSSSs..", ".SSSSSSSSSSSSs..", "hSSSSSddSSSSSSs.", "SSSSSdddSSSSSss.", "sSSSSdddSSSSsss.", ".ssssssssssssss."], { h: [246, 230, 186], S: [224, 200, 150], s: [180, 152, 108], d: [140, 112, 80], R: [200, 60, 54], r: [150, 44, 40], b: [110, 80, 56] }],
   "dam-stones": [["...hh....hhh..hh..", "..hGGh..hGGGhhGGh.", ".hGGGGhhGGgGGGGGGs", "hGGgGGGGGGGGGgGGss", "sssssssssssssssss."], { h: [178, 174, 180], G: [134, 130, 138], g: [104, 100, 110], s: [90, 88, 100] }],

@@ -25,10 +25,13 @@
 "use strict";
 const PX = G.PX;
 const { W, H, G0, PAR } = PX;
-/* The one set of steps every shade comes in (TODO step 5, one edge): the ground's baked field, a moving thing's shadow, a
- * body's, a standing thing's and a flat fill's - a quarter of the direct light at a time; a shadow's edge is then broken by
- * the painter's dither between the two families (lighting.js), never smoothed. */
-PX.shadeLevel = (v) => Math.round(Math.max(0, Math.min(1, v)) * 4) / 4;
+/* The one measure every shade comes in (one edge): the ground's baked field, a moving thing's shadow, a body's, a standing
+ * thing's and a flat fill's - how much of the direct light is kept off, fading smoothly at a shadow's soft edge (in 32nds:
+ * finer than the eye parts on a shade, coarse enough that a shaded sprite's light is not made again for every small
+ * change). (Until 4 Dec in quarters, each edge broken by an ordered dither between them - the painter's broken colour:
+ * in motion it speckled and beat into moire - the maker, 4 Dec: "instead of using dither, just have their opacity or
+ * darkness change".) */
+PX.shadeLevel = (v) => Math.round(Math.max(0, Math.min(1, v)) * 32) / 32;
 /* Where a picture's opaque and clear pixels alternate within a few pixels both along the row or the column (two changes or
  * more in five pixels), its coverage averaged over the 3x3 round it; elsewhere -1 (its own pixel decides). Made once a
  * picture. */
@@ -42,7 +45,8 @@ function fineOf(img) {
   }
   return (img._fine = f);
 }
-const CW = 256, LEAF = 0.725, CLOUD = 0.7, SOFT_K = 6;   // CLOUD: what of the direct light a low cloud keeps off (a cumulus lets about a third through)
+const CW = 256, LEAF = 0.725, CLOUD = 0.7, SOFT_K = 6, NEAR_HW = 40;   // NEAR_HW: how deep a near-layer thing may be, px (half a run: nearOp)
+   // CLOUD: what of the direct light a low cloud keeps off (a cumulus lets about a third through)
 PX.CLOUD_KEEP = CLOUD;
 /* The exact Euclidean distance transform (Felzenszwalb & Huttenlocher, "Distance Transforms of Sampled Functions", 2012):
  * the squared distance from each cell to the nearest seed, and which seed - the lower envelope of parabolas, a row pass
@@ -167,12 +171,71 @@ class Shadow {
     return k;
   }
   /* The near layer as a caster (one long picture across its pieces): opaque where the ray meets it. */
-  hitNear(nearAt, gx, y, ht, sd) {
-    const a = this.a, h = this.height(a, PAR.near, y, ht, sd); if (h <= 0) return 0;
-    const r = Math.max(0, a - h);   // (over the picture's top: what reaches the top goes on above - its top row stands for it, as for a caster's up)
-    const uw = W / 2 + (gx - W / 2) * PAR.near / PAR.ground - sd.ax * h, kn = Math.floor(uw / CW), n = nearAt(kn); if (!n) return 0;
-    const i = Math.floor(r) * n.w + Math.floor(uw - kn * CW); if (n.rgba[i * 4 + 3] <= 60) return 0;
-    return n.leaf && n.leaf[i] ? (this.canopy() ? 0 : this.leafOp(sd)) : 1;
+  // foot: how many of the picture's rows this receiver stands for (the bake's ground row up to the next one's ray): their
+  // coverage averaged, as for a standing caster (bake) - one row of a lattice taken for many broke its shadow into dashes
+  hitNear(nearAt, gx, y, ht, sd, foot = 0) { return this.nearOp(nearAt, gx, y, ht, sd, Math.abs(foot) >= 2 ? Math.min(9, Math.ceil(Math.abs(foot))) : 1); }
+  /* The near layer cast with depth (TODO 4, 6 Dec): its things are as deep as they are wide, as a standing caster's are
+   * (bake: halfW) - each pixel as deep as half its row's opaque run (runHW, at most NEAR_HW px: a wood's long run is a wood,
+   * not a wall kilometres deep). Five slices across that depth, each a card at its own distance; a ray from the receiver
+   * is kept off where any slice is opaque and deep enough there (a ray passing over the card's crown meets the nearer
+   * slices lower down, as it meets a crown's near side); the receiver's footprint (m points down its row, the ground row
+   * up to the next row's ray) averaged - a member the ground can hold stays a clean line, a mesh finer than it an even pale
+   * patch. As a flat card the footprint's average took 59 rows for one at a high side sun (Rustfield 16:30) and thinned
+   * the contact shadow to nothing (tried, reverted 6 Dec); its one sample a row broke a lattice into dashes. */
+  nearOp(nearAt, gx, y, ht, sd, m = 1) {
+    const a = this.a, Pn = PAR.near, Pg = PAR.ground, flat = PX.off && PX.off.has("neardepth"), SL = flat ? this.nearSlices().slice(0, 1) : this.nearSlices(); let sum = 0;   // (PX.off neardepth: the flat card, one sample a row, as before 6 Dec)
+    if (flat) m = 1;
+    for (let j = 0; j < m; j++) { const yy = y + (m > 1 ? j / m : 0); let best = 0;
+      for (const S of SL) { const hs = this.height(S.F, S.PF, yy, ht, sd); if (hs <= 0) continue; const h = hs * S.r;
+        const r = Math.max(0, a - h), uw = W / 2 + (gx - W / 2) * Pn / Pg - sd.ax * h, kn = Math.floor(uw / CW), n = nearAt(kn); if (!n) continue;
+        const i = Math.floor(r) * n.w + Math.floor(uw - kn * CW); if (n.rgba[i * 4 + 3] <= 60) continue;
+        if (S.need > 0 && this.runHW(n)[i] < S.need) continue;
+        const op = n.leaf && n.leaf[i] ? (this.canopy() ? 0 : this.leafOp(sd)) : 1; if (op > best) { best = op; if (best >= 1) break; } }
+      sum += best; }
+    return sum / m;
+  }
+  /* nearOp for a whole row of ground piece columns x0 .. x0 + CW (the bake): the slices' heights worked out once for the row
+   * (they do not change along it), the pieces looked up once per slice, and a column passed over at once where every
+   * slice's ray goes over the near layer's crest (open sky above the wood: most of the ground at a high sun). to(gx, op). */
+  nearRow(nearAt, x0, y, sd, m, to) {
+    const a = this.a, Pn = PAR.near, Pg = PAR.ground, flat = PX.off && PX.off.has("neardepth"), SL = flat ? this.nearSlices().slice(0, 1) : this.nearSlices(); if (flat) m = 1;
+    const ns = SL.length, canopy = this.canopy(), LO = canopy ? 0 : this.leafOp(sd), ax = sd.ax, k = Pn / Pg;
+    const best = this.nrBest || (this.nrBest = new Float32Array(CW)), sum = this.nrSum || (this.nrSum = new Float32Array(CW)); sum.fill(0);
+    let any = false;
+    for (let j = 0; j < m; j++) { best.fill(0); const yy = y + (m > 1 ? j / m : 0);
+      for (let q = 0; q < ns; q++) { const S = SL[q], hs = this.height(S.F, S.PF, yy, 0, sd); if (hs <= 0) continue; const h = hs * S.r, need = S.need;
+        const r = Math.floor(Math.max(0, a - h)), U = W / 2 + (x0 + 0.5 - W / 2) * k - ax * h;   // (column gx's card column: U + gx k)
+        let kn = -1e9, n = null, A = null, R = null, Lf = null, base = 0;
+        for (let gx = 0; gx < CW; gx++) { if (best[gx] >= 1) continue; const uw = U + gx * k, kk = Math.floor(uw / CW);
+          if (kk !== kn) { kn = kk; n = nearAt(kk); if (n) { A = n.rgba; R = need > 0 ? (n.runHW || this.runHW(n)) : null; Lf = n.leaf; base = r * n.w; } }
+          if (!n) continue; const i = base + Math.floor(uw - kk * CW); if (A[i * 4 + 3] <= 60 || (R && R[i] < need)) continue;
+          const op = Lf && Lf[i] ? LO : 1; if (op > best[gx]) best[gx] = op; } }
+      for (let gx = 0; gx < CW; gx++) if (best[gx] > 0) { sum[gx] += best[gx]; any = true; } }
+    if (any) for (let gx = 0; gx < CW; gx++) if (sum[gx] > 0) to(gx, sum[gx] / m);
+  }
+  /* A near piece's crest, the highest of each eight columns (crestOf's rows), for passing over open sky at once. Kept. */
+  crestBlocks(n) {
+    if (n.crestB) return n.crestB; const cr = this.E.crestOf(n), B = new Int16Array(Math.ceil(CW / 8)).fill(H);
+    for (let x = 0; x < Math.min(CW, cr.length); x++) if (cr[x] < B[x >> 3]) B[x >> 3] = cr[x];
+    return (n.crestB = B);
+  }
+  /* The near layer's slices: its card (need 0) and two either side, nearer and further by up to NEAR_HW px of depth at its
+   * distance - each its pace (PF), its foot's row (F) and its pixels' scale against the card's (r), and the half-width a
+   * pixel's run must have for the thing there to reach that slice (need). Made once. */
+  nearSlices() {
+    if (this.nearSl) return this.nearSl;
+    const C = PX.CAM, E = this.E, a = this.a, Pn = PAR.near, Pg = PAR.ground, d0 = C.dist(Pn), T = NEAR_HW * d0 / C.F, out = [];
+    for (const q of [0, -1, 1, -2, 2]) { const PF = C.par(Math.max(1, d0 + q / 2 * T)); out.push({ PF, F: a + (PF - Pn) / (Pg - Pn) * (E.feetY - a), r: Pn / PF, need: Math.abs(q) / 2 * NEAR_HW }); }
+    return (this.nearSl = out);
+  }
+  /* A near piece's run half-width at each pixel: half the length of the opaque run along its row that holds it, at most
+   * NEAR_HW (px). Kept on the piece. */
+  runHW(n) {
+    if (n.runHW) return n.runHW;
+    const w = n.w, h = n.h || H, A = n.rgba, R = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) { let x = 0; while (x < w) { if (A[(y * w + x) * 4 + 3] <= 60) { x++; continue; }
+        let e = x; while (e < w && A[(y * w + e) * 4 + 3] > 60) e++; const v = Math.min(NEAR_HW, (e - x) / 2); for (let u = x; u < e; u++) R[y * w + u] = v; x = e; } }
+    return (n.runHW = R);
   }
   /* ---------------------------------------------------------------- the bake (scatter), for a piece of ground */
   /* The shadow on ground piece k for the sun sd: per pixel how much of the sun is kept from it (0..255) and how high
@@ -185,8 +248,10 @@ class Shadow {
     const put = (gx, y, op, h) => { const i = y * CW + gx, v = Math.round(op * 255); if (v > A[i]) { A[i] = v; HT[i] = h; } };
     // the near layer: every ground row's ray back to the plane at row a (gather is cheapest here: one plane)
     for (let y = a; y < CH; y++) {
-      const h = this.height(a, PAR.near, y, 0, sd); if (h <= 0) continue;   // (over the picture's top: hitNear)
-      for (let gx = 0; gx < CW; gx++) { const op = this.hitNear(S.nearAt, k * CW + gx + 0.5, y, 0, sd); if (op) put(gx, y, op, h); }
+      const h = this.height(a, PAR.near, y, 0, sd); if (h <= 0) continue;   // (over the picture's top: nearOp)
+      // (its footprint averaged as a standing caster's is - the ground row up to the next one's ray - through its depth: nearOp)
+      const h1 = this.height(a, PAR.near, y + 1, 0, sd), foot = h1 > 0 ? Math.abs(h1 - h) : 0, m = foot >= 2 ? Math.min(6, Math.ceil(foot)) : 1;
+      this.nearRow(S.nearAt, k * CW, y, sd, m, (gx, op) => put(gx, y, op, h));
     }
     // a boardwalk's deck (regions.js L.walk): a couple of pixels over the bog, its shadow falls from its underside away from
     // the sun, as long as its height over the sun's slope
@@ -207,29 +272,42 @@ class Shadow {
           const hs = this.height(Fs, PFs, y, 0, sd); if (hs < 0) continue; const h = hs * r;
           let row = Math.floor(c.F - h) - c.y0; if (row < 0 && c.up) row = 0; if (row < 0) break; if (row >= c.h) continue;
           if (need > 0 && hw.row[row] * d0 / Fc < need) continue;
+          // the caster's rows this ground row stands for (its footprint, up to the next row's ray): a sun that squeezes
+          // several of them into one ground row took one and skipped the rest - a lattice's shadow broke into dashes
+          // (Rustfield's tower). Their coverage averaged instead: a line the ground can hold stays a clean line, a mesh
+          // finer than it an even pale patch, as the eye sees it
+          const hn = this.height(Fs, PFs, y + st, 0, sd) * r, foot = Math.abs(hn - h), span = foot >= 2 ? Math.min(8, Math.ceil(foot) - 1) : 0, stp = span ? (foot - 1) / span : 0, rs = hn > h ? -1 : 1;   // (up to 8 more rows, spread evenly over the whole footprint)
           const g0 = Math.max(0, Math.floor(c.rootG + (0 - c.rc + sd.ax * h) * PAR.ground / c.PF - k * CW) - 1), g1 = Math.min(CW - 1, Math.ceil(c.rootG + (c.w - c.rc + sd.ax * h) * PAR.ground / c.PF - k * CW) + 1);
           for (let gx = g0; gx <= g1; gx++) { let col = Math.floor(c.rc + (k * CW + gx + 0.5 - c.rootG) * c.PF / PAR.ground - sd.ax * h); if (col < 0 || col >= c.w) continue;
-            if (c.flip) col = c.w - 1 - col; const op = this.op(c, row, col); if (op) put(gx, y, op, h); }
+            if (c.flip) col = c.w - 1 - col; let op = this.op(c, row, col);
+            if (span) { let n = 1; for (let d = 1; d <= span; d++) { const rr = row + rs * Math.round(d * stp); if (rr < 0 || rr >= c.h) break; op += this.op(c, rr, col); n++; } op /= n; }
+            if (op) put(gx, y, op, h); }
         }
       }
     }
     this.soften(A, HT, CW, CH, a, sd.soft || 1);
-    for (let i = 0; i < N; i++) if (A[i]) A[i] = Math.round(PX.shadeLevel(A[i] / 255) * 255);   // (in the one set of steps)
+    for (let i = 0; i < N; i++) if (A[i]) A[i] = Math.round(PX.shadeLevel(A[i] / 255) * 255);   // (in the one measure)
     return { a: A, done: S.done };   // (its contact - the sky's, not the sun's - is found from the depth: gpass FS_GROUND ssao)
   }
-  /* The soft edge: each lit pixel near a shadow takes some of its darkness back, by its distance to the nearest shadow
-   * pixel against that shadow's height (penumbra = h / SOFT_K), in two steps - pixel art, never a smooth fade - with the
-   * steps' edges broken in short horizontal dashes (painterly). Only below row y0 (the ground). */
+  /* The soft edge: each lit pixel near a shadow takes some of its darkness, by its distance to the nearest shadow pixel
+   * against that shadow's height (penumbra = h / SOFT_K), fading smoothly to none (until 4 Dec in two steps, their edges
+   * broken in hashed dashes: speckled in motion - the maker). Only below row y0 (the ground). */
+  // Two bands of seeds, each its own field: the deep shadows (160 and over) and then the partial ones (16 and over: a mesh
+  // or a crown's footprint averaged, a lattice's even pale patch) - a partial shade has its penumbra too, and seeded
+  // together a weak shade nearer would have cut a deep one's (only 160 and over were seeds: a near tree's shadow whose
+  // rows were averaged lost its soft mass, 7 Dec)
   soften(A, HT, w, h, y0, soft = 1) {
-    const N = w * h, f = new Float32Array(N), idx = new Int32Array(N);
-    let any = false;
-    for (let i = 0; i < N; i++) { if (A[i] >= 160) { f[i] = 0; idx[i] = i; any = true; } else { f[i] = 1e20; idx[i] = -1; } }
-    if (!any) return;
-    edt(f, idx, w, h);
-    for (let y = y0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (A[i] >= 160 || idx[i] < 0) continue;
-      const s = idx[i], pen = Math.max(1, HT[s] * soft / SOFT_K), d = Math.sqrt(f[i]) / pen + ((((x >> 1) * 73856093) ^ (y * 19349663)) >>> 0) % 100 / 100 * 0.3 - 0.15;
-      const v = d < 0.45 ? A[s] * 0.6 : d < 0.9 ? A[s] * 0.3 : 0; if (v > A[i]) A[i] = Math.round(v);
+    const N = w * h, f = new Float32Array(N), idx = new Int32Array(N), A0 = A.slice();
+    for (const [lo, hi] of [[160, 256], [16, 160]]) {
+      let any = false;
+      for (let i = 0; i < N; i++) { if (A0[i] >= lo && A0[i] < hi) { f[i] = 0; idx[i] = i; any = true; } else { f[i] = 1e20; idx[i] = -1; } }
+      if (!any) continue;
+      edt(f, idx, w, h);
+      for (let y = y0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x; if (A0[i] >= lo || idx[i] < 0) continue;
+        const s = idx[i], pen = Math.max(1, HT[s] * soft / SOFT_K), d = Math.sqrt(f[i]) / pen, e = Math.max(0, 1 - d / 1.1);
+        const v = A0[s] * 0.7 * e * e * (3 - 2 * e); if (v > A[i]) A[i] = Math.round(v);   // (smoothstep: no line where it ends)
+      }
     }
   }
   /* ---------------------------------------------------------------- moving casters, every frame */
@@ -293,8 +371,8 @@ class Shadow {
   beginFrame() { this.moving.length = 0; this.pending.length = 0; this.pendingUp.length = 0; if (this.frame) this.frame.A.fill(0); }
   /* ---------------------------------------------------------------- one edge (TODO step 5) */
   /* The ground's own field at screen (x, y): its piece's baked shade (the still things, softened by height) and the moving
-   * things' and the clouds' (asked), in the one set of steps (PX.shadeLevel) - what anything standing or lying on the
-   * ground at its foot takes, so a trunk's shadow over a traveler's feet, a prop and the grass lands on the same steps as
+   * things' and the clouds' (asked), in the one measure (PX.shadeLevel) - what anything standing or lying on the
+   * ground at its foot takes, so a trunk's shadow over a traveler's feet, a prop and the grass lands on the same shade as
    * on the ground under them. null where the piece's shade is not baked yet. */
   groundAt(x, y, skip = null) {
     const E = this.E, sd = E.sdFrame; if (!sd || sd.alpha < 0.05 || (PX.off && PX.off.has("envshadows"))) return 0;
@@ -303,7 +381,7 @@ class Shadow {
     let op = G.a[y * CW + Math.max(0, Math.min(CW - 1, Math.floor(gx - k * CW)))] / 255;
     if (op < 1) for (const m of this.moving) { if (m.key === skip || !this.side(m, y, sd, 0)) continue; const o = this.hit(m, gx, y, 0, sd); if (o > op) { op = o; if (op >= 1) break; } }
     const cl = E.inCloudShade(x, y) * CLOUD;
-    return PX.shadeLevel(1 - (1 - op) * (1 - cl));
+    return PX.shadeLevel(1 - (1 - op) * (1 - cl) * E.sunPast(x, y, E.groundPar(y)));   // (and the land behind: stage.js sunPast)
   }
   /* ---------------------------------------------------------------- the question (gather) */
   /* How much of the sun reaches screen point (x, y) lifted ht pixels (0 none .. 1 all): the near layer, the still things
@@ -315,8 +393,8 @@ class Shadow {
     let op = this.hitNear(S.nearAt, gx, y, ht, sd);
     if (op < 1) for (const c of list || S.list) { if (!this.side(c, y, sd, 2)) continue; const o = this.hit(c, gx, y, ht, sd); if (o > op) { op = o; if (op >= 1) break; } }
     if (op < 1 && !list) for (const c of this.moving) { if (c.key === skip || !this.side(c, y, sd, 0)) continue; const o = this.hit(c, gx, y, ht, sd); if (o > op) { op = o; if (op >= 1) break; } }
-    const cl = sun ? E.inCloudShade(x, y) * CLOUD : 0;
-    return 1 - PX.shadeLevel(1 - (1 - op) * (1 - cl));
+    const cl = sun ? E.inCloudShade(x, y) * CLOUD : 0, past = sun ? E.sunPast(x, y - ht, E.groundPar(y)) : 1;   // (the land behind: stage.js sunPast)
+    return 1 - PX.shadeLevel(1 - (1 - op) * (1 - cl) * past);
   }
   /* Of the still and moving casters, those whose shadow can fall anywhere on a box of receivers (screen columns x0..x1
    * standing on row y, up to htMax high): so a body asking pixel by pixel tries only those (engine.shadeSprite). */
@@ -347,14 +425,17 @@ class Shadow {
     const list = this.around(x0, x0 + w, feet, hgt, skip, still), g0 = this.gw(x0, feet), dg = 1 / E.groundScale(feet), S = this.stillsNear(Math.floor(g0 / CW)), a = this.a;
     for (let j = 0; j < hgt; j++) {
       const ht = feet - (top + j), o = j * w;
-      { const h = this.height(a, PAR.near, feet, ht, sd);   // the near layer (its top row standing for what goes on above: hitNear)
+      { const h = this.height(a, PAR.near, feet, ht, sd);   // the near layer, with its depth (nearOp's slices)
         // (as for the casters below: every near pixel between this row's ray and the next row's - a low sun drew a lacy
         // crown's shadow across a tree in thin streaks, one sample a row)
         const h1 = this.height(a, PAR.near, feet, ht + 1, sd), dh = h > 0 && h1 > h ? h1 - h : 0, nn = Math.min(6, Math.ceil(Math.max(Math.abs(sd.ax) * dh, dh)));
-        if (h > 0) for (let i = 0; i < w; i++) { let best = 0;
-          for (let s2 = 0; s2 <= nn; s2++) { const t = nn ? s2 / nn * 0.999 : 0, hh = h + t * dh, r = Math.max(0, a - hh);
-            const uw = W / 2 + (g0 + i * dg - W / 2) * PAR.near / PAR.ground - sd.ax * hh, kn = Math.floor(uw / CW), n = S.nearAt(kn); if (!n) continue;
-            const q = Math.floor(r) * n.w + Math.floor(uw - kn * CW); if (n.rgba[q * 4 + 3] > 60) { const v = n.leaf && n.leaf[q] ? this.leafOp(sd) : 1; if (v > best) { best = v; if (v >= 1) break; } } }
+        const SL = PX.off && PX.off.has("neardepth") ? this.nearSlices().slice(0, 1) : this.nearSlices(), HH = [];
+        if (h > 0) for (let s2 = 0; s2 <= nn; s2++) { const t = nn ? s2 / nn * 0.999 : 0; for (const S of SL) { const hs = this.height(S.F, S.PF, feet, ht + t, sd); if (hs > 0) HH.push(hs * S.r, S.need); } }
+        if (h > 0) for (let i = 0; i < w; i++) { let best = 0; const u0 = W / 2 + (g0 + i * dg - W / 2) * PAR.near / PAR.ground;
+          for (let e = 0; e < HH.length; e += 2) { const hh = HH[e], need = HH[e + 1], r = Math.max(0, a - hh);
+            const uw = u0 - sd.ax * hh, kn = Math.floor(uw / CW), n = S.nearAt(kn); if (!n) continue;
+            const q = Math.floor(r) * n.w + Math.floor(uw - kn * CW); if (n.rgba[q * 4 + 3] <= 60 || (need > 0 && (n.runHW || this.runHW(n))[q] < need)) continue;
+            const v = n.leaf && n.leaf[q] ? this.leafOp(sd) : 1; if (v > best) { best = v; if (v >= 1) break; } }
           if (best > out[o + i]) out[o + i] = best; } }
       for (const c of list) {
         const h = this.height(c.F, c.PF, feet, ht, sd); if (h < 0) continue;
@@ -373,6 +454,8 @@ class Shadow {
     }
     const cl = still ? 0 : E.inCloudShade(x0 + w / 2, feet) * CLOUD;   // a cloud's shadow is far bigger than a body: one value for it (and it moves: never baked)
     if (cl) for (let i = 0; i < out.length; i++) out[i] = 1 - (1 - out[i]) * (1 - cl);
+    // the land behind, pixel by pixel (a near tree's shadow can take a body's legs and not its head: stage.js sunPast)
+    { const par = E.groundPar(feet); for (let j = 0; j < hgt; j++) for (let i = 0; i < w; i++) { const v = E.sunPast(x0 + i, top + j, par); if (v < 1) out[j * w + i] = 1 - (1 - out[j * w + i]) * v; } }
     for (let i = 0; i < out.length; i++) out[i] = PX.shadeLevel(out[i]);
     // its foot's row takes the ground's own field there (one edge: groundAt), so where it touches the ground its shade
     // and the ground's meet on the same steps

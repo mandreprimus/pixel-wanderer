@@ -102,7 +102,7 @@ class GL2D {
   get globalAlpha() { return this.st.alpha; }
   set globalAlpha(v) { if (typeof v === "number" && v >= 0 && v <= 1) this.st.alpha = v; }
   get globalCompositeOperation() { return this.st.op; }
-  set globalCompositeOperation(v) { if (v === "source-over" || v === "lighter" || v === "destination-in" || v === "destination-out") this.st.op = v;
+  set globalCompositeOperation(v) { if (v === "source-over" || v === "lighter" || v === "destination-in" || v === "destination-out" || v === "multiply") this.st.op = v;
     else throw new Error("gl2d: composite " + v + " not taken"); }
   get imageSmoothingEnabled() { return this.st.smooth; }
   set imageSmoothingEnabled(v) { this.st.smooth = !!v; }
@@ -219,6 +219,7 @@ class GL2D {
     this.st.alpha = al; gl.uniform1i(this.uMode, 0); this.mode = 0; this.setBlend(this.st.op);
   }
   setBlend(op) { const gl = this.gl; if (op === "lighter") gl.blendFunc(gl.ONE, gl.ONE); else if (op === "destination-in") gl.blendFunc(gl.ZERO, gl.SRC_ALPHA);
+    else if (op === "multiply") gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);   // (premultiplied: dst x (src + 1 - alpha) - a factor where alpha is 1, nothing where 0: a pass's light laid on the picture, gpass)
     else if (op === "destination-out") gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.blend = op; }   // (the last two: a mask over a picture of the chip's own, a crossing's zone)
 
   /* ---- drawing into a picture of the chip's own instead of the screen (a crossing's zone, a far piece scaled up for its

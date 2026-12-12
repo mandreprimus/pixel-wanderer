@@ -111,9 +111,10 @@ PX.RELIEF0 = 128;
 PX.normalsPacked = function (src, tile = false, relief = false, ground = false) {
   if (src.nrmPacked) return src.nrmPacked;
   const n = PX.normals(src, tile), N = src.w * src.h, out = new Uint8Array(N * 4), rel = relief && src.rgba ? PX.reliefOf(src, n, ground) : null;
+  const MB = [], mb = (id) => MB[id] ?? (MB[id] = PX.materialByte ? PX.materialByte(id) : 0);
   for (let i = 0; i < N; i++) { out[i * 4] = (n[i * 3] * 0.5 + 0.5) * 255; out[i * 4 + 1] = (n[i * 3 + 1] * 0.5 + 0.5) * 255;
     out[i * 4 + 2] = rel ? Math.max(0, Math.min(255, Math.round(128 + 2 * rel[i]))) : 128;
-    out[i * 4 + 3] = src.emit && src.emit[i] ? PX.packGlow(src.emit[i]) : src.mat ? Math.min(127, src.mat[i]) : 0; }   // alpha: its own light (128-255), else the gloss 0-127
+    out[i * 4 + 3] = src.emit && src.emit[i] ? PX.packGlow(src.emit[i]) : src.mat && src.mat[i] ? src.mat[i] : src.mid && src.mid[i] ? mb(src.mid[i]) : 0; }   // alpha: its own light - a material's byte passed whole: its glow is 128-253 (clipped to 127 it was lost, and a glowing fungus went dark, 11 Dec) (128-255), else the gloss 0-127 - as drawn, else its material's (materials.js: a slate's shine, lava's heat, a lamp's glass)
   src.nrm = null;                                     // the floats are not kept: the packed bytes are what is used
   // packed flat here (a sprite on the page: solving it here took 220 ms a piece, four times the builder's) - its relief
   // asked of the builders and laid in when it comes back (PX.reliefLater, engine; src.nrmV counts the versions)

@@ -6,10 +6,9 @@
  * each has a default that does nothing (or the plainest thing), so a project fills only what it has.
  *
  * What the stage is lent by its project:
- *   world   the scene's state, the project's: camX / camXf (the camera's place along the way, the path's px; camXf
- *           unrounded), scene ([place, land key]: which pieces), region (the place now: px.js places), seed, weather,
+ *   world   the scene's state, the project's: camX / camXf (the camera's place along the way, the path's px, unrounded:
+ *           each layer and each row of the ground puts its own scroll on the screen's grid once), scene ([place, land key]: which pieces), region (the place now: px.js places), seed, weather,
  *           now (ms), sun() -> [elevation, azimuth], date(), hour(), temp (C, optional), sky (optional: moon(now)).
- *           world.snapS is set by the stage (the canvas's scale).
  *   env     the air near the ground, the project's (Pixel Wanderer's life.js): U (the wind at the ground, art px/s), airX
  *           (how far the air has drifted), air (an air.js grid of smoke and steam, or null), airAt(x), gustAt(x),
  *           glowBoost() (lights brightened by music: 1). PX.STILL until it gives one: still air, no smoke.
@@ -47,9 +46,9 @@ const { FEET_Y } = PX;   // (gen.js: the shared rows)
 /* What a frame drew, in the order drawn (this.gb.rec): the G-buffer is made from these records, on the processor
  * (buildDepth) and on the chip (gbChip). Each is an array led by its kind:
  *   [REC.PIECE, piece, x, layerName, clip]                         a layer's piece (its own runs, facings and depth)
- *   [REC.IMAGE, src, x0, y0, flip, sy0, sy1, layerName, sx0, sx1, graw, img, par]   (par: its own pace when the drawing gave one, E.gbPar)   a lit image (a sprite, a prop): the rows
+ *   [REC.IMAGE, src, x0, y0, flip, sy0, sy1, layerName, sx0, sx1, graw, img, par, xs, ys]   (par: its own pace when the drawing gave one, E.gbPar; xs, ys: x0, y0 on the screen's grid)   a lit image (a sprite, a prop): the rows
  *                                                                  sy0..sy1 and columns sx0..sx1 of src drawn at x0, y0
- *   [REC.FILL, glow, x0, y0, x1, y1, layerName, styleWord, face, shade, par]   a rectangle filled (glow 255: a light's own fill;
+ *   [REC.FILL, glow, x0, y0, x1, y1, layerName, styleWord, face, shade, par, box]   (box: [x0, y0, x1, y1] on the screen's grid)   a rectangle filled (glow 255: a light's own fill;
  *                                                                  shade: the sun kept from it already in its colour, 0..255)
  *   [REC.SURFACE, x0, y0, x1, y1, zRow(gy), word, layerName, d32, canvas]   a surface given whole (the sea)
  * A light is an array too, of two shapes: a piece's own lights (c.lights, made with the land) are
@@ -66,7 +65,7 @@ const q = (arr, k) => arr.map((v) => Math.round(v * k)).join(",");
 const w32 = (a) => a ? (a.w32 || (a.w32 = new Uint32Array(a.buffer, a.byteOffset, a.length >> 2))) : null;   // (colours, a word a pixel)
 /* The grade applied to one colour (0..1). */
 const grade = (LS, c) => c.map((v, i) => v * LS.gradeK + LS.gradeAdd[i]);
-const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? LS.sunL.x + "," + LS.sunL.y + "," + LS.sunL.k + "," + (LS.sunL.el ?? "") + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet || 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) : "");
+const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? LS.sunL.x + "," + LS.sunL.y + "," + LS.sunL.k + "," + (LS.sunL.el ?? "") + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet || 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) : "") + (PX.airLum != null ? "|a" + PX.airLum : "");
 
 /* The light's direction for the drawing rules (lighting.js ruleDir), as a key: a base made for it serves every light from it. */
 const dirKey = (P) => PX.ruleDir(P).map((v) => v.toFixed(3)).join(",");
@@ -117,14 +116,14 @@ class CloudField {
     this.rng = new PX.Rng(seed + 5); this.pool = pool;
     this.clouds = []; this.pending = 0; this.target = 4; this.weather = "clear"; this.sheets = []; this.walk = 0; this.shadeWind = 0;
   }
-  setWeather(weather, seed) {
-    this.weather = weather;
+  setWeather(weather, seed, lean = null) {   // lean: { sheetK, grand } - the sheets' chances times sheetK (a sunrise's high cloud); grand: a painter's sky (great masses)
+    this.weather = weather; this.lean = lean;
     const r = new PX.Rng(seed), [lo, hi] = WEATHER_CLOUDS[weather][1], kinds = WEATHER_CLOUDS[weather][0];
     this.target = r.integers(lo, hi + 1);
     for (const c of this.clouds) if (!kinds.includes(c.kind) && !(c.kind === "congestus" && weather === "clear")) c.going = true;   // (the weather turned: what it does not hold evaporates)
     // its sheets: the deck at the weather's own height; on a clear day now and then a veil of cirrus or a field of altocumulus
     const want = [];
-    for (const [kind, p, c0, c1] of PX.WEATHER_SHEETS[weather]) if (r.random() < p) want.push({ kind: kind === "deck" ? "deck" : kind,
+    for (const [kind, p, c0, c1] of PX.WEATHER_SHEETS[weather]) if (r.random() < Math.min(0.95, p * (lean && kind !== "deck" ? lean.sheetK || 1 : 1))) want.push({ kind: kind === "deck" ? "deck" : kind,
       A: PX.SHEET_ALT[kind === "deck" ? weather : kind], cov: r.uniform(c0, c1), theta: kind === "deck" ? 0 : r.uniform(-0.7, 0.7),
       ou: r.uniform(0, 512), ov: r.uniform(0, 512), dark: weather });
     for (const s of this.sheets) { const n = want.find((q) => q.kind === s.kind && q.A === s.A); if (n) { s.cov = n.cov; s.dark = n.dark; s.going = false; s.key = null; want.splice(want.indexOf(n), 1); } else s.going = true; }
@@ -134,13 +133,16 @@ class CloudField {
   spawn(scatter, forming = false) {
     const r = this.rng, kinds = WEATHER_CLOUDS[this.weather][0], conv = this.conv || 0, { F, HOR } = PX.CAM;
     // a summer afternoon's convection: now and then a towering cloud, and some of those trail a shower
-    const kind = this.weather === "clear" && this.summer && conv > 0.75 && r.random() < 0.18 ? "congestus" : kinds[r.integers(kinds.length)], shower = kind === "congestus" && r.random() < 0.5;
+    // (a painter's sky over a view - Constable's and Bierstadt's: a few great masses, banked and towering over the far land,
+    // not a scatter of small puffs: lean.grand, while a vista is in view)
+    const grand = this.lean && this.lean.grand && this.weather === "clear";
+    const kind = this.weather === "clear" && ((this.summer && conv > 0.75 && r.random() < 0.18) || (grand && r.random() < 0.4)) ? "congestus" : kinds[r.integers(kinds.length)], shower = kind === "congestus" && !grand && r.random() < 0.5;
     const [a0, a1] = PX.CLOUD_ALT[kind], A = r.uniform(a0, a1);
     // where it stands: the storm's towers and the afternoon's congestus far off over the land; the rest anywhere from
     // overhead to the horizon - a base row taken evenly, so as many lie low and small, far off, as stand high and large
-    const Z = kind === "tower" ? r.uniform(16000, 40000) : kind === "congestus" ? r.uniform(7000, 22000) : PX.skyDist(A, r.uniform(6, HOR - 5));
+    const Z = kind === "tower" ? r.uniform(16000, 40000) : kind === "congestus" ? r.uniform(7000, 22000) : PX.skyDist(A, r.uniform(grand ? HOR * 0.35 : 6, HOR - 5));   // (grand: banked lower, toward the horizon)
     const [s0, s1] = PX.CLOUD_SPAN[kind];
-    const span = r.uniform(s0, s1) * (this.summer && this.weather === "clear" && kind === "cumulus" && r.random() < 0.4 ? 1.5 : 1) * (this.weather === "clear" && kind === "cumulus" ? 0.75 + 0.5 * conv : 1);   // bigger as the afternoon builds
+    const span = r.uniform(s0, s1) * (grand ? 1.7 : 1) * (this.summer && this.weather === "clear" && kind === "cumulus" && r.random() < 0.4 ? 1.5 : 1) * (this.weather === "clear" && kind === "cumulus" ? 0.75 + 0.5 * conv : 1);   // bigger as the afternoon builds
     const size = clamp(F * span / Z / PX.CLOUD_REFW[kind], 0.2, 3.6);
     this.pending++;
     this.pool.run("cloud", [kind, r.integers(1 << 30), size], (m) => {
@@ -168,7 +170,7 @@ class CloudField {
     const target = fair ? Math.max(1, Math.round(this.target * (0.4 + 0.9 * conv))) : this.target;
     const first = !this.clouds.length && !this.pending;
     // on a fresh sky clouds are scattered across the view; afterwards they enter from the right, or on a building afternoon form in view
-    for (let n = this.clouds.filter((c) => !c.going).length + this.pending; n < target; n++) { const form = fair && !first && conv > 0.3 && this.rng.random() < 0.6;
+    for (let n = this.clouds.filter((c) => !c.going).length + this.pending; n < target; n++) { const form = fair && !first && (conv > 0.3 || (this.lean && this.lean.grand)) && this.rng.random() < 0.6;
       this.spawn(first || form, form); }
     let live = this.clouds.filter((c) => !c.going);    // more than the sky holds now (the evening, the weather clearing): the extras evaporate
     for (let k = live.length - 1; k >= target + (fair ? 0 : 3); k--) live[k].going = true;
@@ -183,7 +185,6 @@ class Stage {
     this.world = world; this.opts = opts;
     this.env = PX.STILL; this.water = null; this.under = 0;
     this.S = opts.scale || 2;
-    world.snapS = this.S;
     this.cv = canvas;
     canvas.width = W * this.S; canvas.height = H * this.S;
     // the picture is made on the graphics chip (WebGL2): the scene's context (gl2d.js: the 2D canvas's calls, drawn as
@@ -191,7 +192,12 @@ class Stage {
     // light on everything lit (chiplight.js). There is no other way to draw it: a screen without WebGL2 says so.
     const need = (what, f) => { try { return f(); } catch (e) { throw new Error("the graphics chip could not make " + what + ": " + e.message); } };
     this.g = need("the picture", () => new PX.GL2D(canvas));
-    this.gbGL = need("the G-buffer", () => new PX.GBufGL(this.g, W, H));
+    // (the G-buffer's cells an art pixel, opts.gbScale: [gx, gy] or one number for both. At [S, 1] - the screen's own
+    // columns, the art's rows (the camera moves only across) - what the passes repaint lands where it is drawn as the
+    // picture scrolls by half pixels; but the Pi's chip, bound by the pixels it fills, takes 50-90% longer a frame
+    // (ENGINE.md "Motion"), so by default the art's size, 1)
+    this.gbS = opts.gbScale || 1;
+    this.gbGL = need("the G-buffer", () => new PX.GBufGL(this.g, W, H, this.gbS));
     this.gpass = need("the passes", () => new PX.GPass(this));
     this.chip = need("the light", () => new PX.ChipLight(this.g));
     this.g.imageSmoothingEnabled = false;
@@ -256,6 +262,7 @@ class Stage {
   pieceName(name) { return name; }
   pieceArgs(scene, key, name, lname, k) { return [scene[0], key.split("|")[1], lname, k, CW, this.world.seed]; }
   standIn() { return null; }
+  baseReady(c, dk) { return c.empty || !c.rule || !!c.rb || !!(c.rbNext && c.rbNext.k === dk); }   // (its own base in, or come for this light)
   layerAlpha() { return null; }
   drawPiece() { return false; }
   groundPiece() {}
@@ -338,8 +345,8 @@ class Stage {
     let sx0 = 0, sx1 = img.width, sy0 = 0, sy1 = img.height, dx = a, dy = b;
     if (n === 5) { if (c !== img.width || d !== img.height) return; }
     else if (n === 9) { if (c !== h || d !== i) return; sx0 = a; sx1 = a + c; sy0 = b; sy1 = b + d; dx = e - a; dy = f - b; }   // a part of it: a band of rows (a thing being put up, revealOf), a box of an atlas
-    const src = img.gsrc, x = Math.round((dx * m.a + m.e - this.ox) / S), y = Math.round((dy * m.d + m.f) / S);
-    this.gb.rec.push([REC.IMAGE, src, x, y, !!img.gflip, sy0, sy1, this.curLayer, sx0, sx1, img.graw || null, img, this.gbPar ?? null]);   // (img: the lit picture itself, for the chip's copy: gbChip; gbPar: its own pace, when the drawing gives one)
+    const src = img.gsrc, xs = Math.round(dx * m.a + m.e - this.ox) / S, ys = Math.round(dy * m.d + m.f) / S, x = Math.round(xs), y = Math.round(ys);
+    this.gb.rec.push([REC.IMAGE, src, x, y, !!img.gflip, sy0, sy1, this.curLayer, sx0, sx1, img.graw || null, img, this.gbPar ?? null, xs, ys]);   // (img: the lit picture itself, for the chip's copy: gbChip; gbPar: its own pace, when the drawing gives one)
   }
   gbSky(img, a, b) {
     const m = this.gbArt(); if (!m || Math.abs(m.a / this.S - 1) > 1e-6) return;
@@ -374,13 +381,17 @@ class Stage {
     const g = this.g; if (g.globalAlpha < 0.5 || g.globalCompositeOperation !== "source-over") return;
     const st = g.fillStyle, al = PX.styleAlpha(st); if (al < 0.5) return;
     const m = this.gbArt(); if (!m) return;
-    const S = this.S, x0 = Math.round((x * m.a + m.e - this.ox) / S), x1 = Math.round(((x + w) * m.a + m.e - this.ox) / S), y0 = Math.round((y * m.d + m.f) / S), y1 = Math.round(((y + h) * m.d + m.f) / S);
-    if (x1 <= x0 || y1 <= y0) return;
-    this.gb.rec.push([REC.FILL, PX.isGlowStyle(st) ? 255 : 0, x0, y0, x1, y1, this.curLayer, PX.styleWord(st), this.gbFace, this.gbShK, this.gbPar ?? null]);   // gbFace: what the fills now are, when the drawing says (a puddle: water); gbShK: the shade already in its colour (shadeFill)
+    const S = this.S, sx0 = Math.round(x * m.a + m.e - this.ox) / S, sx1 = Math.round((x + w) * m.a + m.e - this.ox) / S, sy0 = Math.round(y * m.d + m.f) / S, sy1 = Math.round((y + h) * m.d + m.f) / S;
+    const x0 = Math.round(sx0), x1 = Math.round(sx1), y0 = Math.round(sy0), y1 = Math.round(sy1);
+    if (sx1 <= sx0 || sy1 <= sy0) return;
+    this.gb.rec.push([REC.FILL, PX.isGlowStyle(st) ? 255 : 0, x0, y0, x1, y1, this.curLayer, PX.styleWord(st), this.gbFace, this.gbShK, this.gbPar ?? null, [sx0, sy0, sx1, sy1]]);   // gbFace: what the fills now are, when the drawing says (a puddle: water); gbShK: the shade already in its colour (shadeFill)
   }
 
-  rimCanvas(key, src, flip, side) {
-    const k = key + (flip ? "|f" : "") + side;
+  // part: "leaf" or "still" - the rim on what sways (src.leaf) or on what stands, apart, so each moves as what it lies on
+  // does (one rim moved with the leaves' strips slid on and off the crystals and walls under it: their edges flashed at a
+  // golden hour - the maker's TV films, 5 Dec)
+  rimCanvas(key, src, flip, side, part = null, tint = null) {   // tint: "r,g,b" a light's own colour (the moon's), else the low sun's warm
+    const k = key + (flip ? "|f" : "") + side + (part ? "|" + part : "") + (tint ? "|" + tint : ""), RC = tint ? tint.split(",").map(Number) : [255, 214, 150];
     let c = this.rimCache.get(k);
     if (!c) {
       const { w, h, rgba } = src, on = (x, y) => x >= 0 && x < w && y >= 0 && y < h && rgba[(y * w + (flip ? w - 1 - x : x)) * 4 + 3] > 0;
@@ -390,8 +401,9 @@ class Stage {
       // only where the edge curves: the middle of a long straight run (a trunk's side, a hanging strand) stays dark,
       // so the light sits on the rounded clumps instead of drawing yellow lines down everything
       const straight = (x, y) => !on(x + side, y - 2) && !on(x + side, y + 2) && on(x, y - 2) && on(x, y + 2) && !on(x + side, y - 1) && !on(x + side, y + 1);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y) && !on(x + side, y) && on(x - side, y) && on(x - 2 * side, y) && !straight(x, y)) { const o = (y * w + x) * 4;
-        img.data[o] = 255; img.data[o + 1] = 214; img.data[o + 2] = 150; img.data[o + 3] = 255; }
+      const lf = src.leaf, mine = (x, y) => !part || !lf ? true : (lf[y * w + (flip ? w - 1 - x : x)] ? part === "leaf" : part === "still");
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y) && mine(x, y) && !on(x + side, y) && on(x - side, y) && on(x - 2 * side, y) && !straight(x, y)) { const o = (y * w + x) * 4;
+        img.data[o] = RC[0]; img.data[o + 1] = RC[1]; img.data[o + 2] = RC[2]; img.data[o + 3] = 255; }
       c.getContext("2d").putImageData(img, 0, 0);
       if (this.rimCache.size > 600) this.rimCache.clear();
       this.rimCache.set(k, c);
@@ -587,8 +599,10 @@ class Stage {
     let r = this.drawSpan;
     if (name === "ground") { const s0 = this.groundScale(G0 - 4), u = (v) => W / 2 + (v - W / 2) / s0; r = [u(r ? r[0] : 0), u(r ? r[1] : W)]; }   // its far rows show more of it
     const k0 = Math.floor((sx + (r ? r[0] : 0)) / CW), k1 = Math.floor((sx + (r ? r[1] : W)) / CW), gnd = name === "ground", standers = [];
-    const vL = LS.vLayer ? LS.vLayer[name] ?? 1 : 1;   // how much of the direct light reaches this layer past the ranges behind it (mountains: horizonAt)
-    const h = PX.CAM.lens.hazeOf(LS, PAR[name]), tk = lightKey(LS, h) + "|v" + Math.round(vL * 32);
+    // (snow lying, LS.snowLie { snow, snowRow, snowCol }: the project's, laid into the ground's own colour by its light -
+    // chiplight.js snowAt - so its pieces are lit again when it changes)
+    const SL = name === "ground" && LS.snowLie && LS.snowLie.snow > 0 ? LS.snowLie : null;
+    const h = PX.CAM.lens.hazeOf(LS, PAR[name]), tk = lightKey(LS, h) + (SL ? "|sn" + SL.snow + "," + (SL.snowRow || "") : "");   // (the shade of the ranges behind it is each pixel's: sunPast, gpass shadowAt)
     (this.layerView || (this.layerView = {}))[name] = { sx: this.world.camX * PAR[name], scene, lname: name === "fg" ? null : name, at: this.profN };   // (where it lay, for the next frame's crests)
     const g = this.g, vis = [], smooth = this.glides(name);   // a layer that glides between pixels (the project's: a setting)
     // the ground's pieces are lit with the shadow laid on them (shadow.js bake, inside the lighting: lightPixels' shade), so
@@ -604,8 +618,8 @@ class Stage {
     // the light now, for every piece in view, at once (chipPiece); a layer's bases for a new direction of the light
     // changed over together, once all in view have theirs (D) - the far and middle layers jumped at their seams otherwise
     const CL = this.chipL || (this.chipL = {}); let CP = CL[name + "|P"];
-    if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h, true, true);
-      if (LS.src && LS.src.D0) { const t = LS.tint || [1, 1, 1]; P.D = LS.src.D0.map((v, i) => v * vL * t[i]); P.zl = P.zl.map((v) => v * (0.65 + 0.35 * vL)); }   // (the air in a range's shadow is darker too)
+    if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h, true, true); if (SL) Object.assign(P, SL);
+      if (LS.src && LS.src.D0) { const t = LS.tint || [1, 1, 1]; P.D = LS.src.D0.map((v, i) => v * t[i]); }
       // the last of the sun on high ground (TODO D2): after it has set for the eye it still lights what stands high enough to
       // see over the Earth's curve - h = R (dip)^2 / 2 above the eye, the sun's dip below the horizon less the air's bending
       // (0.57 degrees) - so a high peak keeps a rosy cap for minutes, a sea bluff a hundred metres up none: it lit Tidewatch's
@@ -624,6 +638,11 @@ class Stage {
       const args = this.pieceArgs(scene, key, name, lname, k);   // (what its builder is asked: the project's)
       let c = this.chunks.get(key);
       if (!c) c = this.standIn(scene, name, k, key, args);   // (until it is built, one that may stand in: the project's)
+      // (nor is a piece shown before its base has come from its builder, where one that has may stand in for it: shown at
+      // once on a base made here, without its layer's passes, and a frame later on its own, a pose of the foreground's
+      // cattails flashed dark round their stems each time the wind changed it - the maker's TV film, 5 Dec)
+      else if (k <= k1 && !this.baseReady(c, dk) && !(PX.off && PX.off.has("baseready"))) { const s2 = this.standIn(scene, name, k, key, args, (q) => this.baseReady(q, dk));
+        if (s2 && s2 !== c) { this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); c = s2; } }
       if (!c) { this.request(key, args); if (k <= k1) { this.missing++;
           if (this.missLog) { this.missLog[scene[0] + "|" + name] = (this.missLog[scene[0] + "|" + name] || 0) + 1;
             if (!this.missStack) this.missStack = name + " " + scene[0] + " prev=" + (this.world.prev && this.world.prev[0]) + " " + new Error().stack.split("\n").slice(1, 6).join(" < "); } } continue; }
@@ -774,13 +793,13 @@ class Stage {
           if (c.lake) {                                  // its ponds first (lakes.js draws them under the ground): flat water, facing the sky, glossy
             const wd = ((this.water && this.water.icy ? PX.GLOSS.ice : PX.GLOSS.water) << 24) | (128 << 16) | 128;   // (frozen across: ice, lakes.icy)
             for (let u = 0; u < c.w; u++) { const lb = c.lake[u * 2 + 1]; if (!lb) continue;
-              for (let v = Math.max(Y0, c.lake[u * 2] - 1); v <= Math.min(Y1 - 1, lb); v++) { const cr = clip && clip[2] ? clip[2](v) : null, a0 = Math.max(cr ? Math.max(L0, cr[0]) : L0, Math.round(this.groundX(x + u, v))), a1 = Math.min(cr ? Math.min(L1, cr[1]) : L1, Math.round(this.groundX(x + u + 1, v)));
+              for (let v = Math.max(Y0, c.lake[u * 2] - 1); v <= Math.min(Y1 - 1, lb); v++) { const cr = clip && clip[2] ? clip[2](v) : null, a0 = Math.max(cr ? Math.max(L0, cr[0]) : L0, this.groundX(x + u, v, 1)), a1 = Math.min(cr ? Math.min(L1, cr[1]) : L1, this.groundX(x + u + 1, v, 1));
                 if (a1 > a0) { const o = v * GW; Z.fill(this.zOf("ground", v + 0.5), o + a0, o + a1); gb.S.fill(st, o + a0, o + a1);
                   N32.fill(wd, o + a0, o + a1); gb.C.fill(this.water.deepWord || 0, o + a0, o + a1); gb.SH.fill(0, o + a0, o + a1); gb.FT.fill(-1, o + a0, o + a1); } } }
           }
           for (let v = Y0; v < Math.min(rows.length, Y1); v++) { const rr = rows[v]; if (!rr.length) continue;
             const zr = this.zOf("ground", v + 0.5), o = v * GW, sc = this.groundScale(v), cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;   // (a border's cut, row by row: groundSeam)
-            for (let q = 0; q < rr.length; q += 2) { const a0 = Math.max(R0, Math.round(this.groundX(x + rr[q], v))), a1 = Math.min(R1, Math.round(this.groundX(x + rr[q + 1], v)));
+            for (let q = 0; q < rr.length; q += 2) { const a0 = Math.max(R0, this.groundX(x + rr[q], v, 1)), a1 = Math.min(R1, this.groundX(x + rr[q + 1], v, 1));
               if (a1 <= a0) continue;
               const u0 = W / 2 + (a0 + 0.5 - W / 2) / sc - x, du = 1 / sc, rb = v * c.w, SS = gb.S;   // the source column steps 1/scale a pixel
               for (let gx = a0, u = u0; gx < a1; gx++, u += du) { const j = o + gx, q = rb + Math.min(c.w - 1, Math.max(0, Math.floor(u))); Z[j] = zr;
@@ -790,10 +809,12 @@ class Stage {
         // (inlined, not gb.run per run: a dense layer - the Deepwood's - is thousands of runs of a few pixels a frame, and
         // a call and four typed fills per run cost more than the writes)
         const cx0 = Math.round(x), zc = this.zOf(name), S8 = gb.S, SH = gb.SH, FT = gb.FT, CC = gb.C, FO = PX.GB_FACE_OUT;
+        const la = c.lShade ? c.lShade.a : c.shade, sha = la && la.length === c.w * c.h ? la : null;   // (its own shade, baked into its light: as gbChip)
         for (let v = Y0; v < Math.min(rows.length, Y1); v++) { const rr = rows[v]; if (!rr.length) continue; const o = v * GW, sb = v * c.w - cx0;
           for (let q = 0; q < rr.length; q += 2) { const a0 = Math.max(L0, cx0 + rr[q]), a1 = Math.min(L1, cx0 + rr[q + 1]); if (a1 <= a0) continue;
-            if (a1 - a0 > 24) { gb.run(o, a0, a1, zc, st, s32, sb, col); continue; }
-            for (let p = a0; p < a1; p++) { const j = o + p, k = sb + p; Z[j] = zc; S8[j] = st; SH[j] = 0; FT[j] = -1; N32[j] = s32 ? s32[k] : FO; CC[j] = col ? col[k] : 0; } } }
+            if (a1 - a0 > 24) { gb.run(o, a0, a1, zc, st, s32, sb, col); if (sha) SH.set(sha.subarray(sb + a0, sb + a1), o + a0); continue; }
+            for (let p = a0; p < a1; p++) { const j = o + p, k = sb + p; Z[j] = zc; S8[j] = st; SH[j] = sha ? sha[k] : 0; FT[j] = -1; N32[j] = s32 ? s32[k] : FO; CC[j] = col ? col[k] : 0; }
+            if (s32) gb.relief(o + a0, o + a1, zc); } }   // (each pixel at its relief's depth, as the chip's: gbuffer.js)
         continue;
       }
       if (r[0] === REC.IMAGE) {                                  // a lit image: its own runs and facings, mirrored when drawn flipped
@@ -806,7 +827,8 @@ class Stage {
             if (!flip) { const a0 = Math.max(C0, x0 + rr[q]), a1 = Math.min(C1, x0 + rr[q + 1]); if (a1 > a0) gb.run(o, a0, a1, z, st, s32, y * w - x0, col, y * w - x0, foot); continue; }
             const a0 = Math.max(C0, x0 + w - rr[q + 1]), a1 = Math.min(C1, x0 + w - rr[q]); if (a1 <= a0) continue;   // the run as it lands, mirrored
             for (let p = a0; p < a1; p++) { const wd = s32[y * w + (w - 1 - (p - x0))], j = o + p; Z[j] = z; gb.S[j] = st; gb.SH[j] = 0; gb.FT[j] = foot;
-              N32[j] = (wd & 0xffffff00) | (255 - (wd & 255)); gb.C[j] = col ? col[y * w + p - x0] : 0; } }   // its facing's x turned over too
+              N32[j] = (wd & 0xffffff00) | (255 - (wd & 255)); gb.C[j] = col ? col[y * w + p - x0] : 0; }   // its facing's x turned over too
+            gb.relief(o + a0, o + a1, z); }
         }
         continue;
       }
@@ -835,7 +857,8 @@ class Stage {
   /* What the processor asks of the G-buffer - a cell's depth, stage and material (z, s, m of j = y * W + x) - asked of the
    * chip's when it makes one (the last frame's, read back late: gbgl.js), else of the processor's as made so far this
    * frame. null: nothing to ask yet (the chip's first read-back not back). PX.off "gbask": the processor's asked (and made). */
-  gbAsk() { return this.gbCPU === "ask" ? this.gb : this.gbLate; }
+  gbAsk() {   // (the chip's, read back: reprojected to this frame by the camera's move since it was made - gbgl.js LateGB)
+    if (this.gbCPU === "ask") return this.gb; const L = this.gbLate; if (L) L.dx = L.cam == null || PX.off && PX.off.has("reproject") ? 0 : (this.world.camXf || 0) - L.cam; return L; }
   /* The G-buffer on the chip (gbgl.js), from the same records in the same order as buildDepth, one quad a record or a
    * row: what buildDepth writes cell by cell, the chip writes by the quad. tools/gbchip.js holds the two to each other
    * (pw compare gbuffer). td: the terrain's depths, when buildDepth drew them. Made once a frame, whole, after the
@@ -848,7 +871,10 @@ class Stage {
     // (and its own colour, albedo, the chip light's base beside its facings at the same place; none: worked out from its lit colour)
     const nrmOf = (src, w, h) => { const M = src.chipM; if (M && M.owner === this.chip && M.nrm) return [M.nrm, M.sx || 0, M.sy || 0, M.base || null, M.aux || null];
       const a = src.nrmPacked || (src.rgba ? PX.normalsPacked(src) : null); return a ? [C.array(a, w, h, src.nrmV || 0), 0, 0, null, null] : [null, 0, 0, null, null]; };
-    C.mult = this.lsLast ? this.lsLast.mult : [1, 1, 1];
+    C.mult = this.lsLast ? this.lsLast.mult : [1, 1, 1]; C.snow = this.lsLast && this.lsLast.snowLie && this.lsLast.snowLie.snow > 0 ? this.lsLast.snowLie : null;   // (the snow lying on the ground: in its albedo as in its light)
+    // (each record where it is drawn: at the picture's size on the screen's grid, as blitRuns, blitGround and the images
+    // put it; at the art's size, rounded to the art's grid as buildDepth does)
+    const fx = C.GX > 1, fy = C.GY > 1, gq = 1 / C.GX, onGrid = (v) => Math.round(v * C.GX) / C.GX;   // (across on its columns, down on its rows)
     C.begin(!from);
     if (td && !from) { set(K.TERRAIN, PAR.near, SI.far, -1); o.c = C.depths(td.zb, W, td.HH); o.oy = td.y0; C.quad(0, td.y0, GW, Math.min(GH, td.y0 + td.HH), o); }
     for (let ri = from; ri < to; ri++) { const r = gb.rec[ri];
@@ -860,24 +886,28 @@ class Stage {
             for (let v = 0; v < Math.min(lr.length, GH); v++) { const rr = lr[v]; if (!rr.length) continue;
               const cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;
               set(K.FILL, this.zOf("ground", v + 0.5), st, -1); o.face = ((this.water && this.water.icy ? PX.GLOSS.ice : PX.GLOSS.water) << 24) | (128 << 16) | 128; o.word = this.water.deepWord || 0; o.mid = PX.matId(this.water && this.water.icy ? "ice" : "water");   // (its own colour, as lakes.js painted it: what its mirror is tinted by)
-              for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, Math.round(this.groundX(x + rr[q], v))), v, Math.min(R1, Math.round(this.groundX(x + rr[q + 1], v))), v + 1, o); } }
+              for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, this.groundX(x + rr[q], v, gq)), v, Math.min(R1, this.groundX(x + rr[q + 1], v, gq)), v + 1, o); } }
           const rows = this.chunkSpans(c), sh = c.trawShade ? C.array(c.trawShade, c.w, c.h) : null;
           for (let v = 0; v < Math.min(rows.length, GH); v++) { const rr = rows[v]; if (!rr.length) continue;
             const cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;
             set(K.GROUND, this.zOf("ground", v + 0.5), st, v); o.c = pic; o.n = nt; o.a = at; o.m = mt; o.s = sh; o.col = has && pic; o.cox = cox; o.coy = coy; o.nox = nox;
             o.noy = noy; o.sc = this.groundScale(v); o.gx = x; o.cw = c.w;
-            for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, Math.round(this.groundX(x + rr[q], v))), v, Math.min(R1, Math.round(this.groundX(x + rr[q + 1], v))), v + 1, o); }
+            for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, this.groundX(x + rr[q], v, gq)), v, Math.min(R1, this.groundX(x + rr[q + 1], v, gq)), v + 1, o); }
           continue;
         }
         if (!pic) continue;
-        const cx0 = Math.round(x); set(K.IMAGE, this.zOf(name), st, -1); o.c = pic; o.cox = cox; o.coy = coy; o.n = nt; o.a = at; o.m = mt; o.nox = nox; o.noy = noy; o.col = has; o.ox = cx0; o.oy = 0;
+        const cx0 = onGrid(x); set(K.IMAGE, this.zOf(name), st, -1); o.c = pic; o.cox = cox; o.coy = coy; o.n = nt; o.a = at; o.m = mt; o.nox = nox; o.noy = noy; o.col = has; o.ox = cx0; o.oy = 0;
+        // (its shade already in its light - its own crests' at a low sun, what stands in it: landShade - so the passes that
+        // keep more of the sun off it, the land behind it, take only what is not kept off already: gpass shadowAt)
+        { const la = c.lShade ? c.lShade.a : c.shade; if (la && la.length === c.w * c.h) o.s = C.array(la, c.w, c.h, c.lShade ? c.lShade.v : 0); }
         for (const [ra, rb] of c.runs || [[0, c.h]]) C.quad(Math.max(L0, cx0), ra, Math.min(L1, cx0 + c.w), Math.min(rb, c.h, GH), o);   // (its painted rows only, as it is drawn: blitRuns)
         continue;
       }
       if (r[0] === REC.IMAGE) {                                  // a lit image
-        const [, src, x0, y0, flip, sy0, sy1, name, sx0, sx1, graw, img, par] = r, st = SI[name] || 0; if (!src.rgba) continue;
+        const [, src, xa, ya, flip, sy0, sy1, name, sx0, sx1, graw, img, par, xs, ys] = r, st = SI[name] || 0; if (!src.rgba) continue;
         const pic = C.picture(img), [cox, coy] = C.picOff; if (!pic) continue;
-        const { w, h } = src, foot = y0 + (src.gfootOff ?? h - 1), z = par != null ? par : name === "ground" ? this.zOf("ground", foot) + 0.01 : this.zOf(name);
+        const x0 = fx ? onGrid(xs) : xa, y0 = fy ? Math.round(ys * C.GY) / C.GY : ya;
+        const { w, h } = src, foot = ya + (src.gfootOff ?? h - 1), z = par != null ? par : name === "ground" ? this.zOf("ground", foot) + 0.01 : this.zOf(name);
         set(K.IMAGE, z, st, foot); o.c = pic; o.cox = cox; o.coy = coy; [o.n, o.nox, o.noy, o.a, o.m] = nrmOf(src, w, h); o.col = !!graw || !!img.isLit; o.flipW = flip ? w : 0; o.ox = x0; o.oy = y0;
         C.quad(Math.max(0, x0 + (flip ? w - sx1 : sx0)), Math.max(0, y0 + Math.max(0, sy0)), Math.min(GW, x0 + (flip ? w - sx0 : sx1)), Math.min(GH, y0 + Math.min(h, sy1)), o);
         continue;
@@ -888,12 +918,13 @@ class Stage {
           o.col = !!pic; o.ox = 0; o.oy = y0; C.quad(Math.max(0, x0), gy, Math.min(GW, x1), gy + 1, o); }
         continue;
       }
-      const [, mat, x0, y0, x1, y1, name, word, given, shK, par] = r, st = SI[name] || 0;   // an opaque fill
-      set(K.FILL, par != null ? par : name === "ground" ? this.zOf("ground", y1 - 1) + 0.01 : this.zOf(name), st, given != null ? -1 : y1 - 1);
+      const [, mat, xa0, ya0, xa1, ya1, name, word, given, shK, par, fb] = r, st = SI[name] || 0;   // an opaque fill
+      const x0 = fx && fb ? onGrid(fb[0]) : xa0, x1 = fx && fb ? onGrid(fb[2]) : xa1, y0 = fy && fb ? Math.round(fb[1] * C.GY) / C.GY : ya0, y1 = fy && fb ? Math.round(fb[3] * C.GY) / C.GY : ya1;
+      set(K.FILL, par != null ? par : name === "ground" ? this.zOf("ground", ya1 - 1) + 0.01 : this.zOf(name), st, given != null ? -1 : ya1 - 1);
       o.face = given != null ? given : mat ? (PX.GB_FACE_OUT & 0x00ffffff) | (mat << 24) : PX.GB_FACE_OUT; o.word = word; o.shK = shK || 0;
       C.quad(Math.max(0, x0), Math.max(0, y0), Math.min(GW, x1), Math.min(GH, y1), o);
     }
-    C.end(last);
+    C.cam = this.world.camXf || 0; C.end(last);   // (the camera it is made under: gbAsk reprojects by the move since)
   }
   /* A ground piece's ponds as runs of columns by row (from c.lake: each column's top and bottom row), made once. */
   lakeRows(c) {
@@ -939,12 +970,36 @@ class Stage {
     // noted after this frame's lighting (an effect: a spark, a flash): it lights the land from the next frame (the solve
     // answers a frame behind in any case) - before, it only glowed, and lit nothing round it
     (this.lateLights || (this.lateLights = [])).push(l);
+    // (a light standing for a lit area - l.ext, its half-size in px: a block of a lava flow - glows by its own pixels already;
+    // what it adds is the air's scattering over the whole area, as much as the air scatters (the halo's rule): as a point's glow
+    // each block stood alone, a grid of dots in fog)
+    if (l.ext) { const LS = this.lsLast, sc = LS && LS.air ? LS.air.scat : 0, r0 = l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), r = Math.hypot(r0, l.ext), k = sc * Math.max(0.3, LS ? LS.night : 1);
+      if (k > 0.05) this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * k), "air"]); return; }
     this.fx.glow.q.push([l[0], l[1], Math.max(1, l[3] * 0.5), l[2].map((v) => v * 255), Math.min(2, (l[4] ?? 1) * 0.6)]);
   }
   /* Pixels that are their own light at a level (a star's trail, a spark, a moonbow's band: glow is a level):
    * art pixels (x, y, w, h), col 0..255, level 0..1 - their colour added to what is behind them (light, not paint),
    * through the same flush as the glows, so they keep the layer order. */
-  emit(x, y, w, h, col, level = 1) { if (level > 0.02) this.fx.glow.px.push([Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), col, Math.min(1.5, level)]); }
+  emit(x, y, w, h, col, level = 1, par = null) { level *= this.airKeeps(x + w / 2, y + h / 2, par); if (level > 0.02) this.fx.glow.px.push([Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), col, Math.min(1.5, level)]); }
+  /* The air lying low this frame (LS.air: climate.js airState): the mist's density a metre (low: what of its extinction is
+   * not a fog's, by how much of it lies low) and a fog's own extinction a metre - gpass air's numbers (FS_AIR). */
+  airLow(LS) { const a = LS && LS.air, fp = a && a.parts ? a.parts.fog || 0 : 0;
+    return { low: a ? Math.max(0, a.beta - fp) * a.lie : 0, fog: fp > 0 ? fp / 1.9 * 3.912 / 300 : 0 }; }
+  /* What of a glow at screen (x, y) the air lets through to the eye, against what the air pass will take off the pixel it
+   * lies on (gpass air thins each cell by its own depth, after the glows are laid: a spark in front of a wood took the
+   * wood's fog, one over open sky none - the vista lava and the sparks shone undimmed through a fog). Its own depth: par,
+   * else what is being drawn (its pace: gbPar, the layer's, a ground row's); the cell's from the G-buffer (gbAsk). The
+   * mist's patches and the height above the land (FS_AIR's) taken at their mean: a ratio of two such, near one. */
+  airKeeps(x, y, par = null) {
+    const LS = this.lsLast, A = LS && LS.air; if (!A || PX.off && (PX.off.has("mist") || PX.off.has("haze") || PX.off.has("glowair"))) return 1;   // (PX.off glowair: as before 6 Dec)
+    const { low, fog } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return 1;
+    const nm = this.curLayer; if (par == null && nm === "sky") return 1;   // (the sky's own air is its own: sky.js)
+    const C = PX.CAM, L = C.lens, M = low * 2.0e-3, HM = LS.canopy ? 40 : 22, eye = Math.exp(-C.HC / HM);
+    const tau = (p) => { const d = L.dOf(p); return M * Math.min(d, 600) * 0.5 * (eye + 1) + fog * d; };
+    const own = par ?? this.gbPar ?? (nm === "ground" || nm === "fg" || PAR[nm] == null ? this.groundPar(Math.max(G0 + 2, y)) : PAR[nm]);
+    const q = this.gbAsk(), xi = Math.round(x), yi = Math.round(y), zc = q && xi >= 0 && yi >= 0 && xi < W && yi < H ? q.z(yi * W + xi) : 0;
+    return Math.min(3, Math.exp(-tau(own) + (zc > 0 ? tau(zc) : 0)));
+  }
   /* The glows noted since the last flush (fx.js Glows), lit into what is drawn so far (brighten): the body at the middle
    * gives its own colour, the halo brightens each pixel by its own colour with a little of the light's tint. Called after
    * each layer and pass that may have noted one, so whatever is drawn later (nearer) covers it. */
@@ -980,15 +1035,23 @@ class Stage {
   /* Where something on the ground at row y is just past the right edge of the screen, margin px beyond it (in the road's
    * world x): further rows are drawn narrower, so the road's own edge would be inside the screen there. */
   offRight(y, margin = 30) { return this.world.camX + W / 2 + (W / 2 + margin) / this.groundScale(y); }
-  /* Where a point of the ground layer, drawn flat at x on row y, is on the receding ground. */
-  groundX(x, y) { return W / 2 + (x - W / 2) * this.groundScale(y); }
+  /* Where a point of the ground layer, drawn flat at x on row y (its place on the ground less the camera's), is on the
+   * receding ground, on the screen's grid (q: the grid's step, 1/scale by default - the screen's own pixels; 1 for whole
+   * art pixels, where a whole number is needed: the G-buffer, a lookup). One rounding per row: its place in its row,
+   * which never changes, and the row's scroll, which does, are each put on the grid on their own, so everything on a
+   * row steps on the same frame and the gaps between never change (rounding the sum per thing put neighbours a pixel
+   * apart on alternate frames: a town's houses inchworming - the motion critic, 3 Dec). */
+  groundX(x, y, q) {
+    const s = this.groundScale(y), c = (this.world.camX || 0) * PAR.ground, k = q ? 1 / q : this.S;
+    return Math.round((W / 2 + (x + c - W / 2) * s) * k) / k - Math.round(c * s * k) / k;
+  }
   /* A picture of the ground layer (a chunk, its water's shimmer, its snow) drawn row by row on the receding ground. Each
    * row's ends are put on whole screen pixels, the same for neighbouring chunks, so no seam opens between them. */
   blitGround(img, runs, x) {
     img.gnote = 1;                                      // (the ground's picture, its shadows and shimmer: in the G-buffer as the piece)
-    const g = this.g, w = img.width, S = this.S, snapS = (v) => Math.round(v * S) / S;
+    const g = this.g, w = img.width;
     for (const [a, b] of runs || [[0, img.height]]) for (let y = a; y < b; y++) {
-      const x0 = snapS(this.groundX(x, y)), x1 = snapS(this.groundX(x + w, y));
+      const x0 = this.groundX(x, y), x1 = this.groundX(x + w, y);
       if (x0 > W || x1 < 0) continue;
       g.drawImage(img, 0, y, w, 1, x0, y, x1 - x0, 1);
     }
@@ -1109,36 +1172,80 @@ class Stage {
     if (a) for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) if (a[(y * w + x) * 4 + 3] > 60) { cr[x] = y; break; }
     return (c.crest = cr);
   }
-  /* A layer's crest at screen column x, as it lay last frame (null where no piece is built). */
-  crestAt(name, x) {
-    const v = this.layerView && this.layerView[name]; if (!v || !v.lname) return null;
-    const gx = x + v.sx, k = Math.floor(gx / CW), c = this.chunks.get(this.key(v.scene, v.lname, k)); if (!c || c.empty) return c && c.empty ? H : null;
-    return this.crestOf(c)[Math.max(0, Math.min(CW - 1, Math.floor(gx - k * CW)))];
+  /* Its foot: each column's lowest opaque row + 1 (0 where none) - what a card that does not reach the ground (a floating
+   * island) leaves open under it. Made once a piece. */
+  footOf(c) {
+    if (c.foot) return c.foot;
+    const w = c.w || CW, h = c.h || H, a = c.rgba, ft = new Int16Array(w);
+    if (a) for (let x = 0; x < w; x++) for (let y = h - 1; y >= 0; y--) if (a[(y * w + x) * 4 + 3] > 60) { ft[x] = y + 1; break; }
+    return (c.foot = ft);
   }
-  /* How much of the direct light reaches each layer past the ranges behind it: the sun (or moon) as it stands in the
-   * picture, hidden behind a farther layer's crest (its disc's share below that crest), shades every layer nearer - the
-   * valley goes into shade before the sky darkens. { name: 0..1 }, far to near. */
-  horizonAt(sx, sy, r = 7) {
-    const out = {}; let acc = 1;
-    for (const [name] of LAYERS) { out[name] = acc; if (name === "fg" || name === "water" || sx < 0 || sx >= W) continue;
-      const cr = this.crestAt(name, Math.round(sx)); if (cr == null || cr >= H) continue;
-      acc *= 1 - clamp((sy + r - cr) / (2 * r), 0, 1); }
-    return out;
+  /* A layer's crest at screen column x, where it lies this frame (its pieces as last drawn, at this frame's camera: until
+   * 6 Dec at last frame's, so the sun past the land behind was a frame behind the land - null where no piece is built);
+   * foot: its foot there instead. */
+  crestAt(name, x, foot = false) {
+    const v = this.layerView && this.layerView[name]; if (!v || !v.lname) return null;
+    const gx = x + (this.world.camX || 0) * PAR[name], k = Math.floor(gx / CW), c = this.chunks.get(this.key(v.scene, v.lname, k)); if (!c || c.empty) return c && c.empty ? (foot ? 0 : H) : null;
+    return (foot ? this.footOf(c) : this.crestOf(c))[Math.max(0, Math.min(CW - 1, Math.floor(gx - k * CW)))];
+  }
+  /* The sun (or moon) past the land behind: how much of its disc a point sees over the crests of the layers farther than
+   * it - one rule for a range and for a wood. Each layer is a card at its own distance (the lens: its pace). Across, the
+   * ray from a point toward the sun crosses a farther card where, on the screen, the point's place is moved toward the
+   * sun's by f = 1 - (the card's pace / the point's) - the share of the way that lies behind the card: from a valley floor
+   * a range four kilometres off is crossed at the sun itself for every point (f = 0.99: the valley goes into its shade
+   * together), a wood 300 m off a quarter of the way short of it (f = 0.75: its shadow a strip four times its width as
+   * drawn there - as wide as the wood, long toward the eye). Up, the sun stands where the sky shows it, and a point sees
+   * the crest there as the eye does, raised by what its own place adds - lower than the eye, and nearer the card - worked
+   * out by the camera and put in the sky's own rows (a road 4 m under the eye sees a range a degree higher: it goes into
+   * the range's shade a few minutes before the eye sees the sun go; measured on the screen's rows, where the sky is drawn
+   * three times flatter than the land, it went in half an hour before - 4 Dec). The disc's edge: r 7 rows, soft.
+   * A card is solid from its crest down to its foot (a floating island has sky under it). The near layer is not asked:
+   * what stands there casts its own shadows on the road and what is on it, in the sun's true direction and through its
+   * leaves (shadow.js) - asked again here, its trees would shade twice, and as walls. (Until 4 Dec the crests were asked
+   * at the sun's own column only, for every point, the near layer's too: a tree that stood in front of the sun shaded
+   * every layer nearer than it whole - the maker, 4 Dec: "every time the sun goes behind a tree it dims the whole scene",
+   * which a tree cannot do; only a cloud's shadow, kilometres across, can.)
+   * Asked of the crests as they lay last frame (crestTab: a crest and a foot a screen column, per land layer; H, 0 where
+   * none), by the processor here (sunPast: what stands on the ground, shadow.js) and by the chip for every lit pixel
+   * (gpass sunPast: the same arithmetic). */
+  crestTable(sx, sy) {
+    const T = this.crestTab || (this.crestTab = { L: [], sun: null });
+    T.sun = sx == null ? null : { x: sx, y: sy, r: 7 }; T.L.length = 0; if (!T.sun) return T;
+    for (const [name, par] of LAYERS) { if (name === "fg" || name === "water" || name === "ground" || name === "near" || PX.GB_STAGE_ID[name] == null) continue;
+      const R = this.crestRows || (this.crestRows = {}), row = R[name] || (R[name] = new Float32Array(W)), foot = R[name + "|f"] || (R[name + "|f"] = new Float32Array(W));
+      for (let x = 0; x < W; x++) { const c = this.crestAt(name, x); row[x] = c == null ? H : c; foot[x] = c == null || c >= H ? 0 : this.crestAt(name, x, true) ?? H; }
+      T.L.push({ name, par, st: PX.GB_STAGE_ID[name], row, foot }); }
+    return T;
+  }
+  /* What of the sun's disc screen point (x, y) of pace par sees past the farther layers' crests (1 all .. 0 none). */
+  sunPast(x, y, par) {
+    const T = this.crestTab, sun = T && T.sun; if (!sun) return 1;
+    const C = PX.CAM, F = C.F, zp = C.D0 / par, yp = -(y - C.HOR) * zp / F, rows = (PX.HORIZON - H * 0.05) / 55 * 180 / Math.PI;   // (its height against the eye's, m; the sky's rows a radian: sky.js skyXY)
+    // a card's row r seen from the point, in the sky's rows: the eye's row, raised by the angle the point's own place adds
+    const seen = (r, zl) => { const yc = (C.HOR - r) * zl / F; return r - (Math.atan2(yc - yp, zl - zp) - Math.atan2(yc, zl)) * rows; };
+    let acc = 1;
+    for (const L of T.L) { if (L.par >= par - 0.005) continue;
+      const f = 1 - L.par / par, xf = x + (sun.x - x) * f - 0.5, xi = Math.floor(xf); if (xi < 0 || xi >= W) continue;   // (read between its columns: gpass sunPast)
+      let cr = L.row[xi], fo = L.foot[xi]; if (cr >= H) continue;
+      if (xi + 1 < W) { const t = xf - xi, c2 = L.row[xi + 1], f2 = L.foot[xi + 1]; if (c2 < H) cr += (c2 - cr) * t; if (fo < H && f2 < H) fo += (f2 - fo) * t; }
+      const zl = C.D0 / L.par, r = sun.r, top = seen(cr, zl), ft = fo >= H ? 1e9 : seen(fo, zl);
+      acc *= 1 - clamp((sun.y + r - top) / (2 * r), 0, 1) * clamp((ft - sun.y + r) / (2 * r), 0, 1); if (acc <= 0) return 0; }
+    return acc;
   }
   /* A land piece's own valleys in the shade of its crests at a low sun: a sweep along the row of columns from the sun keeps
    * the lowest line the crests' shadow reaches (each crest's top, falling by the sun's slope with distance), and whatever
-   * lies below that line is out of the sun (in the one set of steps). The crests of the pieces either side count. */
+   * lies below that line is out of the sun, its edge fading over a couple of rows. The crests of the pieces either side count. */
   landShade(c, k, scene, lname, prof, sd, key) {
     const w = CW, a = new Uint8Array(w * H), rgba = c.rgba;
     if (prof) this.horizonShade(c, k, scene, lname, prof, a);
     // what stands in it casts on it (the middle layer's woods, regions.js L.casters: foot and size): its crown's shadow a
-    // flattened oval on the grass beside its foot, away from the sun (as the ground's are cast: shadow.js), its edge stepped
+    // flattened oval on the grass beside its foot, away from the sun (as the ground's are cast: shadow.js), its edge fading
     if (sd && c.casters) for (const [tx, gy, sz] of c.casters) {
       // (toward the eye or, the sun behind it, away: sd.ay's sign - life.js shadowDir)
       const rx = Math.max(2, sz * 0.42), ry = Math.max(1, Math.min(4, sz * 0.5 * Math.min(1, Math.abs(sd.ay) * 1.2))), cx = tx + sd.ax * sz * 0.55, cy = gy + Math.sign(sd.ay) * ry * 0.6;
       for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) { if ((sd.ay >= 0 ? y < gy - 1 : y > gy + 1) || y >= H) continue;
         for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) { if (x < 0 || x >= w) continue; const i = y * w + x; if (rgba[i * 4 + 3] <= 60) continue;
-          const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2; if (d > 1) continue; const v = d > 0.7 ? 128 : 255; if (v > a[i]) a[i] = v; } } }
+          const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2; if (d > 1) continue; const v = Math.round(255 * Math.min(1, (1 - d) / 0.4)); if (v > a[i]) a[i] = v; } } }
     if (c.shade) for (let i = 0; i < a.length; i++) if (c.shade[i] > a[i]) a[i] = c.shade[i];
     c.lShade = { key, a, v: (c.lShade ? c.lShade.v : 0) + 1 };
   }
@@ -1152,7 +1259,7 @@ class Stage {
     for (let i = 0; i < ext; i++) { const x = xs[i]; if (i >= Dm) line = Math.min(line, cr[xs[i - Dm]] + Dm * prof.slope); b[x] = line; line += prof.slope; }
     const rgba = c.rgba;
     for (let x = 0; x < w; x++) { const bl = b[w + x]; if (bl >= H) continue;
-      for (let y = Math.max(0, Math.ceil(bl)); y < H; y++) { const i = y * w + x; if (rgba[i * 4 + 3] <= 60) continue; a[i] = y - bl < 1.5 ? 128 : 255; } }
+      for (let y = Math.max(0, Math.ceil(bl)); y < H; y++) { const i = y * w + x; if (rgba[i * 4 + 3] <= 60) continue; a[i] = Math.round(255 * Math.min(1, (y - bl + 0.5) / 2.5)); } }
   }
   /* The frame's moving shadows (shadow.js: the moving things', the clouds') and the wet ground, for the chip's pass
    * (gpass.ground: each cell the G-buffer says lies on the ground there lit again from its own colour with that much more
@@ -1161,7 +1268,9 @@ class Stage {
   shadowLays(LS) {
     const px = this.shadow.pending, up = this.shadow.pendingUp, wl = this.wetList || [], wa = this.wetA, clouds = this.cdFrame;   // (always: the ground pass finds the sky shut out from the depth every frame)
     const Pg = PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR.ground), false), Pn = PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR.near), false);
-    const out = { px, up, clouds, wl: wl.slice(), wv: wl.map((i) => wa[i]), q: LS.shadeQlin || [1, 1, 1], qs: LS.skyQlin || [1, 1, 1], z: Pg.zl, zN: Pn.zl, k: Pg.k, add: Pg.add.map((v) => v / 255) };
+    // (the air's own light by stage: the ground's, and each land layer's at its own distance - what a shadow leaves)
+    const zs = new Float32Array(24); for (const n of PX.GB_STAGES) { const i = PX.GB_STAGE_ID[n], z = n === "ground" ? Pg.zl : n === "near" ? Pn.zl : PAR[n] != null ? PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR[n]), false).zl : Pg.zl; zs.set(z.slice(0, 3), i * 3); }
+    const out = { px, up, clouds, wl: wl.slice(), wv: wl.map((i) => wa[i]), q: LS.shadeQlin || [1, 1, 1], qg: LS.shadeQlinGround || LS.shadeQlin || [1, 1, 1], qs: LS.skyQlin || [1, 1, 1], z: Pg.zl, zN: Pn.zl, zs, k: Pg.k, add: Pg.add.map((v) => v / 255) };
     if (wa) { for (const i of wl) wa[i] = 0; wl.length = 0; }
     return out;
   }
@@ -1176,13 +1285,13 @@ class Stage {
   shadeSprite(key, img, h, flip, s, sx0, sy0, feet, sd, LS) {
     if (!LS.shadeQ) return;                              // (no sun to keep off)
     const sw = s.width, sh = s.height, sh0 = this.shadow.bodyShade(sx0, sw, sy0, feet, key);   // (shadow.js: the one question, for the whole body)
-    // how much of the sun is kept off each pixel, in the one set of steps (PX.shadeLevel), and the sprite lit again on the chip with it -
+    // how much of the sun is kept off each pixel, in the one measure (PX.shadeLevel), and the sprite lit again on the chip with it -
     // the shade inside the light, as the ground's baked shadows are (lighting.js lightBase's shade), laid over the sprite
     // already drawn; lit again only when its shade or light has changed
     const C = this.shPics || (this.shPics = new Map()), ck = key + (flip ? "|f" : ""), e = C.get(ck) || { pic: null, shade: null, hash: -1, lk: null };
     if (!e.shade || e.shade.length !== sw * sh) e.shade = new Uint8Array(sw * sh);
     const shade = e.shade; let any = 0, hash = 0;
-    for (let k = 0; k < sw * sh; k++) { const l = Math.round(PX.shadeLevel(sh0[k] || 0) * 255); shade[k] = l; any |= l; hash = (Math.imul(hash, 31) + l + k * (l ? 7 : 0)) | 0; }   // (the one set of steps: shadow.js)
+    for (let k = 0; k < sw * sh; k++) { const l = Math.round(PX.shadeLevel(sh0[k] || 0) * 255); shade[k] = l; any |= l; hash = (Math.imul(hash, 31) + l + k * (l ? 7 : 0)) | 0; }   // (the one measure: shadow.js)
     if (!any) return;
     const sl = PX.off && PX.off.has("normals") ? null : LS.sunL, lk = lightKey(LS, h) + (sl ? "|" + sl.x + sl.y + sl.k : "");
     if (!e.pic || !e.pic.chip.t || e.hash !== hash || e.lk !== lk || e.src !== img) {
@@ -1274,6 +1383,19 @@ class Stage {
           r0 = r1 + 1;
         }
         if (down > 0) g.drawImage(at.cv, ax, at.base + (sg > 0 ? -down : 1), bw, down, this.snap(px + bx), sy + (sg > 0 ? -down : 1), bw, down);   // the fixed side
+      } else if (a[0] === "billow") {
+        // [, x, y, r, seed, tone]: a billow of a cloud bank, churning slowly - swelling and settling, rising and sinking a
+        // little, each on its own slow clock, so the bank boils as cumulus does (the maker, gallery 4 Dec: the cloud sea's
+        // "bulbous parts ... aren't quite moving"); its top lit, its underside going blue (slow and small: a big change slow)
+        const [, , , r0, sd, tone] = a, ph = sd * 2.39, tt = this.t;
+        const r = r0 * (1 + 0.15 * Math.sin(tt * 0.16 + ph) + 0.05 * Math.sin(tt * 0.43 + ph * 2.1)), cy = sy - r0 * 0.14 * Math.sin(tt * 0.12 + ph * 1.7), cx = px + r0 * 0.1 * Math.sin(tt * 0.07 + ph);
+        const st = a.st || (a.st = [lit(tone), lit(tone.map((v) => v * 0.93)), lit([tone[0] * 0.8, tone[1] * 0.84, tone[2] * 0.94])]);
+        for (let dy = -Math.ceil(r); dy <= Math.ceil(r * 0.45); dy++) { const q = dy / r, hw = dy <= 0 ? Math.sqrt(Math.max(0, r * r - dy * dy)) : r * (1 - 0.25 * q);
+          const x0 = Math.round(cx - hw), x1 = Math.round(cx + hw); if (x1 <= x0) continue;
+          const yy = Math.round(cy + dy);
+          g.fillStyle = q > 0.12 ? st[2] : st[1]; g.fillRect(this.snap(x0), yy, x1 - x0, 1);                 // its body, its underside blue
+          const ly = dy + r * 0.32, lr = r * 0.78, lh = lr * lr - ly * ly;                                       // its lit dome: a round highlight up toward the sun
+          if (lh > 0) { const lc = cx + r * 0.22, la = Math.max(x0, Math.round(lc - Math.sqrt(lh))), lb = Math.min(x1, Math.round(lc + Math.sqrt(lh))); if (lb > la) { g.fillStyle = st[0]; g.fillRect(this.snap(la), yy, lb - la, 1); } } }
       } else if (a[0] === "mill") {
         // sails turn slowly and steadily: speed from a smoothed wind, eased toward over many seconds, never jumping
         // with each gust (never fast or erratic)
@@ -1281,7 +1403,13 @@ class Stage {
         this.millAng = (this.millAng || 0) + (this.millT === this.t ? 0 : this.millRate * (this.dtLast || 1 / 30)); this.millT = this.t;
         const [, , , ph, r] = a, t = ph + this.millAng;
         g.fillStyle = lit([210, 200, 180]);
-        for (let k = 0; k < 4; k++) { const an = t + k * Math.PI / 2; for (let j = 1; j <= r; j++) g.fillRect(this.snap(px + Math.cos(an) * j), Math.round(sy + Math.sin(an) * j), 1, 1); }
+        // each sail its stock and, on its trailing side, a lattice of cloth from a quarter of the way out (a mill's sail is a
+        // frame and its sheet, not a stick: at a few px each, single spokes read as scratches)
+        const sw = Math.max(1, Math.round(r * 0.16)), cl = lit([236, 228, 206]), fr = lit([150, 120, 96]);
+        for (let k = 0; k < 4; k++) { const an = t + k * Math.PI / 2, nx = -Math.sin(an), ny = Math.cos(an);
+          if (r >= 6) { g.fillStyle = cl; for (let j = Math.round(r * 0.25); j <= r; j++) for (let q = 1; q <= sw; q++) if ((j + q) % 3) g.fillRect(this.snap(px + Math.cos(an) * j + nx * q), Math.round(sy + Math.sin(an) * j + ny * q), 1, 1); }
+          g.fillStyle = r >= 6 ? fr : lit([210, 200, 180]); for (let j = 1; j <= r; j++) g.fillRect(this.snap(px + Math.cos(an) * j), Math.round(sy + Math.sin(an) * j), 1, 1); }
+        g.fillStyle = lit([210, 200, 180]);
         g.fillStyle = lit([150, 140, 126]); g.fillRect(this.snap(px), sy, 1, 1);
       } else if (a[0] === "banner") {
         const [, , , bw, len, seed] = a, wave = 0.8 + Math.min(1.4, air / 6), bx = flip ? px - bw + 1 : px;
@@ -1334,7 +1462,9 @@ class Stage {
         const drift = ash ? Math.pow(Math.max(0, t - 0.3), 1.3) * (air + Math.sign(air || 1) * 3) * 18 : t * t * air * 1.6 * size;   // (bent over by the wind above, into a canopy)
         const l = PX.airStep(alpha * (1 - t) * (1 - t) * (size > 1 ? 0.75 : 1) * (ash ? 1 : Math.min(1.25, cold)) + (ash ? 0.35 * (1 - t) : 0)); if (l < 0) continue;
         const r = Math.max(1, Math.round((1 + t * (size > 2 ? 5 : 2)) * Math.sqrt(size) * (ash ? (1 + t * 0.8) * (0.6 + 0.8 * PX.hash01(k, 1627)) : 1)));   // big plumes billow out as they rise (a column's puffs each their own size: alike, they made a tube)
-        const X = this.snap(px + drift + Math.sin(t * 7 + ph + k) * 0.8 * size - r / 2), Y = Math.round(sy - up - r / 2);
+        // (a bent column thickens and breaks up downwind: each puff its own place across it and along it, growing as it goes -
+        // all at one height they joined into an even tube, "a flat sausage", the critic 22, 50; each puff's own, so it moves smoothly)
+        const sp = ash ? t * t : 0, X = this.snap(px + drift * (1 + (PX.hash01(k, 1629) - 0.5) * 0.5 * sp) + Math.sin(t * 7 + ph + k) * 0.8 * size - r / 2), Y = Math.round(sy - up - r / 2 + (PX.hash01(k, 1628) - 0.5) * r * 1.6 * sp);
         if (ash) {   // a round puff (stamped circles, as the clouds are), its underside lit by the vent below it, its top in the dark
           const lit = Math.max(0.15, LS.night) / (1 + (up / 26) ** 2), cx = X + r / 2, cy = Y + r / 2, R2 = r / 2 + 1;
           for (let dy = -Math.floor(R2); dy <= Math.floor(R2); dy++) { const hw = Math.round(Math.sqrt(Math.max(0, R2 * R2 - dy * dy))); if (!hw) continue;
@@ -1354,7 +1484,7 @@ class Stage {
     if (PX.off && PX.off.has("glints")) return;
     const g = this.g, lit = alpha * (0.3 + 0.7 * (1 - LS.night)) * Math.min(1, LS.mult[1] + 0.2);
     for (const [gx, gy, col] of list) {
-      const px = Math.round(x + gx); if (px < 1 || px >= W - 1) continue;
+      const px = this.snap(x + gx); if (px < 1 || px >= W - 1) continue;   // (on the screen's grid, with the thing it sparkles on)
       const hs = PX.hash2(wx0 + gx, gy, 9311), per = 5 + 9 * hs, a = Math.pow(Math.max(0, Math.sin(this.t * 6.283 / per + hs * 40)), 24) * lit;
       if (a < 0.06) continue;
       const c = col.map((v) => Math.round(v + (255 - v) * 0.6));
@@ -1398,7 +1528,7 @@ class Stage {
     if (!c.rule) { if (!c.rb || c.rb.k !== dk) c.rb = { k: dk, b: c.rgba }; }
     else if (!c.rb && c.rbNext && c.rbNext.k === dk) { c.rb = c.rbNext; c.rbNext = null; }   // (made ahead, before it came into view)
     else if (!c.rb) { if (!show) { want();
-        return; } c.rb = { k: c.post ? dk + "|quick" : dk, b: PX.ruleBase(c.w, c.h, c.rgba, c.nrmPacked, P, c.rule, null, c.rform || null, c.rq || null, c.rq2 || null) }; }
+        return; } if (c.post) this.quickShown = (this.quickShown || 0) + 1; c.rb = { k: c.post ? dk + "|quick" : dk, b: PX.ruleBase(c.w, c.h, c.rgba, c.nrmPacked, P, c.rule, null, c.rform || null, c.rq || null, c.rq2 || null) }; }
     if (c.rb.k !== dk) want();
     if (c.rbNext && c.rbNext.k === dk && (D.done || c.rb.k === dk + "|quick")) { c.rb = c.rbNext; c.rbNext = null; }   // (a quick base's own full one: on its own)
     if (!show) return;
@@ -1414,6 +1544,7 @@ class Stage {
     if (!c) return;
     this.chip.drop(c.tinted); this.chip.dropSrc(c); if (c.big && c.big.cv && c.big.cv.fbo) this.g.dropTarget(c.big.cv);
     if (c.flk) for (const f of c.flk.sets) if (f && f.isLit) this.chip.drop(f);
+    if (c.sway) { for (const f of [c.sway.rigid, c.sway.leaves]) if (f && f.isLit) this.chip.drop(f); this.chip.dropPlane(c.sway.plane); }   // (its still part and its moving part: a project's wind, Pixel Wanderer's life.js)
     if (c.standers) for (const st of c.standers) { this.chip.drop(st.tinted); this.chip.dropSrc(st); }
   }
   /* this.reveal < 1: only the lower part, as a thing being put up rises from the ground (revealOf) */
@@ -1426,11 +1557,12 @@ class Stage {
   }
   drawClouds(LS, dt) {
     const w = this.world, g = this.g;
-    if (this.cloudWeather !== w.weather) {
+    const ln = this.skyLean ? this.skyLean() : null, ck = w.weather + (ln ? "|" + ln.key : "");   // (the project's lean on the sky: a sunrise's high cloud)
+    if (this.cloudWeather !== ck) {
       const d = w.date();
-      this.clouds.setWeather(w.weather, PX.strHash(`${d.toDateString()}${d.getHours()}${w.seed}`));
+      this.clouds.setWeather(w.weather, PX.strHash(`${d.toDateString()}${d.getHours()}${w.seed}`), ln);
       this.clouds.summer = w.temp >= 18;   // (fair-weather towers: warm air rising)
-      this.cloudWeather = w.weather;
+      this.cloudWeather = ck;
     }
     const CF = this.clouds; CF.update(dt, this.env.U, w.camXf, w.hour());   // the air aloft (life.js), seen from far off
     for (const S of CF.dropped) if (S.T) g.dropTarget(S.T);
@@ -1517,6 +1649,11 @@ class Stage {
       const S = shown[k + 1]; if (!S) continue;
       const ga = g.globalAlpha; g.globalAlpha = ga * S.vis * (S.kind === "deck" ? dk : 1);
       g.drawImage(S.T, 0, 0); g.globalAlpha = ga;
+      // (a sheet is broken, not a ceiling: what of a puff it covers shows again by how much of the sky it leaves open - its
+      // cover and opacity; covered whole, a cumulus behind a deck's far edge was cut along a ruled row by a deck the colour of
+      // the sky - "sliced flat", the critic, night 22, 6 Dec)
+      const thru = 1 - Math.min(1, S.vis * (S.kind === "deck" ? dk : 1) * Math.min(1, (S.cov ?? 1) * 1.1));
+      if (thru > 0.05) { g.globalAlpha = ga * thru; for (const c of CF.clouds) drawOne(c, cut(c, k), cut(c, k + 1)); g.globalAlpha = ga; }
     }
   }
 
@@ -1615,12 +1752,11 @@ class Stage {
     LS.sunL = (offL("src-sun") ? null : PX.sunLight(sel, saz < 180 ? -1 : 1, clearK * (LS.canopy ? 0.45 : 1))) || (md.el > 3 && !offL("src-moon") && !(sel > 0 && offL("src-sun")) ? PX.sunLight(md.el, md.az < 180 ? -1 : 1, clearK * 0.6 * md.illum) : null);   // by night, the moon
     this.lastLS = LS;                                   // (the light's side for facets drawn live)
     this.lightBlend(LS);
-    // the mountains (step 7): the direct light past the ranges behind each layer (horizonAt, from last frame's crests), the
+    // the mountains (step 7): the sun past the land behind, pixel by pixel (crestTable, the crests where they lie this frame), the
     // land's own valleys at a low sun (LS.prof: horizonShade), the peaks' afterglow after sunset (LS.alpen)
     { const E = LS.src, byMoon = LS.raw && LS.raw.moonSun, [el, az] = byMoon ? [md.el, md.az] : [sel, saz], [px, py] = PX.skyXY(el, az);
       const noSh = PX.off && PX.off.has("envshadows");
-      LS.vLayer = noSh ? null : this.horizonAt(px, py); E.D0 = E.D.slice();
-      const vg = LS.vLayer ? LS.vLayer.ground : 1; if (vg < 1) E.D = E.D.map((v) => v * vg);   // (what stands on the ground: the ground's)
+      this.crestTable(noSh || !(el > -1) ? null : px, py); E.D0 = E.D.slice();
       LS.prof = !noSh && el > 0 && el < 24 ? { slope: Math.tan(Math.max(0.5, el) * Math.PI / 180), side: az < 180 ? -1 : 1, key: Math.round(el * 3) + "|" + (az < 180 ? "e" : "w") } : null;
       LS.sunEl = sel; LS.alpen = sel < 0.5 && sel > -7 && LS.afterglow > 0.03 && !offL("src-sky") ? LS.glow.map((v) => PX.srgb2lin(v) * LS.afterglow * 0.3 * Math.max(...E.Hu)) : null; }
     const mult0 = LS.mult.slice();                     // (what the mood and the failing light do to it, below, as a tint on the sources: LS.tint)
@@ -1643,7 +1779,12 @@ class Stage {
     { const E = LS.src, href = (i) => (E.Hu[i] + E.Hd[i]) / 2, dl = 0.2126 * E.D[0] + 0.7152 * E.D[1] + 0.0722 * E.D[2];
       LS.shadeQ = dl > 0.01 * Math.max(1e-9, 0.2126 * href(0) + 0.7152 * href(1) + 0.0722 * href(2) + dl)
         ? [0, 1, 2].map((i) => Math.round(clamp(PX.lin2srgb(href(i)) / Math.max(1e-6, PX.lin2srgb(E.D[i] + href(i))), 0, 1) * 64) / 64) : null;
-      LS.shadeQlin = LS.shadeQ ? [0, 1, 2].map((i) => Math.round(clamp(href(i) / Math.max(1e-9, E.D[i] + href(i)), 0, 1) * 64) / 64) : null; }
+      LS.shadeQlin = LS.shadeQ ? [0, 1, 2].map((i) => Math.round(clamp(href(i) / Math.max(1e-9, E.D[i] + href(i)), 0, 1) * 64) / 64) : null;
+      // and on the level ground: the sun reaches it at its own height (sin el of its light: a grazing dawn sun lays a tenth of
+      // it there), the sky from above (Hu) - so at dawn a shadow on the ground is faint and cool, as photographs show it; taken
+      // against a surface facing out (the sun head on), a dawn's shadows lay as deep violet slabs (the critic, 5 Dec, 31, 33)
+      const se = Math.max(0, Math.sin((LS.sunEl ?? 30) * Math.PI / 180));
+      LS.shadeQlinGround = LS.shadeQ ? [0, 1, 2].map((i) => Math.round(clamp(E.Hu[i] / Math.max(1e-9, E.D[i] * se + E.Hu[i]), 0, 1) * 64) / 64) : null; }
     return LS;
   }
   /* The light blended toward another (a crossing into a new place): the project's, after the sun is laid on. */
@@ -1704,17 +1845,24 @@ class Stage {
     // the air lying low - a morning's mist, a fog's low part, the damp under a canopy (climate.js airState: beta, how much of
     // it lies low) - each pixel's own by its true distance and its height above the land (gpass air, TODO C3); its density
     // a metre M (at most 600 m of it crossed: gpass FS_AIR) - in a fog the far wood's feet half lost, the middle ones a third
-    { const a = LS.air, low = a ? a.beta * a.lie : 0;
-      if (low > 0.01 && !(PX.off && PX.off.has("mist")) && !(PX.off && PX.off.has("haze"))) {
-        const col = v3(LS.haze, LS.light, 0.3).map((v, i) => clamp(v * LS.gradeK + LS.gradeAdd[i], 0, 1));
-        this.gpass.air({ M: low * 2.0e-3, HM: LS.canopy ? 40 : 22, drift: PX.CAM.alongM(w.camXf + this.env.airX), col }); } }
+    // and a fog's whole thickness by each pixel's true distance (a full fog ~300 m of seeing: Koschmieder's 3.9 / V a metre)
+    { const { low, fog } = this.airLow(LS);
+      if ((low > 0.01 || fog > 0) && !(PX.off && PX.off.has("mist")) && !(PX.off && PX.off.has("haze"))) {
+        // (its colour the sky's own at each row as drawn (the project's skyRows, graded already: gpass FS_AIR) - what a thing
+        // deep in it fades to, so a fogged ridge goes into the sky behind it; without them the haze warmed by the light's hue only, by how much of the
+        // light is the sun's. Until 12 Dec it was the haze mixed 30% toward the light's colour at full brightness: at sunset
+        // and after, the fogged land went flat brown-orange, darker than the sky over it - cardboard cut-outs, the maker's photos)
+        const Lc = LS.light, lum = Math.max(0.05, 0.2126 * Lc[0] + 0.7152 * Lc[1] + 0.0722 * Lc[2]), wk = 0.3 * clamp((LS.diffuse || 0) * 3, 0, 1);
+        const col = LS.haze.map((v, i) => clamp(v * (1 + (Lc[i] / lum - 1) * wk) * LS.gradeK + LS.gradeAdd[i], 0, 1));
+        this.gpass.air({ M: low * 2.0e-3, HM: LS.canopy ? 40 : 22, drift: PX.CAM.alongM(w.camXf + this.env.airX), col, rows: this.skyRows || null, fog, shade: 0.35 * clamp((LS.diffuse || 0) * 2, 0, 1) }); } }
     // a lamp's halo: its light scattered toward the eye by the air round it - in mist, rain or a damp night a soft round glow
     // (Van Gogh's lamps), in clear dry air almost none (climate.js airState scat; TODO step 2b's last part)
     { const sc = LS.air ? LS.air.scat : 0, hk = sc * LS.night * glowK;
       const halo = hk > 0.08 ? this.lights.filter((l) => (l[4] ?? 1) >= 0.3 && l[3] >= 8 && !l.sky).sort((a, b) => b[3] * (b[4] ?? 1) - a[3] * (a[4] ?? 1)).slice(0, 48) : [];   // (the strongest 48: the leader's lantern among them in a lit town)
       if (hk > 0.08 && !(PX.off && PX.off.has("glows"))) for (let i = 0; i < halo.length; i++) { const l = halo[i];
         // (as light added to the air, glow kind "air": a halo brightening what is behind it was nothing against the dark)
-        if ((l[4] ?? 1) < 0.3 || l[3] < 8 || l.sky) continue; this.fx.glow.q.push([l[0], l[1], l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * hk), "air"]); } }
+        if ((l[4] ?? 1) < 0.3 || l[3] < 8 || l.sky) continue; const r0 = l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), r = l.ext ? Math.hypot(r0, l.ext) : r0;   // (a light standing for a lit area - a block of a lava flow, l.ext its half-size, px - scatters from all of it: its halo the area's, so neighbouring blocks' halos join into one glow, not a grid of dots)
+          this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * hk * Math.min(1, r0 / r + 0.35)), "air"]); } }
     this.litDone = true;
     this.afterLight(LS);
     // effects, at twice the art's resolution

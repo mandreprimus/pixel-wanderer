@@ -68,7 +68,10 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   const beta = air.beta, pale = clamp((beta - 0.35) * 0.3, 0, 0.4);
   top = v3(top, bot, pale * 0.6); mid = v3(mid, bot, pale);
   bot = bot.map((v, i) => clamp(v * air.col[i], 0, 1));
-  if (canopy) bot = [bot[0] * 0.8, bot[1] * 0.95, bot[2] * 0.78];
+  if (canopy) { bot = [bot[0] * 0.8, bot[1] * 0.95, bot[2] * 0.78];
+    // (the sky in the canopy's gaps is seen through the wood's own air: in fog or haze it takes the air's green, by how thick
+    // the air is - grey gaps over green-fogged trunks were "a grey hole in the sky", the critic 40, 15, 6 Dec)
+    const fk = clamp((beta - 0.3) * 0.9, 0, 0.85); top = v3(top, bot, fk); mid = v3(mid, bot, fk); }
   const hazeK = 1 - Math.exp(-beta);
   let contrast = CONTRAST[weather];
   if (night > 0.5) contrast *= 0.94;
@@ -210,7 +213,6 @@ PX.exposeSources = function (S, on) {
  *  - warm, cool: the direct light's colour pushed a little further toward its own hue, the sky's light toward the light's
  *    complement and the sky (yellow sun, violet shadow), each on its own term, so the two families stay apart;
  *  - term: the most saturated band where the two meet (the terminator);
- *  - broken: at a shadow's edge the two families laid side by side, dithered, never a grey blend;
  *  - flatS, flatD: texture eased inside shadows and with distance (each pixel pulled toward its neighbours: Albala's masses);
  *  - scot, night: by night the rods' sight (Purkinje: bluer, greyer; Thompson, Shirley and Ferwerda) toward a nocturne's blue;
  *  - aerial: the distance pushed a little further toward the sky's hue than the air alone gives (Leonardo's perspective of
@@ -218,7 +220,7 @@ PX.exposeSources = function (S, on) {
  * Off (pw ledger: painter), every one of these is nothing. */
 const NIGHT_HUE = (() => { const c = [0.25, 0.5, 2.0], y = lumOf(c); return c.map((v) => v / y); })();   // (a nocturne's blue: 0.55/0.72/1.3 left the moonlit land grey)
 PX.painterParams = function (LS, on) {
-  const none = { fill: 1, warm: [1, 1, 1], cool: [1, 1, 1], term: 0, broken: 0, flatS: 0, flatD: 0, scot: 0, night: NIGHT_HUE, aerial: 0, sky: [1, 1, 1] };
+  const none = { fill: 1, warm: [1, 1, 1], cool: [1, 1, 1], term: 0, flatS: 0, flatD: 0, scot: 0, night: NIGHT_HUE, aerial: 0, sky: [1, 1, 1] };
   if (!on || !LS.src) return none;
   const E = LS.src, href = [0, 1, 2].map((i) => (E.Hu[i] + E.Hd[i]) / 2), Dl = lumOf(E.D), Hl = Math.max(1e-9, lumOf(href));
   const FR = 0.22 + 0.15 * (LS.grey || 0), fill = Math.min(4, Math.max(1, FR * (Dl + Hl) / Hl));
@@ -228,7 +230,7 @@ PX.painterParams = function (LS, on) {
   const warm = nrm(Lh.map((v) => 1 + (v - 1) * 0.18 * sp)), cool = nrm(comp.map((v) => 1 + (v - 1) * 0.35 * sp));
   const lk = Math.log10(Math.max(1e-12, E.key) * 1e5), scot = 0.85 * (1 - smooth(-1, 1.2, lk));
   const sky = nrm(LS.haze.map((v) => Math.max(0.02, PX.srgb2lin(v))));
-  return { fill, warm, cool, term: 0.3 * sp, broken: 1, flatS: 0.45, flatD: 0.3, scot, night: NIGHT_HUE, aerial: 0.2, sky };
+  return { fill, warm, cool, term: 0.3 * sp, flatS: 0.45, flatD: 0.3, scot, night: NIGHT_HUE, aerial: 0.2, sky };
 };
 /* The painter on a surface facing out in the direct light (what flat colours are lit by: LS.mult), shown. */
 PX.paintedRef = function (LS) {
@@ -238,7 +240,13 @@ PX.paintedRef = function (LS) {
   return L.map((v) => PX.lin2srgb(Math.max(0, v)));
 };
 /* The air between the eye and a thing at distance d (1 - its layer's DEPTH): Koschmieder's 1 - exp(-beta d). */
-PX.hazeAt = (LS, d) => Math.min(0.95, 1 - Math.exp(-(LS.beta ?? -Math.log(1 - (LS.hazeK || 0))) * d));
+// (a fog's own thickness is not in it: a fog thins light by the true distance, exp(-beta d) in metres - almost nothing at a
+// few metres, everything a few hundred out - and the air pass lays it over every pixel by its own distance (gpass FS_AIR:
+// FOG). Counted here by the picture's depth scale, which grows as the log of distance for the clear air's sake, the walker
+// at the road was as fogged as the land behind him, and what is drawn after the layers - flags, mirrors, a glow - not at
+// all: the maker's TV photo, 5 Dec)
+PX.hazeAt = (LS, d) => { const fp = LS.air && LS.air.parts ? LS.air.parts.fog || 0 : 0;
+  return Math.min(0.95, 1 - Math.exp(-Math.max(0, (LS.beta ?? -Math.log(1 - (LS.hazeK || 0))) - fp) * d)); };
 PX.srgb2lin = (v) => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
 PX.lin2srgb = (v) => v <= 0.0031308 ? 12.92 * Math.max(0, v) : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
 

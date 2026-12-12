@@ -157,7 +157,7 @@ class Ground {
   /* Drawn on the road (after it, before those who walk it). Whole pixel rows; each row at its own depth's scale. */
   draw(LS, life) {
     const E = this.E, g = E.g, cx = E.world.camX, env = this.envNow; if (!env) return;
-    const X = (wx, y) => E.snap(E.groundX(wx - cx, y));
+    const X = (wx, y) => E.groundX(wx - cx, y);
     const shore = this.shore(env), col = (c, a) => `rgba(${c.map((v) => Math.round(clamp(v, 0, 1) * 255))},${a})`;
     if (shore < 256) {
       // the sky held in the water: its far edge lightest (it mirrors the brighter sky overhead); frozen, pale and dull

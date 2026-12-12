@@ -11,11 +11,11 @@
 const ENGINE = (typeof module !== "undefined" && module.exports ? require("./engine/parts.js") : root.PX_PARTS).map((f) => "engine/" + f);
 const GAME = [
   // the countries (the game's namespace is made here), sprites, time
-  "regions.js", "sprites.js", "clock.js", "land.js", "ecology.js", "rhythm.js", "world.js",
+  "regions.js", "kits.js", "sprites.js", "clock.js", "land.js", "ecology.js", "rhythm.js", "world.js",
   // what lives and happens in it
   "audio.js", "ground.js", "life.js", "events.js", "props.js",
   "catalog-sky.js", "catalog-life.js", "catalog-places.js", "catalog-moments.js", "catalog-story.js", "catalog-beats.js", "catalog-sea.js",
-  "about.js", "vistas.js", "wonders.js",
+  "about.js", "forgeart.js", "vistas.js", "vistasim.js", "wonders.js",
   // water, the land beyond the near trees
   "lakes.js", "terrain.js",
   // the frame (the stage filled with this world: engine.js), the window and the game

@@ -20,6 +20,7 @@
 "use strict";
 const BASE = (document.currentScript && document.currentScript.src.replace(/[^/]*$/, "")) || "wanderer/";
 const SCALE = +(new URLSearchParams(location.search).get("scale") || 2);   // canvas = art x SCALE; see engine.js
+const GBS = ((v) => v ? (v.includes("x") ? v.split("x").map(Number) : +v) : undefined)(new URLSearchParams(location.search).get("gbs"));   // the G-buffer's cells an art pixel: "2x1" across and down, or one number for both (default 1, the art's size: engine stage.js gbS; 2x1 the screen's columns)
 
 let loaded = null;
 function load() {
@@ -159,7 +160,7 @@ const Wanderer = {
     const start = pins.start ? new Date(pins.start).getTime() : Date.now();
     world = new PW.World(start, pins);
     PW.game.attach(world, null, pins);                   // game mode, if it was left on (or a game handed back to the clock: game.js)
-    try { engine = new PW.Engine(canvas, world, { scale: SCALE, workers: 2, workerUrl: BASE + "worker.js", analyser: pins.analyser, playing: pins.playing }); }
+    try { engine = new PW.Engine(canvas, world, { scale: SCALE, gbScale: GBS, passLight: new URLSearchParams(location.search).get("plight") !== "0", workers: 2, workerUrl: BASE + "worker.js", analyser: pins.analyser, playing: pins.playing }); }
     catch (e) {                                          // the picture is made on the graphics chip (WebGL2): a screen without one is told so
       console.warn("pixel wanderer: " + e.message); world = null;
       el.innerHTML = '<div class="pw-nogl">Pixel Wanderer cannot draw on this screen: it needs the graphics chip (WebGL2), and ' + String(e.message).replace(/[<>&]/g, "") + '.</div>';

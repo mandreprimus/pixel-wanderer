@@ -21,7 +21,7 @@
 const PX = G.PX;
 PX.INPUT_PRESETS = {
   platformer: { left: ["key:arrowleft", "key:a", "pad:14", "axis:0-"], right: ["key:arrowright", "key:d", "pad:15", "axis:0+"], up: ["key:arrowup", "key:w", "pad:12", "axis:1-"], down: ["key:arrowdown", "key:s", "pad:13", "axis:1+"],
-    jump: ["key: ", "key:w", "pad:0"], act: ["key:x", "pad:2"], menu: ["key:escape", "pad:9"], confirm: ["key:enter", "key:z", "key: ", "pad:0", "mouse:0", "touch"], cancel: ["key:escape", "key:backspace", "pad:1"], mode: ["key:t", "pad:3"] },
+    jump: ["key: ", "key:w", "pad:0"], dash: ["key:c", "key:shift", "pad:5", "pad:7"], act: ["key:x", "pad:2"], menu: ["key:escape", "pad:9"], confirm: ["key:enter", "key:z", "key: ", "pad:0", "mouse:0", "touch"], cancel: ["key:escape", "key:backspace", "pad:1"], mode: ["key:t", "pad:3"] },
   menu: { up: ["key:arrowup", "pad:12", "axis:1-"], down: ["key:arrowdown", "pad:13", "axis:1+"], left: ["key:arrowleft", "pad:14", "axis:0-"], right: ["key:arrowright", "pad:15", "axis:0+"],
     confirm: ["key:enter", "key:z", "pad:0", "mouse:0", "touch"], cancel: ["key:escape", "key:x", "pad:1"] },
   // Pixel Wanderer's (project_pixel_wanderer: the 8BitDo Lite 2 has no star or Home - + is settings; the game's keys as

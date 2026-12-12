@@ -39,11 +39,11 @@ class Light {
     // light, its area in square metres (regions.js lampSources). A light in the open sky (a firework's burst) is sized
     // where it hangs, over the far land.
     const dRef = C.dist(E.groundPar(E.feetY));
-    const add = (x, y, z, reach, col, own, sky, set, id = null) => {
+    const add = (x, y, z, reach, col, own, sky, set, id = null, far = false) => {   // far: a great light sized where it stands (a lava flow, a burning town: l.far), not by the road
       if (reach < 0.5) return;
       // (R: the reach in metres, 1.8 of the px's size - its light falls to nothing 1.2 R out (gpass FS_PL's window): the
       // leader's lantern spreads its pool as far as it did, ~4.7 m)
-      const d = C.dist(z), R = 1.8 * reach * (sky ? d : dRef) / C.F, box = boxOf(x, y, z, R);
+      const d = C.dist(z), R = 1.8 * reach * (sky || far ? d : dRef) / C.F, box = boxOf(x, y, z, R);
       if (box) out.push({ x, y, z, R, col, k: 1, own, box, set: set || null, id, wx: x + cam * z });
     };
     for (const [name, list] of batches) for (const l of list) { const [x, y, col, rad, a, beam] = l;
@@ -71,13 +71,13 @@ class Light {
       // listed by a piece built late, came on at full in one frame)
       const camWas = this.camWas ?? cam, xWas = wx - camWas * z, inside = xWas > 8 && xWas < W - 8 && y > 8 && y < H - 8;
       const re = p == null ? (inside && this.camWas != null ? reach * ea : reach) : p.reach + (reach - p.reach) * ea, key = kx + "," + ky + "," + zk;
-      if (!str.has(key)) str.set(key, []); str.get(key).push({ reach: re, wx, y, z, col, sky, set: l.set || null, id: l.id ?? null });
-      add(x, y, z, re, col, l.own || null, sky, l.set || null, l.id ?? null);
+      if (!str.has(key)) str.set(key, []); str.get(key).push({ reach: re, wx, y, z, col, sky, set: l.set || null, id: l.id ?? null, far: !!l.far });
+      add(x, y, z, re, col, l.own || null, sky, l.set || null, l.id ?? null, !!l.far);
     }
     for (const c of was.values()) for (const p of c) if (!p.used) {   // a light gone out (or passed off the screen): its light eased out too
       const re = p.reach * (1 - ea), x = p.wx - cam * p.z; if (re < 1 || x < -60 || x > W + 60) continue;
       const key = Math.round(p.wx / 4) + "," + Math.round(p.y / 4) + "," + Math.round(p.z * 50);
-      if (!str.has(key)) str.set(key, []); str.get(key).push({ reach: re, wx: p.wx, y: p.y, z: p.z, col: p.col, sky: p.sky, set: p.set, id: p.id }); add(x, p.y, p.z, re, p.col, null, p.sky, p.set, p.id);
+      if (!str.has(key)) str.set(key, []); str.get(key).push({ reach: re, wx: p.wx, y: p.y, z: p.z, col: p.col, sky: p.sky, set: p.set, id: p.id, far: p.far }); add(x, p.y, p.z, re, p.col, null, p.sky, p.set, p.id, p.far);
     }
     this.str = str; this.camWas = cam; this.nSent = batches.reduce((n, b) => n + b[1].length, 0);
     // more than the chip is given (a field of lava cracks, a town at night): the lights that reach furthest, and those

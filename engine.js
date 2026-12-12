@@ -21,9 +21,13 @@ const { REC, CW, mkCanvas, css, q, w32, grade, lightKey, dirKey } = PW.STAGE_KIT
 // out of it a fen keeps its own light after dark, the marsh lights (wisps), and elsewhere nothing
 // (from the air and the plants, climate.js: fireflies on a warm evening, petals while the blossom is out, leaves as they
 // fall, pollen and seed in the summer's full leaf; out of it a fen keeps its own light after dark)
+const MEADOW = new Set(["greenmere", "applewick"]);
 const seasonal = (kind, w) => { const L = w.land, T = w.temp;
   if (kind === "fireflies") return T >= 14 && !["rain", "storm", "snow"].includes(w.weather) ? kind : w.region === "glimmerfen" ? "wisps" : null;
   if (kind !== "petals") return kind;
+  // (a warm summer night in the meadows and orchards: their fireflies, as over every June field - each country's own light
+  // after dark, the road critic 02 28, 6 Dec)
+  const hr = w.hour ? w.hour() : 12; if (MEADOW.has(w.region) && (hr >= 21.5 || hr < 3.5) && L.leaf >= 0.9 && T >= 15 && !["rain", "storm", "snow"].includes(w.weather)) return "fireflies";
   return L.bloom > 0 ? "petals" : L.turn > 0.3 && L.fall < 0.95 ? "leaves" : L.leaf >= 0.9 && T >= 12 ? "dust" : null; };
 // The countries with open water lying on a plane (engine.drawSea): in which layer it lies (drawn behind that layer's own
 // pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies
@@ -72,13 +76,16 @@ class Engine extends PW.Stage {
     const airOf = (region) => { const q = Math.floor(w.now / 30e3), c = this.clK || (this.clK = {}); if (c.q !== q || c.r !== region || c.wx !== w.weather) {
       const sky = w.skyAt || PW.skyOf(w.weather), T = PW.tempAt(region, w.now, w.seed, w.weather === "clear" ? 0.1 : 1);
       Object.assign(c, { q, r: region, wx: w.weather, cl: { rh: PW.relHumidity(T, PW.dewAt(region, w.now, w.seed, sky)), wind: PW.windAt(region, w.now, w.seed, sky) } }); }
-      return PW.airState(region, c.r === region ? c.cl : null, sel, w.weather, PW.REG[region] && PW.REG[region].canopy ? 1 : 0); };
+      return PW.airState(region, c.r === region ? c.cl : null, sel, w.weather, PW.REG[region] && PW.REG[region].canopy ? 1 : 0, region === w.region ? w.ash || 0 : 0); };
+    // (the ash an eruption put into the air settles out: half of it in about twenty minutes - and stays in its country)
+    if (w.ash) { w.ash *= Math.exp(-dtWorld / 1800); if (w.ash < 0.005 || w.prev) w.ash = 0; }
     // a vent in view last frame (drawLayer): its glow in the air over it lights the land from the dome (eased: a vent coming
     // into view brightens the night over a few seconds, as the eye finds it)
     this.ventGlow = (this.ventGlow || 0) + (Math.min(1, this.ventNow || 0) - (this.ventGlow || 0)) * Math.min(1, dtReal * 0.5); this.ventNow = 0;
     const air0 = airOf(w.region), airX = Object.assign({}, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {});
     const LS = PW.lightState(w.region, sel, w.weather, dayp, morning, moons, 0, w.weatherMix(), airX);
     LS.wet = Math.round(this.life.wet * 4) / 4;
+    LS.snowLie = this.life.snowLie();                    // the snow lying on the ground: in its own colour (life.snowLie)
     const under = this.events.mods && this.events.mods.engine.underlight; this.under = under ? Math.round(under * 8) / 8 : 0;   // (the shadow-only stretch: the light from above failing, in steps)          // how wet everything is (rain, then drying over the next twenty minutes): wet stone shines
     this.lsLast = LS;
     this.sdFrame = this.shadowDir(LS); this.shBudget = 2; this.profBudget = 3;   // the sun's shadow this frame, for every shadow on the ground (groundShadow)
@@ -132,6 +139,7 @@ class Engine extends PW.Stage {
     else if (w.prev) this.drawWalkIn(name, LS);   // a new country coming in from the right
     else this.drawLayer(w.scene, name, 1, LS, true);
     if (name === "far") { this.drawBig(LS, dtWorld); this.events.draw("far", LS, dtWorld); }
+    if (name === "skyfar") this.events.draw("skyfar", LS, dtWorld);   // (a vista: after the sky's islands at 2.4 km - nearly all of it stands nearer; drawn after the far layer, Skyreach's islands and their falls hung in front of its peaks: m12)
     // (the open shore's sea is the far layer's plane itself, showing where the land is cut away: drawn a second time over
     // the gap it hid the middle layer's fading edge, a straight line down the sea - critic 26 Nov)
     if (name === "water" && this.beachGap) {
@@ -183,12 +191,21 @@ class Engine extends PW.Stage {
   glides(name) { return (name === "far" || name === "skyfar") && !!(PW.settings && PW.settings.smooth); }   // the farthest layers glide (setting)
   // the foreground grass comes in wind poses, each built whole (life.js picks one); until the wanted
   // pose has arrived, the nearest one built stands in
+  /* The sky at sunrise and sunset (the maker, 5 Dec: "spectacular sunrises or sunsets"): what makes one is high cloud catching
+   * the sun from below the horizon - a veil of cirrus or a mackerel field lit red and gold over the dark land. While the sun
+   * is low (from 4 degrees under the horizon to 9 over it) a clear sky is two and a half times as likely to hold them (the
+   * day's draw, its own the rest of the day: stage.js CloudField.setWeather). */
+  // And over a view (a vista in sight: world.vistaMid), a painter's sky: a few great masses banked over the far land
+  // (stage.js CloudField lean.grand) - the maker, 5 Dec: "the painterly sky".
+  skyLean() { const w = this.world, el = w.sun ? w.sun()[0] : 30, low = w.weather === "clear" && el > -4 && el < 9, grand = w.weather === "clear" && w.vistaMid != null;
+    return low || grand ? { key: (low ? "low" : "") + (grand ? "grand" : ""), sheetK: low ? 2.5 : 1, grand } : null; }
   pieceName(name) { return name === "fg" ? "fg@" + this.life.fgPose : name; }
   pieceArgs(scene, key, name, lname, k) { return [scene[0], key.split("|")[1], lname, k, CW, this.world.seed, name === "far" ? this.world.stones : 0, this.opensOf(scene, name, k).list]; }   // (the land this piece is held to: key; the vistas opening it)
-  standIn(scene, name, k, key, args) {
+  standIn(scene, name, k, key, args, ok = null) {   // ok: what a stand-in must be (its base in: stage.js baseReady)
     if (name !== "fg") return null;
-    this.request(key, args); let c = null;
-    for (let d = 1; d < 6 && !c; d++) c = this.chunks.get(this.key(scene, "fg@" + (this.life.fgPose - d), k)) || this.chunks.get(this.key(scene, "fg@" + (this.life.fgPose + d), k));
+    if (!this.chunks.get(key)) this.request(key, args); let c = null;
+    const fit = (q) => q && (!ok || ok(q)) ? q : null;
+    for (let d = 1; d < 6 && !c; d++) c = fit(this.chunks.get(this.key(scene, "fg@" + (this.life.fgPose - d), k))) || fit(this.chunks.get(this.key(scene, "fg@" + (this.life.fgPose + d), k)));
     return c || null;
   }
   layerAlpha(name) { const ex = this.events.mods ? this.events.mods.engine : {};
@@ -202,9 +219,20 @@ class Engine extends PW.Stage {
     }
     if (name === "near") {
       this.life.drawNear(c.tinted, x, c.runs, c);                                   // treetops sway in the wind
-      if (LS.gold > 0.15 && !(PW.off && PW.off.has("rims"))) {                   // golden hour: the edges facing the sun catch it, swaying with the trees
-        const side = this.world.sun()[1] < 180 ? -1 : 1, rc = this.rimCanvas("chunk|" + key, c, false, side), ga = g.globalAlpha;
-        g.globalAlpha = ga * LS.gold * 0.55; this.life.drawNear(rc, x, c.runs, null, c.rigid); g.globalAlpha = ga;
+      // the light behind the land: a low sun at the golden hour, or a low bright moon by night (a nocturne's cool rim on what
+      // faces the moon - Grimshaw, Whistler; the road critic's "a full moon lights nothing", 6 Dec: the land facing us is lit
+      // from behind, so a silhouette is right, and its edge toward the moon is what catches the light)
+      const md = LS.raw && LS.raw.moonDir, moonRim = LS.night > 0.6 && md && md.el > 0 && md.el < 60 ? Math.min(1, md.illum * 1.2) * (1 - md.el / 60) : 0;
+      const rimK = LS.gold > 0.15 ? LS.gold * 0.55 : moonRim > 0.1 ? moonRim * 0.45 : 0;
+      if (rimK > 0 && !(PW.off && PW.off.has("rims"))) {                   // the edges facing that light catch it, swaying with the trees
+        const byMoon = !(LS.gold > 0.15), side = (byMoon ? md.az : this.world.sun()[1]) < 180 ? -1 : 1, ga = g.globalAlpha; g.globalAlpha = ga * rimK;
+        // (by night the moon's own colour - the rose moon's rose - pale, as moonlight is to the eye)
+        if (byMoon) { const D = LS.src.D, m = Math.max(...D) || 1; this.rimTint = D.map((v) => Math.round(150 + 90 * Math.pow(v / m, 0.6))).join(","); } else this.rimTint = null;
+        // (the rim moves as what it lies on: on the leaves it sways with them, on a crystal, a wall, a trunk it stands still
+        // - one rim swayed whole slid on and off what stands, and their edges flashed: the maker's TV films, 5 Dec)
+        if (c.rigid || !c.leaf) this.blitRuns(this.rimCanvas("chunk|" + key, c, false, side, null, this.rimTint), c.runs, x, 0, H);
+        else { this.blitRuns(this.rimCanvas("chunk|" + key, c, false, side, "still", this.rimTint), c.runs, x, 0, H); this.life.drawNear(this.rimCanvas("chunk|" + key, c, false, side, "leaf", this.rimTint), x, c.runs, null, false); }
+        g.globalAlpha = ga;
       }
       return true;
     }
@@ -301,12 +329,13 @@ class Engine extends PW.Stage {
    * world will open (world.vistaOpens). */
   opensOf(scene, name, k) {
     const none = { list: null, sfx: "" }, w = this.world;
-    if ((name !== "near" && name !== "mid") || scene[0] !== w.region || !w.vistaPlaces) return none;
+    if ((name !== "near" && name !== "mid" && name !== "ground") || scene[0] !== w.region || !w.vistaPlaces) return none;   // (the ground: what stands on the verge keeps out of the near land's clearing - Deepwood's trunks, 11 Dec)
     const C = this.opensC || (this.opensC = new Map()), day = PW.dayOrdinal(w.now), ck = `${w.region}|${name}|${k}|${day}`;
     let o = C.get(ck); if (o) return o;
     const V = PW.VISTA, Pn = PAR.near, Pm = PAR.mid, len = V.len;
-    const [lo, hi] = name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : [V.sit + (k * CW - V.mid[1] - 80) * Pn / Pm, V.sit + ((k + 1) * CW - V.mid[0] + 80) * Pn / Pm];
-    const list = w.vistaPlaces(lo - len, hi + len).filter((v) => (name === "near" ? v.b > lo && v.a < hi : (v.a + v.b) / 2 > lo && (v.a + v.b) / 2 < hi) && w.vistaOpens(v));
+    const toN = (u) => W / 2 + (u - W / 2) * Pn / PAR.ground;   // (a ground position in the near layer's)
+    const [lo, hi] = name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : name === "ground" ? [toN(k * CW - 120), toN((k + 1) * CW + 120)] : [V.sit + (k * CW - V.mid[1] - 80) * Pn / Pm, V.sit + ((k + 1) * CW - V.mid[0] + 80) * Pn / Pm];
+    const list = w.vistaPlaces(lo - len, hi + len).filter((v) => (name !== "mid" ? v.b > lo && v.a < hi : (v.a + v.b) / 2 > lo && (v.a + v.b) / 2 < hi) && w.vistaOpens(v));
     o = list.length ? { list: list.map((v) => [v.a, v.b]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
     if (C.size > 2000) C.clear(); C.set(ck, o); return o;
   }
@@ -390,7 +419,7 @@ class Engine extends PW.Stage {
    * with a gap where the road goes through. No mask: the line is the reason the ground changes. */
   groundSeam(edge, LS) {
     const w = this.world, L = new Int16Array(H + 1);
-    for (let y = 0; y <= H; y++) L[y] = Math.round(this.groundX(edge, Math.max(G0 + 2, y) + 0.5));
+    for (let y = 0; y <= H; y++) L[y] = this.groundX(edge, Math.max(G0 + 2, y) + 0.5, 1);
     this.groundLine = { L, edge };
     let lo = W, hi = 0; for (let y = 0; y < H; y++) { if (L[y] < lo) lo = L[y]; if (L[y] > hi) hi = L[y]; }
     if (lo >= W) { this.drawLayer(w.prev, "ground", 1, LS, true); return; }
@@ -655,6 +684,12 @@ class Engine extends PW.Stage {
       this.skyBusy = false;
       if (!px) return;
       this.sky.getContext("2d").putImageData(new ImageData(px, W, H), 0, 0); this.sky.graw = px;   // (its colours kept: what mirrors show of it)
+      // (the sky's own colour row by row, each channel's median along the row - the sun and moons left out: what a thing deep in
+      // a fog or a mist fades to at that height on the screen, so a fogged ridge goes into the sky behind it: gpass FS_AIR)
+      { const N = 48, R = new Float32Array(N * 3); for (let k = 0; k < N; k++) { const y = Math.round(k * (H - 1) / (N - 1)), row = [[], [], []];
+          for (let x = 0; x < W; x += 3) { const i = (y * W + x) * 4; for (let j = 0; j < 3; j++) row[j].push(px[i + j]); }
+          for (let j = 0; j < 3; j++) R[k * 3 + j] = row[j].sort((a, b) => a - b)[row[j].length >> 1] / 255; }
+        this.skyRows = R; }
       this.skyReady = true;
     });
   }
@@ -727,7 +762,7 @@ class Engine extends PW.Stage {
     if (!this.pieceAssets || this.pieceAssets.seed !== p.seed) {
       const pa = { seed: p.seed, kind: p.kind };
       if (p.kind === "camp" || p.kind === "cook") {
-        const L = new PW.Layer(48, 40), r = PW.genFire(L, 24, 37, p.seed, 0, 1, { base: true });   // the hearth drawn once; the flame is a heat automaton (air.js)
+        const L = new PW.Layer(48, 40), r = PW.genFire(L, 24, 37, p.seed, 0, 1, { base: true, magic: false });   // the hearth drawn once; the flame is a heat automaton (air.js)
         pa.fire = [L.arrays()]; pa.fireCol = r.col; pa.flame = new PW.Flame(r.w, r.hmax, r.pal, p.seed); pa.flameBase = r.base;
       }
       if (p.kind === "camp") {
@@ -933,7 +968,7 @@ class Engine extends PW.Stage {
     const R = PW.seasonReg(this.world.region, this.world.scene[1]), bud = (R.grass || [100, 140, 70]).map((v, i) => Math.round(Math.min(255, v * 0.8 * LS.mult[i] + LS.haze[i] * 20)));
     const g = this.g, f = c.flowers; g.fillStyle = `rgb(${bud})`;
     for (let j = 0; j < f.length; j += 2) { if (PW.hash01((f[j] >> 1) + c.k * 256, f[j + 1]) > k) continue; const y = f[j + 1];
-      g.fillRect(this.snap(this.groundX(x + f[j], y)), y, 1, 1); }   // (both pixels of a head together)
+      g.fillRect(this.groundX(x + f[j], y), y, 1, 1); }   // (both pixels of a head together)
   }
   /* Rain falling from a towering cloud's base to the far land: grey streaks slanting with the wind, broken, moving
    * with the cloud; it comes and goes with the cloud itself. Far off: a few pixels wide, faint. */
@@ -973,7 +1008,10 @@ class Engine extends PW.Stage {
       if (ph >= start && ph < end) { const u = (ph - start) / (end - start), px = xa + (xb - xa) * u, py = ya + (yb - ya) * u - Math.sin(Math.PI * u) * (hh + arc);
         g.fillRect(this.snap(px), Math.round(py), 2, 1); }
       const key = seed + ":" + k;
-      if (ph >= end && !this.skipped[key]) { this.skipped[key] = 1; this.pokeWater(xb, yb, k === hops.length - 1 ? 0.6 : 0.9); }   // it touches the water (the last time, it sinks)
+      if (ph >= end && !this.skipped[key]) { this.skipped[key] = 1; this.pokeWater(xb, yb, k === hops.length - 1 ? 0.6 : 0.9);   // it touches the water (the last time, it sinks)
+        // and throws up a crown of spray where it touches, the first touches the highest (a stone a pixel across was all there
+        // was to see of a throw: playtest 2 Dec)
+        if (this.fx && k < hops.length - 1) { const S = this.fx.splashes, up = Math.max(1, 3 - k); for (let j = 0; j < up; j++) S.push({ x: xb * 2, y: (yb - j) * 2, z: 1, life: 0.22 + 0.05 * j }); } }
       at = end;
     }
     if (ph < 0.2) this.skipped = {};
