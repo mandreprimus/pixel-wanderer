@@ -4394,5 +4394,12 @@ PW.setup({ places: REG, build: (...a) => buildLayer(...a),
     ["form", PW.formPost],
     ["depth", (L, post) => depthTones(L, seasonReg(post.region, post.season), ...post.depth)],
     ["clean", (L, post) => clusterClean(L, post.clean)]] });
+// every tree, crystal and pillar its facings from its own drawn shading once drawn (engine PX.shadeFacings: check 72) - the
+// part of the layer it drew, tracked as Layer.stand tracks a stander's (and handed on to a stand around it)
+for (const T of Object.values(TREES)) { const d = T.draw; if (!d || d.shaded) continue;
+  T.draw = (L, ...a) => { const prev = L.box; L.box = [1e9, 1e9, -1, -1]; let r; try { r = d(L, ...a); } finally { const b = L.box; L.box = prev;
+    if (prev && b[2] >= 0) { prev[0] = Math.min(prev[0], b[0]); prev[1] = Math.min(prev[1], b[1]); prev[2] = Math.max(prev[2], b[2]); prev[3] = Math.max(prev[3], b[3]); }
+    if (b[2] >= 0 && PX.shadeFacings) PX.shadeFacings(L, b); } return r; };
+  T.draw.shaded = true; }
 Object.assign(PW, { TREE, TREES, MID_DETAIL, clusterClean, depthTones, streamsIn, streamCross, fordsIn, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, shard, organPipes, springTerraces });
 })(typeof self !== "undefined" ? self : this);

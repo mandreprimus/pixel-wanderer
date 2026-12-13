@@ -130,6 +130,35 @@ PX.sunLight = function (sel, side, clear) {
   const lx = side * Math.cos(e), ly = -Math.sin(e), lz = 0.7, n = Math.hypot(lx, ly, lz);
   return { x: q(lx / n), y: q(ly / n), z: lz / n, k: Math.round(k * 4) / 4, el: Math.round(Math.max(0.5, Math.min(45, sel)) * 2) / 2, side };   // (el: its true height, for how much of it each facing takes: lighting.js lightParams g)
 };
+/* Facings that carry the drawing's own shading (the maker, 12 Dec: "fix all the bad facings"): whatever drew a thing - a
+ * drawer's shapes, shadeForms' lit rims and shaded sides, a painter's clumps - its recorded facings are its structure, and
+ * each pixel is then turned toward the reference light (upper right) as far as it is drawn lighter than around it within
+ * its own material, away as far as darker (shape from shading, as normal-map tools read a sprite). Drawn neutral, a thing
+ * shows at the reference light just as drawn (rule 9), so nothing changes at noon: every turn the drawing shows now moves
+ * when the light does, and the relief integrated from the facings has it. Once per pixel (src.sff marks those done).
+ * src: a Layer (rgb 0..1, a) or a cut picture (rgba bytes); box: [x0, y0, x1, y1] to do only that part. Land is left be
+ * (its form is its ridge's), what gives its own light, and what a shading rule of its own lights from its facing. */
+PX.shadeFacings = function (src, box) {
+  const W = src.W || src.w, H = src.H || src.h, nr = src.nrec, has = src.nhas; if (!nr || !has) return;
+  const x0 = Math.max(0, box ? box[0] : 0), y0 = Math.max(0, box ? box[1] : 0), x1 = Math.min(W - 1, box ? box[2] : W - 1), y1 = Math.min(H - 1, box ? box[3] : H - 1);
+  if (x1 < x0 || y1 < y0) return;
+  const done = src.sff || (src.sff = new Uint8Array(W * H)), mid = src.mid, em = src.emit, land = src.land, R = 2;
+  const ru = src.rule, ok = (i) => (src.rgba ? src.rgba[i * 4 + 3] >= 128 : src.a[i] > 0.5) && has[i] && !(em && em[i] >= 255) && !(land && land[i]) && !(ru && ru[i] && ru[i] !== 9);   // (a pixel with a shading rule of its own is shaded from its facing by that rule: its colour is not its shading)
+  const near = (i) => (src.rgba ? src.rgba[i * 4 + 3] >= 128 : src.a[i] > 0.5) && !(em && em[i] >= 255) && !(land && land[i]);   // (what it is seen against: its own material's pixels, whatever lights them - a crystal's lit edge against its facets)
+  const lum = (i) => src.rgba ? (0.3 * src.rgba[i * 4] + 0.59 * src.rgba[i * 4 + 1] + 0.11 * src.rgba[i * 4 + 2]) / 255 : 0.3 * src.rgb[i * 3] + 0.59 * src.rgb[i * 3 + 1] + 0.11 * src.rgb[i * 3 + 2];
+  const ws = x1 - x0 + 1, hs = y1 - y0 + 1, d = new Float32Array(ws * hs), on = new Uint8Array(ws * hs);
+  let n = 0, s2 = 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * W + x; if (!ok(i) || done[i]) continue;
+    const m = mid ? mid[i] : 0; let acc = 0, k = 0;
+    for (let b = Math.max(y0, y - R); b <= Math.min(y1, y + R); b++) for (let a = Math.max(x0, x - R); a <= Math.min(x1, x + R); a++) { const j = b * W + a; if (near(j) && (!mid || mid[j] === m)) { acc += lum(j); k++; } }
+    if (k < 5) continue;                                                // (a thread, a lone pixel: no shading of its own to read)
+    const q = (y - y0) * ws + (x - x0); d[q] = lum(i) - acc / k; on[q] = 1; n++; s2 += d[q] * d[q]; }
+  if (!n) return;
+  const sd = Math.max(0.02, Math.sqrt(s2 / n)), LX = 0.64 * 0.8, LY = -0.77 * 0.8, MAX = 0.95 * 0.8;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const q = (y - y0) * ws + (x - x0), i = y * W + x; if (!on[q]) continue;
+    const t = Math.max(-2, Math.min(2, d[q] / sd)) * 0.45; let fx = nr[i * 2] + t * LX, fy = nr[i * 2 + 1] + t * LY; const mg = Math.hypot(fx, fy);
+    if (mg > MAX) { fx *= MAX / mg; fy *= MAX / mg; } nr[i * 2] = fx; nr[i * 2 + 1] = fy; done[i] = 1; }
+};
 /* How much of a drawing's form its facings carry (the maker, 12 Dec: "prevent anything from being created without full depth
  * and facing detail" - a painted tree with one smooth dome of facings for its whole crown could not relight a clump; the
  * relief, the depth, is integrated from the facings, so it is only as detailed as they are). The drawing's form detail is
@@ -140,12 +169,13 @@ PX.sunLight = function (sel, side, clear) {
 PX.formDetail = function (src) {
   const W = src.W || src.w, H = src.H || src.h, N = W * H, nr = src.nrec, has = src.nhas, mid = src.mid, em = src.emit;
   if (!nr) return { r: 0, n: 0 };
-  const V = new Float32Array(N), S = new Float32Array(N), on = new Uint8Array(N), L = [0.5, -0.6, 0.62], LL = Math.hypot(0.5, -0.6, 0.62);
+  const V = new Float32Array(N), S = new Float32Array(N), on = new Uint8Array(N), rl = new Uint8Array(N), L = [0.5, -0.6, 0.62], LL = Math.hypot(0.5, -0.6, 0.62);
   for (let i = 0; i < N; i++) {
     const a = src.rgba ? src.rgba[i * 4 + 3] / 255 : src.a[i]; if (a < 0.5 || (has && !has[i]) || (em && em[i] >= 255)) continue;
+    const own = src.rule && src.rule[i] && src.rule[i] !== 9;   // (a rule of its own: its look at the reference light is its facing's light - the plain pixels beside it must agree)
     const r = src.rgba ? src.rgba[i * 4] / 255 : src.rgb[i * 3], g = src.rgba ? src.rgba[i * 4 + 1] / 255 : src.rgb[i * 3 + 1], b = src.rgba ? src.rgba[i * 4 + 2] / 255 : src.rgb[i * 3 + 2];
     const nx = nr[i * 2] / 0.8, ny = nr[i * 2 + 1] / 0.8, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-    on[i] = 1; V[i] = 0.3 * r + 0.59 * g + 0.11 * b; S[i] = Math.max(0, (nx * L[0] + ny * L[1] + nz * L[2]) / LL); }
+    on[i] = 1; S[i] = Math.max(0, (nx * L[0] + ny * L[1] + nz * L[2]) / LL); V[i] = own ? null : 0.3 * r + 0.59 * g + 0.11 * b; if (own) rl[i] = 1; }
   // at the scale of form, not of texture (a leaf's speckle is its surface, a clump's light and shade its shape): each
   // pixel's tone blurred a little against blurred more, over the drawn pixels only (normalised: the sky not mixed in)
   const blur = (F, r) => { const t = new Float32Array(N), w = new Float32Array(N), o = new Float32Array(N), ow = new Float32Array(N);
@@ -154,7 +184,14 @@ PX.formDetail = function (src) {
     for (let x = 0; x < W; x++) { let acc = 0, aw = 0;
       for (let y = -r; y < H + r; y++) { const ia = y + r, ib = y - r - 1; if (ia < H && ia >= 0) { acc += t[ia * W + x]; aw += w[ia * W + x]; } if (ib >= 0 && ib < H) { acc -= t[ib * W + x]; aw -= w[ib * W + x]; } if (y >= 0 && y < H) { o[y * W + x] = acc; ow[y * W + x] = aw; } } }
     for (let i = 0; i < N; i++) o[i] = ow[i] ? o[i] / ow[i] : 0; return o; };
-  const V1 = blur(V, 1), V3 = blur(V, 4), S1 = blur(S, 1), S3 = blur(S, 4);
+  // (each tone against its own material's: a dark coat beside a pale face is what they are made of, not a turn of form -
+  // shading multiplies a material's own colour)
+  if (mid) { const sum = new Float64Array(256), cnt = new Float64Array(256); for (let i = 0; i < N; i++) if (on[i] && !rl[i]) { sum[mid[i]] += V[i]; cnt[mid[i]]++; }
+    for (let i = 0; i < N; i++) if (on[i] && !rl[i]) V[i] = V[i] / Math.max(0.02, sum[mid[i]] / cnt[mid[i]]) * 0.5; }
+  { let ms = 0, k = 0; for (let i = 0; i < N; i++) if (on[i]) { ms += S[i]; k++; } ms = Math.max(0.05, ms / Math.max(1, k)); for (let i = 0; i < N; i++) if (rl[i]) V[i] = S[i] / ms * 0.5; }
+  let cnt = 0; for (let i = 0; i < N; i++) cnt += on[i];
+  const r2 = Math.max(2, Math.min(4, Math.round(Math.sqrt(cnt) / 12))), r1 = r2 > 2 ? 1 : 0;   // (the scale of form by the thing's size: a dog 16 px long has its forms two pixels across)
+  const V1 = r1 ? blur(V, r1) : V, V3 = blur(V, r2), S1 = r1 ? blur(S, r1) : S, S3 = blur(S, r2);
   let n = 0, sv = 0, ss = 0, svv = 0, sss = 0, svs = 0;
   for (let i = 0; i < N; i++) { if (!on[i]) continue;
     const dv = V1[i] - V3[i], ds = S1[i] - S3[i]; n++; sv += dv; ss += ds; svv += dv * dv; sss += ds * ds; svs += dv * ds; }

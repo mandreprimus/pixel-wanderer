@@ -126,6 +126,7 @@ function prop(name, w, h, draw, outline = true) {
   if (!a && HAND[name]) {                                // a hand-drawn grid: no drawing to record from, so all of it takes its declared shape
     a = PW.gridToRGBA(HAND[name][0], HAND[name][1]); const kind = shapeOf(name);
     if (kind) { a.nrec = new Float32Array(a.w * a.h * 2); a.nhas = new Uint8Array(a.w * a.h); shapeFacings(kind, a.w, a.h, (i) => a.rgba[i * 4 + 3] / 255, a.nrec, a.nhas); }
+    if (a.nhas && PX.shadeFacings) PX.shadeFacings(a);
     cache.set(name, a); }
   if (!a) {
     const L = new Layer(w, h);
@@ -144,6 +145,7 @@ function prop(name, w, h, draw, outline = true) {
     if (a.nhas) outlineFacings(a);                      // the outline is the edge of what it touches, and faces as that does
     if (a.nhas && kind) shapeFacings(kind, a.w, a.h, (i) => a.emit && a.emit[i] >= 255 ? 0 : a.rgba[i * 4 + 3] / 255, a.nrec, a.nhas);   // (round a lamp, the frame it hangs in)
     if (rule && !a.rule && a.w * a.h === rule.length) { a.rule = rule; a.rq = rq; a.rq2 = rq2; }      // and the shading rules
+    if (a.nhas && PX.shadeFacings) PX.shadeFacings(a);   // its facings carry its drawn shading too (shadeForms' rims, a painter's turns: check 72)
     if (L.anim) a.anim = L.anim;
     if (falls) a.falls = falls;
     if (cache.size > 400) cache.clear();

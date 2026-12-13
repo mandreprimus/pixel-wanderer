@@ -271,6 +271,7 @@ class Layer {
     if (x1 < x0 && T.anim && T.anim.length) for (const a of T.anim) { x0 = Math.min(x0, a[1]); y0 = Math.min(y0, a[2]); x1 = Math.max(x1, a[1]);
       y1 = Math.max(y1, a[2]); }   // all of it moves (a stand of reeds): it stands all the same, its moving parts its picture
     if (x1 < x0) { T.glints = null; return; }
+    if (PX.shadeFacings) PX.shadeFacings(T, [x0, y0, x1, y1]);   // its facings carry its drawn shading (normals.js: check 72)
     const w = x1 - x0 + 1, h = y1 - y0 + 1, o = T.crop(x0, y0, w, h);
     o.x = x0; o.y = y0; o.foot = Math.round(foot); o.ax = ax ?? x0 + w / 2; if (this.standWet) o.wet = true; if (stone) o.stone = true;   // (wet: it belongs to the water - a bridge, a boathouse, reeds)
     // nothing stands on open water but what belongs to it: a foot on this layer's water (its glossy water, a pond's rows)
@@ -281,7 +282,7 @@ class Layer {
     if (T.glints) { o.glints = T.glints.map(([gx, gy, c]) => [gx - x0, gy - y0, c]); T.glints = null; }   // its glints go with it
     if (T.anim) { o.anim = T.anim.map((a) => { const b = a.slice(); b[1] -= x0; b[2] -= y0; return b; }); T.anim = null; }   // and what moves on it, drawn live (engine.drawStanders)
     (this.standers || (this.standers = [])).push(o);
-    T.clear(x0, y0, w, h);
+    T.clear(x0, y0, w, h); if (T.sff) for (let y = y0; y < y0 + h; y++) T.sff.fill(0, y * T.W + x0, y * T.W + x0 + w);   // (the scratch layer's next stander shaded afresh)
   }
   /* After water laid later than what stands (a stream drawn over the verge's props): each stander that belongs neither to
    * the water nor is a stone, with half or more of its foot row over this layer's water, is taken away - the same rule as
