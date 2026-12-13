@@ -65,7 +65,7 @@ function decode(F, R) {
     // (by its pace: from the middle distance's at pace 0.25 a little further at 0.1 - 24% to the far colour, saturation
     // 0.45; the canyon's far walls stood at 1.2 km as vivid as the butte, 11 Dec)
     if (R) { const far = R.far || R.mid, ground = new Set([PX.matId("grass"), PX.matId("snow")]);   // (not its ground: the meadow's own, to meet its floor)
-      const t = Math.max(0, Math.min(1, (0.25 - (F.p || 0.3)) / 0.15)) ** 1.5, mix = 0.12 + 0.12 * t, cap = 0.62 - 0.17 * t, v0 = 0.2 + 0.06 * t, vs = 0.74 - 0.06 * t;   // (gently: the engine's haze by pace does the rest - done twice, the canyon's towers washed to flat pink)
+      const t = Math.max(0, Math.min(1, (0.25 - (F.p || 0.3)) / 0.15)) ** 1.5, mix = 0.08 + 0.08 * t, cap = 0.62 - 0.12 * t, v0 = 0.12 + 0.04 * t, vs = 0.82 - 0.06 * t;   // (7.2b, 13 Dec: at 0.12-0.24 and values off 0.2-0.26 the lavafall's basalt wall stood pale lilac at noon, the peaks washed - the haze by pace does the rest)   // (gently: the engine's haze by pace does the rest - done twice, the canyon's towers washed to flat pink)
       for (let i = 0; i < n; i++) { if (rgba[i * 4 + 3] < 128 || ground.has(mid[i]) || emit[i]) continue;
         const m = [0, 1, 2].map((k) => (rgba[i * 4 + k] * (1 - mix) + far[k] * mix) / 255); let [h, sat, v] = PW.rgb2hsv(...m);
         sat = Math.min(cap, sat); v = v0 + vs * v; const c = PW.hsv2rgb(h, sat, v);

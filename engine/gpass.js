@@ -279,8 +279,9 @@ vec3 skyAlong(int x, float ry) {
 // returns the colour (a: 1 found) and in h the height of what it found above the plane, in rows (the sky: 0); in skyc the
 // sky the ray points at (what shows between the strokes when open water breaks what it mirrors)
 float gotMat = 0.0;   // (what the last march met: its material byte - a lamp's 254, its own light 255)
+int gotRow = -1; float gotDR = 0.0;   // (and the row it met it on, and the water's distance over the thing's there)
 vec4 marchLevel(int x, int y, float zc, float tilt, out float h, out vec3 skyc) {
-  gotMat = 0.0;
+  gotMat = 0.0; gotRow = -1;
   float GV = planeGV(), F = CAM.x, Hc = (GP.w - GV) * CAM.y / (F * GP.z), yc = float(y) + 0.5;
   float d = CAM.y / max(1e-4, zc), Ph = Hc - (yc - GV) * d / F;      // the cell's distance and its height above the plane
   float ry = (Hc - Ph) / d + tilt, zp = d;                           // the reflected ray's rise a metre outward (tilt: a ripple's)
@@ -294,7 +295,7 @@ vec4 marchLevel(int x, int y, float zc, float tilt, out float h, out vec3 skyc) 
     if ((mq == WATERG || mq == ICE) && floor(nq.g * 255.0 + 0.5) < 60.0) { zp = zr; continue; }   // (other water lying level: the rising ray passes over it - a mere on its card is not a wall)
     if (dq > d + 0.5 && zr >= dq && (zp < dq || zr - dq < max(1.5, 0.06 * dq))) {
       vec4 cc = texelFetch(gC, ivec2(x, yr), 0); if (cc.a <= 0.0) { zp = zr; continue; }   // (its colour not known: seen past)
-      h = ry * (zr - d) * F / zr; gotMat = mq; return vec4(cc.rgb, 1.0); }
+      h = ry * (zr - d) * F / zr; gotMat = mq; gotRow = yr; gotDR = d / dq; return vec4(cc.rgb, 1.0); }
     zp = zr;
   }
   return vec4(skyc, 1.0);
@@ -324,7 +325,7 @@ vec4 glint1(ivec2 c, vec3 nU, vec3 v, float s2, float dens, vec3 LV, vec3 LC, in
 // lit windows): the same facets as the sun's and the moon's glitter (Cox and Munk), for a light at its own place - LLP: its
 // place on the screen (x, y), its pace, its strength; LLC its colour - so each lit window, lantern or lamp is drawn out
 // down the water below it, tight on calm water and broad in a wind, each row trembling on its own beat.
-uniform vec4 LLP[12]; uniform vec3 LLC[12]; uniform int NLL; uniform float LAMPON;
+uniform vec4 LLP[12]; uniform vec3 LLC[12]; uniform int NLL; uniform float LAMPON; uniform float STREAKS;
 vec3 lampPaths(ivec2 c, float zm, float s2) {
   if (NLL == 0) return vec3(0.0);
   float F = CAM.x, GV = planeGV(), Hc = (GP.w - GV) * CAM.y / (F * GP.z), d = CAM.y / max(1e-4, zm);
@@ -420,9 +421,14 @@ vec4 mirrorCol(ivec2 c) {
     if (water && !ice) glc += lampPaths(c, zm, max(SIG2, 0.004) * 2.0);
     // what glows - a lit window, a lamp's glass - drawn out down the water by the ripples: the facets tipped a little each
     // way show it from rows above and below its mirror point, and only a light is bright enough to show so (by night)
-    if (water && !ice && LAMPON > 0.2) { float hh; vec3 sk2;
+    // A facet tipped by dt meets what the level ray met a few rows up or down the same column: on a standing surface at
+    // distance dq, seen from water at d, the meeting row moves by -F dt (1 - d / dq) - so each tipped facet is read there,
+    // on the thing itself (four marches a water pixel cost 7 ms a frame at night on the Pi: pw perf cost streaks, 13 Dec)
+    if (water && !ice && LAMPON > 0.2 && STREAKS > 0.5 && gotRow >= 0) { int r0 = gotRow; float sc = -CAM.x * (1.0 - gotDR);
       for (int k = 1; k <= 4; k++) { float tk = (k % 2 == 1 ? -1.0 : 1.0) * float((k + 1) / 2) * (1.2 + 3.0 * ROUGH) / CAM.x, tr = 0.5 + 0.5 * sin(BEAT * 2.1 + hash01(y * 5 + k, 873) * 6.283);
-        vec4 m2 = marchLevel(xd, y, zm, tilt + tk, hh, sk2); if (m2.a > 0.0 && gotMat >= 254.0) glc += m2.rgb * LAMPON * tr * (k <= 2 ? 0.55 : 0.3); } }
+        int yk = r0 + int(floor(sc * tk + 0.5)); if (yk < 0 || yk >= y) continue;
+        ivec2 q = ivec2(xd, yk); if (floor(texelFetch(gN, q, 0).a * 255.0 + 0.5) < 254.0 || texelFetch(gZ, q, 0).x <= 0.0) continue;
+        vec4 cc = texelFetch(gC, q, 0); if (cc.a > 0.0) glc += cc.rgb * LAMPON * tr * (k <= 2 ? 0.55 : 0.3); } }
   }
   // what the mirror shows is darker than the thing itself and takes the colour of what mirrors it (the water's own, wet
   // stone's): seen in it, not pasted over it (mirrored whole, the pale sky washed every pond to a flat pale pill)
@@ -879,7 +885,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
           for (const l of L) { if (n >= 12) break; const xi = Math.max(0, Math.min(W - 1, Math.round(l[0]))), yi = Math.max(0, Math.min(H - 1, Math.round(l[1]))), z = l.z ?? q.z(yi * W + xi); if (!(z > 0)) continue;
             P.set([l[0], l[1], z, on * (l[4] ?? 1) * Math.min(1.5, l[3] / 6)], n * 4); C3.set(l[2].slice(0, 3), n * 3); n++; } }
         this.llNote = Array.from(P.slice(0, n * 4)).map((v) => +v.toFixed(3));   // (tools: what was passed)
-        gl.uniform1f(u.LAMPON, PX.off && PX.off.has("lamppaths") ? 0 : on); gl.uniform1i(u.NLL, n); if (n) { gl.uniform4fv(u["LLP[0]"], P); gl.uniform3fv(u["LLC[0]"], C3); } }
+        gl.uniform1f(u.LAMPON, PX.off && PX.off.has("lamppaths") ? 0 : on); gl.uniform1f(u.STREAKS, PX.off && PX.off.has("streaks") ? 0 : 1); gl.uniform1i(u.NLL, n); if (n) { gl.uniform4fv(u["LLP[0]"], P); gl.uniform3fv(u["LLC[0]"], C3); } }
       gl.uniform1f(u.ICE, PX.GLOSS.ice); gl.uniform1f(u.WATERG, PX.GLOSS.water); gl.uniform1f(u.METALG, PX.GLOSS.metal); gl.uniform1f(u.GLASSG, PX.GLOSS.glass);
       gl.uniform1f(u.ICY, mi.icy ? 1 : 0); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
       const gs = mi.glit; gl.uniform3f(u.SUNV, ...(gs ? gs.v : [0, 1, 0])); gl.uniform3f(u.SUNC, ...(gs ? gs.c : [0, 0, 0]));

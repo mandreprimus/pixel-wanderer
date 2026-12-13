@@ -976,6 +976,22 @@ PW.beachSpan = beachSpan;
 const VISTA = { cell: 8800, odds: 0.55, len: 430, lead: 1600, none: [], sit: 290, mid: [-40, 520] };
 /* What a place shows: one of its country's two subjects by its cell, so the two come by turns (land.js subjectsOf). */
 VISTA.kindAt = (rg, c) => { const ks = PW.subjectsOf ? PW.subjectsOf(rg) : []; return ks.length ? ks[((c % ks.length) + ks.length) % ks.length] : null; };
+/* Each view's sky: the weather of its painting (VISTAS.md's briefs). faces: the low sun it is seen in - "dawn" (the castle
+ * as morning comes up the valley, the cloud sea at sunrise) or "dusk" (the glass city burning at sunset, the chapel's low
+ * sun against the storm). A country's sunrise view is its subject that faces the dawn, its sunset view the one that faces
+ * dusk (sunKind); the day it is passed leans fair so it is seen (world.viewWeather), and its sky is a painter's - great
+ * masses lit from the low sun (engine.js skyLean). wx "storm": the day leans stormy (the chapel). */
+VISTA.sky = { castle: { faces: "dawn" }, oxbow: { faces: "dusk" }, glade: { faces: "dawn" }, clove: { faces: "dusk" }, tree: { faces: "dusk" },
+  hillcity: { faces: "dawn" }, drowned: { faces: "dusk" }, canalcity: { faces: "dawn" }, shroom: {}, grotto: {}, ice: { faces: "dusk" },
+  glacier: { faces: "dawn" }, cloudsea: { faces: "dawn" }, skycity: { faces: "dusk" }, mirror: { faces: "dawn" }, glasscity: { faces: "dusk" },
+  stones: { faces: "dawn" }, storm: { faces: "dusk", wx: "storm" }, harbour: { faces: "dawn" }, lighthouse: { faces: "dusk" },
+  caldera: { faces: "dusk" }, lavafall: { faces: "dawn" }, terraces: { faces: "dawn" }, karstcity: { faces: "dusk" }, pithead: { faces: "dawn" },
+  canyon: { faces: "dusk" }, mills: { faces: "dawn" }, orchard: { faces: "dusk" }, lake: { faces: "dusk" }, cataract: { faces: "dawn" } };
+/* The view a country shows at the day's sunrise (dawn) or sunset: its subject facing that sun; else one facing neither;
+ * else its subjects by turns. */
+VISTA.sunKind = (rg, day, dawn) => { const ks = PW.subjectsOf ? PW.subjectsOf(rg) : [], f = dawn ? "dawn" : "dusk", fc = (k) => (VISTA.sky[k] || {}).faces;
+  const pick = ks.filter((k) => fc(k) === f), free = ks.filter((k) => !fc(k)), L = pick.length ? pick : free;
+  return L.length ? L[((day % L.length) + L.length) % L.length] : VISTA.kindAt(rg, day * 2 + (dawn ? 0 : 1)); };
 function vistaSpan(rg, un, seed) {
   if (VISTA.none.includes(rg)) return null;
   const c = Math.floor(un / VISTA.cell); if (hash01(c, seed + 1600) > VISTA.odds) return null;

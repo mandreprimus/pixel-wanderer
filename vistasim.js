@@ -27,7 +27,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const w0 = (F) => F.w;
 const CLOTHES = [[150, 60, 50], [60, 80, 120], [200, 170, 90], [90, 110, 70], [230, 224, 210]];
 // a townsman's day (hours): asleep, about at dawn, the market in the morning, errands, home at dusk; a share keep later hours
-const DAY = (late) => [[late ? 23 : 21, 6, "sleep"], [6, 8, "wander"], [8, 11, { go: "market", then: "work", stay: 50 }], [11, 17, "wander"], [17, late ? 23 : 21, { go: "market", then: "wander", stay: 20 }]];
+const DAY = (late, quay) => [[late ? 23 : 21, quay ? 5 : 6, "sleep"], quay ? [5, 8, { go: "quay", then: "work", stay: 80 }] : [6, 8, "wander"], [8, 11, { go: "market", then: "work", stay: 50 }], [11, 17, "wander"], [17, late ? 23 : 21, { go: "market", then: "wander", stay: 20 }]];   // (quay: down to the boats at first light - the catch, the moorings - then to the market with it)
 const WATCH = [[0, 24, { route: ["end", "market", "end"], stay: 6 }]];
 
 /* A flock kept on a holder (an event, a scene) by key: boids (engine agents.js Flock) about a home that the caller moves,
@@ -46,6 +46,12 @@ PW.vistaSim = {
   accMax(E) { try { const P = E.gpass, gl = P.gl, w = P.GW, h = P.GH, f = P.accF; gl.bindFramebuffer(gl.FRAMEBUFFER, P.fbAcc);
       const buf = f ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, f ? gl.FLOAT : gl.UNSIGNED_BYTE, buf); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       let m = 0, at = -1, n = 0; for (let i = 0; i < w * h; i++) { const v = buf[i * 4] + buf[i * 4 + 1]; if (v > 0) n++; if (v > m) { m = v; at = i; } } return [+m.toFixed(3), at % w, Math.floor(at / w), n, w, h]; } catch (err) { return String(err.message || err); } },
+  /* the town's and the water's life, for the tools: agents by kind and state, the quay's nodes, the boats, the lying cards */
+  life(e) { const S = e && e.sim; if (!S) return null; const by = {};
+    for (const cr of S.crowds) for (const a of cr.C.agents) { const k = a.kind + ":" + (a.hidden ? "hidden" : a.state); by[k] = (by[k] || 0) + 1; }
+    return { agents: by, quay: S.crowds.reduce((s, cr) => s + cr.C.G.tagged("quay").length, 0), lamping: S.crowds.some((cr) => cr.lamping),
+      boats: (e.scene.life.boats || []).map((b) => b.ag ? `${b.ag.x.toFixed(1)}@${b.ag.v.toFixed(2)}` : "-").join(" "),
+      flat: (e.scene.cards || []).filter((c) => c.flat != null).map((c) => c.id + ":" + c.flat).join(" ") }; },
   state(e, E) { const S = e && e.sim; if (!S) return null; const fl0 = S.flows[0], L0 = E && E.lamps && (E.lamps.list || []).find((l) => l.R > 20);
     return { accMax: E ? this.accMax(E) : null, acc: L0 ? [Math.round(L0.x), Math.round(L0.y), this.accAt(E, L0.x, PW.H - 1 - L0.y), this.accAt(E, L0.x + 10, PW.H - 1 - L0.y), this.accAt(E, L0.x + 12, L0.y), this.accAt(E, L0.x - 12, L0.y + 6)] : null, lamps: E && E.lamps && E.lamps.note ? E.lamps.note() + " | far " + (E.lamps.list || []).filter((l) => l.R > 20).map((l) => Math.round(l.R) + "m@" + Math.round(l.x) + "," + Math.round(l.y)).slice(0, 4).join(" ") : null, crowds: S.crowds.map((c) => c.C.agents.length + " (" + c.C.agents.filter((a) => !a.hidden).length + " about)"), flock: S.flock ? S.flock.F.birds.length : 0,
     lake: S.lake && S.lake.L ? `${S.lake.L.P.length} plates ${S.lake.ms.toFixed(2)} ms (field ${S.lake.fms.toFixed(2)})` : null, flows: S.flows.map((f) => f.F ? `${f.spec.kind} ${f.ready ? "live" : "warming"} t${Math.round(f.F.t)} wet ${f.cells ? f.cells.length : 0}` : `${f.spec.kind} waiting ${f.wait || 0}`) }; },
@@ -56,10 +62,18 @@ PW.vistaSim = {
     let q = 0;
     for (const [card, list] of byCard) { const Gr = new PX.PathGraph(), k = list[0].k || 1; for (const wk of list) Gr.polyline(wk.pts, [], Math.max(1.5, k * 2));
       Gr.nodes[Gr.hub()].tags.add("market");
+      // where the town meets its water: the lowest of its paths (in a side view the water lies below the town), if it has any
+      const wet = (sc.life.boats && sc.life.boats.length) || sc.water || sc.life.lake; let quay = false;
+      if (wet && Gr.nodes.length > 3) { const ys = Gr.nodes.map((n) => n.y), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        if (y1 - y0 > 2) Gr.nodes.forEach((n) => { if (n.y >= y1 - (y1 - y0) * 0.15) { n.tags.add("quay"); quay = true; } }); }
       const C = new PX.Crowd(Gr, { seed: (e.seed + 977 * ++q) >>> 0, sepR: Math.max(1.2, 0.8 * k) }), n = list.reduce((s, wk) => s + (wk.n || 3), 0) * 2, carts = Math.max(...list.map((wk) => wk.carts || 0));
-      for (let i = 0; i < n; i++) { const cart = hash01(i, 71 + q) < carts; C.add({ kind: cart ? "cart" : "person", speed: (cart ? 0.8 : 1.2 + 0.3 * hash01(i, 72 + q)) * k, schedule: DAY(hash01(i, 75 + q) < 0.25), col: CLOTHES[Math.floor(hash01(i, 74 + q) * 5)] }); }
+      for (let i = 0; i < n; i++) { const cart = hash01(i, 71 + q) < carts; C.add({ kind: cart ? "cart" : "person", speed: (cart ? 0.8 : 1.2 + 0.3 * hash01(i, 72 + q)) * k, schedule: DAY(hash01(i, 75 + q) < 0.25, quay && hash01(i, 76 + q) < 0.3), col: CLOTHES[Math.floor(hash01(i, 74 + q) * 5)] }); }
       if (n >= 6) C.add({ kind: "watch", speed: 1.1 * k, schedule: WATCH, col: [70, 66, 80] });   // (the night's one about: a watchman with his lantern)
-      S.crowds.push({ card, C, k }); }
+      // the lamplighter: abed but in the half-light, when he goes his round with his pole - its flame lit at dusk, the
+      // lamps coming up as he goes; at dawn the round again to snuff them (the lamps' level is still the town's one
+      // level, not lamp by lamp: engine material 254)
+      const lamper = n >= 6 ? C.add({ kind: "lamplighter", speed: 1.0 * k, schedule: [[0, 24, "sleep"]], col: [56, 52, 60] }) : null;
+      S.crowds.push({ card, C, k, lamper }); }
     // the birds over the subject: a flock in their range
     const b = sc.life.birds; if (b) S.flock = { b, F: new PX.Flock(Math.max(3, b.n), { x: 0, y: 0, rx: b.rx, ry: b.ry, speed: 3 + b.rx * 0.06, sep: 3, view: 14, seed: e.seed }) };
     for (const spec of sc.life.flows || []) S.flows.push({ spec, F: null, srcs: [] });
@@ -108,11 +122,16 @@ PW.vistaSim = {
     const alarmAt = m.at || null;   // (an eruption's crater, a lightning strike: what scatters the birds and sends the townsfolk running)
     for (const cr of S.crowds) { const c = cr.card; if (c.x == null) continue; const C = cr.C;
       if (alarmAt && !cr.alarmed) { C.alarm(alarmAt[0] - c.x, alarmAt[1] - c.y, 400, 25); cr.alarmed = true; } if (!alarmAt) cr.alarmed = false;
+      if (cr.lamper) { const half = LS.night > 0.04 && LS.night < 0.62, was = cr.lamping; cr.lamping = half;
+        if (half !== was) { cr.lamper.schedule = [[0, 24, half ? { route: ["end", "market", "end"], stay: 3 } : "sleep"]]; cr.lamper.wait = 0; } }
       C.step(dt, { hour }); const hp = Math.max(1, Math.round(1.7 * cr.k)), NP = c.a.nrmPacked;
       for (const a of C.agents) { if (a.hidden) continue; const X = E.snap(c.x + a.x), Y = Math.round(c.y + a.y); if (X < -4 || X > W + 4) continue;
         { const u = Math.round(a.x), v = Math.round(a.y), rel = NP && u >= 0 && u < c.w && v >= 0 && v < c.h ? (NP[(v * c.w + u) * 4 + 2] - 128) / 2 : 0; E.gbPar = c.p / Math.max(0.25, 1 - (rel + 1) / PX.CAM.F); }   // (at the depth of the ground they stand on, as the flows)
         if (a.kind === "cart") { g.fillStyle = lit([110, 80, 56], c.p); g.fillRect(X - (a.facing < 0 ? 0 : Math.max(2, hp)), Y - Math.max(1, hp >> 1), Math.max(2, hp), Math.max(1, hp >> 1)); }
         g.fillStyle = lit(a.col, c.p); g.fillRect(X, Y - hp, 1, hp);
+        if (a.kind === "lamplighter") { const ph = Math.max(2, Math.round(hp * 1.6)); g.fillStyle = lit([90, 72, 54], c.p);   // his pole, held up and forward
+          for (let q = 1; q <= ph; q++) g.fillRect(X + a.facing * Math.round(q * 0.35), Y - hp + 1 - q, 1, 1);
+          if (hour > 12) E.emit(X + a.facing * Math.round(ph * 0.35), Y - hp - ph, 1, 1, [255, 214, 140], 0.9, c.p); continue; }   // (its flame at dusk)
         if (hp >= 3) { g.fillStyle = lit([214, 170, 140], c.p); g.fillRect(X, Y - hp, 1, 1); if (a.moving && Math.floor(S.t * 3 + a.x) % 2) { g.fillStyle = lit([60, 50, 46], c.p); g.fillRect(X + a.facing, Y - 1, 1, 1); } }
         if (LS.night > 0.5) E.emit(X + a.facing, Y - Math.max(1, hp - 1), 1, 1, [255, 200, 120], 0.7, c.p); } E.gbPar = null; }   // (a lantern each after dark)
     // ---- birds

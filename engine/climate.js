@@ -91,14 +91,16 @@ function weatherOf(region, t, seed, sky) {
  * travelers are there (what fell on Reedwater yesterday lies there today: snowLying), in spells of 40-120 minutes (a
  * wet spell 25-75, a storm 6-15), each drawn from the country's odds and, half the time, holding on from the one before;
  * a storm never follows a storm. The spells run in blocks of eight hours, each block its own chain (so any moment is
- * worked out from its block alone). lean(t): 1 a day that leans wetter (rhythm.js: the week's day for weather), 2 stormier. */
+ * worked out from its block alone). lean(t): 1 a day that leans wetter (rhythm.js: the week's day for weather), 2 stormier, 3 fairer. */
 const BLOCK = 8 * 3600e3, SKIES = ["clear", "overcast", "wet", "fog", "storm"], skyMemo = new Map();
 function skyAt(region, t, seed = 0, lean = null) {
   const b = Math.floor(t / BLOCK), key = region + b + ":" + seed + (lean ? lean(b * BLOCK) : ""); let ch = skyMemo.get(key);
   if (!ch) {
     const o = CL.odds[region] || CL.oddsFallback, base = [o[0], o[1], o[2] + o[4], o[3], o[5]];
-    const lv = lean ? lean(b * BLOCK) : 0;   // (1: a wetter day; 2: a stormy one - a place whose view is a storm passed in this block: Pixel Wanderer's chapel)
-    const odds = lv ? base.map((v, i) => v * (SKIES[i] === "clear" ? (lv === 2 ? 0.5 : 0.6) : SKIES[i] === "wet" || SKIES[i] === "fog" ? 1.6 : SKIES[i] === "storm" && lv === 2 ? 3 : 1)) : base;
+    const lv = lean ? lean(b * BLOCK) : 0;   // (1: a wetter day; 2: a stormy one - a place whose view is a storm passed in this block: Pixel Wanderer's chapel;
+    // 3: a fair one - a sunrise or sunset view passed: its sky mostly clear, the low sun seen)
+    const FAIR = { clear: 2.5, overcast: 0.5, wet: 0.4, fog: 0.4, storm: 0.3 };
+    const odds = lv === 3 ? base.map((v, i) => v * FAIR[SKIES[i]]) : lv ? base.map((v, i) => v * (SKIES[i] === "clear" ? (lv === 2 ? 0.5 : 0.6) : SKIES[i] === "wet" || SKIES[i] === "fog" ? 1.6 : SKIES[i] === "storm" && lv === 2 ? 3 : 1)) : base;
     const r = new PX.Rng([seed, PX.strHash ? PX.strHash(region) : region.length, b, 93]); ch = []; let at = b * BLOCK, w = null;
     while (at < (b + 1) * BLOCK) {
       const keep = w === "storm" ? "wet" : w;

@@ -70,8 +70,12 @@ class Engine extends PW.Stage {
     const [sel, saz] = w.sun(), moon = this.moonNow = w.sky.moon(w.now), rose = this.roseNow = w.sky.rose(w.now);
     // every moon in the sky, as drawn and as a light (clock.js moonList: the rose moon too, and what a catalog moment does to them)
     const moons = this.moonsNow = PW.moonList(moon, rose, "twin" in w.events, this.events.sky);
-    const dayp = this.dayp = this.life.tintDay(PW.dayParams(w.now, w.seed));
     const morning = this.morning = w.date().getHours() < 12;
+    // the morning (evening) whose sunrise (sunset) the travelers watch at a view facing it: the painting's sky, the day's
+    // glow at its fullest (world.sunViewFaces; the day's own colours kept)
+    let dayp = this.life.tintDay(PW.dayParams(w.now, w.seed));
+    if (w.sunViewFaces && w.sunViewFaces(morning)) dayp = Object.assign({}, dayp, { intensity: Math.max(dayp.intensity, 1.12) });
+    this.dayp = dayp;
     // the air now (climate.js airState: its humidity and wind kept for half a world minute, as the temperature is)
     const airOf = (region) => { const q = Math.floor(w.now / 30e3), c = this.clK || (this.clK = {}); if (c.q !== q || c.r !== region || c.wx !== w.weather) {
       const sky = w.skyAt || PW.skyOf(w.weather), T = PW.tempAt(region, w.now, w.seed, w.weather === "clear" ? 0.1 : 1);
@@ -197,8 +201,11 @@ class Engine extends PW.Stage {
    * day's draw, its own the rest of the day: stage.js CloudField.setWeather). */
   // And over a view (a vista in sight: world.vistaMid), a painter's sky: a few great masses banked over the far land
   // (stage.js CloudField lean.grand) - the maker, 5 Dec: "the painterly sky".
-  skyLean() { const w = this.world, el = w.sun ? w.sun()[0] : 30, low = w.weather === "clear" && el > -4 && el < 9, grand = w.weather === "clear" && w.vistaMid != null;
-    return low || grand ? { key: (low ? "low" : "") + (grand ? "grand" : ""), sheetK: low ? 2.5 : 1, grand } : null; }
+  // A view seen in the low sun its painting faces (regions.js VISTA.sky: the castle at sunrise, the glass city at sunset):
+  // Bierstadt's sky - the masses banked toward the sun and lit from it, the high cloud more likely still (glow).
+  skyLean() { const w = this.world, [el, az] = w.sun ? w.sun() : [30, 180], low = w.weather === "clear" && el > -4 && el < 9, grand = w.weather === "clear" && w.vistaMid != null;
+    const glow = low && grand && (PW.VISTA.sky[w.vistaKind] || {}).faces === (az < 180 ? "dawn" : "dusk"), side = glow ? (az < 180 ? -1 : 1) : 0;
+    return low || grand ? { key: (low ? "low" : "") + (grand ? "grand" : "") + (glow ? "glow" + side : ""), sheetK: glow ? 4 : low ? 2.5 : 1, grand, side } : null; }
   pieceName(name) { return name === "fg" ? "fg@" + this.life.fgPose : name; }
   pieceArgs(scene, key, name, lname, k) { return [scene[0], key.split("|")[1], lname, k, CW, this.world.seed, name === "far" ? this.world.stones : 0, this.opensOf(scene, name, k).list]; }   // (the land this piece is held to: key; the vistas opening it)
   standIn(scene, name, k, key, args, ok = null) {   // ok: what a stand-in must be (its base in: stage.js baseReady)

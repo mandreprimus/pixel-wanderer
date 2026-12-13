@@ -116,7 +116,7 @@ class CloudField {
     this.rng = new PX.Rng(seed + 5); this.pool = pool;
     this.clouds = []; this.pending = 0; this.target = 4; this.weather = "clear"; this.sheets = []; this.walk = 0; this.shadeWind = 0;
   }
-  setWeather(weather, seed, lean = null) {   // lean: { sheetK, grand } - the sheets' chances times sheetK (a sunrise's high cloud); grand: a painter's sky (great masses)
+  setWeather(weather, seed, lean = null) {   // lean: { sheetK, grand, side } - the sheets' chances times sheetK (a sunrise's high cloud); grand: a painter's sky (great masses)
     this.weather = weather; this.lean = lean;
     const r = new PX.Rng(seed), [lo, hi] = WEATHER_CLOUDS[weather][1], kinds = WEATHER_CLOUDS[weather][0];
     this.target = r.integers(lo, hi + 1);
@@ -136,7 +136,7 @@ class CloudField {
     // (a painter's sky over a view - Constable's and Bierstadt's: a few great masses, banked and towering over the far land,
     // not a scatter of small puffs: lean.grand, while a vista is in view)
     const grand = this.lean && this.lean.grand && this.weather === "clear";
-    const kind = this.weather === "clear" && ((this.summer && conv > 0.75 && r.random() < 0.18) || (grand && r.random() < 0.4)) ? "congestus" : kinds[r.integers(kinds.length)], shower = kind === "congestus" && !grand && r.random() < 0.5;
+    const kind = this.weather === "clear" && ((this.summer && conv > 0.75 && r.random() < 0.18) || (grand && r.random() < (this.lean.side ? 0.6 : 0.4))) ? "congestus" : kinds[r.integers(kinds.length)], shower = kind === "congestus" && !grand && r.random() < 0.5;
     const [a0, a1] = PX.CLOUD_ALT[kind], A = r.uniform(a0, a1);
     // where it stands: the storm's towers and the afternoon's congestus far off over the land; the rest anywhere from
     // overhead to the horizon - a base row taken evenly, so as many lie low and small, far off, as stand high and large
@@ -148,7 +148,8 @@ class CloudField {
     this.pool.run("cloud", [kind, r.integers(1 << 30), size], (m) => {
       this.pending--; if (!m) return;
       // along: across the view (a fresh sky, or forming where it is), or just past the right edge
-      const x = scatter ? r.uniform(-60, W) : W + 20 - m.ox, X = this.walk + (x - W / 2) * Z / F;
+      // (lean.side: a painter's sky at a low sun - the masses banked toward the sun's side of the view, lit from it)
+      const sd = grand && this.lean.side || 0, x = scatter ? (sd ? r.uniform(sd < 0 ? -60 : W * 0.35, sd < 0 ? W * 0.65 : W) : r.uniform(-60, W)) : W + 20 - m.ox, X = this.walk + (x - W / 2) * Z / F;
       this.clouds.push({ kind, X, Z, A, x, y: PX.skyRow(A, Z), depth: clamp(1 - (Z - 2500) / 10000, 0, 1), m, surf: null, tk: null, vis: forming ? 0 : 1, shower });   // forming: condensing where it is, over minutes
       this.clouds.sort((a, b) => b.Z - a.Z);            // (far to near)
     });
@@ -167,10 +168,10 @@ class CloudField {
     this.dropped = this.sheets.filter((s) => s.going && s.vis <= 0); this.sheets = this.sheets.filter((s) => !s.going || s.vis > 0);   // (dropped: their pictures freed by the engine)
     this.clouds = this.clouds.filter((c) => c.x + c.m.ox + c.m.w > -20 && c.x + c.m.ox < W + 400 && (c.vis ?? 1) > 0);
     const fair = this.weather === "clear", conv = this.conv = fair ? Math.max(0, Math.min(1, (hour - 9) / 5)) * Math.max(0.15, Math.min(1, (20 - hour) / 3)) : 1;
-    const target = fair ? Math.max(1, Math.round(this.target * (0.4 + 0.9 * conv))) : this.target;
+    const target = fair ? Math.max(this.lean && this.lean.side ? 4 : 1, Math.round(this.target * (0.4 + 0.9 * conv))) : this.target;   // (a painter's sky at a low sun: its masses, whatever the hour's convection)
     const first = !this.clouds.length && !this.pending;
     // on a fresh sky clouds are scattered across the view; afterwards they enter from the right, or on a building afternoon form in view
-    for (let n = this.clouds.filter((c) => !c.going).length + this.pending; n < target; n++) { const form = fair && !first && (conv > 0.3 || (this.lean && this.lean.grand)) && this.rng.random() < 0.6;
+    for (let n = this.clouds.filter((c) => !c.going).length + this.pending; n < target; n++) { const form = fair && !first && (conv > 0.3 || (this.lean && this.lean.grand)) && (this.rng.random() < 0.6 || !!this.lean.side);   // (the low sun's masses condense where they stand, on its side)
       this.spawn(first || form, form); }
     let live = this.clouds.filter((c) => !c.going);    // more than the sky holds now (the evening, the weather clearing): the extras evaporate
     for (let k = live.length - 1; k >= target + (fair ? 0 : 3); k--) live[k].going = true;
@@ -573,8 +574,8 @@ class Stage {
   }
   /* (a piece drawn on the screen now: its land held while it stays in view, key) */
   shown(scene, name, k) { const h = this.heldLand && this.heldLand.get(scene[0] + "|" + name + "|" + k); if (h) h.t = this.t; }
-  request(key, args) {
-    if (this.chunks.has(key) || this.pending.has(key) || this.pending.size >= this.pool.ws.length * 4) return;
+  request(key, args, now = false) {   // now: a piece on the screen - asked past the cap on pieces wanted ahead
+    if (this.chunks.has(key) || this.pending.has(key) || (!now && this.pending.size >= this.pool.ws.length * 4)) return;
     this.pending.add(key);
     this.pool.run("chunk", args, (c) => {
       this.pending.delete(key);
@@ -585,8 +586,10 @@ class Stage {
       c.runs = Stage.runs(c.rgba, c.w, c.h, (d, i) => d[i * 4 + 3] > 0);   // the rows that have anything in them
       if (c.cyc) c.cycRuns = Stage.runs(c.cyc, c.w, c.h, (d, i) => d[i] > 0 && d[i] < 4);
       this.chunks.set(key, c);
-      if (this.chunks.size > 140) {                     // forget the longest unused
-        const old = [...this.chunks.entries()].sort((a, b) => a[1].used - b[1].used).slice(0, 40);
+      if (this.chunks.size > 140) {                     // forget the longest unused - never one a layer asked for in the last second
+        // (on screen or fetched ahead: at a crossing two countries' pieces passed 140, and the ones made ahead, counted
+        // unused, were forgotten before they came in - the edge blank a frame or three, pw crossings 13 Dec)
+        const old = [...this.chunks.entries()].filter((e) => e[1].used < this.t - 1).sort((a, b) => a[1].used - b[1].used).slice(0, 40);
         for (const [k, oc] of old) { this.forget(oc); this.chunks.delete(k); }
       }
     });
@@ -599,6 +602,11 @@ class Stage {
     let r = this.drawSpan;
     if (name === "ground") { const s0 = this.groundScale(G0 - 4), u = (v) => W / 2 + (v - W / 2) / s0; r = [u(r ? r[0] : 0), u(r ? r[1] : W)]; }   // its far rows show more of it
     const k0 = Math.floor((sx + (r ? r[0] : 0)) / CW), k1 = Math.floor((sx + (r ? r[1] : W)) / CW), gnd = name === "ground", standers = [];
+    // (a span of the screen - a crossing's country, a clearing's strip - fetches ahead over the whole view, not its span: its
+    // edge moves across the pieces as they walk, row by row on the ground, and the piece it reaches next was never asked
+    // for - the old country's ground blank at its edge for a frame or three, 8% into a crossing: pw crossings, 13 Dec)
+    const fr = name === "ground" ? (() => { const s0 = this.groundScale(G0 - 4); return [W / 2 - W / 2 / s0, W / 2 + W / 2 / s0]; })() : [0, W];
+    const kA = r ? Math.min(k0, Math.floor((sx + fr[0]) / CW)) : k0, kB = r ? Math.max(k1, Math.floor((sx + fr[1]) / CW)) : k1;
     // (snow lying, LS.snowLie { snow, snowRow, snowCol }: the project's, laid into the ground's own colour by its light -
     // chiplight.js snowAt - so its pieces are lit again when it changes)
     const SL = name === "ground" && LS.snowLie && LS.snowLie.snow > 0 ? LS.snowLie : null;
@@ -630,7 +638,7 @@ class Stage {
       CP = CL[name + "|P"] = { tk, P }; }
     const dk = dirKey(CP.P); let D = CL[name]; if (!D || D.dk !== dk) D = CL[name] = { dk, done: false };
     const svOf = (c) => sdG && c.gShadow ? c.gShadow.v : lOk(c) ? c.lShade.v : -1;
-    for (let k = k0; k <= k1 + 2; k++) {
+    for (let k = kA; k <= kB + 2; k++) {
       // the foreground grass comes in wind poses, each built whole (life.js picks one); until the wanted
       // pose has arrived, the nearest one built stands in
       const lname = this.pieceName(name);                 // (the piece's own name: the project's, e.g. a pose of the grass)
@@ -641,15 +649,16 @@ class Stage {
       // (nor is a piece shown before its base has come from its builder, where one that has may stand in for it: shown at
       // once on a base made here, without its layer's passes, and a frame later on its own, a pose of the foreground's
       // cattails flashed dark round their stems each time the wind changed it - the maker's TV film, 5 Dec)
-      else if (k <= k1 && !this.baseReady(c, dk) && !(PX.off && PX.off.has("baseready"))) { const s2 = this.standIn(scene, name, k, key, args, (q) => this.baseReady(q, dk));
+      else if (k <= k1 && k >= k0 && !this.baseReady(c, dk) && !(PX.off && PX.off.has("baseready"))) { const s2 = this.standIn(scene, name, k, key, args, (q) => this.baseReady(q, dk));
         if (s2 && s2 !== c) { this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); c = s2; } }
-      if (!c) { this.request(key, args); if (k <= k1) { this.missing++;
+      if (!c) { this.request(key, args, k <= k1 && k >= k0); if (k <= k1 && k >= k0) { this.missing++;
           if (this.missLog) { this.missLog[scene[0] + "|" + name] = (this.missLog[scene[0] + "|" + name] || 0) + 1;
-            if (!this.missStack) this.missStack = name + " " + scene[0] + " prev=" + (this.world.prev && this.world.prev[0]) + " " + new Error().stack.split("\n").slice(1, 6).join(" < "); } } continue; }
-      if (sdG && !c.empty && (k <= k1 || !c.gShadow)) this.groundShadow(c, k, scene, sdG);   // its shadow first (made once, again when the sun has moved: a couple a frame)
+            if (!this.missStack) { const tail = "|" + lname + "|" + k, have = [...this.chunks.keys()].filter((q) => q.startsWith(scene[0] + "|") && q.includes(tail));   // (the same piece built under another land or opening: a key that changed)
+              this.missStack = name + " " + scene[0] + " prev=" + (this.world.prev && this.world.prev[0]) + " key " + key + " have [" + have.slice(0, 4).join(" ; ") + "] pending " + this.pending.has(key) + "/" + this.pending.size + " k " + k + " of " + k0 + ".." + k1 + " " + new Error().stack.split("\n").slice(1, 4).join(" < "); } } } continue; }
+      if (sdG && !c.empty && ((k <= k1 && k >= k0) || !c.gShadow)) this.groundShadow(c, k, scene, sdG);   // its shadow first (made once, again when the sun has moved: a couple a frame)
       // (the sky shut out at the feet of what stands on the ground is found from the depth, every frame: gpass FS_GROUND ssao)
       if (land && !c.empty && (LS.prof || (sdL && c.casters)) && !lOk(c) && (this.profBudget = (this.profBudget ?? 3) - 1) >= 0) this.landShade(c, k, scene, lname, LS.prof, c.casters ? sdL : null, lkey);   // where the sky is shut out at the feet of what stands on it (whatever the sun: shadow.js)
-      if (k > k1) { this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); continue; }   // a piece made ahead: its base (and its shadows laid) before it is needed
+      if (k > k1 || k < k0) { c.used = this.t; this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); continue; }   // a piece made ahead: its base (and its shadows laid) before it is needed
       c.used = this.t; this.shown(scene, lname, k);
       if (c.empty) continue;
       vis.push(c);

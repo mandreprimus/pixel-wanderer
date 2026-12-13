@@ -759,9 +759,23 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   // (its live parts - a mill's sails - where its model put them: forged.anim [band, screen x, y, phase, sail px])
   const forgedAnim = (i, C) => { const an = (forged.anim || []).filter((q) => q[0] === i).map(([, x, y, ...rest]) => ["mill", Math.round(x - C.sx), Math.round(y - C.y), ...rest]);   // (numbers only in the model's data: mills so far)
     return an.length ? Object.assign({}, C.a, { anim: an }) : C.a; };
-  const pushForged = () => forged.cards.forEach((C, i) => cards.push({ id: "forged" + i, a: forgedAnim(i, C), w: C.w, h: C.h, p: C.p, sx: C.sx, y: C.y, land: true }));   // (a card a band of its model)
+  // (a forged card's lying rows, from its model's facings: up from its foot, each row whose drawn pixels mostly face the sky
+  // - a field, a lake, a terrace floor lying back - so they go into the G-buffer at the depth of each row, not the card's one:
+  // PW.flatPar. 6 Dec's c.flat was only on painted cards: the orchard's rows and other forged floors stood upright)
+  const lyingFrom = (a, w, h) => { if (!a || !a.nrec || !a.rgba) return null; let top = h;
+    for (let y = h - 1; y >= 0; y--) { let n = 0, up = 0; for (let x = 0; x < w; x++) { const i = y * w + x; if (a.rgba[i * 4 + 3] < 128) continue; n++; if (a.nrec[i * 2 + 1] < -0.6) up++; }
+      if (n < w * 0.2 || up < n * 0.6) break; top = y; }
+    return h - top >= 3 ? top : null; };
+  // (a band standing on the floor moves at the floor's pace where its foot is, as a thing stands at the depth of its foot:
+  // the model's own pace for the band put the mirror flat's spire (0.273) nearer than the water at its foot, and the
+  // mirror passed it by - shots/probe/mir_b_saltglass.png, 13 Dec. Bands that end above the floor, or stand further than the floor at their foot - a range behind the far shore - keep the model's.)
+  const footPace = (C) => { const a = C.a; if (!a || !a.rgba) return null; let foot = -1;
+    for (let y = C.h - 1; y >= 0 && foot < 0; y--) for (let x = 0; x < C.w; x++) if (a.rgba[(y * C.w + x) * 4 + 3] >= 128) { foot = y; break; }
+    const Y = C.y + foot + 1; return foot >= 0 && Y > HORIZON + 2 && Y < A ? NEAR * (Y - HORIZON) / (A - HORIZON) : null; };
+  const pushForged = () => forged.cards.forEach((C, i) => { const fl = lyingFrom(C.a, C.w, C.h), fp = fl == null ? footPace(C) : null;
+    cards.push(Object.assign({ id: "forged" + i, a: forgedAnim(i, C), w: C.w, h: C.h, p: fp != null && fp < C.p - 0.02 ? fp : C.p, sx: C.sx, y: C.y, land: true }, fl != null ? { flat: fl } : {})); });   // (a card a band of its model)
   if (forged && forged.cards && !FORGE_INTO.has(kind)) pushForged();
-  else if (forged && !forged.fit && !forged.cards) { const p = forged.p || 0.3; cards.push({ id: "forged", a: forged.a, w: forged.w, h: forged.h, p, sx: Math.round(hx - forged.w / 2), y: footOf(p) - forged.h + 1, land: true });
+  else if (forged && !forged.fit && !forged.cards) { const p = forged.p || 0.3; { const fl = lyingFrom(forged.a, forged.w, forged.h); cards.push(Object.assign({ id: "forged", a: forged.a, w: forged.w, h: forged.h, p, sx: Math.round(hx - forged.w / 2), y: footOf(p) - forged.h + 1, land: true }, fl != null ? { flat: fl } : {})); }
     const c = cards[cards.length - 1]; for (const [x, y] of forged.smoke || []) life.smoke.push({ card: c, x, y });   // (its chimneys, from its block model)
     if (forged.walk && forged.walk.length > 1) (life.walk || (life.walk = [])).push({ card: c, pts: forged.walk, n: 5, k: forged.pxm || pxm(p), carts: 0.3 });   // (its road)
     if (kind === "castle") life.birds = { x: hx, y: c.y + 10, p, n: 5, rx: 44, ry: 9 }; }
@@ -2161,7 +2175,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
   init(e, E) {
     const w = E.world, un = w.camXf * NEAR, sp = E.pendingVista || { a: un + W + 60 + PW.VISTA.lead, b: un + W + 60 + PW.VISTA.lead + PW.VISTA.len, key: "x" + Math.round(w.camXf), seed: w.seed };
     E.pendingVista = null; e.key = sp.key; e.a = sp.a; e.b = sp.b; e.seed = sp.seed >>> 0; e.camSit = ((sp.a + sp.b) / 2 - SIT_X) / NEAR;
-    e.scene = compose(w.region, w.scene[1], e.seed, PW.vistaKind || sp.kind || null, (e.camSit * NEAR + W / 2) / VQ); w.vistaKey = e.key;
+    e.scene = compose(w.region, w.scene[1], e.seed, PW.vistaKind || sp.kind || null, (e.camSit * NEAR + W / 2) / VQ); w.vistaKey = e.key; w.vistaKind = e.scene.kind;
     const d0 = e.camSit - w.camXf;
     // nothing appears: a card that would already be in view at its own pace comes at the pace that brings it in from the right
     for (const c of e.scene.cards) if (d0 > 0 && c.sx + d0 * c.p < W + 4) { c.p = Math.min(0.5, (W + 4 - c.sx) / d0); }
@@ -2172,7 +2186,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
   draw(e, E, LS) {
     const w = E.world, g = E.g, d = w.camXf - e.camSit, un = w.camXf * NEAR, sc = e.scene;
     const near = [e.a - un, e.b - un], mid = [MID[0] - d * 0.25, MID[1] - d * 0.25];
-    if (d > e.trail || w.prev) { w.vistaMid = null; w.vistaKey = null; return false; }      // gone by
+    if (d > e.trail || w.prev) { w.vistaMid = null; w.vistaKey = null; w.vistaKind = null; return false; }      // gone by
     w.vistaMid = (near[0] + near[1]) / 2;                // where the clearing's middle is on screen (world.js stops them there)
     const [a, b] = mid, x0 = Math.max(0, a), x1 = Math.min(W, b), open = x1 > x0, yTop = Math.round(HORIZON) - 8, t = E.t;
     const rowPar = (y) => NEAR / ((A - HORIZON) / Math.max(0.6, y - HORIZON + 0.5));   // the pace of the ground plane's row y (a row at depth Z moves at PAR.near / Z: the water's rate below)
@@ -2234,7 +2248,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
       const pw = e.pw || (e.pw = new PW.PlaneWater(e.seed));
       pw.frame(E, { x0, x1, yW, yB: A, cam: d, rate: (y) => NEAR / ((A - HORIZON) / Math.max(0.6, y - HORIZON + 0.5)), ruffle: sc.water.still ? 0.05 : 0.3, fish: true });
       if (E.notePlane) E.notePlane(pw);
-      for (const bt of sc.life.boats) if (hash01(pw.fr * 7 + Math.round(bt.ph * 100), 61) < (E.dtLast || 0.033) * 2) pw.poke(E.snap(bt.x0 - d * bt.p + Math.sin(t * 0.011 + bt.ph) * 46) - 3, footOf(bt.p) + 3, 0.35);   // the sail's wake
+      for (const bt of sc.life.boats) if ((!bt.ag || Math.abs(bt.ag.v) > 0.05) && hash01(pw.fr * 7 + Math.round(bt.ph * 100), 61) < (E.dtLast || 0.033) * 2) pw.poke(E.snap(bt.x0 - d * bt.p + (bt.ag ? bt.ag.x : 0)) - 3, footOf(bt.p) + 3, 0.35);   // the sail's wake
       vf = pw;
     }
     // the cards, far to near, each at its own pace; on a lake each one mirrored below its foot, the image broken by
@@ -2268,15 +2282,24 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
         for (let y = yW + 1; y < A; y++) for (let k = 0; k < 3; k++) { const hx = sx + (PW.hash2(y, k, Math.floor(t * 0.7 + y * 0.37 + k)) - 0.5) * (4 + (y - yW) * 1.6);
           if (PW.hash2(y, k + 9, Math.floor(t * 0.7 + k * 3.1)) > 0.8 - 0.25 * gl) g.fillRect(Math.round(hx), y, 1 + (y - yW > 12 ? 1 : 0), 1); }
       }
-      // a sail on the lake, drifting about as fast as a cloud
+      // the boats: each its own errands on the water (engine agents.js's way: a goal, steering, a day's schedule) - out from
+      // its berth after its own hour in the morning, sailing to a point on the water and lying there a while, then another,
+      // as fast as the wind lets it; home to its berth by its own hour in the evening, its sail stowed for the night
+      const hr = w.hour ? w.hour() : 12, windU = E.life && E.life.U ? E.life.U : 3, dtb = Math.min(0.1, E.dtLast || 1 / 30);
       for (const bt of sc.life.boats) {
-        const bx = E.snap(bt.x0 - d * bt.p + Math.sin(t * 0.011 + bt.ph) * 46), by = footOf(bt.p) + 2;
+        const B = bt.ag || (bt.ag = { x: Math.sin(bt.ph) * 30, v: 0, goal: 0, wait: 0, r: PX.rnd(Math.round(bt.ph * 1e4) + 7) }), out = hr >= 6.5 + bt.ph * 0.25 && hr < 18 + bt.ph * 0.3;
+        const vmax = 0.25 + Math.min(1.2, windU * 0.12);                 // (px a second: as fast as a cloud in a light air, a few times that in a breeze)
+        if (!out) B.goal = 0; else if (B.wait > 0) B.wait -= dtb; else if (Math.abs(B.goal - B.x) < 1) { B.goal = (B.r() * 2 - 1) * 70; B.wait = 20 + B.r() * 60; }
+        const want = Math.max(-vmax, Math.min(vmax, (B.goal - B.x) * 0.08)); B.v += (want - B.v) * Math.min(1, dtb * 0.4); B.x += B.v * dtb;   // (arrive: slowing in to its goal, a boat's slow turn of speed)
+        if (Math.abs(B.v) > 0.02) B.face = B.v >= 0 ? 1 : -1;
+        const moored = !out && Math.abs(B.x) < 2;
+        const bx = E.snap(bt.x0 - d * bt.p + B.x), by = footOf(bt.p) + 2;
         if (bt.rig && PW.propReady && PW.propReady("sea-" + bt.rig)) {   // a rigged boat (the harbour's), heading the way it is moving
-          PW.blitProp(E, `sea-${bt.rig}${Math.cos(t * 0.011 + bt.ph) >= 0 ? "" : "-l"}`, bx, by + 1, LS, { haze: hazeOf(LS, bt.p), shadow: false }); continue; }
+          PW.blitProp(E, `sea-${bt.rig}${(B.face || 1) > 0 ? "" : "-l"}`, bx, by + 1, LS, { haze: hazeOf(LS, bt.p), shadow: false }); continue; }
         g.fillStyle = lit([92, 70, 54]); g.fillRect(bx - 3, by, 7, 1); g.fillRect(bx - 2, by + 1, 5, 1);
-        g.fillStyle = lit(bt.sail); for (let k = 0; k < 6; k++) g.fillRect(bx, by - 1 - k, Math.max(1, 4 - Math.floor(k * 0.7)), 1);
+        if (!moored) { g.fillStyle = lit(bt.sail); for (let k = 0; k < 6; k++) g.fillRect((B.face || 1) > 0 ? bx : bx - Math.max(1, 4 - Math.floor(k * 0.7)) + 1, by - 1 - k, Math.max(1, 4 - Math.floor(k * 0.7)), 1); }
         g.fillStyle = lit([70, 56, 46]); g.fillRect(bx - 1, by - 7, 1, 7);
-        for (let k = 0; k < 4; k++) { g.fillStyle = mixIn(bt.sail, by + 2 + k, 0.4);
+        if (!moored) for (let k = 0; k < 4; k++) { g.fillStyle = mixIn(bt.sail, by + 2 + k, 0.4);
           g.fillRect(bx + (Math.sin(t * 0.7 + k) > 0.5 ? 1 : 0), by + 2 + k, Math.max(1, 4 - k), 1); }   // its reflection, mixed into the water
       }
       g.restore();

@@ -200,18 +200,25 @@ class World {
    * cools). In a game, the country is the player's (game.js visit). Asked of the present, it sets when to ask again and
    * the spell's sky (this.skyAt: the wind's); asked of another time (the frost asks of past hours), only answers. */
   weatherAt(t, v = this.game ? this.game.visit : this.visitAt(t)) {
-    const region = this.pins.region || v.region, lean = this.rhythm ? this.weatherLean || (this.weatherLean = (tt) => this.stormView(tt) ? 2 : this.rhythm.day(tt).theme.drama ? 1 : 0) : null;
+    const region = this.pins.region || v.region, lean = this.rhythm ? this.weatherLean || (this.weatherLean = (tt) => this.viewWeather(tt) || (this.rhythm.day(tt).theme.drama ? 1 : 0)) : null;
     const sp = PW.skyAt(region, t, this.seed, lean);
     if (Math.abs(t - this.now) < 5e3) { this.weatherEnd = Math.min(sp.end, t + 10 * 60e3); this.skyAt = sp.sky; }   // (within ten minutes: the air changes within a spell)
     return PW.weatherOf(region, t, this.seed, sp.sky);
   }
-  /* Whether the walk passes a view of a storm (the chapel on its moor: VISTAS.md 18 - its brief is the storm) in the eight
-   * hours from t: the weather leans stormy there (climate.js skyAt lean 2). The road is the clock's (roadAt), so this is
-   * too; asked once a block. */
-  stormView(t0) { const m = this.stormMemo || (this.stormMemo = new Map()); if (m.has(t0)) return m.get(t0); let yes = false;
-    try { for (let t = t0; t < t0 + 8 * 3600e3 && !yes; t += 4 * 60e3) { const v = this.visitAt(t); if (!v || PW.VISTA.none.includes(v.region)) continue;
-      const sp = PW.vistaSpan(v.region, this.roadAt(t) * PW.PAR.near + W * 0.42, this.seed); if (sp && sp.kind === "storm") yes = true; } } catch (e) { yes = false; }
-    if (m.size > 64) m.clear(); m.set(t0, yes); return yes; }
+  /* The weather the views passed in the eight hours from t lean the sky toward (climate.js skyAt lean): 2 stormy where a
+   * view's painting is a storm (the chapel on its moor: VISTAS.md 18); 3 fair where a sunrise or sunset view faces its sun
+   * (regions.js VISTA.sky), so the sky it was painted in is mostly there to be seen. The road is the clock's (roadAt), so
+   * this is too; asked once a block. */
+  viewWeather(t0) { const m = this.viewMemo || (this.viewMemo = new Map()); if (m.has(t0)) return m.get(t0); let lv = 0;
+    try { const t1 = t0 + 8 * 3600e3, VS = PW.VISTA.sky;
+      for (let t = t0; t < t1 && lv < 2; t += 4 * 60e3) { const v = this.visitAt(t); if (!v || PW.VISTA.none.includes(v.region)) continue;
+        const sp = PW.vistaSpan(v.region, this.roadAt(t) * PW.PAR.near + W * 0.42, this.seed); if (sp && (VS[sp.kind] || {}).wx === "storm") lv = 2; }
+      for (let d = t0 - 86400e3; d < t1 && lv < 2; d += 86400e3) for (const [t, dawn] of this.sunTimes(d)) { if (t < t0 || t >= t1 || lv === 2) continue;
+        const v = this.visitAt(t); if (!v || PW.VISTA.none.includes(v.region)) continue;
+        const k = PW.VISTA.sunKind(v.region, PW.dayOrdinal(t), dawn), o = VS[k] || {};
+        if (o.wx === "storm") lv = 2; else if (o.faces === (dawn ? "dawn" : "dusk")) lv = 3; }
+    } catch (e) { lv = 0; }
+    if (m.size > 64) m.clear(); m.set(t0, lv); return lv; }
   /* The air and the land now, for what depends on them (climate.js): the temperature (C, kept for half a world minute),
    * the plants' state (leaf, bloom, turn, fall, snow: the land key's, as the pieces are built), whether the year is rising
    * (from its coldest to its warmest: buds, nests, the spring's migrations) or falling. */
@@ -275,7 +282,7 @@ class World {
     for (const [t, dawn] of sv.list) {
       const un = this.roadAt(t) * PW.PAR.near + W * 0.42 + 26 * PW.PAR.near, v = this.visitAt(t);
       if (!v || v.region !== this.region || PW.VISTA.none.includes(v.region)) continue;
-      const kind = PW.VISTA.kindAt(v.region, day * 2 + (dawn ? 0 : 1)); if (!kind) continue;
+      const kind = PW.VISTA.sunKind(v.region, day, dawn); if (!kind) continue;
       if (un + len / 2 > u0 && un - len / 2 < u1) out.push({ a: un - len / 2, b: un + len / 2, key: "s" + day + (dawn ? "d" : "e"), seed: (day * 31 + (dawn ? 1 : 2)) >>> 0, sun: true, kind });
     }
     return out;
@@ -287,9 +294,15 @@ class World {
     const u0 = this.camX * PW.PAR.near, ok = this.regionLeft == null || this.regionLeft > (sp.a - u0) / PW.PAR.near / 11 + 1500;
     if (m.size > 500) m.clear(); m.set(id, ok); return ok;
   }
+  /* Whether today's sunrise (dawn) or sunset view faces its sun (regions.js VISTA.sky): that morning or evening is the
+   * painting's - its glow at its fullest (engine.js). */
+  sunViewFaces(dawn) { const day = PW.dayOrdinal(this.now), m = this.sunFaceMemo && this.sunFaceMemo.day === day ? this.sunFaceMemo : (this.sunFaceMemo = { day });
+    if (!(dawn in m)) { m[dawn] = false; try { for (const [t, d] of this.sunTimes()) if (d === dawn) { const v = this.visitAt(t);
+      const k = v && !PW.VISTA.none.includes(v.region) ? PW.VISTA.sunKind(v.region, day, dawn) : null; m[dawn] = !!k && (PW.VISTA.sky[k] || {}).faces === (dawn ? "dawn" : "dusk"); } } catch (e) { m[dawn] = false; } }
+    return m[dawn]; }
   /* Today's sunrise and sunset, when the sun stands a degree above the horizon (each [time, dawn]). */
-  sunTimes() {
-    const d = new Date(this.now); d.setHours(0, 0, 0, 0); const out = [];
+  sunTimes(t0 = this.now) {
+    const d = new Date(t0); d.setHours(0, 0, 0, 0); const out = [];
     let prev = this.sky.sun(d.getTime())[0];
     for (let m = 5; m <= 1440; m += 5) { const t = d.getTime() + m * 60000, el = this.sky.sun(t)[0];
       if (prev < 1 && el >= 1) out.push([t, true]); else if (prev >= 1 && el < 1) out.push([t, false]); prev = el; }

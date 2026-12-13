@@ -64,6 +64,36 @@ function gapNote() {
   return `, gaps min ${d[0].toFixed(1)} median ${d[d.length >> 1].toFixed(1)} max ${d[d.length - 1].toFixed(1)} ms (${n(0, 25)} short, ${n(25, 42)} on time, ${n(42, 1e9)} late of ${d.length})`;
 }
 
+/* The water watch (TODO 1: the maker's video, 12 Dec - a pond and a band of ground below it dark for one frame every ~2 s, on
+ * the TV only: headless, late G-buffer read-backs, walking and the extras off all failed to make it). On the TV, while
+ * water is on screen, each frame is shrunk to 48 x 27 and its brightness kept; a frame darker than the frames either
+ * side of it over 6 cells or more is logged with what that frame had (place, hour, weather, camera, its step, whether
+ * the chip's G-buffer read-back was late, the extras) for `pw tv`. At most 40 lines a showing; PW.off "waterwatch"
+ * stops it. (The shrink reads the frame back: ~1-2 ms, only while water shows.) */
+const WW = { cv: null, g: null, hist: [], n: 0 };
+function waterWatch(dt) {
+  if (!live || WW.n >= 40 || (PW.off && PW.off.has("waterwatch"))) { WW.hist.length = 0; return; }
+  const q = engine.gbAsk && engine.gbAsk(), { W, H } = PW, GW = 48, GH = 27; if (!q) return;
+  const wet = new Uint8Array(GW * GH); let nw = 0;
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    const x = Math.floor((gx + 0.5) * W / GW), y = Math.floor((gy + 0.5) * H / GH);
+    if (q.m(y * W + x) === PW.GLOSS.water) { wet[gy * GW + gx] = 1; nw++; } }
+  if (nw < 4) { WW.hist.length = 0; return; }
+  if (!WW.cv) { WW.cv = document.createElement("canvas"); WW.cv.width = GW; WW.cv.height = GH; WW.g = WW.cv.getContext("2d", { willReadFrequently: true }); }
+  WW.g.drawImage(engine.cv, 0, 0, GW, GH); const D = WW.g.getImageData(0, 0, GW, GH).data, L = new Float32Array(GW * GH);
+  for (let i = 0; i < GW * GH; i++) L[i] = (D[i * 4] * 3 + D[i * 4 + 1] * 6 + D[i * 4 + 2]) / 10;
+  const C = engine.gbGL, w = world;
+  WW.hist.push({ L, wet, late: C ? C.lateMiss : 0, cam: +w.camXf || 0, dt: +dt || 0, ms: (engine.frameMs && +engine.frameMs[engine.frameMs.length - 1]) || 0, t: w.date ? w.date().toTimeString().slice(0, 5) : "" });
+  if (WW.hist.length > 3) WW.hist.shift(); if (WW.hist.length < 3) return;
+  const [A, B, Cn] = WW.hist; let k = 0, kw = 0, x0 = GW, x1 = -1, y0 = GH, y1 = -1, dd = 0;
+  for (let i = 0; i < GW * GH; i++) { const d = Math.min(A.L[i] - B.L[i], Cn.L[i] - B.L[i]); if (d > 12) { k++; dd += d; if (B.wet[i]) kw++;
+    const x = i % GW, y = (i / GW) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+  if (k < 6) return; WW.n++;
+  fetch(BASE + "../api/log", { method: "POST", body: `wanderer: water flash ${k} cells (${kw} water) dark by ${(dd / k).toFixed(0)}, box ${x0}-${x1} x ${y0}-${y1} of 48x27, ` +
+    `${w.region} ${w.weather} ${B.t}, cam ${B.cam.toFixed(1)} step ${(B.cam - A.cam).toFixed(2)} then ${(Cn.cam - B.cam).toFixed(2)}, dt ${(B.dt * 1000).toFixed(0)} ms, frame ${(B.ms || 0).toFixed(1)} ms, ` +
+    `read-back ${B.late > A.late ? "LATE" : "on time"}${lite ? ", extras off" : ""}, ${nw} water cells` }).catch(() => {});
+}
+
 /* Captions are drawn in the world's own pixel font (ui.js). */
 function say(lines, ms = 8000) { if (window.PW && PW.ui) PW.ui.say(lines, ms); }
 
@@ -91,6 +121,7 @@ function loop(now) {
   engine.frame(dt, dtw);
   PW.uiLight = engine.lsLast;
   PW.ui.draw(engine.g, engine.S);                         // the clock, captions, the settings window
+  try { waterWatch(dt); } catch (err) { WW.n = 40; }   // (a tool: never the frame's undoing)
   const ms = engine.frameMs;
   // Once the scenery has settled (20 s in): is the screen holding 30? If not, the optional extras go.
   if (shown && now - shownAt > 20000) {             // after the start-up rush of building scenery, not during it
@@ -219,7 +250,7 @@ const Wanderer = {
     if (engine) say([title, sub], 7000);
   },
   /* For testing: the world and the renderer. */
-  get debug() { return { world, engine, PW: window.PW }; },
+  get debug() { return { world, engine, PW: window.PW, ww: WW }; },
 };
 window.Wanderer = Wanderer;
 })();

@@ -600,8 +600,12 @@ function fillRidge(L, ctx, baseY, amp, scale, seed, colLit, colShade, o = {}) {
   const valleys = peaks.slice(0, -1).map((a2, j) => valleyOf(a2, peaks[j + 1]));
   const split = (j, y) => { const v = valleys[j], dy = y - t[v]; return v + (dy > 0 ? (fbm1(y / 7.0 + (v + ctx.x0) * 0.31, seed + 8, 2) - 0.5) * Math.min(8, dy * 0.3) : 0); };
   const lit = C(colLit), shade = C(colShade), snowLit = C(o.snowLit || [236, 240, 250]), snowShade = C(o.snowShade || [180, 192, 220]), snowD = o.snowDepth || 6;
-  const litS = C(ramp(colLit, o.strata ? 0.8 : 0.9)), shadeS = C(ramp(colShade, o.strata ? 0.82 : 0.9)),   // (strata a real step apart: at 0.9 the far air took the bands away)
-    crest = C(ramp(colLit, 1.1)), crestS = C(ramp(colShade, 1.06));
+  // strata: a step in hue at nearly the same value - rose, then ochre (a sandstone's beds differ in colour more than in
+  // tone). (At 0.8 of the rock's value, under the game's light and air the darker beds read as dark grey rails across the
+  // mesas and the streaks in them as posts - "giant figures", the maker's TV, Rustfield 11:06; at 0.9 the air took them away.)
+  const bed = (c, k) => [c[0] * k, c[1] * k * 0.9, c[2] * k * 0.8];
+  const litS = C(o.strata ? bed(colLit, 0.97) : ramp(colLit, 0.9)), shadeS = C(o.strata ? bed(colShade, 0.97) : ramp(colShade, 0.9)),
+    crest = C(ramp(colLit, 1.1)), crestS = C(ramp(colShade, 1.06)), ledgeL = C(ramp(colLit, 1.04));
   const lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, kq = Math.max(0, Math.min(50, Math.round((Math.max(0.5, Math.min(1, lum(shade) / Math.max(1e-3, lum(lit)))) - 0.5) * 100)));   // how much darker the shaded face is
   const tops = new Float64Array(Wd);
   let p = 0; L.landMode = true;                          // (its pixels are land: Layer.set)
@@ -625,10 +629,14 @@ function fillRidge(L, ctx, baseY, amp, scale, seed, colLit, colShade, o = {}) {
       // strata as rock lays them (the Grand Canyon's walls: cliff bands and slope bands of many thicknesses, each wandering
       // a little, streaks washed down the cliffs - ruled 5 px stripes read as a pattern, a flat mesa as no rock at all), in the
       // ridge's own two tones so the far layer keeps its few values
+      let ledge = false;
       if (o.strata) { const yy = y + 2.2 * (fbm1((X + ctx.x0) / 41, seed + 61, 2) - 0.5) * 2, B = [5, 3, 7, 2, 4, 6, 3], per = 30, m = ((yy % per) + per) % per;
         let acc = 0, band = 0; while (band < B.length && m >= acc + B[band]) { acc += B[band]; band++; }
-        const streak = !(band % 2) && hash01((X + ctx.x0) >> 1, seed + 62) < 0.1 && hash01(Math.floor(yy / per) * 7 + ((X + ctx.x0) >> 1), seed + 63) < 0.7;
-        if (band % 2 || streak) c = isLit ? litS : shadeS; }
+        if (band % 2) c = isLit ? litS : shadeS;   // (no streaks: a streak a bed tall, two pixels wide, read as a post)
+        // each hard bed stands out a little as a ledge, its top facing the sky (the light here keeps a land's form and
+        // its fine detail, not broad tones painted on it: a bed shows as rock shows it, by its ledge)
+        // (a ledge runs on and breaks off, as beds weather back: unbroken, every bed read as a ruled line)
+        else if (m - acc < 1 && y - top > 3 && fbm1((X + ctx.x0) / 11 + band * 3.7, seed + 64, 2) > 0.5) { c = isLit ? ledgeL : crestS; ledge = true; } }
       if (y - top < 1.5) c = isLit ? crest : crestS;                    // the crest
       // (its lower edge broken a pixel here and there, as a brush leaves it: following a smooth curve it stepped evenly down
       // a shallow slope - the critic's staircases on the far ranges)
@@ -643,7 +651,7 @@ function fillRidge(L, ctx, baseY, amp, scale, seed, colLit, colShade, o = {}) {
       L.landMode = c !== snowLit && c !== snowShade;     // (the snow is not the land paintLand brushes)
       // a face: a facet in its own colour, a step darker (the lit face) or lighter (the shaded one) when turned the other
       // way to the light; exactly as drawn under the reference light
-      if (face) { const k = 0.5 + kq / 100, ny = y - top < 1.5 ? -0.85 : -0.45 * Math.exp(-(y - top) / 12) - 0.05, c255 = c.map((v) => v * 255);
+      if (face) { const k = 0.5 + kq / 100, ny = y - top < 1.5 || ledge ? -0.85 : -0.45 * Math.exp(-(y - top) / 12) - 0.05, c255 = c.map((v) => v * 255);
         (L.faceX || (L.faceX = new Float32Array(Wd * Hd)))[y * Wd + x] = face * 0.55;   // (the face it lies on, however it is drawn: regions.js paintLand's light and shade)
         L.facetPx(x, y, c255, face * 0.55, face > 0 ? 1.0 : Math.min(2.5, 1 / k), face > 0 ? k : 1.0, ny); continue; }
       L.set(y * Wd + x, c[0], c[1], c[2]);

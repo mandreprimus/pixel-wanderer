@@ -294,7 +294,9 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   poll() {
     const gl = this.gl; this.polls = (this.polls || 0) + 1;   // (polls, lateMiss: how often nothing new was back by the next frame - the 10-minute log)
     let got = null;                                      // the newest finished: the older ones let go unread
-    while (this.flying.length) { const r = this.flying[0], st = gl.clientWaitSync(r.fence, 0, 0); if (st === gl.TIMEOUT_EXPIRED) break;
+    // (lateEvery N: tools only - every Nth frame acts as if nothing were back yet, as on the TV ~1 frame in 60: tools/probe/flash.js &late=N)
+    const skip = this.lateEvery && this.polls % this.lateEvery === 0;
+    while (!skip && this.flying.length) { const r = this.flying[0], st = gl.clientWaitSync(r.fence, 0, 0); if (st === gl.TIMEOUT_EXPIRED) break;
       gl.deleteSync(r.fence); r.fence = null; this.flying.shift(); if (st !== gl.WAIT_FAILED) got = r; }
     if (got) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, got.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.late.u8); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.late.n++; this.late.cam = got.cam; }
     else if (this.flying.length) this.lateMiss++;
