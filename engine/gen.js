@@ -1329,18 +1329,20 @@ function paintTree(L, x, gy, seed, kit, fol, o) {
   // (one tall enough for the height asked, by the seed among them - a painting is only ever brought down, not up)
   const rng = new Rng(Math.abs(trunc(seed)) + 77), w0 = o.h || kit[0].h, tall = kit.filter((e) => e.h >= w0 * 0.92);
   const pool = tall.length ? tall : [kit.reduce((a, b) => (b.h > a.h ? b : a))], E = pool[rng.integers(pool.length)], want = o.h || E.h;
-  const s = Math.min(1, want / E.h), Ws = E.w, Hs = E.h, P = E.paint, pcx = E.pcx != null ? E.pcx : Ws / 2;
+  const s = Math.min(1, want / E.h), Ws = E.w, Hs = E.h, P = E.paint, F = E.face, pcx = E.pcx != null ? E.pcx : Ws / 2;
   const at = (sx, sy) => { const c = P.charCodeAt(sy * Ws + sx); return c >= 97 ? [1, c - 97] : c >= 65 && c <= 90 ? [2, c - 65] : [0, 0]; };
   // the cells, anchored on the trunk and the foot: cell (x, y) covers the painting from its trunk out and its foot up
   const half = Math.ceil(Math.max(pcx, Ws - pcx) * s) + 1, W = half * 2 + 1, H = Math.max(4, Math.ceil(Hs * s)), N = W * H;
   const T = new Int16Array(N).fill(-1), M = new Uint8Array(N), FX = new Float32Array(N), FY = new Float32Array(N);
   for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
     const ya = Math.floor(Hs - (H - y) / s), yb = Math.max(ya + 1, Math.floor(Hs - (H - y - 1) / s)), xa = Math.floor(pcx + (xx - half - 0.5) / s), xb = Math.max(xa + 1, Math.floor(pcx + (xx - half + 0.5) / s));
-    const n = [0, 0, 0], tc = [null, new Int16Array(26), new Int16Array(26)];
-    for (let sy = Math.max(0, ya); sy < Math.min(Hs, yb); sy++) for (let sx = Math.max(0, xa); sx < Math.min(Ws, xb); sx++) { const [m, t] = at(sx, sy); n[m]++; if (m) tc[m][t]++; }
+    const n = [0, 0, 0], tc = [null, new Int16Array(26), new Int16Array(26)], fs = [0, 0, 0, 0, 0, 0];
+    for (let sy = Math.max(0, ya); sy < Math.min(Hs, yb); sy++) for (let sx = Math.max(0, xa); sx < Math.min(Ws, xb); sx++) { const [m, t] = at(sx, sy); n[m]++;
+      if (m) { tc[m][t]++; if (F) { const j = (sy * Ws + sx) * 2; fs[m * 2] += (F.charCodeAt(j) - 97) / 7.5 - 1; fs[m * 2 + 1] += (F.charCodeAt(j + 1) - 97) / 7.5 - 1; } } }
     const tot = n[0] + n[1] + n[2]; if (!tot || n[0] * 2 > tot) continue;
     const q = n[2] && n[2] * 2 >= n[1] ? 2 : n[1] ? 1 : 2; let best = 0; for (let v = 1; v < 26; v++) if (tc[q][v] > tc[q][best]) best = v;
-    const i = y * W + xx; M[i] = q; T[i] = best; }
+    const i = y * W + xx; M[i] = q; T[i] = best; if (F) { FX[i] = fs[q * 2] / n[q] * 0.8; FY[i] = fs[q * 2 + 1] / n[q] * 0.8; } }
+  if (F) return drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H);   // (each pixel's facing as the forge found it: its clump's, its limb's)
   // facings: the crown a dome over its leaf, the trunk and limbs round across their narrow way
   let t0 = H, t1 = -1, l0 = W, l1 = -1; for (let i = 0; i < N; i++) if (M[i] === 1) { const y = (i / W) | 0, xx = i % W; t0 = Math.min(t0, y); t1 = Math.max(t1, y); l0 = Math.min(l0, xx); l1 = Math.max(l1, xx); }
   const ccx = (l0 + l1 + 1) / 2, ccy = (t0 + t1 + 1) / 2, rw = Math.max(1, (l1 - l0 + 1) / 2), rh = Math.max(1, (t1 - t0 + 1) / 2);

@@ -130,4 +130,37 @@ PX.sunLight = function (sel, side, clear) {
   const lx = side * Math.cos(e), ly = -Math.sin(e), lz = 0.7, n = Math.hypot(lx, ly, lz);
   return { x: q(lx / n), y: q(ly / n), z: lz / n, k: Math.round(k * 4) / 4, el: Math.round(Math.max(0.5, Math.min(45, sel)) * 2) / 2, side };   // (el: its true height, for how much of it each facing takes: lighting.js lightParams g)
 };
+/* How much of a drawing's form its facings carry (the maker, 12 Dec: "prevent anything from being created without full depth
+ * and facing detail" - a painted tree with one smooth dome of facings for its whole crown could not relight a clump; the
+ * relief, the depth, is integrated from the facings, so it is only as detailed as they are). The drawing's form detail is
+ * the changes of its tone at the scale of its forms (a little blurred against more); the facings' is the
+ * same of the light they take under the reference light. Returns { r, n }: their correlation over the drawn pixels (1: the
+ * facings explain every turn the drawing shows; ~0: smooth, flat or unrelated facings) and how many pixels were weighed.
+ * src: a Layer (rgb 0..1, a, nrec, mid) or a cut picture (rgba bytes, nrec, mid) - only pixels drawn, not their own light. */
+PX.formDetail = function (src) {
+  const W = src.W || src.w, H = src.H || src.h, N = W * H, nr = src.nrec, has = src.nhas, mid = src.mid, em = src.emit;
+  if (!nr) return { r: 0, n: 0 };
+  const V = new Float32Array(N), S = new Float32Array(N), on = new Uint8Array(N), L = [0.5, -0.6, 0.62], LL = Math.hypot(0.5, -0.6, 0.62);
+  for (let i = 0; i < N; i++) {
+    const a = src.rgba ? src.rgba[i * 4 + 3] / 255 : src.a[i]; if (a < 0.5 || (has && !has[i]) || (em && em[i] >= 255)) continue;
+    const r = src.rgba ? src.rgba[i * 4] / 255 : src.rgb[i * 3], g = src.rgba ? src.rgba[i * 4 + 1] / 255 : src.rgb[i * 3 + 1], b = src.rgba ? src.rgba[i * 4 + 2] / 255 : src.rgb[i * 3 + 2];
+    const nx = nr[i * 2] / 0.8, ny = nr[i * 2 + 1] / 0.8, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+    on[i] = 1; V[i] = 0.3 * r + 0.59 * g + 0.11 * b; S[i] = Math.max(0, (nx * L[0] + ny * L[1] + nz * L[2]) / LL); }
+  // at the scale of form, not of texture (a leaf's speckle is its surface, a clump's light and shade its shape): each
+  // pixel's tone blurred a little against blurred more, over the drawn pixels only (normalised: the sky not mixed in)
+  const blur = (F, r) => { const t = new Float32Array(N), w = new Float32Array(N), o = new Float32Array(N), ow = new Float32Array(N);
+    for (let y = 0; y < H; y++) { let acc = 0, aw = 0; const row = y * W;
+      for (let x = -r; x < W + r; x++) { const ia = x + r, ib = x - r - 1; if (ia < W && ia >= 0 && on[row + ia]) { acc += F[row + ia]; aw++; } if (ib >= 0 && ib < W && on[row + ib]) { acc -= F[row + ib]; aw--; } if (x >= 0 && x < W) { t[row + x] = acc; w[row + x] = aw; } } }
+    for (let x = 0; x < W; x++) { let acc = 0, aw = 0;
+      for (let y = -r; y < H + r; y++) { const ia = y + r, ib = y - r - 1; if (ia < H && ia >= 0) { acc += t[ia * W + x]; aw += w[ia * W + x]; } if (ib >= 0 && ib < H) { acc -= t[ib * W + x]; aw -= w[ib * W + x]; } if (y >= 0 && y < H) { o[y * W + x] = acc; ow[y * W + x] = aw; } } }
+    for (let i = 0; i < N; i++) o[i] = ow[i] ? o[i] / ow[i] : 0; return o; };
+  const V1 = blur(V, 1), V3 = blur(V, 4), S1 = blur(S, 1), S3 = blur(S, 4);
+  let n = 0, sv = 0, ss = 0, svv = 0, sss = 0, svs = 0;
+  for (let i = 0; i < N; i++) { if (!on[i]) continue;
+    const dv = V1[i] - V3[i], ds = S1[i] - S3[i]; n++; sv += dv; ss += ds; svv += dv * dv; sss += ds * ds; svs += dv * ds; }
+  if (n < 20) return { r: 0, n };
+  const cv0 = svv / n - (sv / n) ** 2; if (cv0 < 1e-4) return { r: 1, n, flat: true };   // (drawn in flat tones: no turn of form for the facings to explain)
+  const cv = svv / n - (sv / n) ** 2, cs = sss / n - (ss / n) ** 2, c = svs / n - (sv / n) * (ss / n);
+  return { r: cv > 1e-9 && cs > 1e-9 ? c / Math.sqrt(cv * cs) : 0, n };
+};
 })(typeof self !== "undefined" ? self : this);
