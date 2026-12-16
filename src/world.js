@@ -419,7 +419,7 @@ class World {
     }
     if (this.weatherT < 1) this.weatherT = Math.min(1, this.weatherT + dtw / 90);
     if (this.weather === "storm" || this.weather === "gale") this.arcs.stormAt = this.now;   // what a storm leaves behind (catalog-story.js)
-    this.wind = PW.windAt(this.region, this.now, this.seed, this.pins.weather ? PW.skyOf(this.pins.weather) : this.skyAt || "clear");   // (climate.js: the one wind)
+    this.wind = this.pins.wind != null ? this.pins.wind : PW.windAt(this.region, this.now, this.seed, this.pins.weather ? PW.skyOf(this.pins.weather) : this.skyAt || "clear");   // (climate.js: the one wind)
     this.night = this.sun()[0] < -10;
     this.updateCast(dtw);
     this.updatePiece(dtw);

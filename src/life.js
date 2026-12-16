@@ -568,34 +568,46 @@ class Life {
         const wx = k * 13 + Math.floor(hash01(k, y + 7) * 6) - drift, x = E.groundX(wx - cam, y), n = Math.max(2, Math.round(3 * sc));
         g.fillStyle = hi; g.fillRect(x, y, n, 1); g.fillStyle = lo; g.fillRect(x + 1, y + 1, n, 1); } }
   }
-  /* Wind across the meadow: no light laid over it - the gust leans the blades downwind, and a leaning blade faces
-   * another way: up toward the sky and round toward the wind's side. Each column of the verges is the grass's own colour
-   * scaled by how much more or less light that new facing takes than the upright one does (the sun by N.L, the sky by
-   * how much it faces up), in painted steps - so a gust shows lighter where the lean turns the grass to the light and
-   * darker where it turns it away, as a field of wheat does, and under a grey sky only the sky's share moves. */
+  /* Wind across the meadow, as a field of wheat shows it: gusts are patches lying on the ground, long across the wind
+   * and short in depth (flattened by the distance), carried downwind with the air over grass that stays where it is.
+   * Where a patch passes, the blades lean over: a leaning blade faces up toward the sky, round toward the wind's side,
+   * and shows its pale waxy back - so the grass's own colour is scaled by the light that facing takes over the upright
+   * one (the sun by N.L, the sky by how much it faces up, the back's sheen), in painted steps; never a light laid over it.
+   * Each pixel's blade has its own threshold, fixed in the world, so a patch's edge is ragged in streaks along the wind. */
   grassWaves(LS) {
     if (PW.off && PW.off.has("waves")) return;
     if (this.strength < 0.12 || this.snow > 0.5) return;            // (grass under snow does not lean)
-    const g = this.E.g, E = this.E, cam = E.world.camX, u0 = cam + this.airX, dir = Math.sign(-this.U) || -1;
+    const g = this.E.g, E = this.E, cam = E.world.camX, air = this.airX, dir = Math.sign(-this.U) || -1, t = this.t;
     const s = LS.sunL, sk = s ? Math.max(0, s.k) * Math.max(0, -s.y + 0.15) * 1.4 : 0, sn = s ? Math.hypot(s.x, s.y, s.z) || 1 : 1;
     const light = (a) => {                                           // the light on the meadow's mean facing, its blades leant by a
       const sa = Math.sin(a), nx = -dir * 0.6 * sa, ny = -0.35 - 0.8 * sa, nz = 0.94 * Math.cos(a), nl = Math.hypot(nx, ny, nz);
       const sun = s ? Math.max(0, (nx * s.x + ny * s.y + nz * s.z) / (nl * sn)) : 0;
-      return 0.45 * (0.5 - 0.5 * ny / nl) + sk * sun; };
-    const l0 = light(0), groups = new Map();
-    for (let x = 0; x < W; x++) {                    // the gusts themselves, rippled, moving with the air: how far the blades lean
-      const ga = this.gustAt(x), v = this.strength * ga * ga * (0.55 + 0.45 * Math.pow(Math.max(0, Math.sin((x + u0) * 0.06)), 2));
-      if (v < 0.08) continue;
-      const f = Math.round((light(Math.min(0.9, v * 1.1)) / l0 - 1) / 0.05) * 0.05;   // (in steps of a twentieth)
-      if (Math.abs(f) < 0.04) continue;
-      const k = Math.max(-0.2, Math.min(0.25, f)).toFixed(2); (groups.get(k) || groups.set(k, []).get(k)).push(x);
+      return (0.45 * (0.5 - 0.5 * ny / nl) + sk * sun) * (1 + 0.4 * sa); };   // (x the blade's back: paler, waxy - more of it shown the further it leans)
+    const l0 = light(0), LV = [];                                    // the factor for each lean step (0..7)
+    for (let k = 0; k < 8; k++) LV.push(Math.max(-0.2, Math.min(0.4, Math.round((light(k / 7 * 0.95) / l0 - 1) / 0.05) * 0.05)));
+    const H2 = PW.hash2, sm = (v) => v * v * (3 - 2 * v);
+    const noise = (u, v) => { const iu = Math.floor(u), iv = Math.floor(v), fu = sm(u - iu), fv = sm(v - iv);
+      const a0 = H2(iu, iv, 611), a1 = H2(iu + 1, iv, 611), b0 = H2(iu, iv + 1, 611), b1 = H2(iu + 1, iv + 1, 611);
+      return (a0 + (a1 - a0) * fu) * (1 - fv) + (b0 + (b1 - b0) * fu) * fv; };
+    const runs = new Map(), op = g.globalCompositeOperation;
+    const add = (k, x0, x1, y) => { if (!k || x1 <= x0) return; const f = LV[k]; if (Math.abs(f) < 0.04) return; (runs.get(f) || runs.set(f, []).get(f)).push(x0, y, x1 - x0); };
+    for (const [y0, y1] of [[G0 + 2, PATH0], [PATH1, H]]) for (let y = y0; y < y1; y++) {
+      const sc = E.groundScale(y), dep = 40 / sc;                    // (the row's depth, in the field's units)
+      let cur = 0, from = 0;
+      for (let x = 0; x < W; x++) {
+        const wx = cam + W / 2 + (x - W / 2) / sc, u = (wx + air) / 70;   // the ground under this pixel; the field moves with the air
+        const n = 0.62 * noise(u, dep / 9 - t * 0.02) + 0.38 * noise(u * 2.3 + 5.1, dep / 4 + t * 0.03);
+        const gust = Math.max(0, (n - 0.45) / 0.4) * (0.35 + 0.65 * this.gustAt(x));
+        const blade = H2(Math.floor(wx / 3), Math.floor(wx * 0.37) + y * 7, 613) * 0.35;   // its own stiffness: streaks along the wind
+        const k = Math.max(0, Math.min(7, Math.round((this.strength * gust * 1.6 - blade) * 7)));
+        if (k !== cur) { add(cur, from, x, y); cur = k; from = x; }
+      }
+      add(cur, from, W, y);
     }
-    if (!groups.size) return;
-    const op = g.globalCompositeOperation, fx = cam % 1;
-    for (const [k, xs] of groups) {
-      const f = +k, c = Math.round(255 * (f > 0 ? f : 1 + f));
+    for (const [f, R] of runs) {
+      const c = Math.round(255 * (f > 0 ? f : 1 + f));
       g.globalCompositeOperation = f > 0 ? "brighten" : "multiply"; g.fillStyle = `rgb(${c},${c},${c})`;
-      for (const x of xs) { g.fillRect(x - fx, G0 + 2, 1, PATH0 - G0 - 2); g.fillRect(x - fx, PATH1, 1, H - PATH1); }
+      for (let i = 0; i < R.length; i += 3) g.fillRect(R[i], R[i + 1], R[i + 2], 1);
     }
     g.globalCompositeOperation = op;
   }
