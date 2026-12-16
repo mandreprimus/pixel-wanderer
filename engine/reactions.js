@@ -175,11 +175,19 @@ PX.windResponse = function (mat, length = 1, wind = 10, thick = null) {
   const flutter = Math.max(0, Math.min(1, Math.log10(Math.max(1, lean) / 20) / 2));   // (from 20 times its length - a leaf - to 2000 - cloth)
   return { lean: Math.min(1, lean), hang: Math.atan(hang) / (Math.PI / 2), flutter };
 };
+/* The natural sway of a standing thing L metres tall (a stem, a blade, a pole) in Hz: the first mode of a beam fixed at its
+ * foot, f = (1.875^2 / 2 pi) sqrt(E I / (m L^4)), a metre of width: I = t^3 / 12, m = density t - so
+ * f = 0.5596 (t / L^2) sqrt(E / (12 density)). Grass 0.5 m tall: ~0.5 Hz; a reed 1.5 m: ~0.3 Hz; a steel pole: tens of Hz
+ * (still). (Cereal stems measure 0.5-1.5 Hz: de Langre 2008.) With it the material's damping (materials.js). */
+PX.swayFreq = function (mat, length = 1, thick = null) {
+  const M = PX.material(PX.matId(mat)), t = thick ?? M.thickness ?? 0.01, E = M.stiffness ?? 1e9, rho = Math.max(1, M.density ?? 1000);
+  return { f: 0.5596 * t / (length * length) * Math.sqrt(E / (12 * rho)), damping: M.damping ?? 0.03 };
+};
 /* How far a thing's top moves in the wind now (metres a metre of its height), bending and flapping: windBend(material,
  * wind m/s, gust 0..1, t seconds, phase). */
 PX.windBend = function (mat, wind, gust = 0.3, t = 0, phase = 0, length = 1, thick = null) {
   const r = PX.windResponse(mat, length, Math.abs(wind), thick); if (r.lean < 1e-4) return { bend: 0, flap: 0 };
-  const bend = r.lean * (1 - 0.6 * r.flutter) * 0.5 * (0.8 + 0.4 * gust * Math.sin(t * 0.9 + phase));
+  const sw = 2 * Math.PI * Math.min(3, PX.swayFreq(mat, length, thick).f), bend = r.lean * (1 - 0.6 * r.flutter) * 0.5 * (0.8 + 0.4 * gust * Math.sin(t * sw + phase));   // (swaying at its own natural rate)
   const flap = r.lean * r.flutter * 0.25 * (0.5 + gust) * (Math.sin(t * (6 + 0.2 * Math.abs(wind)) + phase) * 0.7 + Math.sin(t * 13.7 + phase * 1.7) * 0.3);
   return { bend, flap };
 };

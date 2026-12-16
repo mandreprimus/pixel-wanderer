@@ -592,10 +592,11 @@ class Life {
     // The gusts are carried by the air down among the grass, not at ten metres: the log profile at the canopy (~0.5 m)
     // gives a third of the ten-metre wind, and the eddies that make the waves travel at ~0.8 of that (Finnigan, "Turbulence
     // in plant canopies", 2000: honami convected at ~the canopy-top wind). Each patch of grass is a damped spring, fixed in
-    // the world (a cell every 3 px along each row), driven by the gust over it: it bends with the stiffness and natural
-    // sway of the stems (~0.6 Hz, damping 0.25 - cereal stems sway at 0.5-1.5 Hz), lags the gust, overshoots and springs back.
+    // the world (a cell every 3 px along each row), driven by the gust over it: it sways at the grass's own natural rate
+    // and dies by its own damping (the material's stiffness, density and thickness: PX.swayFreq - ~0.5 Hz for grass half a
+    // metre tall), lags the gust, overshoots and springs back.
     const dt = Math.min(0.1, this.dt || 0); this.airC = (this.airC || 0) + this.U * 0.28 * PW.CAM.pxPerM(1) * dt;
-    const om = 2 * Math.PI * 0.6, ze = 0.25, nsub = Math.max(1, Math.ceil(dt / 0.03)), h = dt / nsub, CW3 = 3, N = 1024;
+    const SW = PW.swayFreq ? PW.swayFreq("grass", 0.5) : { f: 0.5, damping: 0.2 }, om = 2 * Math.PI * SW.f, ze = SW.damping, nsub = Math.max(1, Math.ceil(dt / 0.03)), h = dt / nsub, CW3 = 3, N = 1024;
     const SP = this.grassSprings || (this.grassSprings = new Map());
     const runs = new Map(), op = g.globalCompositeOperation;
     const add = (k, x0, x1, y) => { if (!k || x1 <= x0) return; const f = LV[k]; if (Math.abs(f) < 0.04) return; (runs.get(f) || runs.set(f, []).get(f)).push(x0, y, x1 - x0); };
