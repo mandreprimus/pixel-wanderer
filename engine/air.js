@@ -88,7 +88,13 @@ class Air {
       const a = this.d[kind], st = shades(kind, LS, kind === "dust" && this.dustCol);
       for (let lv = 0; lv < 3; lv++) {
         g.fillStyle = st[lv];
-        for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) { const l = step(a[y * gw + x]); if (l === lv) g.fillRect(x * C, y * C, C, C); }
+        // (each art pixel its own step, from the field between the cells' centres: the smoke's edge ragged by single pixels,
+        // never squares of the cells' size)
+        for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) { const v0 = a[y * gw + x]; if (v0 <= 0.02 && !(x > 0 && a[y * gw + x - 1] > 0.12) && !(a[y * gw + x + 1] > 0.12) && !(y > 0 && a[(y - 1) * gw + x] > 0.12) && !(a[(y + 1) * gw + x] > 0.12)) continue;
+          for (let sy = 0; sy < C; sy++) for (let sx = 0; sx < C; sx++) { const ox = sx ? 1 : -1, oy = sy ? 1 : -1, xn = Math.min(gw - 1, Math.max(0, x + ox)), yn = y + oy;
+            const vy = yn >= 0 && yn * gw < a.length ? a[yn * gw + x] : v0, vxx = a[y * gw + xn], vd = yn >= 0 && yn * gw < a.length ? a[yn * gw + xn] : vxx;
+            const v = v0 * 0.5625 + (vxx + vy) * 0.1875 + vd * 0.0625;
+            if (step(v) === lv) g.fillRect(x * C + sx, y * C + sy, 1, 1); } }
       }
     }
   }

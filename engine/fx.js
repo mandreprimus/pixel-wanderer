@@ -146,6 +146,12 @@ class FX {
     const K = HW / 480, airAt = mods.airAt || (() => wind * 1.2), air3 = mods.airAt3 || ((x) => airAt(x)), cam = camSpeed * K;
     const air = (x, z = 1, h = 2) => air3(x / K, z, h) * K * z;
     const hOf = (p) => p.land != null ? Math.max(0.1, (p.land - p.y) / metre(p.z || 1)) : 2;
+    // where a falling thing must start to be in view: the frame, widened upwind by how far it drifts on screen (its wind
+    // less the camera's pace at its depth) in the time it takes to fall from y0 to the land (or across the frame)
+    const fallH = (y0, land, z) => Math.max(0.1, ((land ?? HH) - y0) / metre(z) / 2);   // (the air at half its fall: stronger with height)
+    const span = (vx, vy, z, y0, land) => { const T = Math.abs(((land ?? HH) - y0) / Math.max(1, Math.abs(vy))), d = Math.max(-1500, Math.min(1500, (vx - cam * z) * T));
+      return [Math.min(-20, -20 - d), Math.max(HW + 20, HW + 20 - d)]; };
+    const snowSpan = () => { const z = 0.6, s = span(-air(HW / 2, z, 8), 50 * z, z, -10, landY(z)); return s[1] - s[0]; };
     const reach = (vx, vy) => Math.min(1500, HW + 60 + (Math.abs(vx) + cam) * HH / Math.max(20, Math.abs(vy)));
     if (mods.particles) regionKind = mods.particles;
     const rs = mods.rainSpeed || 1, up = rs < 0;
@@ -155,14 +161,17 @@ class FX {
       shower: weather === "shower", snow: weather === "snow" ? intensity : 0 };
     if (flux.rain > 0) this.spawn(this.rain, 1400, Math.floor(210 * flux.rain * dt + r.random()), () => {
       const z = rainZ(this.u(0, 1)), sh = flux.shower > 0, vy = metre(z) * rs * (sh ? this.u(3, 5) : this.u(6, 9));
-      const x = this.u(-60, HW + 120), vx = -air(x, z, 20);
-      return { x, y: up ? HH + 10 : -20, vx, vy, drag: 3, follow: 1, dx: 0,
+      const y0 = up ? HH + 10 : -20, land = up ? null : landY(z), vx = -air(HW / 2, z, up ? 20 : fallH(y0, land, z)), x = this.u(...span(vx, vy, z, y0, land));
+      return { x, y: y0, vx, vy, drag: 3, follow: 1, dx: 0,
         life: (HH + 60) / Math.abs(vy), cam: z, z, land: up ? null : landY(z), drop: 1, sh, ph: this.u(0, 6.28) };
     });
     if (flux.snow > 0)
-      this.spawn(this.snow, 900, Math.floor(160 * flux.snow * (mods.snowRate || 1) * dt + r.random()), () => {
-        const z = rainZ(this.u(0, 1)), vy = this.u(30, 70) * z, dx = this.u(-8, 8) * z, vx = -air(HW / 2, z, 20) + dx;
-        return { x: this.u(-60, reach(vx, vy)), y: -10, vx, vy, dx, drag: 1.5, follow: 1, cam: z, life: 40 / Math.max(0.3, z), ph: this.u(0, 6.28), z, land: landY(z), settles: 1 };
+      // (each flake starts where the air will carry it into view: upwind of the frame by its own fall time times its drift,
+      // so in a wind the flakes come in from the upwind edge and reach the ground in frame; as many a second over the
+      // wider span as over the frame alone, so the snow is as thick)
+      this.spawn(this.snow, 2400, Math.floor(160 * flux.snow * (mods.snowRate || 1) * dt * snowSpan() / (HW + 40) + r.random()), () => {
+        const z = rainZ(this.u(0, 1)), vy = this.u(30, 70) * z, dx = this.u(-8, 8) * z, land = landY(z), vx = -air(HW / 2, z, fallH(-10, land, z)) + dx;
+        return { x: this.u(...span(vx, vy, z, -10, land)), y: -10, vx, vy, dx, drag: 1.5, follow: 1, cam: z, life: 40 / Math.max(0.3, z), ph: this.u(0, 6.28), z, land, settles: 1 };
       });
     const P = REGION_PARTICLES[regionKind];
     if (P) {
@@ -216,7 +225,7 @@ class FX {
           else if (p.drop) { p.x -= (p.vx - cam * p.cam) * (p.y - p.land) / p.vy; p.life = 0; if (p.drop === 1 && mods.landed && dm) { const lk = mods.landed(p.x / K, p.land / K, p.z, p.vy / metre(p.z)); if (lk === "ground" && this.splashes.length < 300) this.splashes.push({ x: p.x, y: p.land, z: p.z, life: 0.18 }); } }
           else { p.y = p.land; p.vy = -Math.abs(p.vy); } }   // (what hovers keeps above the land)
       }
-      return list.filter((p) => p.life > 0 && p.y < HH + 20 && p.y > -40 && p.x > -40 && p.x < 1600);
+      return list.filter((p) => p.life > 0 && p.y < HH + 20 && p.y > -40 && p.x > -1600 && p.x < 1600);   // (either side: what the wind brings in from the left starts off the left edge)
     };
     let n = this.mvN = (this.mvN || 0) + 1;
     for (const q of this.splashes) q.life -= dt; this.splashes = this.splashes.filter((q) => q.life > 0);

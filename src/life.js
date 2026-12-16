@@ -250,8 +250,13 @@ class Life {
       const paint=cv=>rects?this.drawBoughs(cv,x,0,rects):this.E.blitRuns(cv,runs,x);
       paint(img);
       if(this.strength>.1 && c.leaf && c.rform && !PW.off?.has("flutter")){
-        const fl=this.flicker(c), phase=Math.floor(this.t*(1+4*this.strength))%6;
-        if(fl[phase] && Math.abs(this.velocityAt(x+c.w/2,PW.PAR.near,6))>3) paint(fl[phase]);
+        // The gust turns the leaves: blown downwind, they tip toward the light where the sun is on the downwind side
+        // (the even sets) and away from it where it is upwind (the odd); the stronger the air at this tree, the more of
+        // its leaves are turned at once (0-3 of the three sets), and which of them changes as they flutter.
+        const fl=this.flicker(c), v=this.velocityAt(x+c.w/2,PW.PAR.near,6), sl=this.E.lsLast&&this.E.lsLast.sunL;
+        const n=Math.min(3,Math.round(Math.max(0,Math.abs(v)-3)/4*(0.4+0.8*this.gustAt(x+c.w/2))));
+        const par=sl&&Math.sign(sl.x)===Math.sign(v)?0:1, start=Math.floor(this.t*(1+4*this.strength))%3;
+        for(let j=0;j<n;j++){const f=fl[((start+j)%3)*2+par]; if(f) paint(f);}
       }
       return;
     }
@@ -563,24 +568,36 @@ class Life {
         const wx = k * 13 + Math.floor(hash01(k, y + 7) * 6) - drift, x = E.groundX(wx - cam, y), n = Math.max(2, Math.round(3 * sc));
         g.fillStyle = hi; g.fillRect(x, y, n, 1); g.fillStyle = lo; g.fillRect(x + 1, y + 1, n, 1); } }
   }
-  /* Wind across the meadow: bands of brighter grass rolling downwind. */
+  /* Wind across the meadow: no light laid over it - the gust leans the blades downwind, and a leaning blade faces
+   * another way: up toward the sky and round toward the wind's side. Each column of the verges is the grass's own colour
+   * scaled by how much more or less light that new facing takes than the upright one does (the sun by N.L, the sky by
+   * how much it faces up), in painted steps - so a gust shows lighter where the lean turns the grass to the light and
+   * darker where it turns it away, as a field of wheat does, and under a grey sky only the sky's share moves. */
   grassWaves(LS) {
     if (PW.off && PW.off.has("waves")) return;
-    if (this.strength < 0.12) return;
-    const w = this.E.world, g = this.E.g, E = this.E, levels = [[], [], [], []], u0 = w.camX + this.airX;
-    for (let x = 0; x < W; x++) {                    // the gusts themselves, rippled, moving with the air
+    if (this.strength < 0.12 || this.snow > 0.5) return;            // (grass under snow does not lean)
+    const g = this.E.g, E = this.E, cam = E.world.camX, u0 = cam + this.airX, dir = Math.sign(-this.U) || -1;
+    const s = LS.sunL, sk = s ? Math.max(0, s.k) * Math.max(0, -s.y + 0.15) * 1.4 : 0, sn = s ? Math.hypot(s.x, s.y, s.z) || 1 : 1;
+    const light = (a) => {                                           // the light on the meadow's mean facing, its blades leant by a
+      const sa = Math.sin(a), nx = -dir * 0.6 * sa, ny = -0.35 - 0.8 * sa, nz = 0.94 * Math.cos(a), nl = Math.hypot(nx, ny, nz);
+      const sun = s ? Math.max(0, (nx * s.x + ny * s.y + nz * s.z) / (nl * sn)) : 0;
+      return 0.45 * (0.5 - 0.5 * ny / nl) + sk * sun; };
+    const l0 = light(0), groups = new Map();
+    for (let x = 0; x < W; x++) {                    // the gusts themselves, rippled, moving with the air: how far the blades lean
       const ga = this.gustAt(x), v = this.strength * ga * ga * (0.55 + 0.45 * Math.pow(Math.max(0, Math.sin((x + u0) * 0.06)), 2));
-      const lvl = Math.min(3, Math.floor(v * 4));
-      if (lvl > 0) levels[lvl].push(x);
+      if (v < 0.08) continue;
+      const f = Math.round((light(Math.min(0.9, v * 1.1)) / l0 - 1) / 0.05) * 0.05;   // (in steps of a twentieth)
+      if (Math.abs(f) < 0.04) continue;
+      const k = Math.max(-0.2, Math.min(0.25, f)).toFixed(2); (groups.get(k) || groups.set(k, []).get(k)).push(x);
     }
-    const c = LS.light.map((v, i) => Math.min(1, v * 0.5 + LS.mult[i] * 0.3));
-    levels.forEach((xs, lvl) => {
-      if (!lvl || !xs.length) return;
-      g.fillStyle = rgb(c, 0.08 * lvl);
-      g.beginPath();
-      for (const x of xs) { g.rect(x - E.world.camX % 1, G0 + 2, 1, PATH0 - G0 - 2); g.rect(x - E.world.camX % 1, PATH1, 1, H - PATH1); }
-      g.fill();
-    });
+    if (!groups.size) return;
+    const op = g.globalCompositeOperation, fx = cam % 1;
+    for (const [k, xs] of groups) {
+      const f = +k, c = Math.round(255 * (f > 0 ? f : 1 + f));
+      g.globalCompositeOperation = f > 0 ? "brighten" : "multiply"; g.fillStyle = `rgb(${c},${c},${c})`;
+      for (const x of xs) { g.fillRect(x - fx, G0 + 2, 1, PATH0 - G0 - 2); g.fillRect(x - fx, PATH1, 1, H - PATH1); }
+    }
+    g.globalCompositeOperation = op;
   }
   /* The road after weather: wet and dark, snow whitening it; what stands and stays on it is the ground's (ground.js). */
   road(LS) {

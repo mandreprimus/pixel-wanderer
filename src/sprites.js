@@ -19,7 +19,7 @@ const WALK_FRAMES = 14, NPC_FRAMES = 8;
 const CHARS = {
   wanderer: {
     home: ["greenmere", "bramblemoor", "tidewatch"], lantern: [5,-7],
-    trousers: "D", hip: 4, rise: "0001111", lift: "0122211", swing: 2, reach: 4,
+    trousers: "D", hip: 4, cycle: 7, rise: "0110", lift: "0110", swing: 1, reach: 4,
     colors: "D364568 M397f91 H7fc6bc Sba5142 Rff9254 B915541 Tc78b53",
     shoe: "BB./DDB", sleeve: "MH/MH/DM/TF",
     body: [-3,0,"..HHH/.MMMH/.MMMH/DMMDT/DDMMM/DMMMH"],
@@ -29,7 +29,7 @@ const CHARS = {
   },
   pilgrim: {
     home: ["glimmerfen", "jadestep", "frostspire"], alwaysLight: [7,-14],
-    hip: 5, rise: "0000111", lift: "0111111", swing: 1, reach: 4,
+    hip: 5, cycle: 7, rise: "0110", lift: "0110", swing: 1, reach: 4,
     colors: "D423a58 M75618a Ha897b0 B995340 Td38c46 Affcf67 Yffb744 Efff3ac",
     _emit: "EY", shoe: "DB./DBB", sleeve: "MH/MM/DM/DH/DF",
     body: [-4,-3,"...HHH/..MMMH/..MMMH/.DMMMH/.DMMMT/.DMMMH/.DMMMHH/DDMMMMH/DDMMMMHH/DDDDMMM"],
@@ -38,7 +38,7 @@ const CHARS = {
   },
   fox: {
     home: ["emberwood", "bramblemoor", "greenmere"],
-    trousers: "T", hip: 4, rise: "0001111", lift: "1233321", swing: 2, reach: 3, knee: 2,
+    trousers: "T", hip: 4, cycle: 7, rise: "0110", lift: "1221", swing: 1, reach: 3, knee: 1,
     colors: "D303856 M397578 H70baa5 B9f462f Tdf6c32 Yffb350",
     shoe: "BD/DDK", sleeve: "MH/MM/TB/DD",
     body: [-3,0,".HHHW/.MMWC/.MMMT/DMMDY/DMMHH"],
@@ -47,7 +47,7 @@ const CHARS = {
   },
   golem: {
     home: ["frostspire", "rustfield", "skyreach", "cinderveil"],
-    hip: 4, rise: "1000011", lift: "0112211", swing: 1, reach: 5, width: 3, spread: 2, shoulder: 5,
+    hip: 4, rise: "1000011", lift: "0111110", swing: 1, reach: 5, width: 3, spread: 2, shoulder: 5,
     colors: "D44445c M74788a Hb0af9f B397060 T76a34c Yc7d960 Efff69a Rff9376",
     _emit: "E", shoe: "MMMH/DMMM", sleeve: "MH/MM/DM/DDD/MHHH/MMMH/DMMH/DDD",
     body: [-5,-1,"..MMHHHHH/.MMHHHHHHH/DMMMMMMMMHH/DMMMDDDDDDD/DMMMDDEDDDE/DDMMMDMMMHH/DDMMMMMKKM/.DMMMMMMMH/.DDMMMMMM/..DDDDDD"],
@@ -55,7 +55,7 @@ const CHARS = {
   },
   moth: {
     home: ["mycelium", "emberwood", "saltglass"],
-    hip: 4, rise: "0011111", lift: "1222221", swing: 1, reach: 3,
+    hip: 4, cycle: 7, rise: "0110", lift: "1111", swing: 1, reach: 3,
     colors: "D483c61 M866296 Hbe92ba B655780 Tce8b87 Yffcb80",
     shoe: "MD/DD", sleeve: "CH/MH/MM/CC",
     body: [-2,0,".HHH/MHHH/MMMY/DMMH/DDMM"],
@@ -72,7 +72,7 @@ const CHARS = {
   },
   otter: {
     home: ["reedwater", "glimmerfen", "tidewatch"],
-    hip: 3, rise: "0000111", lift: "0112221", swing: 2, reach: 4, shoulder: 3, roll: 1,
+    hip: 3, cycle: 7, rise: "0110", lift: "0110", swing: 1, reach: 4, shoulder: 3, roll: 1,
     colors: "D513546 M96573c Hc17c49 B713e36 Tefbc78",
     shoe: "BM./DBB", sleeve: "DH/DH/DH/BT/DF",
     body: [-3,0,"..MHT/.MMTTT/.BMTWW/BMMTWW/BBMTWW/BBMTTT/DBBMM"],
@@ -81,7 +81,7 @@ const CHARS = {
   },
   lamplighter: {
     home: ["emberwood", "jadestep", "greenmere", "reedwater"], alwaysLight: [7,-9],
-    trousers: "D", hip: 4, rise: "0001111", lift: "0122221", swing: 2, reach: 4,
+    trousers: "D", hip: 4, cycle: 7, rise: "0110", lift: "0110", swing: 1, reach: 4,
     colors: "D374662 Mdc8a28 Hffca39 Ba95532 Tffdf72 Efff89c Yffac35",
     _emit: "EY", shoe: "DD./DDD", sleeve: "HH/MH/MH/BM/DF",
     body: [-4,-1,"...TTT/..MHHHH/..MHHMH/.BMHHMH/.BMHHHH/BMMHHHH/BMMMHHHH"],
@@ -222,8 +222,9 @@ function travelerFrame(d, pose, frame, outline, liftCloth=0) {
   // A support pole pivots around the hand. A shoulder pole carries a pendulum.
   if (d.staff) {
     const [x,y,art] = d.staff, top = lie ? 1 : sit ? y - 3 : y;
-    const foot = walking ? [8,7,6,5,4,3,2,1,2,4,6,8,9,9][f] : x;
-    const up = walking && f >= 8 ? [1,2,2,2,1,1][f - 8] : 0;
+    const f14 = Math.floor(f * WALK_FRAMES / cycle);   // (the staff's swing drawn for a 14-tick stride, played at the walker's own)
+    const foot = walking ? [8,7,6,5,4,3,2,1,2,4,6,8,9,9][f14] : x;
+    const up = walking && f14 >= 8 ? [1,2,2,2,1,1][f14 - 8] : 0;
     if (lie) stroke(-5, 0, x, 1, "B");
     else stroke(foot, up, x, top + up, "T");
     stamp(x - 1, top + up, art);

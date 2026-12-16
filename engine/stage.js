@@ -1526,10 +1526,16 @@ class Stage {
           const lit = Math.max(0.15, LS.night) / (1 + (up / 26) ** 2), cx = X + r / 2, cy = Y + r / 2, R2 = r / 2 + 1;
           for (let dy = -Math.floor(R2); dy <= Math.floor(R2); dy++) { const hw = Math.round(Math.sqrt(Math.max(0, R2 * R2 - dy * dy))); if (!hw) continue;
             const lk = dy > 0 ? lit : lit * 0.25, q = lk > 0.55 ? 2 : lk > 0.18 ? 1 : 0; ashRects[q][l].push(Math.round(cx - hw), Math.round(cy + dy), hw * 2, 1); } }
-        else rects[l].push(X, Y, r);
+        else rects[l].push(X, Y, r, k * 131 + Math.round(ph * 7));
       }
     }
-    for (let l = 0; l < 3; l++) { if (!rects[l].length) continue; g.fillStyle = base[l]; const R = rects[l]; for (let i = 0; i < R.length; i += 3) g.fillRect(R[i], R[i + 1], R[i + 2], R[i + 2]); }
+    // (a puff is single pixels, never a square grown big: as it swells its pixels spread apart and more of them join it -
+    // about two in three of its disc's cells - each pixel's place in the puff its own, so it moves with the puff unshimmering)
+    for (let l = 0; l < 3; l++) { if (!rects[l].length) continue; g.fillStyle = base[l]; const R = rects[l];
+      for (let i = 0; i < R.length; i += 4) { const r = R[i + 2], c = R[i] + r / 2, m = R[i + 1] + r / 2, sd = R[i + 3];
+        if (r <= 1) { g.fillRect(R[i], R[i + 1], 1, 1); continue; }
+        for (let j = 0, n = Math.round(r * r * 0.55); j < n; j++) { const a = PX.hash01(sd, j * 2 + 1) * 6.2832, d = Math.sqrt(PX.hash01(sd, j * 2 + 2)) * r * 0.6;
+          g.fillRect(Math.floor(c + Math.cos(a) * d), Math.floor(m + Math.sin(a) * d), 1, 1); } } }
     for (let q = 0; q < 3; q++) { if (!ashRects[q].some((R) => R.length)) continue; const st = ashCol([0, 0.35, 0.7][q]);
       for (let l = 0; l < 3; l++) { const R = ashRects[q][l]; if (!R.length) continue; g.fillStyle = st[l]; for (let i = 0; i < R.length; i += 4) g.fillRect(R[i], R[i + 1], R[i + 2], R[i + 3]); } }
   }
