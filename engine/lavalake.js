@@ -1,4 +1,4 @@
-/* A lava lake's surface (Pixel Wanderer TODO 3, 6 Dec: "the lava lake is still painted: simulate it as the flows are").
+/* A lava lake's surface (simulated, as the flows are, not painted).
  *
  * What a lava lake is (Erta Ale, Nyiragongo, Halema'uma'u; Harris et al. 2005 on Erta Ale's surface, Patrick et al. 2016 on
  * Halema'uma'u's crust motion): a pond of molten lava convecting from below. Its surface is a skin of black crust broken
@@ -33,7 +33,7 @@ class LavaLake {
     this.plateM = o.plate || 18;                            // a plate's span (m) where it is born; big plates break past three times that
     this.cell = Math.max(6, Math.round(this.plateM / this.mpp));   // the buckets the plates are kept in, plan px
     this.zH = this.h / this.sq;                             // the lake's plan depth, plan px
-    this.ups = (o.ups || []).map(([u, v, Q]) => ({ u, z: v / this.sq, Q })); this.fed = new Map(); this.t = 0; this.n = 0;
+    this.ups = (o.ups || []).map(([u, v, Q]) => ({ u, z: v / this.sq, Q })); this.fed = new Map(); this.received = this.spread = 0; this.t = 0; this.n = 0;
     this.P = [];                                            // plates: { u, z, age (s), id, k (its weight: plates are not all one size, and their seams bow) }
     // (each pixel's small offset, fixed: seams torn ragged at a pixel or two, not ruled straight between the middles)
     this.warp = new Float32Array(this.w * this.h * 2); for (let v = 0; v < this.h; v++) for (let u = 0; u < this.w; u++) { const i = (v * this.w + u) * 2;
@@ -51,17 +51,28 @@ class LavaLake {
     if (!s) this.fed.set(k, s = { u: (k + 0.5) * this.cell, z: this.zH * 0.15, Q: 0, in: 0, acc: 0 }); s.in += Q * 4; }   // (poured lava spreads as a layer a quarter metre deep: m3/s to m2/s of new surface)
   /* the surface's speed at a place (plan px a second): outward from every upwelling (a source in 2-D), less near the shores */
   vel(u, z, srcs) { let vu = 0, vz = 0; const r0 = this.cell * 0.6;
-    for (const s of srcs) { const du = u - s.u, dz = z - s.z, r2 = du * du + dz * dz + r0 * r0, k = s.Q / (2 * Math.PI * r2) / this.mpp; vu += du * k; vz += dz * k; }
+    for (const s of srcs) { const du = u - s.u, dz = z - s.z, r2 = du * du + dz * dz + r0 * r0, k = s.Q / (2 * Math.PI * r2 * this.mpp ** 2); vu += du * k; vz += dz * k; }
     return [vu, vz]; }
   step(dt) {
-    dt = Math.min(dt, 0.25); this.t += dt;
-    for (const [k, s] of this.fed) { s.Q += (s.in - s.Q) * Math.min(1, dt / 3); s.in = 0; if (s.Q < 0.5) this.fed.delete(k); }   // (what pours in, smoothed over a few seconds; gone when it stops)
+    if (!(dt > 0)) return;
+    this.t += dt;
+    // Exact integral of a three-second reservoir under constant supply.
+    // 3Q is area still waiting to spread. Plate births use released area.
+    for (const [k,s] of this.fed) {
+      const old = s.Q;
+      s.Q += (s.in - old) * -Math.expm1(-dt / 3);
+      s.area = s.in * dt - 3 * (s.Q - old);
+      this.received += s.in * dt / 4;
+      this.spread += s.area / 4;
+      if (!s.in && s.Q < 1e-10) { this.spread += 3 * s.Q / 4; this.fed.delete(k); }
+      s.in = 0;
+    }
     const srcs = this.ups.concat([...this.fed.values()]), span = this.plateM / this.mpp, P = this.P;
     // the plates drift with the surface; what reaches a shore goes down
     for (let i = P.length - 1; i >= 0; i--) { const p = P[i], [vu, vz] = this.vel(p.u, p.z, srcs); p.u += vu * dt; p.z += vz * dt; p.age += dt;
       if (!this.inside(p.u, p.z)) { P[i] = P[P.length - 1]; P.pop(); } }
     // new crust at each upwelling: as much as the surface it spreads (Q m2/s of new surface, a plate's area each)
-    for (const s of srcs) { s.acc = (s.acc || 0) + s.Q * dt / (this.plateM * this.plateM * 0.7);
+    for (const s of srcs) { s.acc = (s.acc || 0) + (s.area ?? s.Q * dt) / (this.plateM * this.plateM * 0.7);
       while (s.acc >= 1) { s.acc -= 1; const a = hsh(this.n, this.seed + 7) * 6.283, r = span * 0.3 * hsh(this.n, this.seed + 8);
         const u = s.u + Math.cos(a) * r, z = s.z + Math.sin(a) * r; if (this.inside(u, z)) P.push({ u, z, age: 0, id: this.n, k: this.kOf(this.n) }); this.n++; } }
     // big plates break: a place far from every plate's middle gets one, of the age of the plate it was part of

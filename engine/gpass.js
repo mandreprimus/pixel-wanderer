@@ -1,4 +1,4 @@
-/* The passes over the G-buffer, on the graphics chip (Phase 2, R3; TODO.md): what was worked out pixel by pixel on the
+/* The passes over the G-buffer, on the graphics chip: what was worked out pixel by pixel on the
  * processor from the processor's copy of the G-buffer (gbuffer.js) and handed to the picture as a full-screen canvas,
  * worked out here by shaders reading the chip's own G-buffer (gbgl.js) and drawn straight into the picture.
  *
@@ -8,7 +8,7 @@
  * neighbour a pixel off, a march a row at a time - and its fragment works it out on its own lattice of the G-buffer: the
  * cells at the same place within their art pixels (PH), so a pass reads what was drawn at the screen's own grid, as it
  * was drawn, and what it repaints lands where it was (lat: the G-buffer's reads, GF, put on the lattice; at the art's
- * size, the default, a cell an art pixel as before). Nothing is read back. What the processor still decides (where the
+ * size, the default, a cell an art pixel). Nothing is read back. What the processor still decides (where the
  * moving shadows fall: shadow.js lays them; how wet the ground is; the water's slope where it moves) comes as small
  * textures, uploaded over the box they touch.
  *   shadows   (once engine.applyShadows) the moving shadows and the wet ground lit into whatever lies on the ground (or, for
@@ -17,8 +17,7 @@
  *             mirror cell's colour from what its reflected ray meets - a level one's followed up its own column through
  *             the depth, the sky where it points past everything - bent by the water's slope (worked out by the processor,
  *             only when the water moves enough to bend it), laid over by its gloss.
- * The ground's passes (gpass.ground) run right after the ground's part of the G-buffer. (Until 20 Nov the processor had
- * its own copy of each pass, and they were held to these: git history before R5, TODO.md.) */
+ * The ground's passes (gpass.ground) run right after the ground's part of the G-buffer.  */
 (function (G) {
 "use strict";
 const PX = G.PX;
@@ -54,12 +53,12 @@ uniform vec4 MWG[16];                                       // each material's w
 float mirrorAt(ivec2 c) {                                   // the gloss a cell mirrors with (0: none): flat and glossy, or wet by its material
   if (c.x >= ${W}) return 0.0;
   vec4 n = texelFetch(gN, c, 0); float z = texelFetch(gZ, c, 0).x, m = floor(n.a * 255.0 + 0.5);
-  int mi = int(floor(texelFetch(gM, c, 0).a * 255.0 + 0.5)); if (mi == 0 && (m == 1.0 || m == 2.0)) mi = int(m);   // (a picture drawn before every pixel had a material: its gloss 1 stone, 2 brick - materials.js's ids)
+  int mi = int(floor(texelFetch(gM, c, 0).a * 255.0 + 0.5)); if (mi == 0 && (m == 1.0 || m == 2.0)) mi = m == 1.0 ? ${PX.matId("stone")} : ${PX.matId("brick")};   // (a picture drawn before every pixel had a material: its gloss 1 stone, 2 brick - materials.js's ids)
   float gg = max(m < 128.0 ? m : 0.0, mi > 0 ? WG * MWG[mi >> 2][mi & 3] : 0.0);   // (a wet slate roof a mirror, a wet brick barely)
   return z != 0.0 && floor(n.g * 255.0 + 0.5) < 60.0 && gg >= 30.0 ? gg : 0.0;
 }
 ` + HASH;
-// The dome (TODO C4b, decided 28 Nov): what a mirror's ray finds where the march finds nothing - every ray going back behind
+// The dome : what a mirror's ray finds where the march finds nothing - every ray going back behind
 // the camera (all of a wall's, a pane's, a metal facet's: they face us), any that leaves the screen - read from one small
 // picture wrapped round the camera, made from the frame itself every frame (gpass.ground), so it follows the hour,
 // the weather and a crossing by itself. 64 x 32: across, the half in front of the camera (16-47) is the screen's width
@@ -72,8 +71,8 @@ float mirrorAt(ivec2 c) {                                   // the gloss a cell 
 // the land's two bands, per column, in pieces the chip can do side by side (32 x 60: across, the front half's 32 columns;
 // down, the far and middle land's 30 slices of rows and then the near land's): each its average colour and in alpha how
 // many of its samples were that band's. The dome sums a column's slices (FS_ENV). (Made by each row of the dome over the
-// whole height it cost 8.9 ms a frame, by one fragment a column over the whole height 5.5 ms - long loops in few
-// fragments leave the chip idle: 7 Dec)
+// whole height it costs 8.9 ms a frame, by one fragment a column over the whole height 5.5 ms - long loops in few
+// fragments leave the chip idle)
 const ENV_SL = 30, ENV_SH = Math.ceil(H / ENV_SL);
 const FS_BAND = `#version 300 es
 precision highp float; precision highp int;
@@ -134,7 +133,7 @@ float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 
 vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
 float l2s(float v) { return v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
 vec3 l2s(vec3 v) { return vec3(l2s(v.r), l2s(v.g), l2s(v.b)); }
-// the clouds' shadows (TODO C2, 28 Nov): each pixel placed in the world by the camera (CAM, as the lamps' FS_PL), its ray
+// the clouds' shadows: each pixel placed in the world by the camera (CAM, as the lamps' FS_PL), its ray
 // toward the sun followed up to the cloud layer (CLA: its height, the shadow's run sideways and toward the eye a metre of
 // height - life.js shadowDir - and the penumbra the sun's disc gives at that height), and the overhead clouds there
 // (CLD: each a disc on the cloud layer, its middle across and in depth from the camera, its radius, its own seed for a
@@ -162,7 +161,7 @@ float sunPast(vec2 q, float pm) {
   float acc = 1.0, zp = CAM.y / pm, yp = -(q.y - CAM.w) * zp / CAM.x;
   for (int s = 0; s < 8; s++) { float pl = PACE[s]; if (pl <= 0.0 || pl >= pm - 0.005) continue;
     // (the crest read between its columns: a near pixel is a fifth of a far one, and read a whole column at a time each
-    // one-row step of the ridge laid a band five pixels wide with a ruler-straight edge on a tree at dawn - 6 Dec)
+    // one-row step of the ridge would lay a band five pixels wide with a ruler-straight edge on a tree at dawn)
     float f = 1.0 - pl / pm, xf = q.x + (SUNP.x - q.x) * f - 0.5; int xi = int(floor(xf)); if (xi < 0 || xi >= ${W}) continue;
     float cr = texelFetch(CRT, ivec2(xi, s), 0).r; if (cr >= ${H}.0) continue;
     float fr = texelFetch(CRT, ivec2(xi, s + 8), 0).r;
@@ -175,8 +174,8 @@ float sunPast(vec2 q, float pm) {
     acc *= 1.0 - air * clamp((SUNP.y + r - top) / (2.0 * r), 0.0, 1.0) * clamp((ft - SUNP.y + r) / (2.0 * r), 0.0, 1.0); }
   return acc;
 }
-// the sky shut out where something stands on the ground (TODO C2: ambient occlusion from the depth, in place of a painted
-// oval at each thing's foot - the critic's pancakes, 8 #6): of a few places above and beside a ground pixel, the share
+// the sky shut out where something stands on the ground (ambient occlusion from the depth, in place of a painted
+// oval at each thing's foot): of a few places above and beside a ground pixel, the share
 // held by something standing up (not lying on its own row) at about the pixel's own distance (from 2 m nearer to 0.6 m
 // further: its foot is there), the nearer places counting more; at most AOK of the sky
 uniform float AOK;
@@ -198,7 +197,7 @@ vec4 shadowAt(ivec2 c) {
   bool lies = abs(z.x - groundPar(float(c.y) + 0.5)) <= 0.02;    // lying on the ground at its row
   int st = int(z.y + 0.5); bool land = !lies && st >= 0 && st < 8 && (PACE[st] > 0.0 || abs(z.y - NEAR) < 0.5);   // a land layer's own pixel (the near layer's always: the clouds')
   // a thing standing on the ground (a sheep, a bush, a house: its foot's row known) stands in the land's shade where its foot
-  // does - a hill's shadow at a low sun took the ground and left the sheep in it sunlit (the critic, 5 Dec, 31)
+  // does - else a hill's shadow at a low sun takes the ground and leaves the sheep in it sunlit)
   bool stands = !lies && !land && abs(z.y - GSTAGE) < 0.5 && z.z >= 0.0;
   if (!land && !lies && !stands) return vec4(0.0);
   if (stands) { float fy = z.z + 0.5, hz2 = 1.0 - sunPast(vec2(APOS(c).x, fy), groundPar(fy)); if (hz2 <= 0.0) return vec4(0.0);
@@ -242,6 +241,7 @@ vec3 dome(vec3 d) {
   float v = el >= 8.0 ? (90.0 - el) / 82.0 * 12.0 : el >= -2.0 ? 12.0 + (8.0 - el) / 10.0 * 8.0 : 20.0 + min(1.0, (-2.0 - el) / 30.0) * 11.99;
   return texelFetch(ENVM, ivec2(int(u), 31 - clamp(int(v), 0, 31)), 0).rgb;
 }
+const float WTILT = ${PX.WAVE_TILT};                                // (the steepest a wave field's facet tips: 2 degrees - at a grazing look that already sends the mirrored ray 30 rows up)
 uniform float METALG, GLASSG;                             // the metal's and glass's gloss
 // One rule for every gloss. The view ray through row y falls atan((y - horizon) / F) below the horizon (the one camera,
 // camera.js CAM; for a level surface the horizon of the land's plane, row GV), whatever the depth; with the pixel's own facing (the G-buffer's normal) that gives the angle of incidence, and how much is
@@ -252,21 +252,20 @@ uniform float METALG, GLASSG;                             // the metal's and gla
 // (a wall's bricks, a rock's face, a pane: their pixels' normals all have us in front of them), so its ray comes back out
 // toward the eye and meets what is behind the camera - the dome, FS_ENV; brick never mirrors
 // brick. Only a ray going on away from us is followed across the screen to the first surface at or before its depth. Only liquid water ripples (the wave field's bend, a
-// ruffle tipping rows to the sky, the calm): ice, wet stone, glass and metal are still. (Wet bricks each mirrored a fleck
-// of the ground's horizon and flickered with the lakes' ruffle; the strength was a "more when far" stand-in: 25 Nov.)
-// A level mirror (water, ice, a wet film on the ground) shows what its reflected ray meets (TODO C4, 28 Nov). The ray from
+// ruffle tipping rows to the sky, the calm): ice, wet stone, glass and metal are still. (Rippled, wet bricks would each mirror a fleck
+// of the ground's horizon and flicker with the lakes' ruffle.)
+// A level mirror (water, ice, a wet film on the ground) shows what its reflected ray meets. The ray from
 // the eye to the cell turned about the level plane through the cell keeps the cell's column (x / z is the same all along
 // it), so it is followed up that column a row at a time: at each row its depth is known exactly, and the first surface it
 // passes behind there - beyond the mirror itself, crossed between this row and the last or within a hand of it - is what
 // the mirror shows; past every surface, the open sky where the ray points. The level is the land's: the ground's plane
 // (its rows linear in pace, vanishing at row GV, the camera's grade - camera.js CAM) gives the eye's height above it and
 // the row its horizon is at; a sheet of open water (the sea, a mere) lies on that plane at its row, not on its card.
-// (Until 28 Nov a scatter: every cell above a mirror thrown down to where the mirror shows it about its foot row, the
-// gaps marched. A thing nearer than the water - on the beach before the sea - was thrown into the sea too: sand-coloured
-// ladders, critic 8 #18; and a pond under trees, the crowns not over it, took the sky: critic 5 #12.)
+// (Not a scatter - every cell above a mirror thrown down to where the mirror shows it about its foot row: that throws a
+// thing nearer than the water - on the beach before the sea - into the sea too, sand-coloured ladders.)
 // a surface's depth as drawn - its picture's, its relief taken back out (gbgl.js puts each pixel's relief into its depth):
-// what a mirror's ray is held to. A crown's dome bulging toward the eye let the ray slip past half of it, and a tree's
-// reflection in a pond broke into blocks (the maker's TV photo, 5 Dec)
+// what a mirror's ray is held to. Else a crown's dome bulging toward the eye lets the ray slip past half of it, and a tree's
+// reflection in a pond breaks into blocks
 float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN, q, 0).b * 255.0 + 0.5) - 128.0) * 0.5 / CAM.x); }
 float planeGV() { return GP.x - GP.y * (GP.w - GP.x) / (GP.z - GP.y); }   // the row the ground's plane vanishes at
 // the sky where a reflected ray of rise ry points: on the screen, as drawn; above it, the dome
@@ -300,68 +299,103 @@ vec4 marchLevel(int x, int y, float zc, float tilt, out float h, out vec3 skyc) 
   }
   return vec4(skyc, 1.0);
 }
-// The sun's or moon's highlight on every gloss (TODO C4, C4b, 28 Nov): a surface is a crowd of tiny facets, and a facet
-// sends the light to the eye when its normal is the half-vector between the light and the eye. How often a facet is tilted
-// that far from the surface's own facing is a slope distribution, exp(-tan^2 / sigma^2) (Cox and Munk 1954 for water,
-// sigma^2 = 0.003 + 0.00512 U with the wind; Beckmann's for the rest, sigma^2 by how rough): so a low sun lays a long broken
-// path on the water under it, a high one none in view (it would lie far below the frame), a calm sea draws it in tight and a
-// windy one scatters it wide; a wet stone, a pane or a metal fitting glints where it faces the half-vector. SUNV: toward
-// the light, across, up, away (its side as the sky is painted - sky.js skyXY - its height as it stands); SUNC its colour,
-// 0 for none; SIG2 the water's spread now; GLB the moment (a glint is brief: speed <-> degree). nU the surface's facing and
-// v the look (eye to point), both across, up, away; dens how many facets a cell holds.
-// SUNV2, SUNC2: a second moon's, by night (TODO D1: the rose moon's own small path beside the moon's).
-uniform vec3 SUNV, SUNC, SUNV2, SUNC2; uniform float SIG2, GLB;
-vec4 glint1(ivec2 c, vec3 nU, vec3 v, float s2, float dens, vec3 LV, vec3 LC, int salt) {
-  if (LC.r + LC.g + LC.b <= 0.0 || dot(LV, nU) <= 0.0) return vec4(0.0);
-  vec3 h = normalize(LV - v); float ch = dot(h, nU); if (ch <= 0.05) return vec4(0.0);
-  float t2 = (1.0 - ch * ch) / (ch * ch), p = exp(-t2 / s2);
-  // each cell its own beat, out of step with its neighbours: a glint swells and fades over its beat (a third of a second)
-  // rather than the whole glitter drawn afresh at once five times a second - a moonlit pond read as boiling static
-  // (pw motion, 1 Dec, after the maker's "Flicker" photos)
-  float ph = hash2(c.x, c.y, salt + 7), bt = GLB + ph; int b = int(floor(bt)); float env = sin(3.14159 * fract(bt));
-  return hash2(c.x * 3 + b, c.y, salt) < dens * p ? vec4(LC * env, env) : vec4(0.0);
+// The sun's or moon's light mirrored by every gloss - the light itself, not an effect laid on it. The light is a small
+// disc (as the sky paints it: its radius SUNR, rise per row 1/F) far brighter than the sky round it, so what a gloss
+// mirrors of it outshines what it mirrors of the sky. Each cell's surface faces as the world makes it (nU: for water,
+// tipped by the wave field the cell can see); within the cell, ripples too small to see tip its facets about that
+// facing by a slope distribution, exp(-tan^2 / sigma^2) (Cox and Munk 1954 for water, sigma^2 = 0.003 + 0.00512 U with
+// the wind; Beckmann's for the rest, sigma^2 by how rough). The cell shows the light its facets send to the eye on
+// average - the microfacet law: Fresnel at the half-vector x the share of facets facing it / (4 cos^4 x cos of the look),
+// for a disc of the light's size - never a dice throw for which facet flashes. Nothing here draws a glitter, a path or
+// bars: a still pond mirrors the disc; waves the field can see break it into what their crests and troughs tip toward
+// it - bars along long low swells, sparks where rings cross; ripples it cannot see smear it into a path as long as the
+// wind roughens them. SUNV: toward the light, across, up, away (as the sky is painted: reflect.js glitter); SUNC its
+// colour, 0 for none; SIG2 the water's unseen ripples now. nU the surface's facing and v the look (eye to point), both
+// across, up, away; f0: the gloss's Fresnel at a square-on look (water 0.02, glass 0.04, metal 0.6), less as it is rough.
+// SUNV2, SUNC2: a second moon's, by night (the rose moon's own small one beside the moon's).
+uniform vec3 SUNV, SUNC, SUNV2, SUNC2; uniform float SIG2; uniform vec2 DISC_RADII;
+float smithG1(float c, float s2) {                          // (Beckmann's, in Walter et al. 2007's rational fit)
+  float t = sqrt(max(0.0, 1.0 - c * c)) / max(c, 1e-4), a = 1.0 / (sqrt(s2) * max(t, 1e-4));
+  return a >= 1.6 ? 1.0 : (3.535 * a + 2.181 * a * a) / (1.0 + 2.276 * a + 2.577 * a * a);
 }
-// A lamp's path on the water (6 Dec; the vista critic 34 and the road's 51: a canal and a mere at night a black bar under
-// lit windows): the same facets as the sun's and the moon's glitter (Cox and Munk), for a light at its own place - LLP: its
-// place on the screen (x, y), its pace, its strength; LLC its colour - so each lit window, lantern or lamp is drawn out
-// down the water below it, tight on calm water and broad in a wind, each row trembling on its own beat.
-uniform vec4 LLP[12]; uniform vec3 LLC[12]; uniform int NLL; uniform float LAMPON; uniform float STREAKS;
-vec3 lampPaths(ivec2 c, float zm, float s2) {
-  if (NLL == 0) return vec3(0.0);
-  float F = CAM.x, GV = planeGV(), Hc = (GP.w - GV) * CAM.y / (F * GP.z), d = CAM.y / max(1e-4, zm);
-  vec3 P = vec3((float(c.x) + 0.5 - ${W / 2}.0) * d / F, 0.0, d), v = normalize(P - vec3(0.0, Hc, 0.0)), acc = vec3(0.0);
-  for (int i = 0; i < 12; i++) { if (i >= NLL) break; vec4 lp = LLP[i]; float dl = CAM.y / max(1e-4, lp.z);
-    vec3 L = vec3((lp.x - ${W / 2}.0) * dl / F, Hc - (lp.y - GV) * dl / F, dl); if (L.y <= 1.0 || dl < d * 0.98) continue;   // (a light at the water itself - a wisp - lays no path: its geometry is a smear)   // (above the water, beyond the cell: the light the water holds is behind it)
-    vec3 LV = normalize(L - P), h = normalize(LV - v); float ch = h.y; if (ch <= 0.05) continue;
-    float t2 = (1.0 - ch * ch) / (ch * ch), pr = exp(-t2 / s2);
-    float tr = 0.55 + 0.45 * sin(BEAT * 2.3 + hash01(c.y * 7 + i, 871) * 6.283);   // (each row trembling on its own beat)
-    acc += LLC[i] * min(1.2, pr * lp.w * tr); }
-  return acc;
+// How many glints a cell holds now. The light comes back off the water from the small ripples riding on the waves (WAVEL:
+// their size, growing with the wind): each is a facet, and it faces within the disc's cone for a moment - a ripple's
+// period. Where a cell holds many such facets it shows their mean (a calm pond's whole disc, a far smooth path);
+// where it holds only a few, some cells hold one and shine and their neighbours none - sparkle, which is how the sun on
+// a breezy sea looks in photographs. The count is drawn from Poisson's law with the mean the physics gives, afresh each
+// wave period, out of step cell to cell (the one throw of chance: which facets happen to face the sun).
+uniform float WAVEL;
+float glintShare(ivec2 c, float N, float salt) {
+  if (N >= 30.0 || WAVEL <= 0.0) return 1.0;                  // (many facets: the mean)
+  float T = sqrt(6.2832 * WAVEL / 9.81), ph = hash01(c.x * 131 + c.y * 7, 941), slot = floor(BEAT / 1.6 / T + ph);
+  float u = hash2(c.x, c.y + int(mod(slot, 4093.0)) * 271, int(salt)), p = exp(-N), cum = p, k = 0.0;
+  for (int i = 0; i < 40; i++) { if (u <= cum) break; k += 1.0; p *= N / k; cum += p; }
+  return k / max(N, 1e-4);
 }
-vec4 glint(ivec2 c, vec3 nU, vec3 v, float s2, float dens) {
-  vec4 a = glint1(c, nU, v, s2, dens, SUNV, SUNC, 4411); if (a.a > 0.0) return a;
-  return glint1(c, nU, v, s2, dens, SUNV2, SUNC2, 4417);
+vec3 lightMirrored(vec3 nU, vec3 v, float s2, float f0, vec3 LV, vec3 LC, ivec2 c, float A, float salt, float R) {
+  if (LC.r + LC.g + LC.b <= 0.0) return vec3(0.0);
+  vec3 h = normalize(LV - v); float ch = dot(h, nU), cv = dot(nU, -v); if (ch <= 0.05 || cv <= 0.0) return vec3(0.0);
+  // Match the uniform disc's second moments on the half-vector plane.
+  // In-plane deflection halves. The transverse axis stretches by 1/(V.H).
+  // Beckmann's width parameter is twice the per-axis variance.
+  float vh = max(dot(h, -v), R);
+  float narrow = s2 + R*R/8.0, wide = s2 + R*R/(8.0*vh*vh);
+  vec3 axis = cross(h,v);
+  float lateral = dot(nU,axis);
+  float transverse = lateral*lateral/max(dot(axis,axis),1e-7);
+  float along = max(0.0,1.0-ch*ch-transverse);
+  float D = exp(-(along/narrow+transverse/wide)/(ch*ch)) /
+            (3.14159 * sqrt(narrow*wide) * ch*ch*ch*ch);
+  float Fh = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(h, -v), 0.0, 1.0), 5.0), cl = dot(nU, LV); if (cl <= 0.0) return vec3(0.0);
+  // the ripples hide one another at a grazing look and from a low light (Smith's shadowing and masking for this slope
+  // distribution): without it far water at a grazing look mirrored the sun as a white slab
+  float G = smithG1(cv, s2) * smithG1(cl, s2);
+  // the light's radiance against the scene's diffuse white: its irradiance on a surface facing it (LC, the light's own
+  // colour and strength) over the disc - against E / pi for white paper
+  float I = Fh * D * G * 3.14159 / (4.0 * cv);
+  // the facets the cell holds that face within the disc's cone: its area in waves x the share of slopes there
+  if (A > 0.0 && WAVEL > 0.0) {
+    // dOmega_light = 4 (V.H) dOmega_half. At grazing incidence the
+    // disc covers more normals. D cos(theta_h) is their density.
+    float share = D * ch * 3.14159 * R * R / (4.0 * max(dot(h, -v), R));
+    float N = A / (WAVEL * WAVEL) * min(1.0, share);
+    I *= glintShare(c, N, salt); }
+  // (the eye takes brightness by ratios: the sun mirrored runs from hundreds of times paper white at its heart to a trace at
+  // its edge, so it is shown by the logarithm, white at 200 times - a straight limit made a white slab with hard sides)
+  return log(vec3(1.0) + LC * I) / log(201.0);
 }
+vec3 glint(ivec2 c, vec3 nU, vec3 v, float s2, float f0, float A) {   // A: the cell's area of water, m^2 (0: not wave facets - a pane, a metal edge)
+  return lightMirrored(nU, v, s2, f0, SUNV, SUNC, c, A, 943.0, DISC_RADII.x) + lightMirrored(nU, v, s2, f0, SUNV2, SUNC2, c, A, 947.0, DISC_RADII.y);
+}
+// A light's radius describes its pool on land. Only the emitting surface
+// in this frame's G-buffer has radiance for the mirror to integrate.
+uniform float LAMPON; uniform float STREAKS;
 vec4 mirrorCol(ivec2 c) {
   if (MIR == 0) return vec4(0.0);
-  // (each cell its own, every frame: worked out two columns at a time, a pair shared one march - what a mirror showed
-  // stepped in twos and jumped as a thing in front of it moved across a pair: the maker, 5 Dec, "everything needs to be single
-  // pixels every frame")
+  // (each cell its own, every frame: worked out two columns at a time, a pair sharing one march, what a mirror shows
+  // steps in twos and jumps as a thing in front of it moves across a pair)
   int xe = c.x, y = c.y; ivec2 ce = ivec2(xe, y);
   float g = mirrorAt(ce); if (g <= 0.0) return vec4(0.0);
   // (rain does not punch holes in the mirror: in photographs of rain on still water the mirror holds - dark under trees,
   // pale where it holds the sky - and the drops show as rings, small flattened ellipses catching the sky, crowded and
-  // small far off, larger near: the wave field's rings, each where a drop lands (fx.js, engine.dropLands). Until 28 Nov a
-  // share of its cells went to the water's own dark: salt and pepper.)
+  // small far off, larger near: the wave field's rings, each where a drop lands (fx.js, engine.dropLands). Not a
+  // share of its cells sent to the water's own dark: that is salt and pepper.)
   vec4 zc = texelFetch(gZ, ce, 0), nn = texelFetch(gN, c, 0);
   float nx0 = floor(nn.r * 255.0 + 0.5) / 127.5 - 1.0, ny0 = floor(nn.g * 255.0 + 0.5) / 127.5 - 1.0;
   vec3 n = normalize(vec3(nx0, ny0, sqrt(max(0.0, 1.0 - nx0 * nx0 - ny0 * ny0))));   // (z from x, y: z's byte is the relief, normals.js)
-  bool water = g == WATERG, ice = g == ICE || (ICY > 0.5 && abs(zc.y - GROUND) < 0.5), metal = g == METALG;
-  bool lying = abs(zc.y - GROUND) < 0.5 && abs(zc.x - groundPar(float(y) + 0.5)) <= 0.02, lvl = water || ice || lying;
+  bool water = g == WATERG, film = g == ${PX.GLOSS.film}.0, ice = g == ICE || (ICY > 0.5 && abs(zc.y - GROUND) < 0.5), metal = g == METALG;
+  bool lying = abs(zc.y - GROUND) < 0.5 && abs(zc.x - groundPar(float(y) + 0.5)) <= 0.02, lvl = water || film || ice || lying;
   // the look, eye to the point (x right, y down the screen, z toward the eye): the one camera (camera.js CAM); a level
   // surface's by the land's plane (its horizon row GV)
   vec3 dv = normalize(vec3((float(c.x) + 0.5 - ${W / 2}.0) / CAM.x, (float(y) + 0.5 - (lvl ? planeGV() : CAM.w)) / CAM.x, -1.0));
-  if (lvl) n = vec3(0.0, -1.0, 0.0);                         // (a level surface faces straight up: a facing drawn tipped toward us - a ford, lily pads - is its paint's, not its plane's)
+  if (lvl) n = vec3(0.0, -1.0, 0.0);
+  // The same resolved facet drives Fresnel, glitter and the central ray.
+  ivec2 bv = water && !ice && BENT == 1 ?
+    ivec2(floor(texelFetch(BEND, ce, 0).rg * 255.0 + 0.5)) : ivec2(31);
+  float wsx = float((bv.x & 63)-31)/31.0, wsz = float((bv.y & 63)-31)/31.0;
+  float wake = float((bv.x >> 6) | ((bv.y >> 6) << 2))/15.0;
+  float variance = SIG2 + 0.012 * wake;
+  if (water && !ice) n = normalize(vec3(-wsx * WTILT, -1.0, -wsz * WTILT));                         // (a level surface faces straight up: a facing drawn tipped toward us - a ford, lily pads - is its paint's, not its plane's)
   float cosT = clamp(dot(n, -dv), 0.0, 1.0);
   float F0 = metal ? 0.6 : g == GLASSG ? 0.04 : 0.02, F = F0 + (1.0 - F0) * pow(1.0 - cosT, 5.0);
   // (how smooth: a level sheet of water or ice is a whole mirror - its gloss byte is for what lies on it; ruffled water
@@ -369,20 +403,22 @@ vec4 mirrorCol(ivec2 c) {
   float k = min(0.96, F * (lvl && (water || ice) ? 1.0 : g / 127.0) * (water && !ice ? 0.85 + 0.15 * CALM : 1.0));
   if (k < 0.04) return vec4(0.0);
   // the sun's or moon's highlight, where its light reaches (the baked shade under half): light added to what the mirror
-  // shows. (It took the mirror's place: at dusk in fog the light's colour is nearly black, so each glint along the
-  // glitter's path was a dark hole in the mirror, moving with the glitter's beat - a fen's water came apart into black
-  // strokes, the maker's TV photos, 1 Dec.)
+  // shows. (Taking the mirror's place, at dusk in fog - the light's colour nearly black - each glint along the
+  // glitter's path would be a dark hole in the mirror, moving with the glitter's beat.)
   vec3 glc = vec3(0.0);
   if (zc.w < 128.0) {
     vec3 nU = vec3(n.x, -n.y, -n.z), vU = vec3(dv.x, -dv.y, -dv.z);
-    vec4 gl = glint(c, nU, vU, water && !ice ? SIG2 : ice ? 0.006 : lvl ? 0.02 : metal || g == GLASSG ? 0.01 : 0.02, water && !ice ? 0.45 : 0.5 * min(1.0, g / 64.0));
-    glc = gl.rgb * gl.a; }
+    // (the cell's patch of water: its width and depth on the water at its distance - foreshortened by the look)
+    float GVc = planeGV(), zg = water && abs(zc.y - GROUND) >= 0.5 && float(y) + 0.5 > GVc + 0.5 ? (float(y) + 0.5 - GVc) / (GP.w - GVc) * GP.z : zc.x;
+    float dm = CAM.y / max(1e-4, zg), Ac = water && !ice ? (dm / CAM.x) * (dm / CAM.x) / max(cosT, 0.02) : 0.0;
+    glc = glint(c, nU, vU, water && !ice ? variance : film ? 0.0005 : ice ? 0.006 : lvl ? 0.02 : metal || g == GLASSG ? 0.01 : 0.02,
+      (metal ? 0.6 : g == GLASSG ? 0.04 : 0.02) * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac); }
   vec3 col;
   if (!lvl) {                            // a facet on something standing: follow the reflected ray
     vec3 r = normalize(reflect(dv, n)); float L = max(abs(r.x), abs(r.y));
     vec3 rU = vec3(r.x, -r.y, -r.z);                         // (across, up, away)
     if (r.z > 0.0) col = dome(rU);                           // back out toward the eye (a wall's facets face us: nearly all): what is behind us
-    else if (L < 0.25) return glc.r + glc.g + glc.b > 0.0 ? vec4(glc, 1.0) : vec4(0.0);   // (straight into what stands behind it, at its own place: itself)
+    else if (L < 0.25) return glc.r + glc.g + glc.b > 0.0 ? vec4(glc, 0.0) : vec4(0.0);   // (straight into what stands behind it, at its own place: itself)
     else {
       vec2 st = r.xy / L, p = vec2(float(c.x) + 0.5, float(y) + 0.5); bool got = false;
       for (int k2 = 1; k2 <= 48; k2++) { p += st; ivec2 q = ivec2(floor(p)); if (q.x < 0 || q.y < 0 || q.x >= ${W} || q.y >= ${H}) break;
@@ -392,66 +428,57 @@ vec4 mirrorCol(ivec2 c) {
       if (!got) col = dome(rU);                              // (off the screen or past everything: the dome)
     }
   } else {                                                   // a level surface: the world mirrored about its plane
-    int bx = water && !ice && BENT == 1 ? (int(floor(texelFetch(BEND, ce, 0).r * 255.0 + 0.5)) & 7) - 2 : 0;   // (the low three bits: the bend; the rest the surface's mark)
+    int bx = water && !ice ? int(round(-2.0 * wsx)) : 0;   // (transverse bend)
     int xd = xe + bx >= 0 && xe + bx < ${W} ? xe + bx : xe;
-    bool off = water && abs(zc.y - GROUND) >= 0.5;            // open water lying off (the sea, a mere: not a pond on the ground)
+    bool off = (water || film) && abs(zc.y - GROUND) >= 0.5;            // open water lying off (the sea, a mere: not a pond on the ground)
     float GV = planeGV(), zm = off && float(y) + 0.5 > GV + 0.5 ? (float(y) + 0.5 - GV) / (GP.w - GV) * GP.z : zc.x;   // (lying off: on the plane at its row)
-    // liquid water is never quite still: each row tipped a little (a row of ripple: the mirror's rows broken sideways and
-    // a light drawn out into a streak), and a ruffle now and then tips a row far enough to catch the sky higher up. Each
-    // eases from one beat's tilt to the next (BEAT runs on: 1.6 a second) and a ruffle swells and dies over two seconds:
-    // the mirrored rows slide as ripples do. (Until 1 Dec each beat drew a new tilt at once: a row under a moonlit sky
-    // flipped between the dark bank and the bright sky 1.6 times a second - the maker's TV photos, Greenmere at 7 pm.)
-    float tilt = 0.0;
-    if (water && !ice) { int b0 = int(floor(BEAT)); float fb = smoothstep(0.0, 1.0, fract(BEAT));
-      tilt = (mix(hash01(y * 3 + b0 % 5, 863), hash01(y * 3 + (b0 + 1) % 5, 863), fb) - 0.5) * (1.6 + 6.0 * ROUGH) / CAM.x;
-      if (ROUGH > 0.05) { float rb = BEAT * 0.3; int r0 = int(floor(rb)); float fr = smoothstep(0.0, 1.0, fract(rb));
-        float a0 = hash01(y * 5 + r0 % 7, 861) < ROUGH * 0.45 ? 5.0 + floor(hash01(y, r0) * 14.0) : 0.0;
-        float a1 = hash01(y * 5 + (r0 + 1) % 7, 861) < ROUGH * 0.45 ? 5.0 + floor(hash01(y, r0 + 1) * 14.0) : 0.0;
-        tilt += mix(a0, a1, fr) * (1.0 + 3.0 * ROUGH) / CAM.x; } }
+    // the mirrored ray tipped by the facet the wave field gives (above): a facet turned toward the eye sends the ray up
+    // to the sky higher up, one turned away down toward the bank - by twice its tilt. The wind keeps the field astir
+    // (water.js wind), so a breeze breaks the mirror where its wavelets run, and a calm one holds it whole.
+    // (Each row tipped by a hash on a beat, and a ruffle now and then, and open water broken into strokes by a hash of
+    // the cell: three stand-ins for waves the field now carries.)
+    float tilt = water && !ice ? 2.0 * n.z : 0.0;
     float hr; vec3 skyc; vec4 mm = marchLevel(xd, y, zm, tilt, hr, skyc);
-    if (mm.a <= 0.0) return glc.r + glc.g + glc.b > 0.0 ? vec4(glc, 1.0) : vec4(0.0);
-    // open water breaks what it mirrors into strokes, the higher the mirrored thing stands the fewer (a whole mirrored
-    // island read as a spinning top: the audit's cones, the critic's saucer); between the strokes the sky it stands in
-    // front of, mirrored - not the water's own colour, which waits under the mirror nearly black (a fen's far bank at
-    // dusk in fog came apart into black rows shifting with the ripples: the maker's TV photos, 1 Dec)
-    // (by how rough it is: a calm canal holds the whole city upside down, its lit windows in it; broken by height alone, a
-    // still canal before a waterfront showed four rows of sky in five - at night a black canal under lit windows: the
-    // vista critic, 5 Dec, 34; each column its own)
-    col = off && hr > 1.0 && hash01(xe * 7 + y * 131, 977) < clamp((0.08 + hr * 0.045) * (0.2 + 0.8 * ROUGH), 0.0, 0.8) ? skyc : mm.rgb;
-    if (water && !ice) glc += lampPaths(c, zm, max(SIG2, 0.004) * 2.0);
-    // what glows - a lit window, a lamp's glass - drawn out down the water by the ripples: the facets tipped a little each
-    // way show it from rows above and below its mirror point, and only a light is bright enough to show so (by night)
-    // A facet tipped by dt meets what the level ray met a few rows up or down the same column: on a standing surface at
-    // distance dq, seen from water at d, the meeting row moves by -F dt (1 - d / dq) - so each tipped facet is read there,
-    // on the thing itself (four marches a water pixel cost 7 ms a frame at night on the Pi: pw perf cost streaks, 13 Dec)
-    if (water && !ice && LAMPON > 0.2 && STREAKS > 0.5 && gotRow >= 0) { int r0 = gotRow; float sc = -CAM.x * (1.0 - gotDR);
-      for (int k = 1; k <= 4; k++) { float tk = (k % 2 == 1 ? -1.0 : 1.0) * float((k + 1) / 2) * (1.2 + 3.0 * ROUGH) / CAM.x, tr = 0.5 + 0.5 * sin(BEAT * 2.1 + hash01(y * 5 + k, 873) * 6.283);
-        int yk = r0 + int(floor(sc * tk + 0.5)); if (yk < 0 || yk >= y) continue;
-        ivec2 q = ivec2(xd, yk); if (floor(texelFetch(gN, q, 0).a * 255.0 + 0.5) < 254.0 || texelFetch(gZ, q, 0).x <= 0.0) continue;
-        vec4 cc = texelFetch(gC, q, 0); if (cc.a > 0.0) glc += cc.rgb * LAMPON * tr * (k <= 2 ? 0.55 : 0.3); } }
+    if (mm.a <= 0.0) return glc.r + glc.g + glc.b > 0.0 ? vec4(glc, 0.0) : vec4(0.0);
+    col = mix(mm.rgb, skyc, 0.24 * wake);
+    // Three-point Gaussian quadrature on each slope axis. A transverse
+    // normal tilt moves the reflected ray by 2 cos(view) times the tilt.
+    // Reuse the march for every node landing in the central pixel.
+    if (water && !ice && LAMPON > 0.2 && STREAKS > 0.5 && gotRow >= 0) {
+      float span = CAM.x * (1.0 - gotDR) * sqrt(6.0 * variance);
+      ivec2 reach = ivec2(round(vec2(cosT,1.0) * span));
+      for (int tap=0; tap<9; tap++) {
+        ivec2 node = ivec2(tap%3-1,tap/3-1);
+        float weight = LAMPON*k*(node.x==0 ? 4.0 : 1.0)*(node.y==0 ? 4.0 : 1.0)/36.0;
+        ivec2 q = ivec2(xd,gotRow)+node*reach;
+        if (q.x==xd && q.y==gotRow) {
+          if (gotMat >= 254.0) glc += mm.rgb * weight;
+          continue;
+        }
+        if (q.x<0 || q.x>=${W} || q.y<0 || q.y>=y) continue;
+        if (floor(texelFetch(gN, q, 0).a * 255.0 + 0.5) < 254.0) continue;
+        // The footprint is on the surface hit by the ray. Reject foreground
+        // lamps and other layers projected into the same column.
+        float ratio = drawnZ(q, texelFetch(gZ, q, 0).x) / zm;
+        if (ratio <= 0.0 || ratio >= 1.0 || abs(ratio - gotDR) > 0.02) continue;
+        vec4 cc = texelFetch(gC, q, 0); if (cc.a > 0.0) glc += cc.rgb * weight; } }
   }
   // what the mirror shows is darker than the thing itself and takes the colour of what mirrors it (the water's own, wet
   // stone's): seen in it, not pasted over it (mirrored whole, the pale sky washed every pond to a flat pale pill)
   vec3 own = texelFetch(gC, c, 0).rgb; float hi = max(max(own.r, own.g), max(own.b, 0.06));
   // (lightly: in photographs a calm lake mirrors the far hills at nearly their own colour and brightness, a little darker -
   // references/photos/lake-reflection--*; Fresnel already takes its share. 35% toward the water's colour and 0.92 on top
-  // left a mere at the horizon half as bright as the sky over it: critic 8 #10, ruler bands not taking the sky)
+  // would leave a mere at the horizon half as bright as the sky over it)
   col = col * mix(vec3(1.0), own / hi, 0.15) * 0.97;
   k = floor(k * 255.0 + 0.5) / 255.0; vec3 o = floor(col * 255.0 + 0.5) / 255.0 * k;
-  if (glc.r + glc.g + glc.b > 0.0) return vec4(min(vec3(1.0), o + glc), 1.0);   // (as bright as the glint over the mirror: it was opaque before too)
-  return vec4(o, k);
+  // Add reflected radiance without erasing the transmitted body colour
+  // wherever even a vanishingly faint tail of the distribution is positive.
+  return vec4(min(vec3(1.0), o + glc), k);
 }
-// the water's own surface (the wave field's crests catching the sky, its troughs a little darker: lakes.js), laid over
-// what the water shows - and only where the G-buffer says it is the water: drawn over the screen after the mirror, the
-// marks lay on whatever stood in the water too (a cattail's stem, a stilt house's legs), a dark pattern running over
-// them with the waves (the maker's TV film, 5 Dec)
-uniform vec4 MKL, MKF, MKD;
-vec4 marked(ivec2 c, vec4 m) { if (BENT != 1) return m; float mk = floor(floor(texelFetch(BEND, c, 0).r * 255.0 + 0.5) / 8.0); if (mk <= 0.0 || mirrorAt(c) <= 0.0) return m;
-  vec4 q = mk == 1.0 ? MKL : mk == 2.0 ? MKF : MKD; return vec4(q.rgb * q.a, q.a) + m * (1.0 - q.a); }
-void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec4 s = shadowAt(c), m = marked(c, mirrorCol(c));
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec4 s = shadowAt(c), m = mirrorCol(c);
   if (LIGHT == 1) { o = m; o2 = s; } else { o = m + s * (1.0 - m.a); o2 = vec4(0.0); } }`;
 
-// ---- the lamps (TODO C2, 28 Nov): each a point in the world, lit per pixel. FS_PL draws one quad a light over the
+// ---- the lamps: each a point in the world, lit per pixel. FS_PL draws one quad a light over the
 // pixels it can reach, adding into a float picture (ACC) the light that arrives at each: the pixel and the light placed by
 // the one camera (PX.CAM: the G-buffer's depth is the pace, its distance D0 / pace - each pixel's own, its relief in it: gbgl.js), the light thinning as the square of the distance (I / (r^2 + r0^2), r0 the source's
 // own size), turned by the facing (N.L, wrapped a little past the terminator for what comes back off the ground and walls near
@@ -459,7 +486,7 @@ void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec4 s = shadowAt(c), m = marked
 // a surface nearer than the ray by more than a hand and less than THICK metres blocks it. A dome of leaves stands nearer
 // than the chord between two of its points, so a lantern hung in a crown lights the leaves round it and not through it;
 // a flat wall lies along its own chord, so a window lights its own wall. The light's holder (own) does not block it.
-// Every light has a direction (29 Nov, the maker: a lit window throws its light out into the street, not across the wall
+// Every light has a direction (a lit window throws its light out into the street, not across the wall
 // beside it). What gives it one is what it is set in: a window or a door is an opening in a wall with the lit room behind
 // it - light leaves only through the opening, as from a diffuse aperture, by the cosine of its angle from the wall's
 // facing (Lambert), none along the wall itself and none behind it; a flame or a lamp standing free in the air has
@@ -516,7 +543,7 @@ void main() {
   vec3 L = world(A.xy, A.z), V = L - P; float r2 = dot(V, V), R = A.w;
   // (windowed so that it reaches nothing at its reach, e = 1.2 R, smoothly - Karis, "Real Shading in Unreal Engine 4",
   // 2013: (1 - (r/e)^4)^2. Cut where it had thinned to 0.08 it ended in a step, and on a dark night ground that step was a
-  // rim round every pool and pad: critic 9 #4)
+  // rim round every pool and pad)
   float w4 = r2 / (1.44 * R * R); w4 = clamp(1.0 - w4 * w4, 0.0, 1.0);
   float v = 0.12 * R * R / (r2 + 0.0625 * R * R) * w4 * w4;
   v *= mix(1.0, 2.0 * max(0.0, dot(E.xyz, -V * inversesqrt(max(1e-6, r2)))), E.w);   // (out through what it is set in: VS_PL)
@@ -525,7 +552,7 @@ void main() {
   float ndl = dot(vec3(nx, -ny, -nz), V * inversesqrt(max(1e-6, r2)));
   // (what a surface takes of it by its facing: Lambert, N.L, and a little wrapped past the terminator for what comes back
   // off the ground and walls near it - none on a face turned away. With a floor of 0.39 whatever the facing, the hidden
-  // windows of a back row lit the faces of the houses in front of them, turned away from them: 29 Nov)
+  // windows of a back row would light the faces of the houses in front of them, turned away from them)
   v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0);
   // the shadow: the ray from here to the light, marched on the screen; what the G-buffer holds at each step, nearer than
   // the ray by more than a hand and less than THICK, stands in its way
@@ -541,12 +568,11 @@ void main() {
     if (ahead > hand && ahead < THICK) { vis -= 0.5; if (vis <= 0.0) discard; } }
   o = vec4(B.rgb * v * vis, 1.0);
 }`;
-// ---- the air lying low (TODO C3, 28 Nov): mist and the low part of a fog, by each pixel's true distance and its height
+// ---- the air lying low: mist and the low part of a fog, by each pixel's true distance and its height
 // above the land under it - thick in the vales, over water and under a canopy, thin up the slopes and gone over the
 // peaks, patchy and drifting with the wind. Laid over the picture by its own depth (premultiplied, over), so a near thing
-// stands clear of the mist behind it. (Until 28 Nov a band of the haze's colour across fixed rows after the far and the
-// middle layers, and ribbons of fog behind the near trees: a rectangle across the Deepwood, the lower halves of
-// Saltglass's pillars washed as if see-through.)
+// stands clear of the mist behind it. (Not a band of the haze's colour across fixed rows, nor ribbons of fog behind the near trees: those
+// make a rectangle across a wood and wash pillars as if see-through.)
 //   the land under a pixel: a standing thing's foot row (the G-buffer's own), the ground where it lies, else the land
 //   layers' line (heightfield.js: on or under the row the ground begins, G0 + 1); its height above that in true metres
 //   (the lens: CAM.lens size); the eye 4.4 m up; the path's optical depth M d (e^(-h_eye / HM) + e^(-h / HM)) / 2.
@@ -579,10 +605,10 @@ void main() {
   float m = MIST.x * (0.35 + 1.3 * n) * (wet ? 1.5 : 1.0), tau = m * min(d, 600.0) * 0.5 * (exp(-he / hm) + exp(-h / hm));   // (a ray crosses at most 600 m of it: mist lies in patches, not kilometres on end)
   tau += FOG * d * (0.85 + 0.3 * n) * (0.5 + 0.5 * exp(-h / 250.0));   // (a fog: thinning everything by its true distance, a little thinner up a high slope)
   float f = 1.0 - exp(-tau);
-  // (smoothly, as the shadows: until 4 Dec in sixths, each step's edge broken in clumps three pixels across - a camouflage
-  // mottle over a whole mountain when the air neared its dew point; before 28 Nov a per-pixel dither, which striped)
+  // (smoothly, as the shadows: in steps with broken edges it is a camouflage mottle over a whole mountain near the
+  // dew point, and a per-pixel dither stripes)
   if (f <= 0.004) { o = vec4(0.0); return; }
-  float lit = 1.0 - MIST.w * z.w / 255.0;   // (the air in a shadow is less lit, by how much of the light is the sun's: MIST.w - a flat 0.35 until 12 Dec, so after sunset, all of it shade, a fogged land went darker than the sky over it, cut-outs)
+  float lit = 1.0 - MIST.w * z.w / 255.0;   // (the air in a shadow is less lit, by how much of the light is the sun's: MIST.w - a flat share would make a fogged land after sunset, all of it shade, darker than the sky over it, cut-outs)
   vec3 col = COL;
   if (SKYN > 0) { float t = clamp(y / ${H}.0 * 47.0, 0.0, 47.0); int i = int(t); col = mix(SKYR[i], SKYR[min(i + 1, 47)], fract(t)); }   // (the sky behind it, at its row)
   o = vec4(col * lit * f, f);
@@ -620,14 +646,14 @@ vec4 bounceAt(ivec2 c) {
   // (the light the ground sends up: its own lit colour, so a green field greens what it lights - added, in linear light)
   return vec4(s2l(cc) * K * band * 2.0, 1.0);
 }
-vec4 bounceCell(ivec2 c) {                                  // (each cell its own, every frame - in pairs, an odd cell taking its even neighbour's, its edge stepped in twos: the maker, 5 Dec)
+vec4 bounceCell(ivec2 c) {                                  // (each cell its own, every frame - in pairs, an odd cell taking its even neighbour's, its edge stepped in twos)
   if (BOUNCE == 0) return vec4(0.0);
   return bounceAt(c);
 }
 // the lamps: the light that arrived (ACC), in steps, each 0.6 of the one before (even steps to the eye, as linear light is
-// not) - up toward the source as well as down (clamped at one step it made a flat plateau of every pool: critic 9 #4), and
-// down until a step is too faint to see on the darkest ground (a sixtieth: stopped at a twentieth, the last step was a rim
-// round the pool; the maker, 27 Nov: the light ended suddenly). The light itself falls to nothing at its reach (FS_PL's
+// not) - up toward the source as well as down (clamped at one step it made a flat plateau of every pool), and
+// down until a step is too faint to see on the darkest ground (a sixtieth: stopped at a twentieth, the last step is a rim
+// round the pool and the light ends suddenly). The light itself falls to nothing at its reach (FS_PL's
 // window); dithered by a part of a step at each edge, so an edge is a dashed one; the light's own colour
 vec4 lampsAt(ivec2 c) {
   if (LAMPS == 0) return vec4(0.0);
@@ -640,7 +666,7 @@ vec4 lampsAt(ivec2 c) {
   vec3 hue = acc.rgb / max(1e-6, max(acc.r, max(acc.g, acc.b)));
   return vec4(s2l(hue) * band * KK, 1.0);   // (the lamp's light, linear: its colour by how much)
 }
-// a second moon (TODO D1, 28 Nov): the rose moon beside the moon - or the moon while the rose moon is the brighter - a light
+// a second moon: the rose moon beside the moon - or the moon while the rose moon is the brighter - a light
 // of its own from where it stands: by each pixel's facing (N.L, in three painted steps, their edges dithered) and kept off
 // by what stands between, the depth marched toward it as the lamps' are (Bend Studio's screen-space shadows are a sun's:
 // a light at infinity, every ray the same direction) - so a tree under two moons throws two shadows, the second faint and rose
@@ -670,7 +696,7 @@ void main() {
   if (lamp) r = l;   // (the bounce already brighter here: it stays)
   vec3 m2 = moon2At(c); if (dot(m2, LW) > 0.0) { r = vec4(r.rgb * r.a + m2, 1.0); lamp = true; }
   if (r.a <= 0.0) { o = vec4(0.0); return; }
-  // light adds (TODO "One light", step 9): what the cell shows, and its own colour (albedo, gbgl) times the light that
+  // light adds: what the cell shows, and its own colour (albedo, gbgl) times the light that
   // arrives, in linear light - so a lamp lights a dark wall as well as a lit one, never multiplying what is there
   vec4 C = texelFetch(gC, c, 0), A = texelFetch(gA, c, 0); if (C.a <= 0.0) { o = vec4(0.0); return; }
   vec3 col = l2s(s2l(C.rgb) + s2l(A.rgb) * r.rgb);
@@ -679,7 +705,7 @@ void main() {
   // to what it reflects, so the factor is the light's and holds for the picture's own pixels beside this cell's, laid on
   // by the blend (o2: the factor less one, at most doubling - the ground's light sent up is never more). A lamp's or a
   // second moon's light can make a dark wall ten times brighter: a factor that large, taken from one cell and laid on a
-  // brighter pixel beside it, burns it out (the kerbs blazed orange, 4 Dec) - laid as the cell's colour, as before.)
+  // brighter pixel beside it, burns it out (the kerbs blazed orange) - so laid as the cell's colour.)
   if (LIGHT == 1 && !lamp) { vec3 f = vec3(C.r > 0.004 ? nc.r / C.r : 1.0, C.g > 0.004 ? nc.g / C.g : 1.0, C.b > 0.004 ? nc.b / C.b : 1.0);
     o = vec4(0.0); o2 = vec4(clamp(f - 1.0, 0.0, 1.0), 1.0); return; }
   o = vec4(nc, 1.0);
@@ -701,7 +727,7 @@ ivec2 cell() { return SCREEN == 1 ? ivec2(floor((gl_FragCoord.x - OX) / S), floo
 // the fragment's middle in art units, at the screen's own pixels (S of them to an art pixel), and a place put on that grid
 // as everything drawn is (stage.js snap): a light's glow or a shaft is drawn whole around its own snapped place and its
 // dither is counted from there, so it moves with what makes it, step for step (laid at the art's size from the screen's
-// cells, glows stood still and jumped as their lamps slid under them: the motion critic, 3 Dec)
+// cells, glows stood still and jumped as their lamps slid under them: the motion)
 vec2 at() { return SCREEN == 1 ? vec2((gl_FragCoord.x - OX) / S, (DR.y - gl_FragCoord.y) / S) : gl_FragCoord.xy / S; }
 float snapS(float v) { return floor(v * S + 0.5) / S; }
 ` + HASH;
@@ -714,10 +740,10 @@ void main() {
   vec2 ctr = vec2(snapS(A.x), snapS(A.y)), p = at() - ctr; ivec2 c = ivec2(floor(p + 64.0));   // (from its own snapped middle)
   // kind 3: a light's glow in the air round it (mist, rain, a damp night: its light scattered toward the eye) - light added,
   // whatever is behind, in even steps falling to nothing at its edge: a lamp's halo seen against the dark (on black the
-  // brightening the others do gave nothing - 28 Nov)
+  // brightening the others do gives nothing)
   // (a bright core and a long thin tail, as the light scattered in haze falls off - Henyey-Greenstein's forward lobe seen
   // round a lamp - its steps broken by the dither where they meet; (1 - d)^2 in five even steps ended in a flat faint ring
-  // with a hard edge, a disc laid on the night: critic 8 #20, D4)
+  // with a hard edge, a disc laid on the night)
   if (kind == 3) { float d3 = length(p) / (A.z + 0.5);
     if (d3 >= 1.0) discard; float g = (1.0 - d3) * (1.0 - d3) / (1.0 + 12.0 * d3 * d3); g = floor(g * 6.0 + (bayer(c.y, c.x) - 0.5) * 0.9 + 0.5) / 6.0; if (g <= 0.0) discard;
     o = vec4(B.rgb * g * A.w / 255.0, 0.0); return; }
@@ -742,7 +768,7 @@ void main() {
     if (y < A.y || y >= A.w) discard;
     // what is seen of a beam is the lit air against the shadowed air either side of it, and that shadow starts at the
     // clouds' undersides: at their bases there is nothing to tell the beam from the air round it, so it comes in from
-    // nothing over the rows below them (it started at full strength on a straight row in the open sky beside a cloud: 25 Nov)
+    // nothing over the rows below them (not starting at full strength on a straight row in the open sky beside a cloud)
     // and fades again toward the land with the haze
     float f = (y - B.y) / max(1.0, A.y - B.y), xa = B.x + (A.x - B.x) * f, xb = B.x + (A.x + A.z - B.x) * f;
     float fade = (1.0 - (y - A.y) / (A.w - A.y)) * smoothstep(0.0, 1.0, (y - A.y) / max(6.0, (A.w - A.y) * 0.3));
@@ -762,7 +788,7 @@ class GPass {
     this.tCrest = this.texture(gl.R32F, W, 16); this.crestBuf = new Float32Array(W * 16);   // (the land layers' crests by stage: stage.js crestTable)
     // the ground's passes into one picture at the art's size; the mirrors' sky, column table, points landed (colour + the key as depth), the slope's bend
     this.groundProg = this.program(FS_GROUND, true); this.tG = this.texture(gl.RGBA8, GW, GH); this.tGs = this.texture(gl.RGBA8, GW, GH); this.fbG = this.fbo(this.tG, null, this.tGs);
-    // (LIGHT: the passes lay what they do to the light - a share kept, a light added - not a colour of their own; E.opts.passLight false: as before 4 Dec)
+    // (LIGHT: the passes lay what they do to the light - a share kept, a light added - not a colour of their own; E.opts.passLight false: the older colour passes)
     this.light = E.opts.passLight !== false;
     this.lampsProg = this.program(FS_LAMPS, true); this.tL = this.texture(gl.RGBA8, GW, GH); this.tL2 = this.texture(gl.RGBA8, GW, GH); this.fbL = this.fbo(this.tL, null, this.tL2);
     this.airProg = this.program(FS_AIR, true); this.tAir = this.texture(gl.RGBA8, GW, GH); this.fbAir = this.fbo(this.tAir);
@@ -779,7 +805,7 @@ class GPass {
       gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 40, off * 4); }
     this.qv = new Float32Array(10 * 6 * 256); gl.bindVertexArray(g2d.vao);
     this.picProg = this.program(FS_PIC, false, VS_PIC);
-    this.tSky = this.texture(gl.RGBA8, W, H); this.tBend = this.texture(gl.R8, W, H); this.bendBuf = new Uint8Array(W * H);
+    this.tSky = this.texture(gl.RGBA8, W, H); this.tBend = this.texture(gl.RG8, W, H); this.bendBuf = new Uint8Array(2 * W * H);
     this.fbSky = this.fbo(this.tSky);
     this.envProg = this.program(FS_ENV, true); this.tEnv = this.texture(gl.RGBA8, 64, 32); this.fbEnv = this.fbo(this.tEnv);   // the dome (FS_ENV)
     this.bandProg = this.program(FS_BAND, true); this.tBand = this.texture(gl.RGBA8, 32, 2 * ENV_SL); this.fbBand = this.fbo(this.tBand);   // its land bands (FS_BAND)
@@ -813,12 +839,12 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); return t;
   }
   /* A box [x0, x1] x [y0, y1] of rows of a staging buffer (W wide, RGBA8 or R8) into its texture. */
-  upload(t, buf, x0, y0, x1, y1, red = false) {   // red: one byte a cell (R8)
+  upload(t, buf, x0, y0, x1, y1, rg = false) {
     const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + UNIT.A); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, W); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
-    if (red) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1, red ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, buf);
-    if (red) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    if (rg) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1, rg ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    if (rg) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   }
   /* A target of the art's size (or the column table's) bound for an offscreen pass, the G-buffer readable. */
@@ -850,14 +876,13 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
         this.bindTex(UNIT.A, t.t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.uniform4f(u.BOX, r[1], r[2], r[3], r[4]); gl.uniform1f(u.AL, r[5]); gl.drawArrays(gl.TRIANGLES, 0, 6); }
       gl.disable(gl.BLEND); if (lap) lap("sky");
-      // the dome, from this frame (64 x 32: a few thousand fragments; until 7 Dec made every second and a half, so what a
-      // mirror showed of the sky and the land behind stood up to that late and then jumped - single pixels, every frame)
+      // the dome, from this frame (64 x 32: a few thousand fragments; made only every second and a half, what a
+      // mirror shows of the sky and the land behind would stand up to that late and then jump - single pixels, every frame)
       if (!(PX.off && PX.off.has("dome"))) { u = this.offscreen(this.fbBand, 32, 2 * ENV_SL, this.bandProg); gl.uniform1f(u.NEARP, PAR.near - 0.01);
         gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
         u = this.offscreen(this.fbEnv, 64, 32, this.envProg); this.bindTex(UNIT.BAND, this.tBand); this.bindTex(UNIT.SKY, this.tSky); gl.uniform1f(u.HOR, PX.CAM.HOR);
         gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); if (lap) lap("dome"); }
       bent = this.bends(); if (lap) lap("bends");
-      { const M = this.E.waterMarks, cs = M && M.cols; this.markCols = cs || null; }
     }
     // the shadows and the mirrors into one picture
     u = this.offscreen(this.fbG, this.GW, this.GH, this.groundProg); gl.bindVertexArray(this.noVao);
@@ -875,21 +900,17 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
         this.bindTex(UNIT.CREST, this.tCrest); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, 16, gl.RED, gl.FLOAT, B); }
       this.bindTex(UNIT.CREST, this.tCrest); gl.uniform1fv(u["PACE[0]"], pace); gl.uniform1f(u.GSTAGE, PX.GB_STAGE_ID.ground); gl.uniform4f(u.SUNP, sun ? sun.x : 0, sun ? sun.y : 0, sun ? sun.r : 0, sun ? 1 : 0); gl.uniform1f(u.SKYR, (PX.HORIZON - H * 0.05) / 55 * 180 / Math.PI); }
     gl.uniform1i(u.MIR, mi ? 1 : 0);
-    { const cs = this.markCols || [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]; gl.uniform4f(u.MKL, ...cs[0]); gl.uniform4f(u.MKF, ...cs[1]); gl.uniform4f(u.MKD, ...cs[2]); }
     if (mi) { gl.uniform1f(u.WG, mi.wg); this.bindTex(UNIT.GM, this.gbgl.tA);
       if (this.mwgV !== PX.materialsVersion()) { const T = PX.materialTable(), v = new Float32Array(64); for (let id = 0; id < 64; id++) v[id] = T[(4 * 256 + id) * 4 + 3]; gl.uniform4fv(u["MWG[0]"], v); this.mwgV = PX.materialsVersion(); } gl.uniform1i(u.RAIN, mi.rain); gl.uniform1f(u.BEAT, mi.beat); gl.uniform1i(u.BENT, bent ? 1 : 0);
       gl.uniform1f(u.ROUGH, mi.rough); gl.uniform1f(u.CALM, mi.calm); gl.uniform1f(u.SALT, mi.salt);
-      { // the lamps whose paths the water may hold (lampPaths): lit, on the screen, at their depth (the G-buffer's, read back)
-        const E = this.E, on = E.lampOn || 0, q = E.gbAsk ? E.gbAsk() : null, P = this.llp || (this.llp = new Float32Array(48)), C3 = this.llc || (this.llc = new Float32Array(36)); let n = 0;
-        if (on > 0.05 && q && !(PX.off && PX.off.has("lamppaths"))) { const L = (E.lights || []).filter((l) => !l.sky && l[3] <= 40 && l[0] >= -20 && l[0] < W + 20 && l[1] >= 0 && l[1] < H).sort((a, b) => b[3] * (b[4] ?? 1) - a[3] * (a[4] ?? 1));
-          for (const l of L) { if (n >= 12) break; const xi = Math.max(0, Math.min(W - 1, Math.round(l[0]))), yi = Math.max(0, Math.min(H - 1, Math.round(l[1]))), z = l.z ?? q.z(yi * W + xi); if (!(z > 0)) continue;
-            P.set([l[0], l[1], z, on * (l[4] ?? 1) * Math.min(1.5, l[3] / 6)], n * 4); C3.set(l[2].slice(0, 3), n * 3); n++; } }
-        this.llNote = Array.from(P.slice(0, n * 4)).map((v) => +v.toFixed(3));   // (tools: what was passed)
-        gl.uniform1f(u.LAMPON, PX.off && PX.off.has("lamppaths") ? 0 : on); gl.uniform1f(u.STREAKS, PX.off && PX.off.has("streaks") ? 0 : 1); gl.uniform1i(u.NLL, n); if (n) { gl.uniform4fv(u["LLP[0]"], P); gl.uniform3fv(u["LLC[0]"], C3); } }
+      gl.uniform1f(u.LAMPON, PX.off && PX.off.has("lamppaths") ? 0 : this.E.lampOn || 0);
+      gl.uniform1f(u.STREAKS, PX.off && PX.off.has("streaks") ? 0 : 1);
       gl.uniform1f(u.ICE, PX.GLOSS.ice); gl.uniform1f(u.WATERG, PX.GLOSS.water); gl.uniform1f(u.METALG, PX.GLOSS.metal); gl.uniform1f(u.GLASSG, PX.GLOSS.glass);
       gl.uniform1f(u.ICY, mi.icy ? 1 : 0); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
-      const gs = mi.glit; gl.uniform3f(u.SUNV, ...(gs ? gs.v : [0, 1, 0])); gl.uniform3f(u.SUNC, ...(gs ? gs.c : [0, 0, 0]));
-      gl.uniform3f(u.SUNV2, ...(gs && gs.two ? gs.two.v : [0, 1, 0])); gl.uniform3f(u.SUNC2, ...(gs && gs.two ? gs.two.c : [0, 0, 0])); gl.uniform1f(u.SIG2, gs ? gs.sig2 : 0.01); gl.uniform1f(u.GLB, mi.glb); }
+      const gs = mi.glit;
+      gl.uniform2f(u.DISC_RADII, gs?.radius || 0, gs?.two?.radius || 0);
+      gl.uniform3f(u.SUNV, ...(gs ? gs.v : [0, 1, 0])); gl.uniform3f(u.SUNC, ...(gs ? gs.c : [0, 0, 0]));
+      gl.uniform3f(u.SUNV2, ...(gs && gs.two ? gs.two.v : [0, 1, 0])); gl.uniform3f(u.SUNC2, ...(gs && gs.two ? gs.two.c : [0, 0, 0])); gl.uniform1f(u.SIG2, gs ? gs.sig2 : 0.01); gl.uniform1f(u.WAVEL, gs ? gs.wavel : 0); }
     gl.uniform1i(u.LIGHT, this.light ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3); if (lap) lap("ground pass");
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.resize(); gl.enable(gl.BLEND);
@@ -903,7 +924,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   /* ---- light.apply on the chip: the lamps' light (the light builder's answer, uploaded when a new one comes) and the one
    * bounce, worked out per cell into one picture at the art's size (rgb: the light by channel; alpha: its mean, for the tools) and
    * laid over the screen as each lit cell's colour with the light added to it - its own colour (albedo, gbgl) times the
- * light, in linear light (TODO "One light", step 9: it multiplied the screen, so on black it gave nothing).
+ * light, in linear light (not multiplied into the screen: on black that gives nothing).
    * o: { field (light.js: three groups' { w, h, lum, hue, lit } or null), geo (each group's rows, first row, pace),
    * groupOf (stage -> group), lamps, bounce (whether each is on), kk, lampOn, K, under, camR }. */
   lamps(o) {
@@ -1007,19 +1028,17 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   }
   /* The light builder's answer as two textures, the three groups one above another: each cell's light from the four
    * directions (lum), its hue and whether it or a neighbour is lit (hue + lit). */
-  /* The water's slope as a bend of -2, 0 or 2 columns a cell (engine.waterSlope, at the even columns), or false when no
-   * water moves enough to bend anything (every |slope| under 1/6 rounds to no bend). Each plane of water over its own
+  /* The water's slope as a bend of up to two columns per cell, or false when no
+   * water moves enough to bend anything (every |slope| under 1/186 rounds to no bend). Each plane of water over its own
    * box, the first listed on top, then the ponds' field over its rows where it slopes at all (it is asked first). */
   bends() {
     const E = this.E, field = E.water && E.water.field, axis = G0 + 3, planes = E.planesNow ? [...E.planesNow].filter((pw) => pw.base !== null) : [];
-    const M = E.waterMarks && E.waterMarks.n ? E.waterMarks : null;   // (the water's surface marks this frame: lakes.js; packed above the bend, three bits up)
-    const live = (field && field.energy >= 1 / 6) || planes.some((pw) => pw.F && pw.F.energy >= 1 / 6); if (!live && !M) return false;
-    const B = this.bendBuf; B.fill(2);   // (2: none)
+    const live = (field && field.energy >= 1 / 186) || planes.some((pw) => pw.F && (pw.F.train || pw.F.energy >= 1 / 186)); if (!live) return false;
+    const B = this.bendBuf; B.fill(31);
     // (each column its own, as the mirrors are: worked out two columns at a time, a reflection's ripple stepped in twos)
     for (let p = planes.length - 1; p >= 0; p--) { const pw = planes[p], xa = Math.max(0, Math.ceil(pw.x0)), n = Math.ceil(Math.min(W, pw.x1) - xa); if (n <= 0) continue;
       for (let y = Math.max(0, pw.yW); y < Math.min(H, pw.yW + pw.rows); y++) pw.F.bendRow(y - pw.yW, pw.colOf(xa, y), pw.colOf(xa + 1, y) - pw.colOf(xa, y), n, B, y * W + xa, 1, true); }
     if (field) for (let y = axis; y < Math.min(H, axis + 80); y++) { const g0 = E.shadow.gw(0, y); field.bendRow(y - axis, g0, E.shadow.gw(1, y) - g0, W, B, y * W, 1); }
-    if (M) { const mb = M.buf; for (let i = 0; i < mb.length; i++) if (mb[i]) B[i] = (B[i] & 7) | (mb[i] << 3); M.n = 0; M.used = true; }
     if (this.timing) { const n = performance.now(); this.timing["bends js"] = (this.timing["bends js"] || 0) + n - this.timing.at; }
     this.upload(this.tBend, B, 0, 0, W - 1, H - 1, true);
     return true;

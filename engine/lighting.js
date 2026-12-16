@@ -19,20 +19,17 @@
 (function (G) {
 "use strict";
 const PX = G.PX;
-PX.airLum = 1;   // a multiplier on the air's own light, for studies (shots/studies/2026-12-06-airlum-ab): 1 the true one
+PX.airLum = 1;   // a multiplier on the air's own light, for studies : 1 the true one
 PX.lightParams = function (LS, h, lit = true, relight = false) {
   const k = LS.gradeK, add = LS.gradeAdd.map((v) => v * 255), s = lit && LS.sunL, E = LS.src, tint = LS.tint || [1, 1, 1];
   let sun = null;
   if (s) {                                              // the half-vector for the highlight, between the light and the eye (0, 0, 1)
-    const hx = s.x, hy = s.y, hz = s.z + 1, hn = Math.hypot(hx, hy, hz);
+    const hx = s.x, hy = s.y, hz = s.z + 1, hn = Math.hypot(hx, hy, hz) || 1;
     sun = { x: s.x, y: s.y, z: s.z, kk: 0.8 * s.k, k: s.k, hx: hx / hn, hy: hy / hn, hz: hz / hn, col: E.D.map((v, i) => Math.min(0.92, PX.lin2srgb(v * tint[i]) * 0.95)) };
-    // how much of the direct light each facing takes at the sun's true height (TODO D2, 28 Nov): D is the light on a surface
-    // as the art was drawn for it - a sun 45 degrees up on its side, a little toward us (normals.js sunLight's frame) - and
-    // a lower sun gives a facing N.L(sun now) / N.L(that sun) of it: the ground and the tops of things take less and less
-    // (sin el), a side turned to the sun more (raking light), the far side none; a surface facing us is the same at any
-    // height. Above 45 degrees the art's own light (g = r). Dawn and dusk lit the land as at noon before: only the sky changed.
-    if (s.el != null && s.el < 45) { const vec = (e) => { const r = e * Math.PI / 180, lx = s.side * Math.cos(r), ly = -Math.sin(r), n = Math.hypot(lx, ly, 0.7); return [lx / n, ly / n, 0.7 / n]; };
-      sun.g = vec(s.el); sun.r = vec(45); }
+    // Compare incidence with the fixed upper-right light of the drawing.
+    const n = Math.hypot(1, 0.7);
+    sun.g = [s.x, s.y, s.z];
+    sun.r = [Math.SQRT1_2 / n, -Math.SQRT1_2 / n, 0.7 / n];
   }
   const lampOn = PX.off && PX.off.has("src-lamps") ? 0 : Math.min(1, Math.max(0, LS.night * 1.6 - 0.15) + (LS.canopy ? 0.35 : 0) + (LS.grey > 0.6 ? 0.2 : 0));   // lamps lit at dusk (earlier under a canopy or a dark sky)
   // the one light (sky.js): D the direct light (sun or moon) on a surface facing out, Hu / Hd the sky's from above and the
@@ -42,12 +39,11 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
   // the air's own light: the horizon sky is about as bright as a white surface lit by the sky alone (a clear day's horizon
   // ~7 000 cd/m2 against 80 000 lx of sun and 20 000 of sky), so of the light on a white surface facing out it is the sky's
   // share - about 0.4 at a clear noon, 1 under overcast (no sun: the sky is all the light). Taken as the horizon's drawn colour
-  // whole (as bright as a white surface in full sun) it washed the far ranges to one pale value at every hour (the critic's
-  // "far ranges have no light", 6 Dec; shots/studies/2026-12-06-airlum-ab). PX.airLum: a multiplier, for studies.
+  // whole (as bright as a white surface in full sun) it would wash the far ranges to one pale value at every hour. PX.airLum: a multiplier, for studies.
   const lumS = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], sunOn = LS.sunL && E ? lumS(E.D) * LS.sunL.k * Math.max(0, LS.sunL.z) : 0, skyOn = E ? lumS(E.Hu) : 1;
   const AL = Math.max(0.25, Math.min(1, skyOn / Math.max(1e-4, skyOn + sunOn))) * PX.airLum;
   return { m: LS.mult.map((v) => v * (1 - h) * k), z: LS.haze.map((v, i) => v * h * 255 * k * AL + add[i]), add, k, sun, paint: LS.paint || PX.painterParams(LS, false), h, keys: LS.keys || null, relight, lampOn, wet: LS.wet || 0,
-    D: E.D.map((v, i) => v * tint[i]), Hu: E.Hu.map((v, i) => v * tint[i]), Hd: E.Hd.map((v, i) => v * tint[i]), mt: 1 - h, zl: LS.haze.map((v) => PX.srgb2lin(v) * h * AL) };
+    D: E.D.map((v, i) => v * tint[i]), Hu: E.Hu.map((v, i) => v * tint[i]), Hd: E.Hd.map((v, i) => v * tint[i]), woodAir: LS.canopy && h>0 ? LS.beta/14 : 0, mt: 1 - h, zl: LS.haze.map((v) => PX.srgb2lin(v) * h * AL) };
 };
 /* The sky shut out of a picture, as the chip keeps it (chiplight aux b): what its drawing marked and its contact, the most. */
 PX.skyOcc = (occ, ao) => { if (!occ && !ao) return null; const n = (occ || ao).length, o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.max(occ ? occ[i] : 0, ao ? ao[i] : 0); return o; };
@@ -104,9 +100,11 @@ function blobTone(dx, dy, q, lx, ly, set) {
 }
 /* A facet's tone factor (rule 16) for facing nx, its packed tones t and thresholds h2, and the light's side rlx. */
 PX.facetTone = function (nx, t, h2, rlx) {
-  const lk = (t >> 16) / 100, mk = ((t >> 8) & 255) / 100, dk = (t & 255) / 100, tl = (h2 >> 8) / 100 - 1.28, td = (h2 & 255) / 100 - 1.28, sg = rlx > 0.05 ? 1 : rlx < -0.05 ? -1 : 0;
-  if (!sg) return mk;
-  const v = nx * sg; return v > tl ? lk : v < td ? dk : mk;
+  const lk = (t >> 16) / 100, mk = ((t >> 8) & 255) / 100, dk = (t & 255) / 100;
+  const tl = (h2 >> 8) / 100 - 1.28, td = (h2 & 255) / 100 - 1.28;
+  const v = nx * Math.sign(rlx), target = v > tl ? lk : v < td ? dk : mk;
+  const weight = Math.min(1,Math.abs(rlx)*Math.SQRT2);
+  return Math.round(100*(mk+(target-mk)*weight))/100;
 };
 /* The pixel-art end: the light a pixel takes from the sun or moon by its facing is not a multiplier on its colour
  * but a step along its colour's own ramp (gen.js ramp: lighter steps warmer and paler, darker ones cooler and deeper - the
@@ -121,8 +119,8 @@ PX.LIGHT_STEP = STEP; PX.LIGHT_EDGE = EDGE;   // (the chip's copy of the light: 
  * direction: the sun's x and y in the picture - it changes a few times a day), and lightBase, the light itself on that
  * (its colour, haze, grade, split, the sun on the facings, gloss, wet, shade - everything that changes from minute to
  * minute). On the graphics chip lightBase is a shader (chiplight.js) and ruleBase is all the processor does. */
-PX.lightPixels = function (w, ht, rgba, nrm, P, flip, rule = null, post = null, form = null, formQ = null, formQ2 = null, shade = null, ax = 0, occ = null) {
-  return PX.lightBase(w, ht, PX.ruleBase(w, ht, rgba, nrm, P, rule, post, form, formQ, formQ2), nrm, P, flip, rule, shade, ax, occ);
+PX.lightPixels = function (w, ht, rgba, nrm, P, flip, rule = null, post = null, form = null, formQ = null, formQ2 = null, shade = null, ax = 0, occ = null, mid = null) {
+  return PX.lightBase(w, ht, PX.ruleBase(w, ht, rgba, nrm, P, rule, post, form, formQ, formQ2), nrm, P, flip, rule, shade, ax, occ, mid);
 };
 /* The light's direction in the picture for the rules: the sun's (or moon's) x and y, made a unit vector ([0, 0] none). */
 PX.ruleDir = function (P) { const sun = P.sun, lh = sun ? Math.hypot(sun.x, sun.y) : 0; return lh > 0.05 ? [sun.x / lh, sun.y / lh] : [0, 0]; };
@@ -138,12 +136,7 @@ PX.ruleBase = function (w, ht, rgba, nrm, P, rule = null, post = null, form = nu
   const toneOf = (o, ru) => {
     if (ru === 6 || ru === 7) return limbTone(fx(o) / 0.9, fy(o) / 0.9, rlx, rly, ru);
     if (ru >= 12 && ru <= 14) return blobTone(fx(o) * 1.3, fy(o) * 1.3, formQ ? formQ[o >> 2] : 0, rlx, rly, ru - 12);
-    if (ru === 16) {                                    // a facet: three tones, two thresholds, mirrored with the side the light comes from
-      const t = formQ ? formQ[o >> 2] : 6579300, h2 = formQ2 ? formQ2[o >> 2] : 0, lk = (t >> 16) / 100, mk = ((t >> 8) & 255) / 100, dk = (t & 255) / 100;
-      const tl = (h2 >> 8) / 100 - 1.28, td = (h2 & 255) / 100 - 1.28, sg = rlx > 0.05 ? 1 : rlx < -0.05 ? -1 : 0;
-      if (!sg) return mk;
-      const v = fx(o) * sg; return v > tl ? lk : v < td ? dk : mk;
-    }
+    if (ru === 16) return PX.facetTone(fx(o),formQ ? formQ[o >> 2] : 6579300,formQ2 ? formQ2[o >> 2] : 0,rlx);
     return leafTone(fx(o) * 1.2, fy(o) * 1.2, rlx, rly, ru);
   };
   const rampC = (r0, g0, b0, t) => { const key = (r0 << 16 | g0 << 8 | b0) + "|" + t; let c = rcache.get(key); if (!c) rcache.set(key, (c = PX.ramp([r0, g0, b0], t))); return c; };
@@ -151,23 +144,44 @@ PX.ruleBase = function (w, ht, rgba, nrm, P, rule = null, post = null, form = nu
   // (and the tone kept, x100, so the sky's light can take the pixel back to its neutral colour: the rule's lit and shaded
   // sides are the sun's, and in shadow, or under a sky alone, they go - lightBase)
   const tone = new Uint8Array(w * ht);
-  for (let i = 0; i < w * ht; i++) { const ru = rule[i]; if (!ru || ru === 9 || !base[i * 4 + 3]) continue; const o = i * 4, t = toneOf(o, ru);
+  for (let i = 0; i < w * ht; i++) { const ru = rule[i]; if (!ru || ru === 8 || ru === 9 || !base[i * 4 + 3]) continue; const o = i * 4, t = toneOf(o, ru);
     tone[i] = Math.max(10, Math.min(250, Math.round(t * 100)));
     if (t !== 1) { const c = rampC(base[o], base[o + 1], base[o + 2], t); base[o] = c[0]; base[o + 1] = c[1]; base[o + 2] = c[2]; } }
+  // March from a measured surface toward the key light. Several
+  // obstructed samples mean a thicker screen (a spray behind a spray).
+  // Rule 8 has no painted tone, so its slot carries seven optical steps.
+  const sl=P.sun, span=sl && Math.hypot(sl.x,sl.y);
+  if(span>.05 && sl.z>=0 && rule.includes(8)){
+    const steps=[2,4,6,8,11,14,18,23,29,36];
+    const dx=steps.map(t=>Math.round(rlx*t)), dy=steps.map(t=>Math.round(rly*t));
+    const dz=steps.map(t=>2*t*sl.z/span+1.5);
+    for(let i=0;i<w*ht;i++){
+      if(rule[i]!==8 || !rgba[4*i+3]) continue;
+      const x=i%w,y=(i/w)|0,z=nrm[4*i+2];
+      let count=0;
+      for(let k=0;k<steps.length;k++){
+        const u=x+dx[k],v=y+dy[k];
+        if(u<0 || u>=w || v<0 || v>=ht || z+dz[k]>255) break;
+        const j=u+v*w;
+        if(rule[j]===8 && rgba[4*j+3] && nrm[4*j+2]>z+dz[k]) count++;
+      }
+      tone[i]=Math.min(7,count*2);
+    }
+  }
   base.tone = tone;
   if (!post) return base;
   // then the layer's form and clean-up passes on the real tones
-  const L = new PX.Layer(w, ht); L.x0 = post.x0; if (post.cyc) L.cyc = new Uint8Array(post.cyc); if (post.leaf) L.leaf = new Uint8Array(post.leaf);
+  const L = new PX.Layer(w, ht); L.x0 = post.x0; L.mid = post.mid; L.rule=rule; if (post.cyc) L.cyc = new Uint8Array(post.cyc); if (post.leaf) L.leaf = new Uint8Array(post.leaf);
   for (let i = 0; i < w * ht; i++) { L.rgb[i * 3] = base[i * 4] / 255; L.rgb[i * 3 + 1] = base[i * 4 + 1] / 255; L.rgb[i * 3 + 2] = base[i * 4 + 2] / 255;
     L.a[i] = base[i * 4 + 3] / 255; L.emit[i] = PX.unpackGlow(nrm[i * 4 + 3]); }
   // (the project's passes, in its order: px.js setup posts - Pixel Wanderer's brush strokes, the engine's forms, its depth's
   // tones and clean-up; side: where the light comes from, 1 right, -1 left, 0 no direct)
-  const side = rlx > 0.05 ? 1 : rlx < -0.05 ? -1 : 0;
+  const side = Math.max(-1, Math.min(1, rlx * Math.SQRT2));
   for (const [k, f] of PX.POSTS) if (post[k]) f(L, post, side);
   for (let i = 0; i < w * ht; i++) { base[i * 4] = L.rgb[i * 3] * 255; base[i * 4 + 1] = L.rgb[i * 3 + 1] * 255; base[i * 4 + 2] = L.rgb[i * 3 + 2] * 255; }
   return base;
 };
-/* The light on a base (ruleBase's): rule says which pixels are lit by their facing (land, relight: rule 9 only; sprites:
+/* The light on a base (ruleBase's): rule says which pixels are lit by their facing (rule 8 unlit model, rule 9 calibrated land; sprites:
  * those with no rule) - the ruled ones took their tone from their rule already (base.tone: which, x100).
  * The one light (sky.js): in linear light, the direct source (sun or moon) on the colour its facing or its rule gives it,
  * times what of it arrives (1 - shade), plus the sky on its neutral colour by where its facing looks (the dome's light from
@@ -176,6 +190,7 @@ PX.ruleBase = function (w, ht, rgba, nrm, P, rule = null, post = null, form = nu
 const s2l = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
 const l2s = (v) => (v <= 0.0031308 ? 12.92 * Math.max(0, v) : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255, lum3 = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, ax = 0, occ = null, mid = null) {   // occ: the sky shut out, 0..255 a pixel (V_sky = 1 - occ / 255); mid: each pixel's material id (gen.js Layer.mid, materials.js)
+  const medium = PX.material && PX.material("foliage");
   const MT = PX.materialTable ? PX.materialTable() : null;   // (the light's properties by id: what a cast shadow takes off it, the light it lets through, what rain does to it, how far round it the light wraps)
   // a pixel's material: its own, else the one its gloss stands for (a picture drawn before every pixel had one: 1 stone, 2 brick)
   const LEG = MT ? { 1: PX.matId("stone"), 2: PX.matId("brick") } : {};
@@ -195,9 +210,9 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
   // neighbour is not lit by its facing (a ruled pixel, a light source)
   const tcAt = (j) => {
     const q = j * 4, mj = nrm[q + 3]; if (mj === 255 || mj === 254) return null; const wj = wrapOf(midAt(j, mj));
-    const rj = rule ? rule[j] : 0; if (relight ? rj !== 9 : rj) return null;
+    const rj = rule ? rule[j] : 0; if (rj !== 8 && (relight ? rj !== 9 : rj)) return null;
     const nx = (nrm[q] / 127.5 - 1) * (flip ? -1 : 1), ny = nrm[q + 1] / 127.5 - 1, nz = PX.nzOf(nx, ny);   // (z's byte is the relief: normals.js)
-    let dd = relight ? nx * sun.x + ny * sun.y + nz * sun.z - (nx * 0.585 - ny * 0.585 + nz * 0.579) : nx * sun.x + ny * sun.y + nz * sun.z - sun.z, cap = relight ? 0.3 : 0.2;
+    let dd = rj === 8 ? nx * sun.x + ny * sun.y + nz * sun.z - 0.32 : relight ? nx * sun.x + ny * sun.y + nz * sun.z - (nx * 0.585 - ny * 0.585 + nz * 0.579) : nx * sun.x + ny * sun.y + nz * sun.z - sun.z, cap = relight ? 0.3 : 0.2;
     if (dd < 0) dd /= 1 + wj;
     return 1 + Math.max(-cap, Math.min(cap, dd * sun.kk * (relight ? 1.3 : 1)));
   };
@@ -208,7 +223,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     if (mat === 255) { d[t] = rgba[o] * k + add[0]; d[t + 1] = rgba[o + 1] * k + add[1]; d[t + 2] = rgba[o + 2] * k + add[2]; d[t + 3] = a; continue; }   // all its own light: not lit
     const lamp = mat === 254, glow = lamp ? P.lampOn || 0 : mat >= 128 ? (mat - 127) / 126 : 0;   // part its own light: lit in proportion (an ember's crust, a dim cap); a lamp by the hour
     let r0 = lamp ? 58 : rgba[o], g0 = lamp ? 68 : rgba[o + 1], b0 = lamp ? 86 : rgba[o + 2];   // (an unlit lamp: dark glass, lit by the scene)
-    // its material (materials.js, P3): how much a cast shadow darkens it (a leaf in another's shadow still lets the light
+    // its material (materials.js): how much a cast shadow darkens it (a leaf in another's shadow still lets the light
     // through its neighbours - its own shadow share), how much of the direct light passes through it from behind, and what
     // rain does to it - darker by how porous, shining by the film on it (PX.wetOf) - where the rain reaches it (the sky it sees)
     const mi = MT ? midAt(i, mat) : 0, shK = mi ? MT[(4 * 256 + mi) * 4 + 1] : 1, tr = mi ? MT[(256 + mi) * 4 + 1] : 0;
@@ -221,7 +236,9 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
       r0 = Math.max(0, Math.min(255, r0)); g0 = Math.max(0, Math.min(255, g0)); b0 = Math.max(0, Math.min(255, b0)); }
     const ru = rule ? rule[i] : 0;
     let sh = shade ? shade[i] / 255 : 0;                  // how much of the direct light is kept off (shadow.js): V = 1 - sh
-    const V = 1 - sh * shK;
+    const volume = medium && mi === medium.id;
+    const depth = ru===8 && tone ? tone[i] : 0;
+    const V = (1 - sh * shK) * (volume ? Math.exp(-medium.extinction * depth) : 1-.12*depth);
     // the painter's masses: texture eased with distance (both terms) and inside a shadow (the sky's), each pixel pulled toward
     // its neighbours' mean
     const fd = pa.flatD * P.h, fs = Math.min(1, pa.flatS * sh + fd);
@@ -234,19 +251,19 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
         ar += cr; ag += cg; ab += cb; n++; }
       if (n) { ar /= n; ag /= n; ab /= n; r1 += (ar - r0) * fd; g1 += (ag - g0) * fd; b1 += (ab - b0) * fd; r2 += (ar - r0) * fs; g2 += (ag - g0) * fs; b2 += (ab - b0) * fs; }
     }
-    const tn = ru && ru !== 9 && tone ? tone[i] || 100 : 100;     // a ruled pixel's tone: its neutral colour, for the sky's light
+    const tn = ru && ru !== 8 && ru !== 9 && tone ? tone[i] || 100 : 100;     // a ruled pixel's tone: its neutral colour, for the sky's light
     let sr = r1, sg = g1, sb = b1, nr = r2, ng = g2, nb = b2;
     if (tn !== 100) { const c = rampC(Math.max(1, r2 | 0), Math.max(1, g2 | 0), Math.max(1, b2 | 0), 100 / tn); nr = c[0]; ng = c[1]; nb = c[2]; }
     const ny = nrm ? nrm[o + 1] / 127.5 - 1 : 0, up = (1 - ny) / 2;   // the facing's share of the dome (image y down: up is -1)
     let nx = 0, nz = 1, lifted = false;
-    if (sun && nrm && (relight ? ru === 9 : !ru)) {     // land: only what was drawn neutral by its facing; sprites: all (gentle lift)
+    if (sun && nrm && (ru === 8 || (relight ? ru === 9 : !ru))) {     // model or neutral land; sprites: all (gentle lift)
       nx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1); nz = PX.nzOf(nx, nrm[o + 1] / 127.5 - 1); lifted = true;
       // how much more (or less) the pixel faces the light than a surface facing straight out, in steps. The land is drawn
       // in neutral light (gen.js NEUTRAL), so the sun or moon alone gives it a lit and a shaded side, a little
       // wider than the gentle lift the hand-lit sprites get; with no direct light (overcast) its term is nothing
       // land drawn by its facing (rule 9) is defined as looking exactly as drawn under the reference light (upper right,
       // the light every rule reproduces); any other light is measured from there. Sprites: from a surface facing out.
-      let dd = relight ? nx * sun.x + ny * sun.y + nz * sun.z - (nx * 0.585 - ny * 0.585 + nz * 0.579) : nx * sun.x + ny * sun.y + nz * sun.z - sun.z, cap = relight ? 0.3 : 0.2;
+      let dd = ru === 8 ? nx * sun.x + ny * sun.y + nz * sun.z - 0.32 : relight ? nx * sun.x + ny * sun.y + nz * sun.z - (nx * 0.585 - ny * 0.585 + nz * 0.579) : nx * sun.x + ny * sun.y + nz * sun.z - sun.z, cap = relight ? 0.3 : 0.2;
       if (dd < 0) dd /= 1 + wrapOf(mi);                 // (a soft material's turned-away side lit round: materials.js wrap)
       const tc = 1 + Math.max(-cap, Math.min(cap, dd * sun.kk * (relight ? 1.3 : 1)));   // the tone its facing gives it in the direct light
       // Where the facing is the same all round (a flat road, a wall facing us) the tone is the same over the whole surface:
@@ -264,20 +281,27 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
           const tj = tcAt(j); if (tj != null && Math.round((tj - 1) / STEP) !== k0) { edge = true; break; }
         }
         // across the edge each pixel takes its own tone between the two steps, by how far its facing has gone toward the
-        // next (until 7 Dec broken by an ordered dither in 2-px cells: a pattern on a moving thing shimmers, and the maker wants
-        // no dither - "just have their opacity or darkness change", 4 Dec; single pixels, every frame)
+        // next (no dither: a pattern on a moving thing shimmers; single pixels, every frame)
         if (edge) { const e = Math.max(0, Math.min(1, (fr - 0.5) / EDGE + 0.5)); tt = lo + STEP * e * e * (3 - 2 * e); }
       }
-      const tq = Math.round(tt * 100) / 100;
+      const tq = volume ? 1 : Math.round(tt * 100) / 100;
       if (tq !== 1) { const c = rampC(Math.max(1, r1 | 0), Math.max(1, g1 | 0), Math.max(1, b1 | 0), tq); sr = c[0]; sg = c[1]; sb = c[2]; }
     }
     // the sum (linear): the direct light on its colour, the sky (raised by the painter's fill) on the neutral one, each
     // family tinted its own way (warm light, cool shadow)
     let gk = 1;                                          // (the share of the direct light its facing takes at the sun's height: lightParams g)
-    if (sun && sun.g && nrm && !lamp) { const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), fz = PX.nzOf(fx, ny), a = fx * sun.g[0] + ny * sun.g[1] + fz * sun.g[2], b = fx * sun.r[0] + ny * sun.r[1] + fz * sun.r[2];
+    if (sun && sun.g && nrm && !lamp) { const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), fz = PX.nzOf(fx, ny), a = fx * sun.g[0] + ny * sun.g[1] + fz * sun.g[2], b = ru===8 ? .579 : fx * sun.r[0] + ny * sun.r[1] + fz * sun.r[2];
       gk = Math.round(Math.max(0, Math.min(1.5, Math.max(0, a) / Math.max(0.2, b))) * 8) / 8; }   // (in eighths: painted steps)
+    // Chord length to the light grows continuously over the terminator.
+    // Diffuse return plus a forward lobe for sunlight passing toward us.
+    if (volume && sun) {
+      const mu = nx*sun.x + ny*sun.y + nz*sun.z;
+      const chord = Math.sqrt(mu*mu+.25)-mu;
+      gk = medium.albedo * (1+medium.forward*mu)
+         + tr * Math.exp(-chord) * (1-medium.forward*sun.z);
+    }
     const su = [s2l(sr) * D[0] * V * gk, s2l(sg) * D[1] * V * gk, s2l(sb) * D[2] * V * gk], fl = pa.fill;
-    if (tr > 0 && sun && nrm) {                          // light through it: a facing turned from the sun takes its share from behind (a leaf, paper, ice)
+    if (!volume && tr > 0 && sun && nrm) {                          // light through it: a facing turned from the sun takes its share from behind (a leaf, paper, ice)
       const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), bk = Math.max(0, -(fx * sun.x + ny * sun.y + PX.nzOf(fx, ny) * sun.z)) * tr * V;
       if (bk > 0) { su[0] += s2l(nr) * D[0] * bk; su[1] += s2l(ng) * D[1] * bk; su[2] += s2l(nb) * D[2] * bk; } }
     const sk = [s2l(nr) * (Hd[0] + (Hu[0] - Hd[0]) * up) * fl * vs, s2l(ng) * (Hd[1] + (Hu[1] - Hd[1]) * up) * fl * vs, s2l(nb) * (Hd[2] + (Hu[2] - Hd[2]) * up) * fl * vs];
@@ -288,7 +312,12 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     }
     if (P.alpen) { const wy = Math.max(0, Math.min(1, ((P.alpenY ?? PX.HORIZON - 70) - y) / 6 + 0.5)); if (wy > 0) L = L.map((v, c) => v + s2l([nr, ng, nb][c]) * P.alpen[c] * wy); }   // the last sun on what stands high enough to see it (engine: alpenY)
     if (pa.scot) { const Ys = 0.05 * L[0] + 0.62 * L[1] + 0.33 * L[2]; L = L.map((v, c) => v + (Ys * pa.night[c] - v) * pa.scot); }   // the rods' sight
-    L = L.map((v, c) => Math.max(0, v) * mt + zl[c]);   // the air (Koschmieder)
+    // Under a canopy the scattering path extends behind the layer
+    // plane. Integrate that extra distance against the same airlight.
+    const path = P.woodAir && ru===8 && nrm ? Math.max(0,(128-nrm[o+2])*.5) : 0;
+    const trans = path ? mt*Math.exp(-P.woodAir*path) : mt;
+    const air = path ? (1-trans)/P.h : 1;
+    L = L.map((v,c)=>Math.max(0,v)*trans+zl[c]*air);
     if (pa.aerial) { const Y = lum3(L), q = pa.aerial * P.h; L = L.map((v, c) => v + (Y * pa.sky[c] - v) * q); }   // the painter's distance
     let r = l2s(L[0]) * k + add[0], g = l2s(L[1]) * k + add[1], b = l2s(L[2]) * k + add[2];
     if (lifted) {
@@ -316,7 +345,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
  * as a matte surface facing out, or its own light (the G-buffer knows each kind by its colour: gbuffer.js noteLitStyle). */
 /* A colour lit by the scene (0..255 in), as CSS, for things drawn straight onto the canvas. left: the light that reaches
  * it, per channel (engine.lightLeft: 1 in the sun, the sky's light alone in full shade) - a thing in a tree's shadow is
- * lit by what is left there, as the ground under it is (a bee lit as if in the sun flashed in the shade: 25 Nov). */
+ * lit by what is left there, as the ground under it is (a bee lit as if in the sun would flash in the shade). */
 PX.litCss = (c, LS, a = 1, left = null) => { const v = c.map((x, i) => Math.round(Math.min(255, x * LS.mult[i] * (left ? left[i] : 1))));
   if (a < 1) { const s = `rgba(${v},${Math.max(0, a).toFixed(2)})`; return PX.noteThinStyle ? PX.noteThinStyle(s) : s; }   // (a thin medium, lit: gbuffer.js)
   const hex = "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join("");   // (the form the canvas hands back)

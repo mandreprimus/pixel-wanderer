@@ -1,4 +1,4 @@
-/* Pixel Wanderer: the land as one heightfield (TODO B4). What the eye never sees but a moving camera would - the land
+/* Pixel Wanderer: the land as one heightfield. What the eye never sees but a moving camera would - the land
  * under each layer, running back to the next. The layers are cards at their distances (regions.js LAYERS, in the
  * parallax's own space: CAM.worldOf, d = D0 / pace); between and under them lies one land, its height Y (metres, up from
  * the path) over X (along the road) and Z (away from the eye), assembled from what is drawn:
@@ -12,7 +12,7 @@
  * Lines are made by the builders with each piece (landLine, worker.js), so the land reaches as far as the pieces do -
  * past the screen's edges, where what scrolls in is already there. The skyfar band (things hanging in the sky) and the
  * grass at the eye (fg) stand on this land, not part of it; the ground layer is the plane. Asked by the land's shadows,
- * the fog's floor, the water's flow, where rain lands, the plants' and critters' places (TODO C). */
+ * the fog's floor, the water's flow, where rain lands, the plants' and critters' places. */
 (function (root) {
 "use strict";
 const PX = root.PX;
@@ -35,7 +35,7 @@ function lineAt(piece, layer, X, CW = 256) {
   // (its lowest pixel's lower edge, where it stands - never above the row the ground begins (G0 + 1): whatever lies behind
   // the near line is seen only above that row, so its land lies on or under the ray through it, hidden as the TV shows
   // it. A lowest pixel higher up is a crown's underside, an overhang, a thing in the air; a drawing run to the frame's
-  // bottom hides its foot. Taken from the ground plane's grade instead (28 Nov), the land rose in front of the middle
+  // bottom hides its foot. Taken from the ground plane's grade instead, the land rose in front of the middle
   // layer's fields and, from crowns, in wedges over the road (pw fly). Lower than that row only where something is
   // drawn down to it: a shore, a sea cliff.)
   const Y = C.worldOf(PX.W / 2, (f === HIDDEN ? PX.G0 : Math.max(PX.G0, f)) + 1, par)[1];

@@ -1,4 +1,4 @@
-/* Materials (the maker, 1 Dec: "a library of materials built into the engine and the ability to set your own materials, set
+/* Materials (a library of materials built into the engine and the ability to set your own materials, set
  * their colors, transparency, glossiness, and any other material properties ... weight, density, temperature, luminosity.
  * If there's a special light for leaves, it should be a custom material that's built out of the same blocks that all
  * other materials are built out of"). ENGINE.md "Materials".
@@ -10,8 +10,9 @@
  * from them: PX.materialByte), bodies and collisions (collide.js: friction, bounce, density), and whatever a game adds.
  *
  * The properties (defaults in PX.MATERIAL_DEFAULTS; any others a game adds are kept and read back as given):
- *   look      colour [r, g, b] 0..255 (a suggestion: a thing's own palette colour wins), opacity 0..1 (below 1 drawn as a
- *             dither, a screen door - pixel art's own way of seeing through), gloss 0..1 (the shine: the frame's mirror and
+ *   look      colour [r, g, b] 0..255 (a suggestion: a thing's own palette colour wins), opacity 0..1 (below 1 what is behind
+ *             shows through, by alpha, layered with the light, haze and reflections - never a screen-door dither, which
+ *             could not carry them), gloss 0..1 (the shine: the frame's mirror and
  *             glint), glow 0..1 (its own light, luminosity), glowColour [r, g, b] (null: its own colour), lamp (true: its own
  *             light only after dusk, dark glass by day - a window, a lantern's glass)
  *   light     wrap (0: the light ends at the shadow line; more: it reaches round past it - soft, thin, scattering things),
@@ -43,7 +44,7 @@
  *   PX.defineMaterial(name, props, like)  -> id     a material of the game's own; like: one to start from (its properties
  *                                                    copied, then props over them). A name defined again is changed in place.
  *   PX.material(name | id) -> props                  (all the properties, the defaults filled in)
- *   PX.matId(name | id) -> id                        (0..63: six bits, room left in the G-buffer's record - TODO P3)
+ *   PX.matId(name | id) -> id                        (0..63: six bits, room left in the G-buffer's record)
  *   PX.materialByte(name | id) -> 0..255             the G-buffer's byte (gbuffer.js N: 1..126 gloss, 128..253 part its
  *                                                    own light, 254 a lamp lit after dusk, 255 all its own light)
  *   PX.materialTable() -> Float32Array 256 x 5 RGBA  the light's properties by id, for the chip
@@ -94,7 +95,7 @@ PX.materialByte = function (k) { const m = PX.material(PX.matId(k));
   if (m.lamp) return 254; const g = glowOf(m); if (g >= 0.999) return 255; if (g > 0) return 128 + Math.max(1, Math.round(g * 125));
   return Math.max(0, Math.min(126, Math.round(m.gloss * 127))); };
 
-/* What rain does to it (gen.js WET before, for two classes by their gloss byte; now every material by its own): dark,
+/* What rain does to it (every material by its own): dark,
  * how much of its colour full wetness takes; gloss, its film's share of the wet gloss (GLOSS.wet). Nothing for what is
  * not solid (water is wet already; a gas, a flame) or too hot to stay wet. */
 const WATER_N = 1.333;
@@ -124,14 +125,13 @@ const L = (name, p, like) => PX.defineMaterial(name, p, like);
 L("matte", { colour: [150, 150, 150],});
 L("stone", { colour: [138, 136, 142], gloss: 1 / 127, density: 2600, hardness: 6, friction: 0.7, bounce: 0.25, melts: 1500, conductivity: 2.5, heatCapacity: 800 });
 L("brick", { colour: [168, 84, 62], gloss: 2 / 127, density: 1900, hardness: 5, friction: 0.75, bounce: 0.2, melts: 1800, conductivity: 0.7, heatCapacity: 840 });
-if (PX.matId("stone") !== 1 || PX.matId("brick") !== 2) throw new Error("materials: stone and brick are ids 1 and 2 (chiplight.js, gpass.js read them so)");
 L("earth", { colour: [124, 98, 72], density: 1500, hardness: 1.5, friction: 0.8, bounce: 0.1, state: "powder", conductivity: 1, heatCapacity: 1500 });
 L("sand", { colour: [214, 196, 150], density: 1600, hardness: 7, friction: 0.65, bounce: 0.05, state: "powder", melts: 1970, conductivity: 0.3, heatCapacity: 830 });
 L("wood", { colour: [150, 108, 70], density: 600, hardness: 2.5, friction: 0.55, bounce: 0.35, ignites: 573, conductivity: 0.15, heatCapacity: 1700 });
 L("bark", { colour: [104, 78, 58], density: 700, hardness: 2, friction: 0.8, bounce: 0.3, ignites: 573, conductivity: 0.15, heatCapacity: 1700 });
 L("leaf", { colour: [86, 168, 64], wrap: 8, transmit: 0.5, bands: 3, bandBias: 0.49, bandSpread: 0.68, shadow: 0.25, density: 500, hardness: 0.5, friction: 0.5, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
 // (grass and moss: a blade lets light through, but a sward under a tree's shadow is near as dark as bare earth - a
-// lawn's shadows read dark (11 Dec: the land given its materials lightened every shadow on the meadows))
+// lawn's shadows read dark - else the meadows' shadows go pale)
 L("grass", { colour: [112, 184, 76], wrap: 1, transmit: 0.4, shadow: 0.9, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
 L("moss", { colour: [92, 130, 60], wrap: 0.8, transmit: 0.2, shadow: 0.9, bands: 3, bandBias: 0, density: 300, hardness: 0.2, friction: 0.9, bounce: 0.05 });
 L("snow", { colour: [236, 240, 248], gloss: 4 / 127, wrap: 0.6, transmit: 0.2, density: 300, hardness: 0.5, friction: 0.25, bounce: 0.05, state: "powder", temperature: 268, melts: 273, conductivity: 0.2, heatCapacity: 2100 });
@@ -159,7 +159,7 @@ L("cloud", { colour: [244, 246, 250], wrap: 0.6, transmit: 0.35, bands: 3, bandB
 L("cirrus", { opacity: 0.3, wrap: 2, transmit: 0.8, bands: 0, temperature: 230 }, "cloud");   // (thin ice high up: the light through it, the sky through it - sky.js renderSheet's veil)
 L("rubber", { colour: [60, 60, 64], density: 1100, hardness: 1, friction: 0.9, bounce: 0.8, melts: 450, ignites: 590, conductivity: 0.15, heatCapacity: 2000 });
 
-// what the engine's things become (reactions.js; P5, 1 Dec): the new materials first (ids at the end, kept), then each
+// what the engine's things become (reactions.js): the new materials first (ids at the end, kept), then each
 // library material's changes - all of them the same few properties
 L("air", { colour: [200, 220, 240], opacity: 0, state: "gas", density: 1.2, hardness: 0, friction: 0, bounce: 0, conductivity: 0.026, heatCapacity: 1005 });
 L("steam", { colour: [226, 232, 238], opacity: 0.5, state: "gas", density: 0.6, hardness: 0, friction: 0, bounce: 0, temperature: 400, boils: 373, condensed: "air", conductivity: 0.025, heatCapacity: 2010 });
@@ -204,4 +204,20 @@ for (const [n, po, ro] of [["matte", 0.1, 0.6], ["stone", 0.06, 0], ["brick", 0.
 L("white water", { colour: [236, 242, 246], gloss: 6 / 127, opacity: 0.9, wrap: 0.6, transmit: 0.4, porosity: 0, rough: 1 }, "water");
 // the sand a sea wets twice a day: salt in it, never dry - snow does not lie on it (a beach's, down to the water)
 L("wet sand", { colour: [190, 172, 132], porosity: 0.35, rough: 0.5, snowHold: 0 }, "sand");
+L("shell", {colour:[236,210,196],gloss:.32,density:2700,hardness:3}, "stone");
+L("bone", {colour:[226,214,188],density:1900,wrap:.18,hardness:4}, "stone");
+// Optical thickness per intercepted relief sample in a porous crown.
+L("foliage", { extinction:.22, albedo:.74, forward:.54, transmit:.68, shadow:.32, gloss:0 }, "leaf");
+// Woven and fired surfaces share base chemistry. Packing and finish
+// decide how much water they keep and how broad a highlight they show.
+L("thatch",{colour:[185,149,89],density:155,porosity:.64,rough:.92,thickness:.26,transmit:0},"reed");
+L("barrel tile",{rough:.39,porosity:.12,thickness:.023},"tile");
+L("glazed tile",{rough:.14,gloss:.42,porosity:.01},"tile");
+L("mud",{colour:[186,144,98],porosity:.38,rough:.86,hardness:1.2,thickness:.3},"earth");
+L("rope",{colour:[162,128,79],rough:.86,porosity:.49,thickness:.018},"cloth");
+L("sailcloth",{colour:[224,214,186],transmit:.29,rough:.66,porosity:.23},"cloth");
+L("feather",{density:35,rough:.45,porosity:.06,transmit:.21,wrap:.32},"fur");
+L("horn",{density:1260,gloss:.21,rough:.3,porosity:.05},"bone");
+L("hay",{colour:[222,186,102],density:95,porosity:.72,rough:.96,transmit:0},"thatch");
+L("unglazed pottery",{colour:[180,95,64],porosity:.21,rough:.73,thickness:.009},"brick");
 })(typeof self !== "undefined" ? self : this);

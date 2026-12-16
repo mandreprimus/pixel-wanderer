@@ -1,4 +1,4 @@
-/* The light on the graphics chip (Phase 2, R4; TODO.md): lighting.js lightBase as a shader. Every lit image in the
+/* The light on the graphics chip: lighting.js lightBase as a shader. Every lit image in the
  * world - each piece of land, each standing thing, each sprite - is kept on the chip as what it is unlit (its base:
  * the colours its drawing rules chose for the light's direction, lighting.js ruleBase), its facings and material, and
  * which of its pixels are lit by their facing and how far the sun is kept off them (its shade); the light is laid on
@@ -78,15 +78,16 @@ vec3 harmonize(vec3 c) {   // lighting.js harmonize: the colour script
 `;
 const FS = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D uBase, uNrm, uAux; uniform ivec2 uSrc;   // uSrc: where the source lies in its textures (a small one shares an atlas page)   // aux: r the pixel's rule (0 none, 9 lit by its facing, else its tone x100), g its shade, b the sky shut out
+uniform highp sampler2D uBase, uNrm, uAux; uniform ivec2 uSrc;   // uSrc: where the source lies in its textures (a small one shares an atlas page)   // aux: r the pixel's rule (0 none, 1..8 model visibility, 9 calibrated, else its tone x100), g its shade, b the sky shut out
 uniform ivec2 uSize, uOff; uniform bool uFlip; uniform int uAx;   // uOff: where the picture lies in its page
-uniform vec3 uZl, uAdd, uD, uHu, uHd; uniform float uK, uMt, uH;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
+uniform vec3 uZl, uAdd, uD, uHu, uHd; uniform float uK, uMt, uH, uWoodAir;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
 uniform vec3 uWarm, uCool, uNight, uSkyH; uniform float uFill, uTerm, uFlatS, uFlatD, uScot, uAerial;   // the painter (sky.js painterParams)
 uniform vec3 uAlpen; uniform float uAlpenY;   // the peaks' afterglow after sunset (engine step 7), by the pixel's height above the horizon
 uniform bool uSun, uRelight, uKeys; uniform vec3 uSunV, uSunH, uSunCol; uniform float uSunKK, uSunK;
 uniform bool uSunLow; uniform vec3 uSunG, uSunR;   // the sun's true height: each facing's share of the direct light (lighting.js lightParams g)
 uniform float uLampOn, uWet, uGlass, uWetGloss;
 uniform vec4 uMatL[64];   // by material id (aux a; materials.js PX.materialTable): what a cast shadow takes off it, the light it lets through, how much darker wet, its wet film's share of the gloss
+uniform vec4 uMedium; // id, extinction, single scattering albedo, asymmetry
 uniform vec4 uMatW[16];   // how far round past the shade the light reaches (wrap; 0 for a banded one), four ids a vector
 uniform vec4 uMatS[16];   // how readily lying snow covers it (materials.js PX.snowOf), four ids a vector
 uniform float uSnow; uniform vec3 uSnowCol, uSnowRow;   // snow lying on it: how much at most (0: none), its colour, the trodden rows (y0, y1, the share they keep)
@@ -94,7 +95,7 @@ uniform vec3 uKeyHues; uniform int uNHues; uniform float uKeyShadow, uKeyK;
 out vec4 o;
 const float STEP = ${PX.LIGHT_STEP}, EDGE = ${PX.LIGHT_EDGE};
 ` + COLOUR + `
-const int STONE = 1, BRICK = 2;   // (a picture drawn before every pixel had a material: its gloss byte 1, 2 - materials.js's ids, kept in order)
+const int STONE = ${PX.matId("stone")}, BRICK = ${PX.matId("brick")};   // (a picture drawn before every pixel had a material: its gloss byte 1, 2 - materials.js's ids, kept in order)
 int midOf(vec4 A, float m) { int i = int(b255(A.a)); return i > 0 ? i : m == 1.0 ? STONE : m == 2.0 ? BRICK : 0; }
 float wrapOf(int i) { return i > 0 ? uMatW[i >> 2][i & 3] : 0.0; }
 // snow lying: laid into the surface's own colour (so the sun, the shadows, the hour and the lamps light it as they light the
@@ -107,8 +108,8 @@ float snowAt(int y, vec4 N, int mi, float vs) {
 }
 float pull(float t, float to, float amt) { float d = mod(to - t + 540.0, 360.0) - 180.0; return mod(t + sign(d) * min(abs(d), amt) + 360.0, 360.0); }
 `+ HARMONIZE + `vec3 nOf(vec4 n) { float x = b255(n.r) / 127.5 - 1.0, y = b255(n.g) / 127.5 - 1.0; return vec3(x * (uFlip ? -1.0 : 1.0), y, sqrt(max(0.0, 1.0 - x * x - y * y))); }   // (z from x, y: z's byte is the relief, normals.js)
-float tcOf(vec3 n, float wr) {   // the tone a facing gives in the direct light (lightBase tc); wr: its material's wrap
-  float dd = uRelight ? dot(n, uSunV) - (n.x * 0.585 - n.y * 0.585 + n.z * 0.579) : dot(n, uSunV) - uSunV.z, cap = uRelight ? 0.3 : 0.2;
+float tcOf(vec3 n, float wr, float rule) {   // the tone a facing gives in the direct light (lightBase tc); wr: its material's wrap
+  float dd = (rule >= 1.0 && rule <= 8.0) ? dot(n, uSunV) - 0.32 : uRelight ? dot(n, uSunV) - (n.x * 0.585 - n.y * 0.585 + n.z * 0.579) : dot(n, uSunV) - uSunV.z, cap = uRelight ? 0.3 : 0.2;
   if (dd < 0.0) dd /= 1.0 + wr;
   return 1.0 + clamp(dd * uSunKK * (uRelight ? 1.3 : 1.0), -cap, cap);
 }
@@ -116,7 +117,7 @@ float s2l(float v) { v /= 255.0; return v <= 0.04045 ? v / 12.92 : pow((v + 0.05
 vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
 float l2s(float v) { return (v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055) * 255.0; }
 vec3 l2s(vec3 v) { return vec3(l2s(v.r), l2s(v.g), l2s(v.b)); }
-bool litByFacing(float ru) { return uRelight ? ru == 9.0 : ru == 0.0; }
+bool litByFacing(float ru) { return (ru >= 1.0 && ru <= 8.0) || (uRelight ? ru == 9.0 : ru == 0.0); }
 void main() {
   int X = int(gl_FragCoord.x) - uOff.x, Y = int(gl_FragCoord.y) - uOff.y, x = uFlip ? uSize.x - 1 - X : X, y = Y;   // (written turned over: read from the mirrored column)
   ivec2 p = ivec2(x, y);
@@ -129,14 +130,16 @@ void main() {
   else {
     bool lamp = mat == 254.0; float glow = lamp ? uLampOn : mat >= 128.0 ? (mat - 127.0) / 126.0 : 0.0;
     vec3 c0 = lamp ? vec3(58, 68, 86) : c;
-    int mi = midOf(A, mat); vec4 ML = mi > 0 ? uMatL[mi] : vec4(1.0, 0.0, 0.0, 0.0);   // its material (P3): shadow share, transmit, wet dark, wet gloss
+    int mi = midOf(A, mat); vec4 ML = mi > 0 ? uMatL[mi] : vec4(1.0, 0.0, 0.0, 0.0);   // its material: shadow share, transmit, wet dark, wet gloss
     float vs = 1.0 - b255(A.b) / 255.0;   // the sky's visibility (V_sky: contact, an eave, an arch's underside)
     { float sn = lamp ? 0.0 : snowAt(y, N, mi, vs); if (sn > 0.0) c0 += (uSnowCol - c0) * sn; }   // (before the rain: snow lying is not wet ground)
     float wet = uWet * vs * clamp(0.3 - 0.7 * (b255(N.g) / 127.5 - 1.0), 0.0, 1.0);   // (the rain reaches what sees the sky; what faces up is soaked, a wall takes the slant of it: lightBase the same)
     if (ML.z > 0.0 && wet > 0.0) { float q = 1.0 - ML.z * wet, m = (c0.r + c0.g + c0.b) / 3.0, sa = 1.0 + 0.8 * ML.z * wet; c0 = clamp((m + (c0 - m) * sa) * vec3(q, q, q * 1.03), 0.0, 255.0); }   // (darker and deeper in colour)
     float sh = b255(A.g) / 255.0;   // how much of the direct light is kept off
     const ivec2 NB[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+    bool volume = float(mi) == uMedium.x;
     float V = 1.0 - sh * ML.x;
+    if (ru >= 1.0 && ru <= 8.0) V *= volume ? exp(-uMedium.y * (8.0 - ru)) : 1.0 - 0.12 * (8.0 - ru);
     float fd = uFlatD * uH, fs = min(1.0, uFlatS * sh + fd);   // the painter's masses: texture eased with distance and in shadow
     vec3 c1 = c0, c2 = c0;
     if (fs > 0.0) { vec3 av = vec3(0.0); float n = 0.0;
@@ -150,7 +153,7 @@ void main() {
     if (ru >= 10.0 && ru != 100.0) cN = ramp(max(vec3(1.0), trunc(c2)), 100.0 / ru);
     vec3 n = nOf(N); bool lifted = uSun && litByFacing(ru);
     if (lifted) {
-      float tc = tcOf(n, wrapOf(mi));
+      float tc = tcOf(n, wrapOf(mi), ru);
       float lo = 1.0 + floor((tc - 1.0) / STEP + 1e-6) * STEP, fr = (tc - lo) / STEP, t = fr >= 0.5 ? lo + STEP : lo;
       if (fr > 0.5 - EDGE / 2.0 && fr < 0.5 + EDGE / 2.0) {   // near a step's edge: broken by the dither where a neighbour falls on another step
         float k0 = floor((tc - 1.0) / STEP + 0.5); bool edge = false;
@@ -160,26 +163,35 @@ void main() {
           if (texelFetch(uBase, q + uSrc, 0).a == 0.0) continue;
           vec4 Nj = texelFetch(uNrm, q + uSrc, 0), Aj = texelFetch(uAux, q + uSrc, 0); float mj = b255(Nj.a);
           if (mj == 255.0 || mj == 254.0 || !litByFacing(b255(Aj.r))) continue;
-          float tj = tcOf(nOf(Nj), wrapOf(midOf(Aj, mj)));
+          float tj = tcOf(nOf(Nj), wrapOf(midOf(Aj, mj)), b255(Aj.r));
           if (floor((tj - 1.0) / STEP + 0.5) != k0) { edge = true; break; }
         }
         if (edge) { float e = clamp((fr - 0.5) / EDGE + 0.5, 0.0, 1.0); t = lo + STEP * e * e * (3.0 - 2.0 * e); }   // (each pixel its own tone across the edge: lighting.js)
       }
       float tq = floor(t * 100.0 + 0.5) / 100.0;
-      if (tq != 1.0) cS = ramp(max(vec3(1.0), trunc(c1)), tq);
+      if (!volume && tq != 1.0) cS = ramp(max(vec3(1.0), trunc(c1)), tq);
     }
     float up = (1.0 - n.y) / 2.0;   // the facing's share of the dome (image y down: up is -1)
     float gk = 1.0;
-    if (uSun && uSunLow && !lamp) { float ga = dot(n, uSunG), gb = dot(n, uSunR); gk = floor(clamp(max(0.0, ga) / max(0.2, gb), 0.0, 1.5) * 8.0 + 0.5) / 8.0; }
+    if (uSun && uSunLow && !lamp) { float ga = dot(n, uSunG), gb = (ru >= 1.0 && ru <= 8.0) ? 0.579 : dot(n, uSunR); gk = floor(clamp(max(0.0, ga) / max(0.2, gb), 0.0, 1.5) * 8.0 + 0.5) / 8.0; }
+    if (volume && uSun) {
+      float mu = dot(n,uSunV), chord = sqrt(mu*mu+0.25)-mu;
+      gk = uMedium.z*(1.0+uMedium.w*mu) + ML.y*exp(-chord)*(1.0-uMedium.w*uSunV.z);
+    }
     vec3 su = s2l(cS) * uD * V * gk;
-    if (ML.y > 0.0 && uSun) { vec3 nb = nOf(N); su += s2l(cN) * uD * (max(0.0, -dot(nb, uSunV)) * ML.y * V); }   // light through it from behind (lighting.js the same)
+    if (!volume && ML.y > 0.0 && uSun) { vec3 nb = nOf(N); su += s2l(cN) * uD * (max(0.0, -dot(nb, uSunV)) * ML.y * V); }   // light through it from behind (lighting.js the same)
     vec3 sk = s2l(cN) * (uHd + (uHu - uHd) * up) * uFill * vs;
     vec3 L = su * uWarm + sk * uCool;   // warm light, cool shadow, each on its own term
     const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
     if (uTerm > 0.0) { float ls = dot(su, LW), lk = dot(sk, LW), wsh = lk / max(1e-9, ls + lk), tt = uTerm * (1.0 - abs(2.0 * wsh - 1.0)), Y = dot(L, LW); L = Y + (L - Y) * (1.0 + tt); }
     { float wy = clamp((uAlpenY - float(y)) / 6.0 + 0.5, 0.0, 1.0); if (wy > 0.0) L += s2l(cN) * uAlpen * wy; }   // the last sun on what stands high enough to see it (engine: alpenY)
     if (uScot > 0.0) { float Ys = dot(L, vec3(0.05, 0.62, 0.33)); L = L + (Ys * uNight - L) * uScot; }   // the rods' sight
-    L = max(L, 0.0) * uMt + uZl;   // the air
+    float trans=uMt, air=1.0;
+    if(uWoodAir>0.0 && ru>=1.0 && ru<=8.0 && b255(N.b)<128.0) {
+      trans*=exp(-uWoodAir*(128.0-b255(N.b))*0.5);
+      air=(1.0-trans)/uH;
+    }
+    L=max(L,0.0)*trans+uZl*air;
     if (uAerial > 0.0) { float Y = dot(L, LW), q = uAerial * uH; L = L + (Y * uSkyH - L) * q; }   // the painter's distance
     vec3 r = l2s(L) * uK + uAdd;
     if (lifted) {
@@ -251,7 +263,7 @@ class ChipLight {
     // aux r: 0 lit by nothing of its own, 9 lit by its facing, else a rule's tone x100 (10..250: its neutral colour for the
     // sky's light, lighting.js ruleBase's base.tone) - new with each base; g: the shade, new each time it is baked
     const tone = base && base.tone || null, rule = src.rule; let ruNew = M.rt !== tone;
-    if (ruNew) { const ru = M.ru, N = w * h; if (rule) for (let i = 0; i < N; i++) { const r = rule[i]; ru[i * 4] = r === 9 ? 9 : r ? (tone ? Math.max(10, tone[i] || 100) : 100) : 0; } M.rt = tone; }
+    if (ruNew) { const ru = M.ru, N = w * h; if (rule) for (let i = 0; i < N; i++) { const r = rule[i]; ru[i * 4] = r === 8 ? 8 - (tone ? tone[i] : 0) : r === 9 ? 9 : r ? (tone ? Math.max(10, tone[i] || 100) : 100) : 0; } M.rt = tone; }
     // aux b: the sky shut out (V_sky = 1 - b / 255): what its drawing marked (src.occ) and its contact (ao), the most of the two
     if (M.mv !== (src.mid || null)) { const ru = M.ru, N = w * h, mid = src.mid || null; for (let i = 0; i < N; i++) ru[i * 4 + 3] = mid ? mid[i] : 0; M.mv = src.mid || null; ruNew = true; }   // aux a: its material id (materials.js)
     const aoNew = M.ao !== ao; if (aoNew || ruNew && M.ao === undefined) { const ru = M.ru, N = w * h, oc = src.occ || null; for (let i = 0; i < N; i++) ru[i * 4 + 2] = Math.max(oc ? oc[i] : 0, ao ? ao[i] : 0); M.ao = ao; }
@@ -325,7 +337,7 @@ class ChipLight {
       const f = this.g2d.frameNo, key = (w + 2) + "x" + (h + 2), old = [...this.live].filter((p) => p.chip.cell && (p.chip.used || 0) < f - 2).sort((a, b) => (a.chip.used || 0) - (b.chip.used || 0));
       for (const p of old.filter((p) => p.chip.cell.key === key).slice(0, 1)) this.drop(p);
       r = this.cell(w, h, avoid);
-      if (!r) { for (const p of old.slice(0, Math.ceil(old.length / 2))) this.drop(p); r = this.cell(w, h, avoid); }   // (none of its size: half the old ones, for shelves of their sizes)
+      if (!r) { for (const p of old.slice(0, Math.ceil(old.length / 2))) this.drop(p); r = this.cell(w, h, avoid); }   // (none of its size: half the oldest ones, for shelves of their sizes)
     }
     const pic = { owner: this, isLit: true, width: w, height: h, raw: () => this.raw(pic) };
     pic.chip = r ? { t: r.pg.t, fbo: r.pg.fbo, w, h, ox: r.x + 1, oy: r.y + 1, tw: PAGE, th: PAGE, cell: r, lit: true } : { t: this.tex(w, h, 4, null), fbo: null, w, h, ox: 0, oy: 0, tw: w, th: h, lit: true };
@@ -347,12 +359,14 @@ class ChipLight {
     { const pa = P.paint; gl.uniform3fv(u.uWarm, pa.warm); gl.uniform3fv(u.uCool, pa.cool); gl.uniform3fv(u.uNight, pa.night); gl.uniform3fv(u.uSkyH, pa.sky);
       gl.uniform1f(u.uFill, pa.fill); gl.uniform1f(u.uTerm, pa.term); gl.uniform1f(u.uFlatS, pa.flatS); gl.uniform1f(u.uFlatD, pa.flatD); gl.uniform1f(u.uScot, pa.scot); gl.uniform1f(u.uAerial, pa.aerial); }
     gl.uniform3fv(u.uAlpen, P.alpen || [0, 0, 0]); gl.uniform1f(u.uAlpenY, P.alpenY ?? PX.HORIZON - 70);
-    gl.uniform3fv(u.uD, P.D); gl.uniform3fv(u.uHu, P.Hu); gl.uniform3fv(u.uHd, P.Hd); gl.uniform1f(u.uMt, P.mt);
+    gl.uniform3fv(u.uD, P.D); gl.uniform3fv(u.uHu, P.Hu); gl.uniform3fv(u.uHd, P.Hd); gl.uniform1f(u.uMt, P.mt); gl.uniform1f(u.uWoodAir,P.woodAir || 0);
     const s = P.sun; gl.uniform1i(u.uSun, s ? 1 : 0);
     if (s) { gl.uniform3f(u.uSunV, s.x, s.y, s.z); gl.uniform3f(u.uSunH, s.hx, s.hy, s.hz); gl.uniform3fv(u.uSunCol, s.col); gl.uniform1f(u.uSunKK, s.kk); gl.uniform1f(u.uSunK, s.k);
       gl.uniform1i(u.uSunLow, s.g ? 1 : 0); if (s.g) { gl.uniform3fv(u.uSunG, s.g); gl.uniform3fv(u.uSunR, s.r); } }
     else gl.uniform1i(u.uSunLow, 0);
-    if (this.matV !== PX.materialsVersion()) { const T = PX.materialTable(), v = new Float32Array(256), wv = new Float32Array(64); for (let id = 0; id < 64; id++) { v.set([T[(4 * 256 + id) * 4 + 1], T[(256 + id) * 4 + 1], T[(4 * 256 + id) * 4 + 2], T[(4 * 256 + id) * 4 + 3]], id * 4); wv[id] = T[(256 + id) * 4 + 2] < 2 ? T[(256 + id) * 4] : 0; } gl.uniform4fv(u.uMatL, v); gl.uniform4fv(u.uMatW, wv); gl.uniform4fv(u.uMatS, PX.snowTable()); this.matV = PX.materialsVersion(); }
+    if (this.matV !== PX.materialsVersion()) { const medium = PX.material("foliage");
+      gl.uniform4f(u.uMedium, medium.id, medium.extinction, medium.albedo, medium.forward);
+      const T = PX.materialTable(), v = new Float32Array(256), wv = new Float32Array(64); for (let id = 0; id < 64; id++) { v.set([T[(4 * 256 + id) * 4 + 1], T[(256 + id) * 4 + 1], T[(4 * 256 + id) * 4 + 2], T[(4 * 256 + id) * 4 + 3]], id * 4); wv[id] = T[(256 + id) * 4 + 2] < 2 ? T[(256 + id) * 4] : 0; } gl.uniform4fv(u.uMatL, v); gl.uniform4fv(u.uMatW, wv); gl.uniform4fv(u.uMatS, PX.snowTable()); this.matV = PX.materialsVersion(); }
     gl.uniform1i(u.uRelight, P.relight ? 1 : 0); gl.uniform1f(u.uLampOn, P.lampOn || 0); gl.uniform1f(u.uWet, P.wet || 0);
     gl.uniform1f(u.uSnow, P.snow || 0); if (P.snow) { gl.uniform3fv(u.uSnowCol, P.snowCol || PX.material("snow").colour); gl.uniform3fv(u.uSnowRow, P.snowRow || [0, 0, 1]); }
     const K = P.keys; gl.uniform1i(u.uKeys, K ? 1 : 0);

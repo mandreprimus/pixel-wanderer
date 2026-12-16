@@ -13,7 +13,7 @@
  *   S  Uint8    the stage it was drawn in (STAGES), 0 for the sky
  *   C  Uint32   its colour as lit this frame (RGBA bytes; alpha 0 where it is not known) - what a reflection or a moving
  *               shadow starts from, without reading the screen back. The ponds and rivers hold their water's own colour as
- *               lakes.js paints it (an empty record dimmed every reflection on them to a flat grey: Reedwater, 25 Nov)
+ *               lakes.js paints it (an empty record dimmed every reflection on them to a flat grey: Reedwater)
  *   SH Uint8    how much of the sun was already kept from it in that colour (the ground's baked shadows, lit in)
  *   FT Int16    the row the thing it belongs to stands on (its foot), -1 for land that is a surface of its own (a hill, the
  *               ground): where a mirror shows it (reflect.js)

@@ -1,5 +1,4 @@
-/* Simple minds (VISTAS-LIFE.md step 0b; the maker, 4 Dec: simple AIs in the engine - "for enemies in the other games, and
- * here for animals and townsfolk"). The few things a creature in a game needs and no more, after the classics:
+/* Simple minds (for enemies in a game, and for animals and townsfolk). The few things a creature in a game needs and no more, after the classics:
  * Reynolds' steering behaviours (1999: seek, arrive, flee, separate, wander, path following) and boids (1987: separation,
  * alignment, cohesion), a finite state machine for what it is doing, A* on a graph of paths (Hart, Nilsson and Raphael
  * 1968), perception as "what is within reach" through a spatial hash, and a day's schedule (The Sims' and Stardew's
@@ -24,6 +23,20 @@
 "use strict";
 const PX = G.PX;
 const hyp = Math.hypot;
+// Retain unpaid world seconds. Round to nearest tick for display jitter.
+PX.MotionClock = class {
+  debt = 0;
+  take(elapsed) {
+    this.debt += elapsed;
+    const dt = Math.min(3, Math.max(0, Math.round(this.debt * 30))) / 30;
+    this.debt -= dt;
+    return dt;
+  }
+};
+PX.motionSteps = function (elapsed, run) {
+  const n = Math.max(1, Math.ceil(elapsed * 30 - 1e-9));
+  for (let i = 0; i < n; i++) run(elapsed / n, n);
+};
 /* a small seeded random (mulberry32) so a crowd is the same each time it is made */
 function rnd(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 PX.rnd = rnd;
@@ -36,6 +49,24 @@ class PathGraph {
   /* a path drawn as points; a point within joinR of a node already there is that node (two paths that meet are joined) */
   polyline(pts, tags = [], joinR = 2) { const ids = pts.map(([x, y], k) => { const j = this.nearest(x, y, null, joinR); const id = j >= 0 ? j : this.node(x, y, k === 0 || k === pts.length - 1 ? ["end", ...tags] : tags); for (const t of tags) this.nodes[id].tags.add(t); return id; });
     for (let k = 1; k < ids.length; k++) this.link(ids[k - 1], ids[k]); return ids; }
+  // Constrain motion to the corridor of an incident edge. During an
+  // alarm choose only among connected exits, never across the canal.
+  constrain(a, width) {
+    const p = this.nodes[a.at];
+    let best = Infinity, bx = p.x, by = p.y, next = a.at;
+    for (const [id] of this.adj[a.at]) {
+      if (a.state === "goto" && id !== a.route[0]) continue;
+      const q = this.nodes[id], dx = q.x-p.x, dy = q.y-p.y;
+      const t = Math.max(0,Math.min(1,((a.x-p.x)*dx+(a.y-p.y)*dy)/(dx*dx+dy*dy || 1)));
+      const x = p.x+t*dx, y = p.y+t*dy, d = (a.x-x)**2+(a.y-y)**2;
+      if (d < best) { best = d; bx = x; by = y; next = t > .5 ? id : a.at; }
+    }
+    if (a.state === "flee") a.at = next;
+    if (best > width*width) {
+      const scale = width / Math.sqrt(best);
+      a.x = bx + scale*(a.x-bx); a.y = by + scale*(a.y-by);
+    }
+  }
   tagged(tag) { const o = []; this.nodes.forEach((n, i) => { if (n.tags.has(tag)) o.push(i); }); return o; }
   hub() { let b = 0; this.adj.forEach((e, i) => { if (e.length > this.adj[b].length) b = i; }); return b; }
   route(a, b) { if (a < 0 || b < 0) return null; if (a === b) return [a];
@@ -52,7 +83,7 @@ const steer = PX.steer = {
   seek(a, x, y) { const dx = x - a.x, dy = y - a.y, d = hyp(dx, dy) || 1; return [dx / d * a.speed - a.vx, dy / d * a.speed - a.vy]; },
   arrive(a, x, y, slow = 4) { const dx = x - a.x, dy = y - a.y, d = hyp(dx, dy) || 1e-6, v = a.speed * Math.min(1, d / slow); return [dx / d * v - a.vx, dy / d * v - a.vy]; },
   flee(a, x, y) { const [fx, fy] = steer.seek(a, x, y); return [-fx - 2 * a.vx, -fy - 2 * a.vy]; },
-  separate(a, others, r) { let fx = 0, fy = 0; for (const o of others) { if (o === a || o.hidden) continue; const dx = a.x - o.x, dy = a.y - o.y, d = hyp(dx, dy); if (d > 0 && d < r) { fx += dx / d * (r - d) / r; fy += dy / d * (r - d) / r; } } return [fx * a.speed, fy * a.speed]; },
+  separate(a, others, r) { let fx = 0, fy = 0; for (const o of others) { if (o === a || o.original === a || o.hidden) continue; const dx = a.x - o.x + .3*(a.vx-o.vx), dy = a.y - o.y + .3*(a.vy-o.vy), d = hyp(dx, dy); if (d > 0 && d < r) { fx += dx / d * (r - d) / r; fy += dy / d * (r - d) / r; } } return [fx * a.speed, fy * a.speed]; },
   wander(a, r, jitter) { a.wa = (a.wa ?? r() * 6.28) + (r() - 0.5) * jitter; return [Math.cos(a.wa) * a.speed * 0.5, Math.sin(a.wa) * a.speed * 0.5]; },
 };
 
@@ -87,15 +118,16 @@ class Crowd {
     // wander: to a neighbour, or now and then somewhere further along the paths
     const nb = G.adj[a.at]; if (!nb.length) { a.state = "idle"; a.wait = 5; return; }
     if (this.r() < 0.3) this.go(a, Math.floor(this.r() * G.nodes.length)); else { a.route = [nb[Math.floor(this.r() * nb.length)][0]]; a.state = "goto"; a.then = "idle"; a.stay = 1 + this.r() * 4; } }
-  step(dt, ctx = {}) { const hour = ctx.hour ?? 12, G = this.G; this.t += dt; this.alarms = this.alarms.filter((q) => q.until > this.t);
-    this.hash.clear(); for (const a of this.agents) if (!a.hidden) this.hash.add(a);
+  step(dt, ctx = {}) { PX.motionSteps(dt, h => this.move(h,ctx)); }
+  move(dt, ctx) { if (!dt) return; const hour = ctx.hour ?? 12, G = this.G; this.t += dt; this.alarms = this.alarms.filter((q) => q.until > this.t);
+    this.hash.clear(); for (const a of this.agents) if (!a.hidden) this.hash.add({...a, original:a});
     for (const a of this.agents) {
       // perception: an alarm within reach - flee from it (a sleeper wakes and runs too)
       const al = this.alarms.find((q) => hyp(q.x - a.x, q.y - a.y) < q.r);
       if (al) { a.state = "flee"; a.hidden = false; a.fx = al.x; a.fy = al.y; }
-      else if (a.state === "flee") { a.at = G.nearest(a.x, a.y); a.state = "idle"; a.wait = 2; }
+      else if (a.state === "flee") { a.state = "idle"; a.wait = 2; }
       let fx = 0, fy = 0;
-      if (a.state === "flee") { [fx, fy] = steer.flee(a, a.fx, a.fy); const n = G.nearest(a.x, a.y); if (n >= 0) { const [sx, sy] = steer.seek(a, G.nodes[n].x, G.nodes[n].y); fx += sx * 0.5; fy += sy * 0.5; } a.speed0 = a.speed0 || a.speed; }
+      if (a.state === "flee") { [fx, fy] = steer.flee(a, a.fx, a.fy); a.speed0 = a.speed0 || a.speed; }
       else if (a.state === "goto") { const n = G.nodes[a.route[0]], last = a.route.length === 1, d = hyp(n.x - a.x, n.y - a.y);
         if (d < Math.max(0.3, a.speed * dt * 1.5)) { a.at = a.route.shift(); if (!a.route.length) { a.route = null; const th = a.then || "idle"; a.state = th === "sleep" ? "sleep" : th === "work" ? "work" : "idle"; a.hidden = a.state === "sleep"; a.wait = a.stay ?? (3 + this.r() * 6); if (a.state === "idle") a.wait = Math.min(a.wait, 6); } }
         else [fx, fy] = last ? steer.arrive(a, n.x, n.y, 2) : steer.seek(a, n.x, n.y); }
@@ -105,7 +137,7 @@ class Crowd {
       const maxF = a.speed * 4, fl = hyp(fx, fy); if (fl > maxF) { fx *= maxF / fl; fy *= maxF / fl; }
       a.vx += fx * dt; a.vy += fy * dt; const top = a.state === "flee" ? a.speed * 2.2 : a.speed, v = hyp(a.vx, a.vy); if (v > top) { a.vx *= top / v; a.vy *= top / v; }
       if (a.state === "sleep" || a.state === "work") { a.vx = a.vy = 0; }
-      a.x += a.vx * dt; a.y += a.vy * dt; if (Math.abs(a.vx) > 0.05) a.facing = Math.sign(a.vx);
+      a.x += a.vx * dt; a.y += a.vy * dt; G.constrain(a, this.sepR * .5); if (Math.abs(a.vx) > 0.05) a.facing = Math.sign(a.vx);
       a.moving = hyp(a.vx, a.vy) > a.speed * 0.2; } }
 }
 PX.Crowd = Crowd;
@@ -115,20 +147,56 @@ PX.Crowd = Crowd;
  * dusk if given one; the wind carries them. A murmuration is many with a strong alignment. */
 class Flock {
   constructor(n, o = {}) { this.o = Object.assign({ x: 0, y: 0, rx: 40, ry: 10, speed: 12, sep: 2.5, view: 10, ali: 1, coh: 0.6, seed: 1 }, o); const r = this.r = rnd(this.o.seed); this.birds = [];
-    for (let i = 0; i < n; i++) { const a = r() * 6.28, s = this.o.speed; this.birds.push({ x: this.o.x + (r() - 0.5) * this.o.rx, y: this.o.y + (r() - 0.5) * this.o.ry, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.3, ph: r() * 6.28 }); }
-    this.hash = new Hash(this.o.view); }
-  step(dt, ctx = {}) { const o = this.o, B = this.birds, H = this.hash; H.clear(); for (const b of B) H.add(b); const s = o.speed, flee = ctx.flee || [], perch = ctx.perch || null, wind = ctx.wind || 0;
-    for (const b of B) { let cx = 0, cy = 0, ax = 0, ay = 0, sx = 0, sy = 0, n = 0;
-      let near = H.near(b.x, b.y, o.view);
-      if (o.topo) { const L = []; for (const q of near) if (q !== b) L.push([hyp(b.x - q.x, b.y - q.y), q]); L.sort((u, w) => u[0] - w[0]); near = L.slice(0, o.topo).map((u) => u[1]); }   // (topo: the k nearest whatever their distance - starlings track about seven (Ballerini et al. 2008); a radius split a flock into tight balls)
+    for (let i = 0; i < n; i++) { const a = r() * 6.28, s = this.o.speed; this.birds.push({ id:i, x: this.o.x + (r() - 0.5) * this.o.rx, y: this.o.y + (r() - 0.5) * this.o.ry, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.3, ph: r() * 6.28 }); }
+    this.hash = new Hash(this.o.view);
+    this.order = this.birds.slice();
+    this.next = this.birds.map(() => ({}));
+    this.noise = this.birds.map(() => rnd(Math.floor(r()*4294967296)));
+  }
+  // Search left and right in x order. Once dx alone exceeds the kth
+  // distance, no unvisited bird on that side can enter the list.
+  nearest(i, k) {
+    const birds = this.order, b = birds[i], found = [], ds = [];
+    for (const dir of [-1,1]) for (let j=i+dir; j>=0 && j<birds.length; j+=dir) {
+      const q = birds[j], dx = (q.x-b.x)**2;
+      if (dx > ds[k-1]) break;
+      const d = dx+(q.y-b.y)**2;
+      let p = found.length;
+      while (p && (ds[p-1]>d || (ds[p-1]===d && found[p-1].id>q.id))) p--;
+      if (p>=k) continue;
+      for (let h=Math.min(k-1,found.length);h>p;h--) { ds[h]=ds[h-1]; found[h]=found[h-1]; }
+      ds[p]=d; found[p]=q;
+    }
+    return found;
+  }
+  step(dt, ctx = {}) { PX.motionSteps(dt, h => this.move(h,ctx)); }
+  move(dt, ctx) { if (!dt) return;
+    const o = this.o, B = this.order, H = this.hash;
+    if (o.topo) B.sort((a,b) => a.x-b.x || a.id-b.id);
+    else { H.clear(); for (const b of B) H.add(b); }
+    const s = o.speed, flee = ctx.flee || [], perch = ctx.perch || null, wind = ctx.wind || 0;
+    for (let i=0;i<B.length;i++) {
+      const b=B[i];
+      let cx = 0, cy = 0, ax = 0, ay = 0, sx = 0, sy = 0, n = 0;
+      const near = o.topo ? this.nearest(i,o.topo) : H.near(b.x,b.y,o.view);
       for (const q of near) { if (q === b) continue; n++; cx += q.x; cy += q.y; ax += q.vx; ay += q.vy; const dx = b.x - q.x, dy = b.y - q.y, d = hyp(dx, dy) || 1e-3; if (d < o.sep) { sx += dx / d * (o.sep - d); sy += dy / d * (o.sep - d); } }
       let fx = 0, fy = 0; if (n) { fx += (cx / n - b.x) * o.coh + (ax / n - b.vx) * o.ali + sx * 4; fy += (cy / n - b.y) * o.coh + (ay / n - b.vy) * o.ali + sy * 4; }
       const tx = perch ? perch[0] : o.x, ty = perch ? perch[1] : o.y, ex = (b.x - tx) / o.rx, ey = (b.y - ty) / o.ry, e = hyp(ex, ey);
       if (perch) { fx += (tx - b.x) * 0.8; fy += (ty - b.y) * 0.8; } else if (e > 1) { fx -= ex / e * (e - 1) * s * 2; fy -= ey / e * (e - 1) * s * 2; }   // (back toward their range)
       for (const [x, y, r] of flee) { const dx = b.x - x, dy = b.y - y, d = hyp(dx, dy) || 1e-3; if (d < r) { fx += dx / d * s * 6 * (1 - d / r); fy += dy / d * s * 6 * (1 - d / r) - s * 2; } }
-      b.vx += (fx + (this.r() - 0.5) * s) * dt; b.vy += (fy + (this.r() - 0.5) * s * 0.5) * dt;
-      const v = hyp(b.vx, b.vy), top = flee.length ? s * 1.8 : s, lo = perch && e < 0.3 ? 0 : s * 0.5; if (v > top) { b.vx *= top / v; b.vy *= top / v; } else if (v < lo && v > 0) { b.vx *= lo / v; b.vy *= lo / v; }
-      b.x += (b.vx + wind) * dt; b.y += b.vy * dt; b.ph += dt * (6 + v * 0.2); } }
+      const out = this.next[b.id];
+      const noise = this.noise[b.id];
+      out.vx = b.vx + (fx + (noise() - .5)*s)*dt;
+      out.vy = b.vy + (fy + (noise() - .5)*s*.5)*dt;
+      const v = hyp(out.vx,out.vy), top = flee.length ? s*1.8 : s, lo = perch ? 0 : s*.5;
+      const scale = Math.min(top, Math.max(lo,v))/(v || 1);
+      out.vx *= scale; out.vy *= scale;
+      if (perch) { out.vx *= Math.exp(-dt); out.vy *= Math.exp(-dt); }
+      out.x = b.x + (out.vx + (typeof wind === "function" ? wind(b.x) : wind))*dt;
+      out.y = b.y + out.vy*dt; out.ph = b.ph + dt*(6+v*.2);
+    }
+    for (const b of B) Object.assign(b,this.next[b.id]);
+  }
 }
 PX.Flock = Flock;
 })(typeof self !== "undefined" ? self : this);

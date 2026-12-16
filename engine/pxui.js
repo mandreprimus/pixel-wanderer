@@ -1,4 +1,4 @@
-/* Pixel UI and text (TODO H12; ENGINE.md "Pixel UI"): words and windows drawn on the art's own pixel grid, as the rest of
+/* Pixel UI and text (ENGINE.md "Pixel UI"): words and windows drawn on the art's own pixel grid, as the rest of
  * the picture is - the outlined 5x7 font, the SNES-style window (a dithered blue panel, a bevelled light frame) and the
  * glove cursor that were Pixel Wanderer's (moved here from its ui.js, the same drawing: it reads them from here), and on
  * them what a game's screens are made of: menus, dialogue boxes that type their words out, cut-ins, an inventory - in
@@ -111,7 +111,7 @@ GL["’"] = GL["'"]; GL["‘"] = GL["'"]; GL["“"] = GL['"']; GL["”"] = GL['"
 const glyph = (ch) => GL[ch] || GL[ch.normalize("NFD").replace(/[̀-ͯ]/g, "")] || GL[ch.toUpperCase()] || GL["?"];
 const gw = (ch) => glyph(ch)[0].length;
 // mono: digits each in a cell of the widest digit's width, centred (the clock: in the hand-drawn font's own widths a "1"
-// pulled every digit after it sideways as the minutes turned - the critic, 24 Nov)
+// pulled every digit after it sideways as the minutes turned)
 const DIGW = Math.max(...[..."0123456789"].map((d) => (GL[d] || GL["?"])[0].length));
 const cellW = (ch, mono) => mono && ch >= "0" && ch <= "9" ? DIGW : gw(ch);
 const measure = (s, k = 1, mono = false) => [...s].reduce((a, ch) => a + (cellW(ch, mono) + 1) * k, 0) - k;

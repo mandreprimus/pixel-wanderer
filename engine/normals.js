@@ -4,7 +4,7 @@
  * (4 * 1.15 * ln(1 + d/4), blurred, sigma 1.15) plus the painted detail (lightness, centred, blurred at
  * sigma 0.6 and 1.2, weighted 0.7/0.3, times 6); a Sobel gradient gives the slope; normal = (-dx, -dy, 1)
  * scaled 1.5 and normalised (image axes: x right, y down, z toward the viewer).
- *   PX.normals(src) -> Float32Array w*h*3 (cached on src); PX.sunLight(sel, side, clear) -> LS.sunL */
+ *   PX.normals(src) -> Float32Array w*h*3 (cached on src); PX.sunLight(sel, az, clear) -> LS.sunL */
 (function (G) {
 "use strict";
 const PX = G.PX;
@@ -63,7 +63,7 @@ PX.normals = function (src, tile = false) {
  * 128-253 part its own light; and back. */
 PX.packGlow = (e) => e >= 254 ? e : 127 + Math.max(1, Math.min(126, Math.round(e / 255 * 126)));
 PX.unpackGlow = (a) => a >= 254 ? a : a >= 128 ? Math.round((a - 127) / 126 * 255) : 0;
-/* The relief (TODO "One world in depth", step 2): each pixel's facing integrated into how far it stands out toward the eye,
+/* The relief: each pixel's facing integrated into how far it stands out toward the eye,
  * in px of its own drawing - a crown a dome, a trunk a round, a wall flat, a hill whose face turns to the sky receding as
  * it rises. The facing's slope (dh/dx = -nx/nz across, dh/dy = -ny/nz down, nz floored at 0.2 so a face to the sky slopes
  * steeply but finitely) solved for h as a Poisson problem by over-relaxation (Frankot and Chellappa's least squares), over
@@ -88,7 +88,7 @@ PX.reliefOf = function (src, n, ground = false, sweeps = 40, start = true) {   /
   return h;
 };
 /* Pieces are solved one at a time, and a solve's answer depends on its piece's edges: a far range crossing a seam stood
- * 20-60 px higher on one side than the other (Frostspire's and Saltglass's far ridges, 28 Nov; solved as one, 1-4 px).
+ * 20-60 px higher on one side than the other (seen on far ridges; solved as one, 1-4 px).
  * So a piece that comes in beside one already there takes its neighbour's edge: each row's step at the seam, taken out
  * over the RAMP columns nearest it (along the row's own run: a gap ends it - that is another thing), the step's share
  * falling linearly to none - the harmonic correction a joint solve would make, in its cheapest form. side: -1 the new
@@ -98,7 +98,7 @@ PX.reliefSeam = function (nu, old, side, RAMP = 64) {
   const x0 = side < 0 ? 0 : w - 1, xo = side < 0 ? old.w - 1 : 0, dir = side < 0 ? 1 : -1; let n = 0;
   for (let y = 0; y < h; y++) { const i = y * w + x0, j = y * old.w + xo; if (a[i * 4 + 3] < 128 || b[j * 4 + 3] < 128) continue;
     const d = B[j * 4 + 2] - A[i * 4 + 2]; if (!d) continue; n++;
-    for (let k = 0, x = x0; k < RAMP && x >= 0 && x < w; k++, x += dir) { const q = y * w + x; if (a[q * 4 + 3] < 128) break;
+    for (let k = 0, x = x0; k < RAMP && x >= 0 && x < w; k++, x += dir) { const q = y * w + x; if (a[q * 4 + 3] < 128 || nu.rule?.[q] === 8) break;
       A[q * 4 + 2] = Math.max(0, Math.min(255, Math.round(A[q * 4 + 2] + d * (1 - k / RAMP)))); } }
   return n;
 };
@@ -113,24 +113,22 @@ PX.normalsPacked = function (src, tile = false, relief = false, ground = false) 
   const n = PX.normals(src, tile), N = src.w * src.h, out = new Uint8Array(N * 4), rel = relief && src.rgba ? PX.reliefOf(src, n, ground) : null;
   const MB = [], mb = (id) => MB[id] ?? (MB[id] = PX.materialByte ? PX.materialByte(id) : 0);
   for (let i = 0; i < N; i++) { out[i * 4] = (n[i * 3] * 0.5 + 0.5) * 255; out[i * 4 + 1] = (n[i * 3 + 1] * 0.5 + 0.5) * 255;
-    out[i * 4 + 2] = rel ? Math.max(0, Math.min(255, Math.round(128 + 2 * rel[i]))) : 128;
-    out[i * 4 + 3] = src.emit && src.emit[i] ? PX.packGlow(src.emit[i]) : src.mat && src.mat[i] ? src.mat[i] : src.mid && src.mid[i] ? mb(src.mid[i]) : 0; }   // alpha: its own light - a material's byte passed whole: its glow is 128-253 (clipped to 127 it was lost, and a glowing fungus went dark, 11 Dec) (128-255), else the gloss 0-127 - as drawn, else its material's (materials.js: a slate's shine, lava's heat, a lamp's glass)
+    out[i * 4 + 2] = src.modelZ && src.modelZ[i] || (rel ? Math.max(0, Math.min(255, Math.round(128 + 2 * rel[i]))) : 128);
+    out[i * 4 + 3] = src.emit && src.emit[i] ? PX.packGlow(src.emit[i]) : src.mat && src.mat[i] ? src.mat[i] : src.mid && src.mid[i] ? mb(src.mid[i]) : 0; }   // alpha: its own light - a material's byte passed whole: its glow is 128-253 (clipped to 127 it was lost, and a glowing fungus went dark) (128-255), else the gloss 0-127 - as drawn, else its material's (materials.js: a slate's shine, lava's heat, a lamp's glass)
   src.nrm = null;                                     // the floats are not kept: the packed bytes are what is used
   // packed flat here (a sprite on the page: solving it here took 220 ms a piece, four times the builder's) - its relief
   // asked of the builders and laid in when it comes back (PX.reliefLater, engine; src.nrmV counts the versions)
   if (!rel && !ground && src.rgba && PX.reliefLater && !(PX.off && PX.off.has("relief"))) PX.reliefLater(src, out);   // (PX.off "relief": sprites stay flat)
   return (src.nrmPacked = out);
 };
-/* The sun as a light for the normals: from its side of the sky (side -1 left, 1 right), as high as it stands,
- * stronger in clear weather and gone below the horizon. Quantised so lit sprites are re-made rarely. */
-PX.sunLight = function (sel, side, clear) {
-  const k = Math.max(0, Math.min(1, (sel + 2) / 10)) * clear;
-  if (k < 0.1) return null;
-  const e = Math.max(5, Math.min(70, sel)) * Math.PI / 180, q = (v) => Math.round(v * 4) / 4;
-  const lx = side * Math.cos(e), ly = -Math.sin(e), lz = 0.7, n = Math.hypot(lx, ly, lz);
-  return { x: q(lx / n), y: q(ly / n), z: lz / n, k: Math.round(k * 4) / 4, el: Math.round(Math.max(0.5, Math.min(45, sel)) * 2) / 2, side };   // (el: its true height, for how much of it each facing takes: lighting.js lightParams g)
+// Camera faces south. Positive normal z points north toward the viewer.
+PX.sunLight = function (sel, az, clear) {
+  if (sel <= 0 || clear <= 0) return null;
+  const e = sel * Math.PI / 180, a = az * Math.PI / 180, c = Math.cos(e);
+  return { x: -Math.sin(a) * c, y: -Math.sin(e), z: Math.cos(a) * c,
+    k: Math.min(1, sel / 8) * clear, el: sel };
 };
-/* Facings that carry the drawing's own shading (the maker, 12 Dec: "fix all the bad facings"): whatever drew a thing - a
+/* Facings that carry the drawing's own shading (no bad facings): whatever drew a thing - a
  * drawer's shapes, shadeForms' lit rims and shaded sides, a painter's clumps - its recorded facings are its structure, and
  * each pixel is then turned toward the reference light (upper right) as far as it is drawn lighter than around it within
  * its own material, away as far as darker (shape from shading, as normal-map tools read a sprite). Drawn neutral, a thing
@@ -159,7 +157,7 @@ PX.shadeFacings = function (src, box) {
     const t = Math.max(-2, Math.min(2, d[q] / sd)) * 0.45; let fx = nr[i * 2] + t * LX, fy = nr[i * 2 + 1] + t * LY; const mg = Math.hypot(fx, fy);
     if (mg > MAX) { fx *= MAX / mg; fy *= MAX / mg; } nr[i * 2] = fx; nr[i * 2 + 1] = fy; done[i] = 1; }
 };
-/* How much of a drawing's form its facings carry (the maker, 12 Dec: "prevent anything from being created without full depth
+/* How much of a drawing's form its facings carry (nothing created without full depth
  * and facing detail" - a painted tree with one smooth dome of facings for its whole crown could not relight a clump; the
  * relief, the depth, is integrated from the facings, so it is only as detailed as they are). The drawing's form detail is
  * the changes of its tone at the scale of its forms (a little blurred against more); the facings' is the

@@ -1,10 +1,9 @@
 /* Light from everything that shines: lamps, lit windows, fires, lava, the catalog's lights - every E.light and every
- * light a piece of land lists - each a point in the world (TODO C2, 28 Nov), lit into the picture by the chip (gpass.js
+ * light a piece of land lists - each a point in the world, lit into the picture by the chip (gpass.js
  * FS_PL, then lamps): its place the one camera's (PX.CAM: its screen place and its depth, the pace of the layer it is on
  * or of what is drawn there), its light thinning as the square of the distance, turned by each pixel's facing, and kept
- * off by what stands between (the depth marched toward it). Until 28 Nov it was carried over the picture by radiance
- * cascades (a flat 2D solve on a grid of 4 px, in three groups by depth, where light thinned only as 1/r and a canopy was
- * lit right through: git history before C2).
+ * off by what stands between (the depth marched toward it). (Not radiance
+ * cascades: a flat 2D solve on a grid thins light only as 1/r and lights a canopy right through.)
  * A light's reach (how far its pool spreads, as the catalog and the land give it: its radius in px at its own depth,
  * shrunk with its distance and by the air between) sets its size in metres R; its light at R is the faintest step drawn.
  * What glows is not lit. The light changes no faster than its source (EASE). */
@@ -35,7 +34,7 @@ class Light {
     // a light's reach in metres is its own, wherever it stands: its size in px is as it would be drawn where the travelers
     // walk (dRef), so the same lantern lights as much ground by the road, on the near line or on a far hill - and seen
     // further off its pool is smaller on the screen, as anything is (sized in px at its own depth, a lantern on the near
-    // line reached nearly twice as far as the leader's and lit whole crowns: critic 9 #5). A lit window's comes from its
+    // line reached nearly twice as far as the leader's and lit whole crowns). A lit window's comes from its
     // light, its area in square metres (regions.js lampSources). A light in the open sky (a firework's burst) is sized
     // where it hangs, over the far land.
     const dRef = C.dist(E.groundPar(E.feetY));
@@ -53,8 +52,7 @@ class Light {
       const sky = !!l.sky || (name === "air" && !st);
       // (a window on a far hillside lights its own sill, not a purple pool across the mountain round it: its reach in metres
       // is its own - add's dRef); and the air between swallows it (Koschmieder, as the land's haze: exp(-beta d), over the
-      // light's own reach): in fog a lantern's pool shrinks while the air round it glows (the halo, engine) - the maker, 28 Nov:
-      // "the lamp affected by the misty air"
+      // light's own reach): in fog a lantern's pool shrinks while the air round it glows (the halo, engine): the lamp affected by the misty air
       const z = sky ? PAR.far : l.z ?? this.zOf(name, x, y);
       const reach = rad * 1.1 * Math.min(1.3, a) * (beam && a > 0.8 ? 2.2 : 1) * airK, wx = x + cam * z;   // (l.z: a held light's own depth, engine.held)
       // found again as the nearest of last time's lights within a few px of where it was, on its own layer (several can share
@@ -90,8 +88,15 @@ class Light {
   choose(out) {
     const was = this.chosen || new Set(), keyOf = (l) => l.id ?? Math.round(l.wx / 4) + "," + Math.round(l.y / 4) + "," + Math.round(l.z * 50);
     this.cut = 0; if (out.length <= MAXL) { this.chosen = new Set(out.map(keyOf)); return out; }
-    const pr = (l) => l.R / l.z * (was.has(keyOf(l)) ? 1.5 : 1), res = [], chosen = new Set();
-    for (const l of out.sort((a, b) => pr(b) - pr(a)).slice(0, MAXL)) { res.push(l); chosen.add(keyOf(l)); }
+    const chosen = new Set();
+    for (const l of out) {
+      const [x0,y0,x1,y1] = l.box;
+      const luminance = .2126*l.col[0] + .7152*l.col[1] + .0722*l.col[2];
+      l.score = luminance * l.k * (x1-x0)*(y1-y0) * (was.has(keyOf(l)) ? 1.5 : 1);
+    }
+    out.sort((a,b) => b.score - a.score);
+    const res = out.slice(0,MAXL);
+    for (const l of res) chosen.add(keyOf(l));
     this.chosen = chosen; this.cut = out.length - res.length; return res;
   }
   /* The light lit into the picture (gpass lamps), and the one bounce. k: how much the lamps show (night). */
@@ -102,8 +107,8 @@ class Light {
     // its own shadows (gpass FS_LAMPS moon2At), the direction as the glints take it (across, up, away)
     const m2 = LS.src && LS.src.P && LS.src.P.moon2, m2L = m2 ? 0.2126 * m2.D[0] + 0.7152 * m2.D[1] + 0.0722 * m2.D[2] : 0;
     let moon2 = null;
-    if (m2 && m2.el > 2 && m2L > 0.002) { const [xs] = PX.skyXY(m2.el, m2.az), phi = Math.atan((xs - W / 2) / PX.CAM.F), e = m2.el * Math.PI / 180, ahead = Math.cos(m2.az * Math.PI / 180) <= 0 ? 1 : -1;
-      moon2 = { v: [Math.sin(phi) * Math.cos(e), Math.sin(e), Math.cos(phi) * Math.cos(e) * ahead], c: m2.D.slice() }; }
+    if (m2 && m2.el > 2 && m2L > 0.002) { const ray = PX.sunLight(m2.el,m2.az,1);
+      moon2 = { v: [ray.x,-ray.y,-ray.z], c: m2.D.slice() }; }
     this.moon2 = moon2;
     if (!lamps && !bounce && !moon2) return;
     const under = LS.under || 0;

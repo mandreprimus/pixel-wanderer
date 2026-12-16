@@ -1,4 +1,4 @@
-/* Collision (TODO H8; ENGINE.md "Collision"): solids from the art and the world, queries against them, triggers, a
+/* Collision (ENGINE.md "Collision"): solids from the art and the world, queries against them, triggers, a
  * character mover for a platformer and a top-down game, simple bodies.
  *
  * Every solid is a source with two questions - does this box overlap you, where does this ray first meet you - so the
@@ -8,7 +8,7 @@
  *     solid (true) or trigger (enter / exit told once each: c.on(event, other))
  *   PX.solidHeightfield(h(x, z))        the land: solid below its height
  *   PX.solidCells({ size, solid(i, j, k) })   a grid of cells in 3D (size metres a cell; solid says which are filled)
- *   PX.solidTiles({ w, h, size, solid(i, j), x0, y0, outside })   a tile grid in x and y (H10's levels give one); outside true:
+ *   PX.solidTiles({ w, h, size, solid(i, j), x0, y0, outside })   a tile grid in x and y (level.js gives one); outside true:
  *                                       past its sides and below it is solid
  * Boxes are [x0, y0, z0, x1, y1, z1] (metres, the world's axes); a 2D game leaves z [-1, 1].
  *   const W = new PX.CollisionWorld(scene); W.add(source)   (the scene's colliders are asked each time)

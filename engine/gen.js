@@ -12,6 +12,7 @@ const PX = G.PX;
 const W = 480, H = 270;
 PX.W = W; PX.H = H;
 PX.HORIZON = H * 0.64;
+PX.WAVE_TILT = 0.035;   // radians at full wave-field deflection
 PX.G0 = Math.floor(H * 0.74);           // top of the ground band
 PX.FEET_Y = Math.floor(H * 0.885);      // where the walker's feet are (the near road's middle)
 PX.PATH0 = Math.floor(H * 0.838); PX.PATH1 = Math.floor(H * 0.922);   // the near road's top and bottom rows
@@ -110,7 +111,7 @@ function hsv2rgb(h, s, v) {
   return [f(5), f(3), f(1)];
 }
 const towardHue = (h, to, amt) => { const d = ((to - h + 540) % 360) - 180; return (h + Math.sign(d) * Math.min(Math.abs(d), amt) + 360) % 360; };
-/* How much light the drawing itself bakes in. The light now comes from lighting.js (the sun or moon on each
+/* How much light the drawing itself bakes in. The light comes from lighting.js (the sun or moon on each
  * thing's normal map, from where it really is), so the art keeps only a neutral description of its form: the
  * shading steps every generator asks for are scaled toward flat by this (a very neutral base
  * shading that describes the shape, then the lighting, so you're not doubling up). */
@@ -215,6 +216,8 @@ class Layer {
    * L.rgb[m] = ...), true/false sets it (Layer.put / rect / px). */
   set(i, r, g, b, emit, alpha = 1) {
     const j = i * 3;
+    if (this.modelZ) this.modelZ[i] = 0;
+    if (this.branch) this.branch[i] = 0;
     if (this.rec) this.rec.mark(this, i);                 // (a kit record listening: which call drew this pixel - PX.KitRecord)
     this.rgb[j] = r; this.rgb[j + 1] = g; this.rgb[j + 2] = b;
     if (alpha > this.a[i]) this.a[i] = alpha;
@@ -225,7 +228,7 @@ class Layer {
     // see, 0..255 - its sky visibility, V_sky (lighting.js: the sky's term only, so it holds under overcast and at night)
     if (this.occK) (this.occ || (this.occ = new Uint8Array(this.W * this.H)))[i] = this.occK; else if (this.occ) this.occ[i] = 0;
     // what it is made of (materials.js: its id, 0 matte): the material drawn with (Layer.material), else the one its gloss
-    // or its leaves stand for - every pixel a material (TODO P3)
+    // or its leaves stand for - every pixel a material
     // (and what the whole shape is made of, Layer.madeOf, where nothing nearer says: a trunk's bark under its leaves, a
     // house's plaster under its glass)
     const mid = this.matId ?? (this.leafMode ? MAT_LEAF() : (this.gloss && MAT_OF_GLOSS(this.gloss)) || this.matDef || 0);   // (a gloss no material stands for: what the shape is made of)
@@ -249,7 +252,9 @@ class Layer {
       (this.nhas || (this.nhas = new Uint8Array(this.W * this.H)))[i] = 1; }
     // the shading rule the lighting applies with the real light (1 leaf cluster, 3/4 its leaf accents lit/dark), or 0
     // (9: drawn neutral with a recorded facing and no rule of its own - the sun lights it by its facing alone)
-    const ru = this.cr || (this.cn && PX.NEUTRAL ? 9 : 0);
+    if(this.planeZ!=null && this.cr!==8)
+      (this.modelZ ||= new Uint8Array(this.W*this.H))[i]=clamp(Math.round(128+2*this.planeZ),1,255);
+    const ru = this.planeZ!=null ? 8 : this.cr || (this.cn && PX.NEUTRAL ? 9 : 0);
     if ((ru >= 12 && ru <= 14) || ru === 16) (this.rq || (this.rq = new Float32Array(this.W * this.H)))[i] = this.cq;   // a blob's texture term, or a facet's tones, for its rule
     if (ru === 16) (this.rq2 || (this.rq2 = new Float32Array(this.W * this.H)))[i] = this.cq2;                           // and the facet's thresholds
     if (ru) (this.rule || (this.rule = new Uint8Array(this.W * this.H)))[i] = ru; else if (this.rule) this.rule[i] = 0;
@@ -259,7 +264,7 @@ class Layer {
    * out whole, with its foot row, as a little sprite of its own (this.standers). The ground recedes row by row (engine:
    * the ground in perspective); a thing standing on it moves with the row its foot is on, as a traveler does, so its
    * top does not shear away from its base - and the ground under it stays whole. */
-  /* What is drawn in fn is shut in from the sky by k (0..1): V_sky = 1 - k (TODO "One light", step 6). */
+  /* What is drawn in fn is shut in from the sky by k (0..1): V_sky = 1 - k. */
   occluded(k, fn) { const o = this.occK; this.occK = Math.round(Math.max(0, Math.min(1, k)) * 255); try { fn(); } finally { this.occK = o; } }
   /* A pixel already drawn, shut in from the sky by k (at least: the most wins). */
   occlude(i, k) { if (!this.a[i]) return; const o = this.occ || (this.occ = new Uint8Array(this.W * this.H)), v = Math.round(Math.max(0, Math.min(1, k)) * 255); if (v > o[i]) o[i] = v; }
@@ -275,7 +280,7 @@ class Layer {
     const w = x1 - x0 + 1, h = y1 - y0 + 1, o = T.crop(x0, y0, w, h);
     o.x = x0; o.y = y0; o.foot = Math.round(foot); o.ax = ax ?? x0 + w / 2; if (this.standWet) o.wet = true; if (stone) o.stone = true;   // (wet: it belongs to the water - a bridge, a boathouse, reeds)
     // nothing stands on open water but what belongs to it: a foot on this layer's water (its glossy water, a pond's rows)
-    // is not put up at all (a stone, a bush, a flower on Glimmerfen's pools: pw artifacts "on water", 25 Nov)
+    // is not put up at all (a stone, a bush, a flower on Glimmerfen's pools: pw artifacts "on water")
     if (!this.standWet && !stone) { const fx = Math.round(o.ax), fy = o.foot, inL = fx >= 0 && fx < this.W && fy >= 0 && fy < this.H, lk = this.lake;
       if (inL && ((this.mat && this.mat[fy * this.W + fx] === PX.GLOSS.water) || (lk && lk[fx * 2 + 1] && fy >= lk[fx * 2] - 1 && fy <= lk[fx * 2 + 1] + 1))) {
         T.glints = null; T.anim = null; T.clear(x0, y0, w, h); return; } }
@@ -286,7 +291,7 @@ class Layer {
   }
   /* After water laid later than what stands (a stream drawn over the verge's props): each stander that belongs neither to
    * the water nor is a stone, with half or more of its foot row over this layer's water, is taken away - the same rule as
-   * stand's, for water stand could not see yet (pw artifacts "on water": bushes in Glimmerfen's and Jadestep's streams, 1 Dec). */
+   * stand's, for water stand could not see yet (pw artifacts "on water": bushes in Glimmerfen's and Jadestep's streams). */
   settleStanders() {
     if (!this.standers || !this.mat) return;
     const WATER = PX.GLOSS.water;
@@ -298,19 +303,19 @@ class Layer {
   /* A picture cut out by crop (or Layer.stand) laid back into this layer at (dx, dy), everything recorded about its pixels
    * with it (facing, rule, gloss, leaf...): over what is there by its alpha, its records where it is the more opaque. */
   paste(o, dx, dy) {
-    const per = { nrec: 2, nhas: 1, rule: 1, rq: 1, rq2: 1, mat: 1, mid: 1, leaf: 1, recId: 1 };
+    const per = { modelZ: 1, nrec: 2, nhas: 1, rule: 1, rq: 1, rq2: 1, mat: 1, mid: 1, leaf: 1, recId: 1 };
     for (const k in per) if (o[k] && !this[k]) this[k] = new o[k].constructor(this.W * this.H * per[k]);
     for (let y = 0; y < o.h; y++) { const ty = dy + y; if (ty < 0 || ty >= this.H) continue;
       for (let x = 0; x < o.w; x++) { const tx = dx + x; if (tx < 0 || tx >= this.W) continue;
         const j = y * o.w + x, al = o.rgba[j * 4 + 3] / 255; if (al <= 0.01) continue; const i = ty * this.W + tx, under = this.a[i];
         for (let c = 0; c < 3; c++) this.rgb[i * 3 + c] = (o.rgba[j * 4 + c] / 255) * al + this.rgb[i * 3 + c] * (1 - al);
-        if (al >= under) { this.emit[i] = o.emit ? o.emit[j] : 0; for (const k in per) if (o[k]) for (let c = 0; c < per[k]; c++) this[k][i * per[k] + c] = o[k][j * per[k] + c]; }
+        if (al >= under) { if(this.modelZ && !o.modelZ) this.modelZ[i]=0; this.emit[i] = o.emit ? o.emit[j] : 0; for (const k in per) if (o[k]) for (let c = 0; c < per[k]; c++) this[k][i * per[k] + c] = o[k][j * per[k] + c]; }
         this.a[i] = al + under * (1 - al); } }
   }
   /* A part of the layer as its own picture, with everything recorded about its pixels; every opaque pixel lit (rule 9
    * where it has no rule of its own), as buildLayer does for a whole layer. */
   crop(x0, y0, w, h) {
-    const n = w * h, rgba = new Uint8ClampedArray(n * 4), emit = new Uint8Array(n), o = { w, h, rgba, emit }, per = { nrec: 2, nhas: 1, rule: 1, rq: 1, rq2: 1, mat: 1, mid: 1, leaf: 1, occ: 1, recId: 1 };
+    const n = w * h, rgba = new Uint8ClampedArray(n * 4), emit = new Uint8Array(n), o = { w, h, rgba, emit }, per = { branch: 1, modelZ: 1, nrec: 2, nhas: 1, rule: 1, rq: 1, rq2: 1, mat: 1, mid: 1, leaf: 1, occ: 1, recId: 1 };
     for (const k in per) if (this[k]) o[k] = new this[k].constructor(n * per[k]);
     if (PX.NEUTRAL && !o.rule) o.rule = new Uint8Array(n);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -320,10 +325,14 @@ class Layer {
       for (const k in per) if (this[k]) for (let c = 0; c < per[k]; c++) o[k][j * per[k] + c] = this[k][i * per[k] + c];
       if (PX.NEUTRAL && this.a[i] > 0.03 && !o.rule[j]) o.rule[j] = 9;
     }
+    if(o.branch){
+      o.boughs=this.boughs.map(b=>({...b,x:b.x-x0,y:b.y-y0}));
+      this.boughs=null; this.branch=null;
+    }
     return o;
   }
   clear(x0, y0, w, h) {
-    const per = { nrec: 2, nhas: 1, rule: 1, rq: 1, rq2: 1, mat: 1, mid: 1, cyc: 1, leaf: 1, land: 1, stroke: 1, occ: 1, recId: 1 };
+    const per = { branch: 1, modelZ: 1, nrec: 2, nhas: 1, rule: 1, rq: 1, rq2: 1, mat: 1, mid: 1, cyc: 1, leaf: 1, land: 1, stroke: 1, occ: 1, recId: 1 };
     for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
       const i = y * this.W + x; this.rgb[i * 3] = this.rgb[i * 3 + 1] = this.rgb[i * 3 + 2] = 0; this.a[i] = 0; this.emit[i] = 0;
       for (const k in per) if (this[k]) for (let c = 0; c < per[k]; c++) this[k][i * per[k] + c] = 0;
@@ -341,7 +350,7 @@ class Layer {
     col = col.map(Math.round);
     const q = (v) => Math.max(0, Math.min(255, Math.round(v * 100))), qt = (v) => Math.max(0, Math.min(255, Math.round((v + 1.28) * 100)));
     const lk = q(litK) / 100, mk = q(midK) / 100, dk = q(darkK) / 100, tl = qt(thrL) / 100 - 1.28, td = qt(thrD) / 100 - 1.28;
-    if (!PX.NEUTRAL) { this.shaping = (this.shaping || 0) + 1; this.px(x, y, ramp(col, nx > tl ? lk : nx < td ? dk : mk)); this.shaping--; return; }   // (a shape, painted: Layer.set)
+    if (!PX.NEUTRAL && this.planeZ==null) { this.shaping = (this.shaping || 0) + 1; this.px(x, y, ramp(col, nx > tl ? lk : nx < td ? dk : mk)); this.shaping--; return; }   // (a shape, painted: Layer.set)
     const was = this.facing0();
     this.cn = true; this.cnx = Math.max(-0.95, Math.min(0.95, nx)); this.cny = ny; this.cr = 16; this.cf = null;
     this.cq = q(litK) * 65536 + q(midK) * 256 + q(darkK); this.cq2 = qt(thrL) * 256 + qt(thrD);
@@ -352,7 +361,7 @@ class Layer {
    * body). Painted neutral with no rule of its own, it is lit by that facing (rule 9: exactly as drawn under the reference
    * light). Facets and other shapes drawn inside record their own and hand the scope back. Nests. */
   faced(f, draw) {
-    if (!PX.NEUTRAL) { this.shaping = (this.shaping || 0) + 1; try { return draw(); } finally { this.shaping--; } }   // (painted: no facing, but still a shape: Layer.set)
+    if (!PX.NEUTRAL && this.planeZ==null) { this.shaping = (this.shaping || 0) + 1; try { return draw(); } finally { this.shaping--; } }   // (painted: no facing, but still a shape: Layer.set)
     const was = this.facing0();
     this.cn = true; this.cr = 0;
     if (typeof f === "function") this.cf = f; else { this.cf = null; this.cnx = f[0]; this.cny = f[1]; }
@@ -376,7 +385,7 @@ class Layer {
   /* Drawn with a material (materials.js, by name or id): what is painted in draw is made of it - its id kept a pixel
    * (Layer.mid), its shine as glossy gives it (PX.materialByte), its light through as a leaf's when it lets light through
    * in bands (a leaf, grass: lighting.js leafTone). As faced and glossy, it nests and is put back after. */
-  /* What a whole shape is made of, the least said about its pixels (VISTAS-LIFE.md step 0, "nothing dead"): what draw()
+  /* What a whole shape is made of, the least said about its pixels: what draw()
    * paints takes this material unless a nearer word says otherwise - an explicit material (Layer.material, which an outer
    * madeOf never overrides), its leaves (leafMode), its gloss. Nested, the inner one is nearer and wins. */
   madeOf(name, draw) { const o = this.matDef; this.matDef = PX.material(name).id; try { return draw(); } finally { this.matDef = o; } }
@@ -396,13 +405,19 @@ class Layer {
     const pix = [], set0 = this.set, W = this.W;
     this.set = (i, r, g, b, emit) => { pix.push([i % W - rx, Math.floor(i / W) - ry, Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), PX.glowLevel(emit),
       this.cr === 16 ? this.cnx : 0, this.cr === 16 ? this.cq : 0, this.cr === 16 ? this.cq2 : 0,   // and a facet's facing and tones, for the live light,
-      this.cn && this.cr !== 16 ? (this.cf ? this.cf(i % W, Math.floor(i / W)) : [this.cnx, this.cny]) : null]); };   // or the facing it was painted with (Layer.faced)
+      this.cn && this.cr !== 16 ? (this.cf ? this.cf(i % W, Math.floor(i / W)) : [this.cnx, this.cny]) : null,this.hitDepth,this.matId || this.matDef || 0]); };   // or the facing it was painted with (Layer.faced)
     try { draw(); } finally { this.set = set0; }
     if (!pix.length) return;
     let ht = 1; for (const p of pix) ht = Math.max(ht, kind === "hang" ? p[1] : -p[1]);
     if (ht < (kind === "hang" ? 3 : 6)) {                // too short to lean a pixel: back into the picture, its facings with it
       const was = this.facing0();                        // (and the facing scope it was drawn in kept for what follows)
       for (const p of pix) { this.cf = null;
+        if(p[10]!=null) {
+          const m=this.matId; this.matId=p[11];
+          this.hit(rx+p[0],ry+p[1],p[10],...p[9],p.slice(2,5),p[5]/255);
+          this.matId=m;
+          continue;
+        }
         if (p[7]) { this.cn = true; this.cnx = p[6]; this.cny = -0.2; this.cr = 16; this.cq = p[7]; this.cq2 = p[8]; }
         else if (p[9]) { this.cn = true; this.cnx = p[9][0]; this.cny = p[9][1]; this.cr = 0; } else { this.cn = false; this.cr = 0; }
         set0.call(this, (ry + p[1]) * W + rx + p[0], p[2] / 255, p[3] / 255, p[4] / 255, p[5] === 254 ? "lamp" : p[5] / 255); }
@@ -422,6 +437,27 @@ class Layer {
     if (x1 <= x0 || y1 <= y0) return;
     const r = col[0] / 255, g = col[1] / 255, b = col[2] / 255;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) this.set(y * this.W + x, r, g, b, emit);
+  }
+  // Constant-depth construction planes, in front of the object's axis.
+  panel(material,z,draw) {
+    const old=this.planeZ;
+    this.planeZ=z;
+    try { return this.madeOf(material,()=>this.faced([0,0],draw)); }
+    finally { this.planeZ=old; }
+  }
+  // A ray hit. Rule 8 takes unlit pigment. Relief uses the normal map's
+  // half-pixel units, reserving zero for surfaces still needing integration.
+  hit(x,y,z,nx,ny,col,emit=false) {
+    x=Math.round(x); y=Math.round(y);
+    if(x<0 || y<0 || x>=this.W || y>=this.H) return;
+    const i=y*this.W+x, was=this.facing0();
+    this.cn=true; this.cf=null; this.cnx=nx; this.cny=ny; this.cr=8;
+    this.hitDepth=z;
+    this.put(i,col,emit);
+    this.hitDepth=null;
+    this.facing1(was);
+    if(this.set!==Layer.prototype.set) return;
+    (this.modelZ ||= new Uint8Array(this.W*this.H))[i]=clamp(Math.round(128+2*z),1,255);
   }
   px(x, y, col, emit = false) {
     x = Math.round(x); y = Math.round(y);
@@ -462,7 +498,7 @@ class Layer {
       rgba[i * 4] = this.rgb[i * 3] * 255; rgba[i * 4 + 1] = this.rgb[i * 3 + 1] * 255;
       rgba[i * 4 + 2] = this.rgb[i * 3 + 2] * 255; rgba[i * 4 + 3] = this.a[i] * 255;
     }
-    return { w: this.W, h: this.H, rgba, emit: this.emit, cyc: this.cyc || null, leaf: this.leaf || null, mat: this.mat || null, mid: this.mid || null, nrec: this.nrec || null, nhas: this.nhas || null, rule: this.rule || null, rq: this.rq || null, rq2: this.rq2 || null, occ: this.occ || null };
+    return { w: this.W, h: this.H, rgba, branch:this.branch, boughs:this.boughs, emit: this.emit, cyc: this.cyc || null, leaf: this.leaf || null, mat: this.mat || null, mid: this.mid || null, modelZ: this.modelZ, nrec: this.nrec || null, nhas: this.nhas || null, rule: this.rule || null, rq: this.rq || null, rq2: this.rq2 || null, occ: this.occ || null };
   }
 }
 
@@ -477,6 +513,9 @@ class Layer {
  * emissive ones too, and shapes under three pixels wide get no side edges (Derek Yu: one-pixel
  * things are not shaded, they are drawn). Warm lights, cool shadows (Kazuo Oga). */
 function shadeForms(L, seed, strength = 1, texture = true, side = 1) {   // side: where the light comes from, 1 right, -1 left, 0 no direction (overcast)
+  // Leave model hits and bark to their recorded normals. A second rim
+  // around each gap in a crown breaks continuous twigs into flecks.
+  const bark=PX.matId?.("bark");
   const W = L.W, Hh = L.H, n = W * Hh, src = L.rgb.slice(), a = L.a, top = new Uint16Array(n);
   const op = (i) => a[i] > 0.5;
   const same = (i, j) => Math.abs(src[i * 3] - src[j * 3]) + Math.abs(src[i * 3 + 1] - src[j * 3 + 1]) + Math.abs(src[i * 3 + 2] - src[j * 3 + 2]) < 0.012;
@@ -486,7 +525,7 @@ function shadeForms(L, seed, strength = 1, texture = true, side = 1) {   // side
   const dim = (i, k) => { const j = i * 3; L.rgb[j] = src[j] * (1 - k); L.rgb[j + 1] = src[j + 1] * (1 - k * 0.88); L.rgb[j + 2] = Math.min(1, src[j + 2] * (1 - k * 0.55) + 0.025 * k); };
   for (let y = 1; y < Hh - 1; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
-    if (!op(i) || L.emit[i]) continue;
+    if (!op(i) || L.rule?.[i]===8 || L.emit[i] || (bark && L.mid?.[i]===bark)) continue;
     const l = x > 0 ? i - 1 : i, r = x < W - 1 ? i + 1 : i, u = i - W, d = i + W;
     const eqL = !op(l) || same(i, l), eqR = !op(r) || same(i, r), eqU = !op(u) || same(i, u), eqD = !op(d) || same(i, d);
     const flatN = eqL + eqR + eqU + eqD;
@@ -498,9 +537,9 @@ function shadeForms(L, seed, strength = 1, texture = true, side = 1) {   // side
     const sunE = side > 0 ? x < W - 1 && !op(r) && wideL : side < 0 ? x > 0 && !op(l) && wideR : false;
     const shE = side > 0 ? x > 0 && !op(l) && wideR : side < 0 ? x < W - 1 && !op(r) && wideL : false;
     const sh2 = side > 0 ? x > 1 && !op(i - 2) && op(i - 1) && wideR : side < 0 ? x < W - 2 && !op(i + 2) && op(i + 1) && wideL : false;
-    if (sunE) { lit(i, 0.11 * strength); continue; }
-    if (shE) { dim(i, 0.15 * strength); continue; }
-    if (sh2) { dim(i, 0.07 * strength); continue; }
+    if (sunE) { lit(i, 0.11 * strength * Math.abs(side)); continue; }
+    if (shE) { dim(i, 0.15 * strength * Math.abs(side)); continue; }
+    if (sh2) { dim(i, 0.07 * strength * Math.abs(side)); continue; }
     // the body: darker toward its foot, with clusters of a lighter and a darker tone
     const fall = Math.min(1, Math.max(0, (top[i] - 3) / 46)) * 0.16;
     const t = texture ? fbm2((x + L.x0) / 6.5, y / 4.5, seed + 31, 2) + (hash2((x + L.x0) >> 2, y, seed + 32) - 0.5) * 0.12 : 0.5;   // its edges broken in short horizontal runs, not dithered pixel by pixel (speckle)
@@ -536,10 +575,10 @@ function scatter(ctx, spacing, seed, margin = 96) {
     let a = hash01(i, seed + 1);
     // the stretch thickens or thins what passes a caller's threshold by bending a, not shifting it: shifted and clamped,
     // every a in a thick stretch came out 0.999 - each tower its tallest, each one crowned (eight like pagodas on eight
-    // like pillars, even rows of like willows: the critic's repetition). Bent by a power, a keeps its order and spread.
+    // like pillars, even rows of like willows). Bent by a power, a keeps its order and spread.
     // and, close-set, in clumps a few of them wide with gaps between (plants grow in clumps - a cluster process, as reeds,
     // bamboo and willows stand): one item per cell kept by a threshold stood at nearly even spacing, a planted row -
-    // cattails, posts, sticks, bamboo stems, critic 9 #8. A field at about four spacings, by each scatter's own seed; small
+    // cattails, posts, sticks, bamboo stems. A field at about four spacings, by each scatter's own seed; small
     // things only (under 30 px apart): trees keep to the slow stretches, a grove and then a clearing.
     if (zoned) a = Math.min(0.999, a ** Math.pow(2, -(zoneAt(wx * 0.55 / (ctx.par || 0.55), ctx.seed) - 0.5) * 3 - (spacing < 30 ? (fbm1(wx / (spacing * 3.7), seed + 7, 2) - 0.5) * 3.2 : 0)));
     // (nothing rooted where the land opens - a vista's clearing, a bay - decided by its root's world x, the same in every piece
@@ -555,8 +594,7 @@ function ridgeTops(ctx, baseY, amp, scale, seed, oct = 4, mesa = false, pad = 0)
   for (let i = 0; i < n; i++) {
     let v = fbm1((i - pad + ctx.x0) / scale, seed, oct);
     // a mesa: a caprock top, a little eroded and at its own height (the steps' levels wander), a steep cliff and a talus
-    // apron flaring at its foot (rounded to four set levels with plumb risers, every mesa a block with a ruler top:
-    // critic 8 #14)
+    // apron flaring at its foot (rounded to four set levels with plumb risers, every mesa a block with a ruler top:)
     if (mesa) { const u = v * 4 + (fbm1((i - pad + ctx.x0) / (scale * 3), seed + 51, 2) - 0.5) * 0.8, q = Math.floor(u), t = u - q;
       const f = t < 0.42 ? 0.18 * t / 0.42 : t < 0.6 ? 0.18 + 0.72 * (t - 0.42) / 0.18 : 0.9 + 0.1 * (t - 0.6) / 0.4;   // talus, cliff, cap
       v = (q + f) / 4 + (fbm1((i - pad + ctx.x0) / 5, seed + 52, 1) - 0.5) * 0.012; }
@@ -602,7 +640,7 @@ function fillRidge(L, ctx, baseY, amp, scale, seed, colLit, colShade, o = {}) {
   const lit = C(colLit), shade = C(colShade), snowLit = C(o.snowLit || [236, 240, 250]), snowShade = C(o.snowShade || [180, 192, 220]), snowD = o.snowDepth || 6;
   // strata: a step in hue at nearly the same value - rose, then ochre (a sandstone's beds differ in colour more than in
   // tone). (At 0.8 of the rock's value, under the game's light and air the darker beds read as dark grey rails across the
-  // mesas and the streaks in them as posts - "giant figures", the maker's TV, Rustfield 11:06; at 0.9 the air took them away.)
+  // mesas and the streaks in them as posts; at 0.9 the air takes them away.)
   const bed = (c, k) => [c[0] * k, c[1] * k * 0.9, c[2] * k * 0.8];
   const litS = C(o.strata ? bed(colLit, 0.97) : ramp(colLit, 0.9)), shadeS = C(o.strata ? bed(colShade, 0.97) : ramp(colShade, 0.9)),
     crest = C(ramp(colLit, 1.1)), crestS = C(ramp(colShade, 1.06)), ledgeL = C(ramp(colLit, 1.04));
@@ -639,7 +677,7 @@ function fillRidge(L, ctx, baseY, amp, scale, seed, colLit, colShade, o = {}) {
         else if (m - acc < 1 && y - top > 3 && fbm1((X + ctx.x0) / 11 + band * 3.7, seed + 64, 2) > 0.5) { c = isLit ? ledgeL : crestS; ledge = true; } }
       if (y - top < 1.5) c = isLit ? crest : crestS;                    // the crest
       // (its lower edge broken a pixel here and there, as a brush leaves it: following a smooth curve it stepped evenly down
-      // a shallow slope - the critic's staircases on the far ranges)
+      // a shallow slope)
       // snow on the upper slopes, ragged at its lower edge in tongues down the fall line (the gullies hold it, the ribs between
       // stand bare: references/photos/alpenglow--mount-alpenglow.jpg) - its depth asked where this row's gully began at the
       // crest, so a tongue leans downhill (column by column it hung in plumb strips, steps across a slanting face)
@@ -683,7 +721,7 @@ function rollingHills(L, ctx, baseY, amp, scale, seed, lit, crest, full, P, snow
         const k = y - top, i = y * Wd + x;
         L.cn = true; L.cnx = Math.max(-0.8, Math.min(0.8, -dhdx * 1.0 * Math.exp(-k / (8 + h * 0.6)))); L.cny = -0.75 * Math.exp(-k / 6) - 0.1;
         let c = k < 1.5 ? crest : lit;
-        if (snow && top < snow.line + 6 && k < snow.d * (d ? 0.45 : 1) * (0.85 + 0.3 * fbm1((x + ctx.x0) / 12, snow.seed + 7 + d, 2)) + (fbm1((x + ctx.x0) / 2.5, snow.seed + 19 + d, 1) - 0.5) * 2) c = snow.lit;   // the snow on its upper slopes, a ragged band (tongues a column wide hung as drips down a round hill: critic 8 #3)
+        if (snow && top < snow.line + 6 && k < snow.d * (d ? 0.45 : 1) * (0.85 + 0.3 * fbm1((x + ctx.x0) / 12, snow.seed + 7 + d, 2)) + (fbm1((x + ctx.x0) / 2.5, snow.seed + 19 + d, 1) - 0.5) * 2) c = snow.lit;   // the snow on its upper slopes, a ragged band (tongues a column wide hung as drips down a round hill)
         L.landMode = !snow || (c !== snow.lit && c !== snow.shade);
         L.set(i, c[0], c[1], c[2]);
       }
@@ -698,189 +736,382 @@ function rollingHills(L, ctx, baseY, amp, scale, seed, lit, crest, full, P, snow
 /* Whether this tree is bare, and in blossom, on the land being built (PX.curLand: climate.js landKey's state, set by
  * buildLayer): each tree by its own seed against the share of the country's trees that have reached it, so leaves come
  * out and fall a tree at a time. Without a land state: by the season's name, as drawn before. Evergreens never. */
-const treeBare = (seed, season, evergreen = false) => { if (evergreen) return false; const ph = PX.curLand; return ph ? hash01(Math.abs(Math.trunc(seed)), 4242) < ph.fall - 0.01 : season === "winter"; };
+const cohortOf={willow:"early",weeping:"early",birch:"early",larch:"early",poplar:"early",lombardy:"early",oak:"late",beech:"late"};
+const treeBare = (seed,season,evergreen=false,kind) => {
+  if(evergreen)return false;
+  const ph=PX.curLand;
+  if(!ph)return season==="winter";
+  const share=ph[cohortOf[kind]];
+  return hash01(Math.abs(Math.trunc(seed)),4242)<(share==null?ph.fall:1-share)-.01;
+};
 const treeBloom = (seed, season) => { const ph = PX.curLand; return ph ? hash01(Math.abs(Math.trunc(seed)), 4243) < ph.bloom * 0.6 : season === "spring" && hash01(seed, 9) > 0.55; };
 function leafyTree(L, x, gy, r, cols, lightdir, seed, kind = "round", season = "summer") {
-  x = Math.floor(x); gy = Math.floor(gy);   // (floor, not trunc: a thing just past a piece's left edge lands where the piece before draws it)
-  const trunk = kind !== "birch" ? [96, 70, 52] : [226, 222, 214];
-  const th = trunc(r * 1.3);
-  L.faced(cylAt(x, 1), () => { L.rect(x - 1, gy - th, x + 1, gy, trunk);   // the trunk, round (its marks on it)
-    if (kind === "birch") for (let k = 0; k < th; k += 3) L.px(x - 1 + (k % 2), gy - k, [40, 36, 34]); });
-  if (treeBare(seed, season, kind === "pine")) {
-    const rng = new Rng(Math.abs(trunc(seed)));
-    // each bare crown its own: the trunk leaning, each fork uneven - one limb longer and steeper than the other, now and
-    // then three, now and then one dropped - and the crown leaning with the trunk (every bare tree the same symmetric Y,
-    // evenly spaced, read as machinery: critic 26 Nov)
-    const lean = rng.uniform(-0.28, 0.28), spread = rng.uniform(0.32, 0.6);
-    const br = (x0, y0, ang, ln, d) => {
-      if (d === 0 || ln < 2) return;
-      const x1 = x0 + Math.cos(ang) * ln, y1 = y0 - Math.sin(ang) * ln;
-      L.faced(segFacing(x0, y0, x1, y1, 0.5), () => L.line(x0, y0, x1, y1, [82, 64, 54]));
-      const n = rng.random() < 0.22 ? 3 : rng.random() < 0.12 && d < 4 ? 1 : 2, side = rng.random() < 0.5 ? 1 : -1;
-      for (let q = 0; q < n; q++) {
-        const off = n === 1 ? rng.uniform(-0.3, 0.3) : n === 2 ? (q ? -1 : 1) * side * spread * rng.uniform(0.6, 1.4) : (q - 1) * spread * rng.uniform(0.8, 1.3);
-        br(x1, y1, ang + off + rng.uniform(-0.15, 0.15), ln * rng.uniform(0.55, 0.85), d - 1); }
-    };
-    br(x, gy - th, Math.PI / 2 + lean, r * rng.uniform(0.75, 1.05), 4);
-    return;
-  }
-  const cy = gy - th - r * 0.6;
-  const y0 = trunc(Math.max(0, cy - r - 2)), y1 = trunc(Math.min(L.H, cy + r + 2));
-  const x0 = trunc(Math.max(0, x - r - 2)), x1 = trunc(Math.min(L.W, x + r + 2));
-  if (y1 <= y0 || x1 <= x0) return;
-  // three leaf bundles layered by the light (back-left darkest, top-right lightest), not one ball
-  const baseCol = cols[trunc(hash01(seed, 3) * cols.length) % cols.length];
-  const lx = lightdir < 0 ? -LX : LX, rlx = lightdir < 0 ? -RX : RX, tks = [0.86, 1.0, 1.12];          // the bundle nearest the (painted) light lightest, drawn last
-  const parts = [[-0.38, 0.14, 0.72, 9], [0.36, 0.05, 0.7, 10], [0.08, -0.34, 0.66, 11]].sort((a, b) => (a[0] * rlx + a[1] * RY) - (b[0] * rlx + b[1] * RY)).map((q, n) => [...q, tks[n]]);
-  for (const [ox, oy, rk, sd, tk] of parts) leafBundle(L, x + ox * r, cy + oy * r, r * rk, r * rk * 0.9, ramp(baseCol, tk), { seed: seed * 3 + sd });
-  if (treeBloom(seed, season))                                             // blossom
-    L.faced((px, py) => [clamp((px + 0.5 - x) / r, -1, 1) * 0.8, clamp((py + 0.5 - cy) / r, -1, 1) * 0.8], () => { for (let k = 0; k < r * 3; k++) L.px(x + (hash01(seed + k, 10) - 0.5) * r * 1.6, cy + (hash01(seed + k, 11) - 0.5) * r * 1.4, [240, 176, 196]); });   // on the crown
+  canopy(L,x,gy,seed,kind,r*2.6,cols,{season,blossom:treeBloom(seed,season)?[240,176,196]:null});
 }
 
 function mushroom(L, x, gy, h, capw, col, stem = [226, 214, 200], spots = [250, 240, 220], glow = false, seed = 0) {
   x = Math.floor(x); gy = Math.floor(gy);
-  // the stem leans and swells at its root, the cap a dome sat on its top (straight poles under flat lids read as signposts:
-  // the critic's far mushrooms, 24 Nov)
-  const sw = Math.max(1, trunc(capw * 0.16)), lean = Math.round((hash01(seed, 7) - 0.5) * capw * 0.5);
-  for (let y = gy - h; y < gy; y++) { const t = (gy - y) / h, o = Math.round(lean * t * t), w = sw + (t < 0.2 ? 1 : 0), sx = x + o;
-    L.faced(cylAt(sx + 0.5, w + 0.5), () => L.rect(sx - w, y, sx + w + 1, y + 1, stem));   // (each part records its facing)
-    L.facetPx(sx - w, y, stem, -0.8, 1.1, 0.8, 0); L.facetPx(sx + w, y, stem, 0.8, 1.1, 0.8, 0); }   // the stem's round sides
-  x += lean;
-  const ch = Math.max(3, trunc(capw * 0.58)), cLit = mul(col, 1.16), cHi = mul(col, 1.3), cDk = mul(col, 0.8);
-  for (let r = 0; r < ch; r++) {                         // a dome lit from the upper right, its far side in shade
-    const w = r < ch - 1 ? trunc(capw * Math.sqrt(1 - ((ch - r) / ch) ** 2)) : capw, y = gy - h - ch + r;
-    // the dome by facets: each side lit or in shade by where the light is, mirrored - exactly the old cap under the upper-right light
-    for (let dx = -w; dx <= w; dx++) { const f = dx / Math.max(1, w), a = Math.abs(f), litK = a > 0.3 && r < ch * 0.4 ? 1.3 : 1.16;
-      if (a <= 0.15) L.faced([f * 0.3, -0.4 + r / ch * 0.4], () => L.px(x + dx, y, col)); else L.facetPx(x + dx, y, col, f, litK, a > 0.5 ? 0.8 : 1.0, -0.4 + r / ch * 0.4); }
-  }
-  L.occluded(0.45, () => L.faced([0, 0.6], () => L.rect(x - capw, gy - h, x + capw + 1, gy - h + 1, col)));      // the cap's underside, shut in from the sky
-  for (let k = 0; k < trunc(capw * 0.6); k++) {
-    const sx = x + trunc((hash01(seed * 31 + k, 3) - 0.5) * capw * 1.6);
-    const sy = gy - h - 1 - trunc(hash01(seed * 17 + k, 4) * (ch - 1));
-    if (L.alphaAt(sx, sy) > 0) L.faced([clamp((sx + 0.5 - x) / Math.max(1, capw), -1, 1) * 0.7, -0.4], () => L.px(sx, sy, spots, glow));   // on the dome
-  }
+  fungus(L,x,gy,Math.round(h),capw,"dome",col,stem,spots,seed,glow,false);
 }
 
-/* Faceted crystal: lit face, shaded face, pale ridge; only a small tip glows. */
-// o.lean: how far its tip leans over (pixels); o.split: where its ridge lies across it (-0.6..0.6, 0 the middle) - a row of
-// crystals all upright and split down the middle read as copies of one slab (the critic's Frostspire)
-function crystal(L, x, gy, h, w, col = [150, 226, 246], glint = true, o = {}) {
-  return L.glossy(PX.GLOSS.ice, () => {   // ice and crystal: glossy
-  const hi = col.map((c) => Math.min(255, trunc(c * 0.5 + 128))), lean = o.lean || 0, split = o.split || 0;
-  h = Math.max(3, trunc(h));
-  if (h >= 6 && L.glint) L.glint(x + Math.round(lean), gy - h + 1, hi);       // its tip catches the light now and then (engine.glints)
-  for (let r = 0; r < h; r++) {
-    const ww = Math.max(1, Math.round(w * Math.min(1.0, (r + 1) / (h * 0.35)) ** 0.8)), cx = x + Math.round(lean * (1 - r / h)), rd = Math.round(split * ww * 0.8);
-    for (let dx = -ww; dx <= ww; dx++) {
-      if (dx === rd) L.glossy(0, () => L.faced([0.1, r < 3 ? -0.5 : -0.2], () => L.px(cx + dx, gy - h + r, hi, glint && r < 3)));   // the pale ridge between its faces (frosted, as a shard's is: the faces shine)
-      else L.facetPx(cx + dx, gy - h + r, col, dx > rd ? 0.6 : -0.6, 1.0, 0.7);   // two faces, lit or shaded by where the light is
+// Clip parallel viewing rays against a crystal's growth planes. Local axes
+// are across the prism, up the prism and toward us. A rotation about the
+// growth axis exposes different faces even in a parallel intergrowth.
+function mineral(L,x,y,h,w,col,seed,habit,angle,glow=0,gloss=100,glint=true,recovery=false,hits=null,originZ=0) {
+  const rand=k=>hash01(seed,1700+k), cube=habit==="cube", oct=habit==="octahedron";
+  const tab=habit==="tablet", blade=habit==="blade", sides=cube || oct || blade?4:6;
+  const tilt=.09+.41*rand(1), ct=Math.cos(tilt), st=Math.sin(tilt);
+  const ca=Math.cos(angle), sa=Math.sin(angle), spin=rand(2)*Math.PI*2;
+  const planes=[];
+  // n.X <= d, with the origin at the nucleus and screen y down.
+  function plane(u,v,z,d) {
+    const length=Math.hypot(u,v,z), up=v*ct-z*st;
+    const nx=(u*ca+up*sa)/length, ny=(u*sa-up*ca)/length, nz=(v*st+z*ct)/length;
+    planes.push({nx,ny,nz,d:d/length});
+  }
+  const fractured=!recovery && rand(3)<.22 && h>8 && !cube && !oct;
+  const regrown=fractured && rand(4)<.55, cut=h*(.62+.23*rand(5));
+  const cap=oct?h*.5:Math.min(h*.42,w*(blade?.6:1.52));
+  // The seed is embedded in the matrix. Expose a broad section of
+  // the lower pyramid at contact, even in a single-crystal vein.
+  if(oct) { x-=.29*h*sa*ct; y+=.29*h*ca*ct; }
+  plane(0,-1,0,oct?-.29*h:0);
+  plane(fractured?.24:0,1,0,fractured?cut:h);
+  for(let j=0;j<sides;j++){
+    const a=spin+2*Math.PI*j/sides, u=Math.cos(a), z=Math.sin(a);
+    const scale=blade?(j%2?.32:1):1;
+    if(!oct) plane(u,0,z,w*scale);
+    // Competing {110} faces truncate halite's twelve edges.
+    if(cube) {
+      const cut=w*(.52+.28*rand(12+j));
+      plane(u,1,z,h+cut);
+      plane(u,-1,z,cut);
+      plane(u-z,0,z+u,w+cut);
+    }
+    if(!cube && !tab) plane(u,w*scale/cap,z,w*scale*h/cap);
+    if(oct) plane(u,-w*scale/cap,z,0);
+  }
+  const span=w*1.55+h*st, dx=h*sa*ct, dy=-h*ca*ct;
+  const zone=.25+rand(6)*.5;
+  const palette=[.91,1,1.15,1.34].map(k=>ramp(col,k));
+  const lo=Math.max(0,Math.floor(x+Math.min(0,dx)-span)), hi=Math.min(L.W-1,x+Math.max(0,dx)+span);
+  const top=Math.max(0,Math.floor(y+Math.min(0,dy)-span)), bottom=Math.min(L.H-1,y+Math.max(0,dy)+span);
+  let peak=null;
+  L.material("crystal",()=>L.glossy(gloss,()=>L.faced([0,0],()=>{
+    for(let py=top;py<=bottom;py++) for(let px=lo;px<=hi;px++){
+      const X=px-x,Y=py-y;
+      let front=Infinity,back=-Infinity,face;
+      for(const p of planes){
+        const d=p.d-X*p.nx-Y*p.ny;
+        if(Math.abs(p.nz)<1e-7){ if(d<0){front=-Infinity;break;} continue; }
+        const t=d/p.nz;
+        if(p.nz>0){if(t<front){front=t;face=p;}} else if(t>back) back=t;
+        if(front<back) break;
+      }
+      if(front<back || !face) continue;
+      const v=((X*sa-Y*ca)*ct+front*st)/h;
+      // Pigment changes at a growth boundary. Only the terminal zone emits.
+      const tone=recovery?2:v<zone?0:1;
+      const depth=front+originZ;
+      if(hits){
+        const i=py*L.W+px;
+        if(hits.get(i)>=depth) continue;
+        hits.set(i,depth);
+      }
+      L.hit(px,py,depth,face.nx,face.ny,palette[tone],v>.94 && glow);
+      if(!peak || py<peak[1]) peak=[px,py];
+    }
+  })));
+  if(regrown) {
+    // Secondary points inherit the lattice of the broken parent.
+    for(const side of [-1,1]) {
+      const u=side*w*.36, v=cut*.88;
+      mineral(L,x+u*ca+v*sa*ct,y+u*sa-v*ca*ct,(h-v)*(.68+.32*rand(8+side)),
+        w*.46,col,seed,habit,angle,glow,gloss,glint,true,hits,originZ+v*st);
     }
   }
+  if(glint && peak && L.glint && h>9) L.glint(...peak,palette[3]);
+}
+
+const mineralHabits=["quartz","blade","needle","tablet","cube","octahedron","twin","druse","geode"];
+function vein(L,x,gy,h,col,seed,o={}) {
+  const r=k=>hash01(seed+k,1873), form=o.form || mineralHabits[Math.floor(r(0)*mineralHabits.length)];
+  const cavity=form==="geode", bed=form==="druse", equant=form==="cube" || form==="octahedron";
+  const habit=bed || cavity || form==="twin"?"quartz":form;
+  const count=o.n || (form==="twin"?2:cavity?28:bed?20:equant?6:9)+Math.floor(6*r(1));
+  const radius=h*(cavity?.43:bed?.54:equant?.37:form==="twin"?.09:form==="needle"?.12:form==="blade"?.46:form==="tablet"?.22:.18+.17*r(2)), base=Math.round(gy);
+  const rock=o.rock || [76,68,94], cy=base-radius*.58;
+  const cx=x+(r(8)-.5)*radius*.28, dip=(r(9)-.5)*.44;
+  // The agate boundary and the crystal roots share the same cross-section.
+  const rim=a=>1+.09*Math.sin(3*a+seed)+.06*Math.cos(5*a-seed);
+  const rx=radius*.66, ry=radius*.38;
+  if(!o.bare) L.material("stone",()=>{
+    if(cavity) {
+      boulder(L,x,base,1.54*radius,.94*radius,rock,seed,{wear:.42});
+      const bands=[ramp(col,.28),ramp(col,.56),ramp(col,.88),[198,177,161]];
+      L.material("crystal",()=>L.faced([0,0],()=>{
+        for(let i=Math.ceil(-radius);i<=radius;i++) for(let j=Math.ceil(-1.25*radius);j<=0;j++){
+          const u=(x+i-cx)/rx, v=(base+j-cy-dip*(x+i-cx))/ry;
+          const d=Math.hypot(u,v)/rim(Math.atan2(-u,v));
+          if(d>1) continue;
+          // A hollow paraboloid cut into the matrix, with a flat agate lip.
+          const depth=.52*ry, q=u*u+v*v, slope=q<1?2*depth:0;
+          const nx=-slope*(u/rx-dip*v/ry), ny=-slope*v/ry, len=Math.hypot(nx,ny,1);
+          L.hit(x+i,base+j,depth*Math.min(1,q),nx/len,ny/len,bands[d<.64?0:d<.8?1:d<.92?2:3]);
+        }
+      }));
+    } else boulder(L,x,base,radius*1.2,Math.max(1.6,h*(equant?.16:.105)),rock,seed);
   });
+  // Random orientations compete for the same space above a curved bed.
+  // Rank by advance along the local normal, then stop intersecting axes
+  // where they encounter the faster neighbour's side.
+  const sites=[], slope=(r(3)-.5)*.62;
+  for(let i=0;i<count;i++){
+    const k=10+i*8,u=(i+r(k))/count*2-1, a=u*Math.PI;
+    const normal=cavity?Math.atan2(Math.sin(a)*ry,Math.cos(a)*rx):Math.atan(.48*u)+slope, error=(r(k+1)-.5)*1.65;
+    const potential=(.14+.86*r(k+2)**2)*Math.cos(error)**3;
+    const bx=cavity?cx-Math.sin(a)*rx*.83*rim(a):x+u*radius;
+    const by=o.surface?o.surface(bx):cavity?cy+dip*(bx-cx)+Math.cos(a)*ry*.83*rim(a):base-(o.bare?0:h*(.105-.06*u*u));
+    sites.push({bx,by,angle:normal+error,potential,k});
+  }
+  sites.sort((a,b)=>b.potential-a.potential);
+  const scale=h*(cavity?.135:bed?.39:form==="tablet"?.46:form==="needle"?1.22:equant?.72:1)/sites[0].potential;
+  for(let i=0;i<sites.length;i++){
+    const s=sites[i], a=s.angle;
+    let len=s.potential*scale;
+    for(let j=0;j<i;j++){
+      const t=sites[j], d=t.bx-s.bx, speed=Math.sin(a)-Math.sin(t.angle);
+      if(d*speed>0 && d/speed<t.len) len=Math.min(len,Math.max(2,d/speed));
+    }
+    s.len=len;
+    s.w=Math.max(.78,len*({cube:.5,octahedron:.38,tablet:1.04,needle:.038,blade:.18}[habit] || .095)*(equant?1:.72+.56*r(s.k+3)));
+  }
+  const hits=new Map();
+  for(const s of sites){
+    if(s.len<1.6) continue;
+    const tint=ramp(col,.83+.28*r(s.k+4));
+    const root=cavity?.36*ry:(r(s.k+6)-.5)*radius*.48;
+    const draw=(a,l)=>mineral(L,s.bx,s.by,l,s.w,tint,seed+s.k,habit,a,o.glow,o.gloss,true,false,hits,root);
+    draw(s.angle,s.len);
+    if(habit==="cube" && s===sites[0] && s.len>14) {
+      const side=s.angle<0?1:-1;
+      mineral(L,s.bx+side*s.w*.72,s.by,s.len*.56,s.w*.51,tint,seed+41,habit,s.angle+side*.49,o.glow,o.gloss,true,false,hits,root+s.w*.56);
+    }
+    if((form==="twin" && s===sites[0]) || (!equant && r(s.k+5)<.08))
+      draw(s.angle+(s.angle>0?-.74:.74),s.len*.89);
+  }
+  // The light proxy follows the highest visible emitting tip.
+  let tip=null;
+  if(o.glow) for(const i of hits.keys()) if(L.emit[i] && (tip===null || i<tip)) tip=i;
+  return tip===null?null:[tip%L.W,Math.floor(tip/L.W)];
+}
+
+function crystal(L, x, gy, h, w, col = [150, 226, 246], glint = true, o = {}) {
+  const seed=o.seed ?? Math.round((x+(L.x0||0))*31+gy*7+(o.split||0)*257);
+  return mineral(L,x,gy,Math.max(3,h),w,col,seed,o.habit || "quartz",Math.atan((o.lean||0)/h),0,PX.GLOSS.ice,glint);
 }
 
 function willow(L, x, gy, h, col, seed, bare = false) {
-  x = Math.floor(x); gy = Math.floor(gy); if (PX.curLand) bare = treeBare(seed, bare ? "winter" : "summer");
-  L.faced(cylAt(x + 0.5, 1.5), () => L.rect(x - 1, gy - h, x + 2, gy, [52, 44, 40]));   // the trunk, round
-  const r = trunc(h * 0.45), cy = gy - h;
-  if (bare) {                                           // in winter: bare whips, golden, hanging in locks from the crown's dome (a leafy
-    const whip = [176, 146, 92], wd = [138, 112, 74];   // grey crown in the snow read as summer: critic 24 Nov)
-    for (let dx = -r; dx <= r; dx++) { if ((dx + r) % 2) continue;
-      const top = cy - trunc(Math.sqrt(Math.max(0, r * r - dx * dx)) * 0.5), drop = trunc(h * 0.35 + hash01(seed * 7 + dx, 2) * h * 0.35) * (0.4 + 0.6 * Math.abs(dx) / Math.max(1, r));
-      L.faced([dx / Math.max(1, r) * 0.6, 0], () => { for (let y = top; y <= cy + drop; y++) L.px(x + dx, y, y < cy ? wd : whip); }); }
-    return;
-  }
-  // the locks hang most of the way down all round, the hem level a little above the ground (a weeping willow is a haystack
-  // of falling locks, its trunk seen low and through the gaps: locks short in the middle left a crown on a pole - the maker's
-  // "far trees on stalks", 6 Dec)
-  // each its own: the crown lopsided (wider one side, its middle off the trunk), its top in a few lumps, the locks of
-  // uneven width with uneven gaps, a lock or two hanging much longer (symmetric domes with a lock every third pixel,
-  // in rows, read as copies: critic 26 Nov)
-  const rng = new Rng(Math.abs(trunc(seed)) + 77), rl = Math.max(3, Math.round(r * rng.uniform(0.75, 1.15))), rr = Math.max(3, Math.round(r * rng.uniform(0.75, 1.15))), ox = Math.round(rng.uniform(-0.18, 0.18) * r);
-  let lockLeft = 0, gap = false, drop = 0;
-  for (let dx = -rl; dx <= rr; dx++) {                  // a domed crown, then locks hanging with gaps between, lit on the right, tips catching the light
-    const rs = dx < 0 ? rl : rr, u = dx / rs, a = Math.abs(u);
-    const top = cy - trunc(Math.sqrt(Math.max(0, 1 - u * u)) * r * 0.5 * (0.85 + 0.3 * fbm1((dx + seed) / 4, seed, 2)));
-    // (a lock is one bundle: it ends on one row, its tip a cluster across it - ended column by column down the dome's slope,
-    // each tip pixel stood alone, a speckle along every crown's hem: check 22 once groves overlapped)
-    if (lockLeft <= 0) { gap = !gap && rng.random() < 0.55; lockLeft = gap ? 1 : rng.integers(2, 5); drop = Math.min(h - 2, trunc(h * (0.66 + rng.uniform(0, 0.22)) * (rng.random() < 0.12 ? 1.2 : 1)) * (0.8 + 0.2 * a)); }
-    lockLeft--;
-    const bottom = cy + (gap ? 1 : Math.round(drop));
-    L.facetRect(x + ox + dx, top, x + ox + dx + 1, bottom, col, u, a > 0.3 ? 1.12 : 1.0, 0.8);   // the crown's round, by facets
-    if (!gap) L.facetPx(x + ox + dx, bottom, col, u, 1.3, 1.05);
-  }
+  canopy(L,x,gy,seed,"willow",h,[col],{bare:PX.curLand?treeBare(seed,undefined,false,"willow"):bare});
 }
-
-/* A broadleaf tree seen far off (a few pixels to a dozen across): its distance model, not the near tree shrunk (pixel-art
- * skill 7d - keep what says what it is and how it stands, in fewer, bigger marks). Far trees over water and across a fen
- * read as broad dark crowns low on short trunks, the bank's scrub at their feet (Constable's Hay Wain, Corot's
- * Mortefontaine, Kensett's Lake George: the far trees are masses wider than tall, the trunk a short dark mark, the foot lost
- * in the undergrowth on the bank - never a ball on a pole). A leafy tree scaled down kept its trunk a third of its height
- * with a crown of the same width on it: a lollipop (the maker, 6 Dec: Glimmerfen's far trees "on stalks", "a real issue").
- * h: its height; col: its leaf colour; o.trunk: its bark; o.scrub: undergrowth at its foot (a carr, a bank); o.bare. */
-const mix3 = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
-function farTree(L, x, gy, h, col, seed, o = {}) {
-  x = Math.floor(x); gy = Math.floor(gy);
-  const rng = new Rng(Math.abs(trunc(seed)) + 913), bark = o.trunk || mul(col, 0.42);
-  const bare = o.bare != null ? o.bare : treeBare(seed, "summer"), th = Math.max(2, Math.round(h * rng.uniform(0.18, 0.28)));
-  const tw = h >= 14 ? 2 : 1;
-  L.faced(cylAt(x + tw / 2, tw / 2 + 0.5), () => L.rect(x, gy - th - 2, x + tw, gy, bark));   // the trunk, short and dark (into the crown)
-  const ch = h - th, rx = Math.max(2, h * rng.uniform(0.36, 0.48)), ry = Math.max(1.5, ch * 0.5), cy = gy - th - ry + 1, lean = rng.uniform(-0.15, 0.15) * rx;
-  if (bare) {                                           // bare: far off the twigs fuse into one soft dome of their own colour, the
-    // limbs darker inside it (painters' far winter trees: a purple-brown haze in the crown's shape, never a fan of sticks)
-    const twig = o.twig || mix3(bark, o.sky || [190, 196, 210], 0.45);
-    leafBundle(L, x + lean, cy, rx * 0.95, ry * 0.95, twig, { seed: seed * 3 + 4 });
-    const n = 2 + rng.integers(0, 2), top = gy - th;
-    for (let k = 0; k < n; k++) { const a = Math.PI / 2 + (k / Math.max(1, n - 1) - 0.5) * rng.uniform(0.9, 1.3), ln = ch * rng.uniform(0.5, 0.75);
-      const bx = x + lean * 0.5 + Math.cos(a) * ln * 0.9, by = top - Math.sin(a) * ln;
-      L.faced(segFacing(x, top, bx, by, 0.5), () => L.line(x, top, bx, by, bark)); }
-  } else {                                              // the crown: broad masses, the back one in shade, the lit one upper right
-    leafBundle(L, x + lean - rx * 0.25, cy + ry * 0.15, rx * 0.8, ry * 0.85, ramp(col, 0.84), { seed: seed * 3 + 1 });
-    leafBundle(L, x + lean + rx * 0.3, cy + ry * 0.1, rx * 0.75, ry * 0.8, ramp(col, 0.94), { seed: seed * 3 + 2 });
-    leafBundle(L, x + lean + rx * 0.05, cy - ry * 0.3, rx * 0.68, ry * 0.7, ramp(col, 1.06), { seed: seed * 3 + 3 });
-  }
+function farTree(L,x,gy,h,col,seed,o={}) {
+  const rng=new Rng(Math.abs(trunc(seed))+913);
+  canopy(L,x,gy,seed,o.kind || "oak",h,[col],{bare:o.bare,bark:o.trunk || mul(col,.52)});
   if (o.scrub) { const sw = Math.max(3, h * 0.55), sc = o.scrub;   // the undergrowth it stands in: low, wider than tall, the bank under it
     for (let k = 0; k < 3; k++) { const sx = x + (k - 1) * sw * 0.55 + rng.uniform(-1, 1), r = Math.max(1.5, sw * rng.uniform(0.3, 0.45));
       leafBundle(L, sx, gy - r * 0.35, r, Math.max(1.2, r * 0.55), ramp(sc, 0.9 + k * 0.06), { seed: seed * 5 + k }); } }
 }
 
-function floatingIsland(L, x, y, w, seed, grass = [150, 170, 70], rock = [196, 156, 106]) {
-  // a torn-off root of earth and rock: a ragged inverted cone in strata, lit on the right and shaded
-  // on the left and underneath; a grassy lip with tufts hanging over the edge; trees on top; and a
-  // waterfall that thins and breaks into spray as it falls (colour-cycled, class 2)
-  x = Math.floor(x); y = Math.floor(y);
-  // (each its own root: deeper or shallower, tapering fast or slow, its point off-centre - every island the same
-  // inverted triangle: critic 26 Nov)
-  const depth = trunc(w * (0.6 + hash01(seed, 26) * 0.7)), taper = 0.8 + hash01(seed, 27) * 1.1, tip = (hash01(seed, 28) - 0.5) * w * 0.6, lit = mul(rock, 1.16), dark = mul(rock, 0.7), deep = mul(rock, 0.55), band = mul(rock, 0.9);
-  for (let r = 0; r < depth; r++) {
-    const f = r / depth, ww = w * (1 - f) ** taper + (hash01(seed + r, 5) - 0.5) * 2.2 + (fbm1(r / 5, seed + 29, 2) - 0.5) * 3;
-    for (let dx = -Math.round(ww); dx <= Math.round(ww); dx++) {
-      const side = dx / Math.max(1, ww);
-      let c = Math.floor((r + (hash01(seed, dx + 99) > 0.7 ? 1 : 0)) / 4) % 2 ? band : rock;
-      if (f > 0.7) { L.facetPx(x + dx + Math.round(tip * f), y + r, rock, side, 1.0, 0.55, 0.5, 0.3); continue; }   // the underside
-      L.facet3Px(x + dx + Math.round(tip * f), y + r, rock, side, 1.16, c === band ? 0.9 : 1.0, 0.7, 0.45, -0.35);   // its sides, its strata between
+// A weathered block. Joint sets cut opposing faces off an ellipsoid.
+// Bedding crosses the resulting surface in object space. The same depth
+// intersection supplies the normal for snow retention and relighting.
+function boulder(L,x,foot,w,h,col,seed,o={}) {
+  const r=k=>hash01(seed,k+644), cuts=[], wear=o.wear ?? r(1);
+  const dip=(r(2)-.5)*.8, phase=r(3)*6.28;
+  for(let j=0;j<4;j++){
+    const angle=phase+j*2.4, z=.16+.65*r(4+j), d=Math.sqrt(1-z*z);
+    for(const sign of [-1,1]) cuts.push({
+      a:sign*d*Math.cos(angle), b:sign*d*Math.sin(angle), c:sign*z,
+      limit:.55+.32*wear+.22*r(12+2*j+sign)
+    });
+  }
+  const tones=[.91,1.06].map(k=>ramp(col,k));
+  // Settle the cut block onto the ground. No face can cut further
+  // into the centre than its own offset, so this core is always solid.
+  const buried=Math.min(.8,...cuts.map(f=>f.limit));
+  const cap=[];
+  L.material("stone",()=>L.glossy(o.wet?GLOSS.wetEdge:GLOSS.stone,()=>L.faced([0,0],()=>{
+    for(let i=Math.ceil(-w);i<=w;i++){
+      let top=true;
+      for(let j=Math.ceil(-1.8*h);j<=0;j++){
+        const u=i/w, v=j/h+buried, radius=1-u*u-v*v;
+        if(radius<=0) continue;
+        let front=Math.sqrt(radius), back=-front, face=null;
+        for(const f of cuts){
+          const z=(f.limit-u*f.a-v*f.b)/f.c;
+          if(f.c<0) back=Math.max(back,z);
+          else if(z<front){front=z;face=f;}
+        }
+        if(front<back) continue;
+        const nx=face?face.a:u, ny=(face?face.b:v)*w/h, nz=face?face.c:front;
+        const norm=Math.hypot(nx,ny,nz);
+        L.cnx=nx/norm; L.cny=ny/norm;
+        const bed=Math.floor((v+dip*u+.18*front)*4+phase);
+        L.hit(x+i,foot+j,w*front,L.cnx,L.cny,tones[r(34+bed)<.5?0:1]);
+        if(top && o.snow && L.cny<-.32) cap.push([x+i,foot+j,L.cnx,w*front]);
+        top=false;
+      }
+    }
+  })));
+  if(cap.length) L.material("snow",()=>L.faced([0,-.82],()=>{
+    for(const [x,y,n,z] of cap){
+      L.cnx=.45*n;
+      L.hit(x,y,z,.45*n,-.82,[235,242,250]);
+    }
+  }));
+}
+
+// Union of ellipsoids and swept round shoots. Keep the foremost hit
+// within a specimen, independent of the order in which branches grow.
+function specimen(L,x,y,h,seed,kind,col,o={}) {
+  const {sin,cos,sqrt,ceil,round,PI}=Math, r=k=>hash01(seed,730+k);
+  h=Math.max(3,round(h)); x=round(x); y=round(y);
+  const surface=new Map(), lean=(o.lean||0)*h/24, bloom=o.bloom||[242,197,99];
+  function oval(X,Y,Z,A,B,C,mat,c) {
+    A=Math.max(.74,A); B=Math.max(.74,B); C=Math.max(.74,C);
+    for(let j=ceil(Y-B);j<=Y+B;j++) for(let i=ceil(X-A);i<=X+A;i++) {
+      const u=(i-X)/A,v=(j-Y)/B,q=1-u*u-v*v;
+      if(q<=0 || x+i<0 || x+i>=L.W || y-j<0 || y-j>=L.H) continue;
+      const key=(y-j)*L.W+x+i,z=Z+C*sqrt(q);
+      if(surface.get(key)?.z>=z) continue;
+      const nx=u*C/A,ny=-v*C/B,d=sqrt(nx*nx+ny*ny+q);
+      surface.set(key,{i,j,z,nx:nx/d,ny:ny/d,mat,c});
     }
   }
-  const glit = mul(grass, 1.15), gdk = mul(grass, 0.72);
-  const lip = (px) => clamp((px + 0.5 - x) / (w + 1.5), -1, 1) * 0.6;   // the grassy top: to the sky, rounding over at its ends
-  L.faced((px) => [lip(px), -0.4], () => L.rect(x - w - 1, y - 2, x + w + 2, y + 1, grass)); L.faced((px) => [lip(px), -0.85], () => L.rect(x - w - 1, y - 2, x + w + 2, y - 1, glit));
-  L.faced((px) => [lip(px), 0.4], () => { for (let dx = -w - 1; dx <= w + 1; dx += 1) if (hash01(seed * 5 + dx, 9) > 0.6) L.px(x + dx, y + 1 + (hash01(seed + dx, 10) > 0.7 ? 1 : 0), gdk); });   // turf over the lip, turned down
+  function shoot(path,length,width,mat,c) {
+    const n=ceil(length*1.7);
+    for(let i=0;i<=n;i++){
+      const t=i/n,[a,b,d]=path(t),w=width(t);
+      oval(a,b,d,w,w,w,mat,c);
+    }
+  }
+  function flower(a,b,d,w,k){
+    const count=5+round(r(k)*3);
+    for(let j=0;j<count;j++){
+      const angle=2*PI*j/count+r(k+1);
+      oval(a+w*cos(angle),b+.78*w*sin(angle),d+.3*w*sin(angle),w*.72,w*.69,w*.48,"leaf",bloom);
+    }
+    oval(a,b,d+w*.55,w*.67,w*.67,w*.55,"leaf",[244,184,63]);
+  }
+  if(kind==="gorse" || kind==="heather") {
+    const heather=kind==="heather", count=heather?19:14;
+    for(let k=0;k<count;k++){
+      const a=k*2.4+r(40),s=h*.81*sqrt(k/count),dx=s*cos(a),z=s*sin(a);
+      const top=h*(.82-.53*k/count+.2*r(k));
+      shoot(t=>[dx*t,t*top,t*z],top,()=>h*.055,"bark",[98,72,48]);
+      const spread=h*(heather?.14:.28);
+      oval(dx,.69*top,z,spread,top*.62,spread,"leaf",col);
+      if(heather && o.bloom) for(let j=0;j<3;j++)
+        oval(dx,top+h*j*.106,z+spread,h*.056,h*.084,h*.07,"leaf",o.bloom);
+      if(o.snow) oval(dx,top+.24*h,z,h*.24,h*.055,h*.24,"snow",[232,239,246]);
+      else if(!heather && o.bloom && r(k+10)>.26) flower(dx,top+h*.14,z+h*.21,h*.072,k+44);
+    }
+  } else if(kind==="cactus" || kind==="coral") {
+    const fan=kind==="coral",m=fan?"stone":"leaf",w=h*(fan?.068:.115);
+    shoot(t=>[0,h*t,0],h,t=>w*(1-.3*t),m,col);
+    for(let k=0;k<(fan?9:2);k++){
+      const side=k%2?1:-1,start=h*(.18+r(k)*.4),rise=h*(.2+.23*r(10+k)),span=h*(.23+r(k+20)*(fan?.42:.09));
+      const branch=t=>[side*span*sin(t*PI*.5),start+rise*t*t,(r(31+k)-.5)*span*t];
+      shoot(branch,span+rise,t=>w*(.69-(fan?.45:.13)*t),m,col);
+      if(fan) for(let j=1;j<4;j++){
+        const [a,b,z]=branch(j/4);
+        shoot(t=>[a+side*t*span*.13,b+t*rise*.49,z+t],rise*.6,t=>w*(.44-.25*t),m,col);
+      }
+      else if(o.bloom && r(k+5)>.5) flower(...branch(1),w*.53,k+3);
+    }
+  } else if(kind==="fern" || kind==="grass") {
+    for(let k=0;k<7;k++){
+      const side=k%2?1:-1,span=h*(.14+.12*k)*side,reach=h*(1-.065*k)*(.82+.24*r(k));
+      const frond=t=>[span*t*t,reach*sin(t*(kind==="fern"?2.36:1.58)),h*.28*cos(k*2.4)*t];
+      shoot(frond,h*1.6,t=>h*.049*(1-t),"leaf",col);
+      if(kind==="fern" && h>8) for(let j=2;j<8;j++){
+        const [a,b,z]=frond(j/8);
+        for(const s of [-1,1]) oval(a+s*h*.055,b+.45,z,h*.083,h*.046,.82,"leaf",col);
+      }
+    }
+  } else if(kind==="shell") {
+    for(let k=0;k<21;k++){
+      const a=k*(.35+.08*r(1))+r(3),w=h*.039*k/2;
+      oval(w*cos(a),h*.49+w*sin(a),w*.32,w*.54,w*.54,w*.55,"shell",k%5?col:ramp(col,.87));
+    }
+  } else if(kind==="rib" || kind==="pipe"){
+    if(kind==="rib") shoot(t=>[h*(.16+.08*r(0))*(cos(2.24*t)-1),h*sin(2.24*t),h*.26*t],h*1.8,t=>h*(.068-.044*t),"bone",col);
+    else {
+      shoot(t=>[h*(t-.5),h*.2,0],h,()=>h*.2,"metal",col);
+      oval(.49*h,.2*h,0,.09*h,.27*h,.27*h,"metal",[96,158,140]);
+    }
+  } else {
+    const vine=kind==="vine", bamboo=kind==="bamboo", reed=kind==="reed", wheat=kind==="wheat";
+    const w=Math.max(.79,h*(bamboo?.044:.032)),m=bamboo?"wood":"reed";
+    const axis=t=>[(lean+h*(r(35)-.5)*.21)*t*t+(vine?sin(8*t)*h*.08:0),h*t*(vine?-1:1),.04*h*sin(4*t)];
+    shoot(axis,h,()=>w,m,col);
+    const nodes=bamboo?Math.max(3,round(h/9)):vine?6:3;
+    for(let j=1;j<=nodes;j++){
+      const [a,b,z]=axis(j/(nodes+1)),side=j%2?1:-1;
+      if(bamboo) oval(a,b,z,1.29*w,w*.54,1.29*w,m,ramp(col,.78));
+      if(bamboo && j<nodes/2) continue;
+      const len=h*(.15+r(j)*.21);
+      shoot(t=>[a+side*len*t,b+len*t*((vine?-.4:1.3)-t),z+t*w],len*1.5,
+        t=>len*.15*sin(PI*t),"leaf",col);
+    }
+    const [a,b,z]=axis(1);
+    if(kind==="flower") flower(a,b,z,h*.094,4);
+    if(reed) oval(a,b,z,w*1.42,h*.135,w*1.42,"reed",[128,79,48]);
+    if(wheat) for(let k=0;k<9;k++) oval(a+(k%2?1:-1)*w,b-k*w*.84,z+w,w,w*1.46,w,"grass",bloom);
+  }
+  const groups=new Map();
+  for(const p of surface.values()){
+    if(!groups.has(p.mat)) groups.set(p.mat,[]);
+    groups.get(p.mat).push(p);
+  }
+  const flexible=L.liveOK && L.set===Layer.prototype.set && o.lean==null &&
+    h>=6 && ["fern","reed","gorse","heather","flower","wheat","grass"].includes(kind);
+  const id=flexible?(L.boughs ||= []).push({
+    x,y:y-h,h,root:y,wood:true,omega:12,travel:h*(kind==="gorse"?.09:.18)
+  }):0;
+  for(const [m,hits] of groups) L.material(m,()=>{
+    for(const p of hits){
+      L.hit(x+p.i,y-p.j,p.z,p.nx,p.ny,p.c);
+      if(id) (L.branch ||= new Uint16Array(L.W*L.H))[(y-p.j)*L.W+x+p.i]=id;
+    }
+  });
+}
+
+function floatingIsland(L, x, y, w, seed, grass = [150, 170, 70], rock = [196, 156, 106]) {
+  x=Math.round(x); y=Math.round(y);
+  const depth=Math.max(2,trunc(w*(.6+hash01(seed,26)*.7))), taper=.8+hash01(seed,27)*1.1;
+  const tip=(hash01(seed,28)-.5)*w*.6, band=mul(rock,.87);
+  L.material("stone",()=>lathe(L,x,y,depth,j=>{
+    const f=clamp(j/depth,0,1);
+    return [tip*f,Math.max(.7,w*(1-f)**taper+(fbm1(j/5,seed+29,2)-.5)*3)];
+  },(px,py,z,nx,ny,j)=>L.hit(px,py,z,nx,ny,Math.floor((j+.16*z)/4)%2?band:rock)));
+  L.material("grass",()=>lathe(L,x,y-2,4,j=>[0,(w+1.5)*Math.sqrt(Math.max(.01,1-((j-1.5)/2.5)**2))],
+    (px,py,z,nx,ny)=>L.hit(px,py,z,nx,ny,grass)));
   // what grows on top, each island its own: none to five trees of their own heights and crowns (a few tall, a crowd of
   // low ones, one leaning out over the edge), a standing stone or a bush on some (three like lollipops on every island
-  // read as copies: critic 26 Nov)
+  // read as copies)
   const n = Math.floor(hash01(seed, 15) * 6 * Math.min(1, w / 10));
   for (let k = 0; k < n; k++) {
-    const tx = x - w + 2 + trunc(hash01(seed * 3 + k, 6) * (2 * w - 4)), th = 3 + trunc(hash01(seed * 5 + k, 16) * 7), lean = hash01(seed + k, 17) > 0.8 ? (tx < x ? -1 : 1) : 0;
-    L.faced([0.3, 0], () => { for (let r = 1; r <= th; r++) L.px(tx + (lean && r > th / 2 ? lean : 0), y - r, [110, 80, 60]); });
-    const cr = 1.6 + hash01(seed * 7 + k, 18) * 2.6, cx = tx + (lean ? lean : 0);
-    if (hash01(seed + k * 11, 19) > 0.7) blob(L, cx, y - th - cr * 0.6, cr * 0.7, cr * 1.4, mul(grass, 0.82), { seed: seed + k, rough: 0.3 });   // a poplar
-    else blob(L, cx, y - th - cr * 0.4, cr * 1.2, cr, mul(grass, 0.86 + hash01(seed, k + 20) * 0.1), { seed: seed + k, rough: 0.35 });
+    const tx = x - w + 2 + trunc(hash01(seed * 3 + k, 6) * (2 * w - 4)), th = 3 + trunc(hash01(seed * 5 + k, 16) * 7);
+    const kind = hash01(seed + k * 11, 19) > .7 ? "poplar" : "oak";
+    canopy(L,tx,y-1,seed+k,kind,th+5,[mul(grass,.88)],{});
+
   }
-  if (hash01(seed, 21) > 0.7) { const sx = x + trunc((hash01(seed, 22) - 0.5) * w); L.faced([0.4, 0], () => L.rect(sx, y - 5, sx + 2, y - 1, mul(rock, 0.85))); }   // a standing stone
-  if (!n || hash01(seed, 23) > 0.6) blob(L, x + trunc((hash01(seed, 24) - 0.5) * w), y - 2, 2.5 + hash01(seed, 25) * 2, 1.6, mul(grass, 0.8), { seed: seed + 9, rough: 0.4 });   // a bush
+  if(hash01(seed,21)>.7) boulder(L,x+trunc((hash01(seed,22)-.5)*w),y-1,2,3,rock,seed);
+  if(!n || hash01(seed,23)>.6) specimen(L,x+trunc((hash01(seed,24)-.5)*w),y-1,4,seed,"gorse",grass);
   if (hash01(seed, 7) > 0.35) {                         // a waterfall off one edge: its lip (it falls on the page: falls.js)
     const wx = x + trunc((hash01(seed, 8) - 0.5) * w), len = 40 + trunc(hash01(seed, 11) * 30);
-    L.faced([0, -0.6], () => { L.px(wx, y, [150, 186, 214]); L.px(wx + 1, y, [190, 226, 248]); L.px(wx + 2, y, [150, 186, 214]); });   // the water at the lip, wet rock
+    L.material("water",()=>{ for(let i=0;i<3;i++) L.hit(wx+i,y,Math.sqrt(Math.max(0,w*w-(wx+i-x)**2)),0,-.6,[150,186,214]); });
     L.fall(wx, y + 1, 3, len);
   }
 }
@@ -927,7 +1158,7 @@ function blob(L, cx, cy, rx, ry, col, o = {}) {
  * clusters inside instead of noise. Crowns are built from several, layered by the light. */
 function leafBundle(L, cx, cy, rx, ry, col, o = {}) {
   // a big bundle (a tree stepped out near on the verge, a great crown) is a mass of smaller ones, each with its own light
-  // and shade: drawn whole it was one flat disc with a round highlight and a saw-toothed rim (critic 24 Nov)
+  // and shade: drawn whole it is one flat disc with a round highlight and a saw-toothed rim)
   if (rx > 10 && !o.sub) {
     const sd = o.seed || 0, sr = clamp(rx * 0.3, 5, 8), st = sr * 1.2, subs = [];
     leafBundle(L, cx, cy + ry * 0.08, rx * 0.9, ry * 0.86, ramp(col, 0.8), { ...o, sub: true });   // the crown's mass in its own shade, behind
@@ -941,6 +1172,11 @@ function leafBundle(L, cx, cy, rx, ry, col, o = {}) {
     subs.forEach(([x, y, r, t], j) => leafBundle(L, x, y, r, r * ry / rx, ramp(col, t), { ...o, sub: true, seed: sd * 7 + j + 1, crown: [cx, cy, rx, ry] }));
     return;
   }
+  // Individual legacy leaf masses on large vista trees retain their
+  // branch as well. Only register a mass large enough to move a pixel.
+  const id=L.liveOK && rx>=4 ? (L.boughs ||= []).push({
+    x:cx,y:cy,h:ry*5,root:cy+ry*4,wood:false,omega:4+22/rx,travel:1+Math.min(2,rx*.16)
+  }):0;
   col = col.map(Math.round);   // whole numbers, as stored: the tones the lighting derives from the stored colour then match exactly
   const seed = o.seed || 0, dark = C(ramp(col, 0.72)), mid = C(col), lit = C(ramp(col, 1.2)), deep = C(ramp(col, 0.58));
   const x0 = trunc(Math.max(0, cx - rx - 2)), x1 = trunc(Math.min(L.W, cx + rx + 3)), y0 = trunc(Math.max(0, cy - ry - 2)), y1 = trunc(Math.min(L.H, cy + ry + 3));
@@ -966,6 +1202,7 @@ function leafBundle(L, cx, cy, rx, ry, col, o = {}) {
       L.cr = acc ? (h > 0.86 ? (nearEdge ? 10 : 3) : (nearEdge ? 11 : 4)) : nearEdge ? 2 : 1; c = mid;
     }
     L.set(yy * L.W + xx, c[0], c[1], c[2], o.emit ? true : undefined);
+    if(id) (L.branch ||= new Uint16Array(L.W*L.H))[yy*L.W+xx]=id;
     L.cr = 0;
   }
   L.facing1(was);
@@ -1011,17 +1248,6 @@ function limb(L, x0, y0, x1, y1, w, col, lightdir = 1) {
 /* ------------------------------------------------------------------ trees */
 
 const TREE_KINDS = ["oak", "birch", "poplar", "weeping", "acacia", "twisted", "bushy", "pine", "spruce", "palm"];
-const TREE_SHAPES = {
-  oak: { trunk: 0.35, spread: 0.75, splits: [2, 3], depth: 4, decay: 0.72, leaf: [5, 8] },
-  birch: { trunk: 0.38, spread: 0.38, splits: [2, 2], depth: 4, decay: 0.7, leaf: [3, 5] },
-  poplar: { trunk: 0.3, spread: 0.16, splits: [2, 3], depth: 4, decay: 0.8, leaf: [3, 5] },
-  weeping: { trunk: 0.45, spread: 0.9, splits: [2, 3], depth: 3, decay: 0.7, leaf: [4, 6] },
-  acacia: { trunk: 0.4, spread: 1.0, splits: [2, 3], depth: 3, decay: 0.75, leaf: [5, 9] },
-  twisted: { trunk: 0.45, spread: 0.9, splits: [1, 2], depth: 5, decay: 0.78, leaf: [5, 8] },   // broad wind-shaped pads, not broccoli
-  bushy: { trunk: 0.15, spread: 1.1, splits: [3, 4], depth: 3, decay: 0.65, leaf: [4, 6] },
-  palm: { trunk: 0.9, spread: 0.0, splits: [1, 1], depth: 1, decay: 1, leaf: [0, 0] },
-};
-
 /* Detail by depth (a thing is the same thing at every depth): how much texture a thing carries
  * is one smooth function of its size - and its size is its nearness (the near line 1, a verge tree up to ~1.8, the
  * framing trees at the eye ~2.5 and ~3.6: regions.js nearest) - the same in every layer, nothing on the far small ones,
@@ -1055,348 +1281,300 @@ function genTree(L, x, gy, seed, fol, lightdir = 1, season = "summer", o = {}) {
   if (L.stepOut && L.stepOut(x, gy, (S, foot, r) => genTree(S, x, foot + 1, seed, fol, lightdir, season, Object.assign({}, o, { size: (o.size || 1) * r })))) return;   // (it stands out on the verge instead: regions.js)
   const rng = new Rng(Math.abs(trunc(seed)));
   const kind = o.kind || rng.choice(TREE_KINDS.slice(0, 8), [0.22, 0.12, 0.1, 0.1, 0.1, 0.1, 0.12, 0.14]);
-  const size = o.size || 1.0, snow = !!o.snow, blossom = o.blossom && (!PX.curLand || treeBloom(seed, "spring")) ? o.blossom : null;   // (in blossom: this tree's share of the country's, PX.curLand)
-  const lx = lightdir < 0 ? -LX : LX, rlx = lightdir < 0 ? -RX : RX;   // rlx/RY: the painted reference light (composition, unruled shading)
-  const fcol = fol.map((c) => jitter(c, rng));
-  const bare = treeBare(seed, season, kind === "pine" || kind === "spruce");
-  let bark = jitter(o.bark || [92, 66, 50], rng, 0.08);
-  if (kind === "pine" || kind === "spruce") {
-    const h = trunc((24 + rng.uniform(0, 26)) * size), tiers = rng.integers(3, 6);
-    const lean = rng.uniform(-0.12, 0.12);
-    const col = kind === "pine" ? fcol[0] : mul(fcol[0], 0.85);
-    limb(L, x, gy, x + lean * h, gy - h, 3 * Math.max(1, size * 0.7), bark, lightdir);
-    barkDetail(L, x, gy, x + lean * h, gy - h * 0.3, 3 * Math.max(1, size * 0.7), bark, detailAt(size), trunc(seed), snow ? null : (o.moss || [86, 128, 60]));   // (by depth)
-    // tiers of drooping boughs (after Kingdom Two Crowns): each tier's lower edge hangs in ragged
-    // frond tips, its upper surface catches the light, and the tier above shades the top of the one
-    // below. Painted bottom tier first so upper tiers overlap.
-    const lit = mul(col, 1.24), dark = mul(col, 0.7), deepc = mul(col, 0.55);
-    for (let t = 0; t < tiers; t++) {
-      const ty = gy - h * (0.25 + 0.75 * t / tiers);
-      const tw = h * (0.36 - 0.26 * t / tiers) * rng.uniform(0.85, 1.15);
-      const th = h * 0.32 * rng.uniform(0.8, 1.2), nr = trunc(th);
-      for (let r = 0; r < nr + 1; r++) {
-        const f = Math.min(1, r / th), w = tw * f ** (kind === "pine" ? 0.8 : 1.1);
-        const yrow = ty - th + r + 1, cx = x + lean * (gy - yrow);
-        for (let dx = -trunc(w) - 1; dx <= trunc(w) + 1; dx++) {
-          const ax = Math.abs(dx);
-          // the ragged hem: frond tips hang a pixel or two below the tier at irregular intervals
-          const tip = hash01(trunc(seed) * 131 + t * 17 + Math.floor((dx + 40) / 2), 4);   // tips two pixels wide
-          const hem = r === nr ? (tip > 0.62 && ax > 1 ? 1 : 0) : r === nr - 1 ? (tip > 0.2 ? 1 : 0) : 1;
-          if (ax > w + (r > nr * 0.5 && hash01(trunc(seed) * 71 + r * 13 + dx, 5) > 0.6 ? 1 : 0) || !hem) continue;
-          const side = dx / Math.max(1, w) * rlx * Math.SQRT2 - (1 - f) * 0.4 * RY;   // the side toward the sun, and the upper boughs when it is high
-          // the side toward the light by facets: each bough pixel records which way it faces, shifted so that under the
-          // reference light it falls on the same side of the same threshold as before (exact), and turns with the light
-          // snow in clumps on the boughs, each tier holding its own depth of it (a white band on every tier read as stripes)
-          if (snow && r < th * (0.25 + 0.3 * hash01(trunc(seed) * 53 + t, 7)) && r >= 1 && side > -0.6 && hash01(trunc(seed) * 97 + t * 31 + Math.floor((dx + 40) / 3) + r * 7, 6) > 0.28) { L.facetPx(cx + dx, yrow, [232, 238, 248], side > 0 ? 0.5 : -0.5, 1.0, 0.8); continue; }
-          const ux = clamp(dx / Math.max(1, w), -1, 1) * 0.8;   // (a cone of boughs: facing out from the trunk)
-          if (r < 2 && t < tiers - 1 && ax < w * 0.7) { L.faced([ux, -0.3], () => L.px(cx + dx, yrow, deepc)); continue; }   // in the shade of the tier above
-          if (r >= nr - 1) { L.faced([ux, 0.6], () => L.px(cx + dx, yrow, dark)); continue; }                               // the underside of the boughs
-          const up = 0.283 * (1 - f), thr = (hash01(trunc(seed) * 97 + r * 31 + dx, 6) > 0.8 ? -0.1 : 0.25) - up;   // the upper boughs catch the light sooner
-          L.facet3Px(cx + dx, yrow, col, dx / Math.max(1, w), 1.24, 1.0, 0.7, thr, -0.45 - up);
+  const h=(o.h || 47*(o.size || 1)*(kind==="bushy"?.57:1))*rng.uniform(.78,1.17);
+  const blossom=o.blossom && treeBloom(seed,season) ? o.blossom : null;
+  canopy(L,x,gy,seed,kind,h,fol,{...o,season,blossom});
+  return kind;
+}
+// Forge callers retain their sizing and species metadata.
+function growTree(L,x,gy,seed,kit,fol,o={}) {
+  if(!kit?.length) return false;
+  return canopy(L,x,gy,seed,o.kind || kit[0].kind || "oak",(o.h || kit[0].h)*(.86+.27*hash01(seed,77)),fol,{...o,bark:o.paleBark});
+}
+// The same scaffold at every depth. Lengths in hundredths of height,
+// y up and z toward the viewer. A crown's shoots share its exposure.
+const habits = {
+  oak:{width:1}, round:{width:.93,start:38}, beech:{width:.87,start:24,bark:[139,128,115],tint:[.95,1.06,.86]},
+  birch:{width:1,bark:[222,216,206],tint:[1.13,1.09,.94]},
+  lombardy:{width:.105,start:10,bark:[116,105,87]}, poplar:{width:.28,start:14,bark:[139,124,103],tint:[1.09,1.06,.9]},
+  tall:{width:.52,start:33}, twisted:{width:1.14,start:32,bark:[83,65,65],tint:[.88,.86,1.05]},
+  hawthorn:{width:1.18,start:12,bark:[91,77,67]}, orchard:{width:.64,start:49},
+  bushy:{width:1.28,start:10}, acacia:{width:1.43,start:53,flat:true,bark:[112,87,64],tint:[1.14,1,.82]},
+  palm:{width:.92,bark:[146,109,73],tint:[.84,1.07,.91],evergreen:true},
+  weeping:{width:1.07,start:44,hang:true}, willow:{width:1.07,start:44,hang:true},
+  pine:{width:1.12,start:54,bark:[133,82,52],tint:[.75,.91,.91],evergreen:true},
+  spruce:{width:.78,start:9,bark:[87,62,49],tint:[.66,.84,1.07],evergreen:true},
+  larch:{width:.92,start:24,bark:[114,79,63],tint:[1.12,1.09,.8]}
+};
+habits.weeping = habits.willow = {...habits.willow,bark:[92,86,65],tint:[1.1,1.06,.77]};
+function canopy(L,x,gy,seed,kind,h,fol,o) {
+  h=Math.max(4,Math.round(h));
+  x=Math.floor(x); gy=Math.floor(gy);
+  if(x+1.3*h<0 || x-1.3*h>=L.W) return true;
+  const profile=habits[kind] || habits.oak, bare=o.bare ?? treeBare(seed,o.season,profile.evergreen,kind);
+  const {sin,cos,sqrt,hypot,round,max,floor}=Math;
+  const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+  const unit=(x,y,z)=>{const d=hypot(x,y,z)||1;return [x/d,y/d,z/d];};
+  let state=Math.imul(seed,0x9e3779b1);
+  const random=(a,b)=>a+(b-a)*((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+  const birch=kind==="birch", pine=kind==="pine", conifer=pine || kind==="spruce" || kind==="larch", far=h<30 || kind==="lombardy", near=h>=60;
+  const scale=h/100, stride=h*4, surface=new Map(), crowns=[];
+  const key=(x,y)=>y*stride+x;
+  function put(x,y,z,n,group) {
+    const i=key(x,y);
+    if(y>=0 && !(surface.get(i)?.z>=z)) surface.set(i,{x,y,z,n,group,material:group?"leaf":"bark"});
+  }
+  // Sweep tapered round limbs with a minimum projected width for connected twigs.
+  function limb(a,b,r,s,detail=0,group=null) {
+    if (detail > (near ? 2 : far ? 0 : 1)) return;
+    const steps=Math.ceil(hypot(b[0]-a[0],b[1]-a[1])*scale*2)+1;
+    for(let j=0;j<=steps;j++){
+      const t=j/steps,X=(a[0]+(b[0]-a[0])*t)*scale,Y=(a[1]+(b[1]-a[1])*t)*scale,Z=(a[2]+(b[2]-a[2])*t)*scale, R=max(bare ? (near?1.04:.86) : r<.7 ? .61 : .74,(r+(s-r)*t)*scale);
+      for(let y=Math.ceil(Y-R);y<=Y+R;y++) for(let x=Math.ceil(X-R);x<=X+R;x++){
+        const d=R*R-(x-X)**2-(y-Y)**2;
+        if(d>=0) put(x,y,Z+sqrt(d),unit(x-X,y-Y,sqrt(d)),group);
+      }
+    }
+  }
+  function bough(a,b,r,s,bend,detail=0) {
+    if(far){ limb(a,b,r,s,detail); return; }
+    const joints=[];
+    let last=a, radius=r;
+    for(let i=1;i<=4;i++){
+      const t=i/4,p=mix(a,b,t);
+      if(i<4){
+        p[0]+=random(-1,1)*bend;
+        p[1]-=sin(t*Math.PI)*bend;
+        p[2]+=random(-1,1)*bend;
+      }
+      const next=r+(s-r)*t;
+      limb(last,p,radius,next,detail);
+      joints.push(p);
+      radius=next;
+      last=p;
+    }
+    return joints;
+  }
+  const lean=random(-1,1)*(conifer?4:10), spread=random(.78,1.19)*profile.width;
+  const thick=kind==="palm"?2.8:kind==="lombardy"?1.8:conifer?2.4:birch?2.1:kind==="poplar"?2.6:kind==="orchard"?3:random(5,7);
+  let base=[0,0,0];
+  for(let i=-1;i<=1;i++) limb([0,7,0],[i*thick*random(1.6,2.7),0,random(0,4)],thick*.83,.55);
+  const levels=pine?(far?3:5):far ? (conifer?5:3) : conifer?floor(random(8,13)):birch?floor(random(5,9)):floor(random(4,7));
+  const start=profile.start || (conifer?18:random(17,27)), twist=random(0,6);
+  if(kind==="palm"){
+    // Arching petioles spring from one terminal bud. Each carries two
+    // ranks of leaflets that hang progressively lower towards the tip.
+    for(let j=1;j<=9;j++){
+      const t=j/9, next=[lean*(3*t-2*t*t),78*t,0];
+      limb(base,next,3.1-t,3-t); base=next;
+    }
+    // Older ranks spread out and sag under their own weight.
+    const pairs=far?2:3, steps=near?10:far?4:7;
+    if(!bare) for(let j=0;j<pairs;j++) for(const side of [-1,1]){
+      const age=j/(pairs-1), angle=(side<0?Math.PI:0)+random(-.42,.42);
+      const reach=(25+29*age)*spread, lift=random(17,21)-age*48;
+      let last=base;
+      const frond={};
+      for(let k=1;k<=steps;k++){
+        const t=k/steps, d=reach*t;
+        const tip=[base[0]+cos(angle)*d,78+lift*t+(27+age*21)*t*(1-t),sin(angle)*d];
+        limb(last,tip,1.55-t,1.4-t,0,frond);
+        if(k>1) for(const rank of [-1,1]){
+          const w=sin(t*Math.PI)*random(9,15);
+          limb(tip,[tip[0]+side*w*(.24+rank*.23),tip[1]-w*(.76+rank*.29),tip[2]+rank*w],.65,.18,0,frond);
+        }
+        last=tip;
+      }
+    }
+  } else for(let j=0;j<=levels;j++){
+    const t=j/levels, y=start+(conifer?96-start:84-start)*t;
+    const joint=[lean*y/100+(kind==="twisted"?11*sin(j*1.6+twist):0)+random(-1,1)*(conifer ? .6:birch?2:4),y,random(-2,2)];
+    const width=thick*(1-t*.89);
+    bough(base,joint,j?width+thick*.89/levels:thick,width,kind==="twisted"?6:conifer ? .35:1.3);
+    base=joint;
+    const count=far?2:pine?2:conifer?5:birch?2:3;
+    for(let k=0;k<count;k++){
+      const angle=twist+j*2.4+(k+random(-.15,.15))*6.283/count;
+      const reach=spread*random(.7,1.13)*(pine?random(10,30)*(1-.65*t):conifer?27*(1-t)**.72:birch?20*(1-t)**.55:37*sqrt(1-t*t));
+      const lift=pine?random(2,12):kind==="spruce"?-reach*.27:conifer?random(-4,2):random(10,23)*(1-.7*t);
+      const end=[joint[0]+cos(angle)*reach,y+lift,joint[2]+sin(angle)*reach*.77];
+      if (profile.flat) end[1]=88+random(-4,4);
+      const elbow=mix(joint,end,random(.42,.69));
+      elbow[1]+=pine?random(-5,2):conifer?-2:random(-4,3);
+      const r=width*(conifer ? .35:.68);
+      bough(joint,elbow,r,r*.53,conifer ? .45:1.7);
+      const outer=bough(elbow,end,r*.53,.28,conifer ? .5:1.4);
+      const size=random(.77,1.22);
+      const rx=size*(kind==="lombardy"?6:kind==="poplar"?9:conifer?3+reach*.39:birch?7.8:16), ry=size*(profile.flat?5:kind==="lombardy"?17:conifer?5:birch?10:11);
+      if (!far) for(let l=-1;l<=1;l++){
+        const tip=[end[0]+l*rx*(conifer ? .35:.68),end[1]+random(.34,.94)*ry*(conifer ? .67:1),end[2]+random(-4,4)];
+        const origin=l?outer[2]:end;
+        // Grow the same joints across seasons. Resolve bare sprays as
+        // fewer continuous strokes, merging the terminal buds at close range.
+        const sparse=bare && !conifer;
+        const visible=!sparse || (l && (near || l===(k%2?1:-1)));
+        const twig=bough(origin,tip,sparse?1.55:r*.32,.13,.83,visible?1:3);
+        const fork=[tip[0]+random(-4,4),tip[1]+random(-2,3),tip[2]];
+        if(!conifer && !bare) limb(twig[1],fork,.32,.1,2);
+        if(sparse && visible && near) limb(tip,mix(tip,fork,.25),1.6,1.35);
+      }
+      crowns.push({c:conifer?mix(elbow,end,.74):end,rx,ry,rz:rx*.86,tilt:pine?.08:conifer?-cos(angle)*.48:random(-.29,.29)});
+    }
+  }
+  // Each tilted ellipsoid supplies the gradient at its own front intersection.
+  if(!bare) for(const g of crowns){
+    const {c,rx,ry,rz,tilt}=g;
+    function tuft(u,v,w,r,aspect=1){
+      const X=c[0]+u*rx,Y=c[1]+v*ry,Z=c[2]+w*rz;
+      const A=rx*r,B=ry*r*aspect,C=rz*r;
+      for(let x=Math.ceil((X-A)*scale);x<=(X+A)*scale;x++){
+        const a=(x/scale-X)/A, center=Y+tilt*(x/scale-c[0]);
+        for(let y=Math.ceil((center-B)*scale);y<=(center+B)*scale;y++){
+          const b=(y/scale-center)/B,d=1-a*a-b*b;
+          if(d<=0) continue;
+          const z=Z+C*sqrt(d);
+          if(surface.get(key(x,y))?.z>=z*scale) continue;
+          const local=unit((a/A-tilt*b/B)*C,b*C/B,sqrt(d));
+          put(x,y,z*scale,local,g);
         }
       }
     }
-    return kind;
-  }
-  // deciduous: recursive branching
-  const P = TREE_SHAPES[kind];
-  const Ht = (30 + rng.uniform(0, 30)) * size * (kind === "bushy" ? 0.55 : 1.0);
-  const trunkLen = Ht * P.trunk * rng.uniform(0.8, 1.2);
-  if (kind === "birch") bark = [226, 222, 212];
-  const tips = [];
-  const branch = (x0, y0, ang, ln, w, d) => {
-    // (the trunk itself steady - a trunk wobbled as a limb does leaned up to 45 degrees, a pale stick across the picture:
-    // critic 8 #8; twisted: the crookedness in the limbs)
-    const wob = d === P.depth ? rng.normal(0, 0.06) : rng.normal(0, kind !== "twisted" ? 0.18 : d >= P.depth - 1 ? 0.22 : 0.42);
-    let a = ang + wob;
-    if (kind === "acacia" && d < P.depth - 1) a = ang * 0.6 + (ang !== Math.PI / 2 ? Math.sign(ang - Math.PI / 2) * -0.6 : 0);
-    const x1 = x0 + Math.cos(a) * ln, y1 = y0 - Math.sin(a) * ln;
-    limb(L, x0, y0, x1, y1, Math.max(1, w), bark, lightdir);
-    if (d === P.depth && kind !== "birch") barkDetail(L, x0, y0, x1, y1, w, bark, detailAt(size), trunc(seed), bare || snow ? null : (o.moss || [86, 128, 60]));   // (by depth: detailAt)
-    if (kind === "birch" && w >= 1.5)                  // short dark lenticels at uneven intervals, across the bark
-      for (let k = 1; k < trunc(ln); k += 2 + Math.floor(rng.random() * 3)) {
-        const off = (rng.random() - 0.5) * Math.max(0, w - 1), px = x0 + Math.cos(a) * k + Math.sin(a) * off, py = y0 - Math.sin(a) * k + Math.cos(a) * off;
-        L.faced(segFacing(x0, y0, x1, y1, Math.max(0.5, w / 2)), () => { L.px(px, py, [52, 46, 44]);
-          if (w >= 3 && rng.random() > 0.5) L.px(px + 1, py, [84, 76, 70]); });   // cut in the bark: its facing
-      }
-    if (d <= 1) { tips.push([x1, y1]); return; }
-    const n = rng.integers(P.splits[0], P.splits[1] + 1);
-    for (let i = 0; i < n; i++) {
-      // (a birch's first fork near upright, its stems running on up together: spread wide, the two read as two trunks leaning apart)
-      const off = (n > 1 ? (i - (n - 1) / 2) * P.spread / Math.max(1, n - 1) * 2 : rng.normal(0, 0.3)) * (kind === "birch" && d === P.depth ? 0.45 : 1);
-      branch(x1, y1, a + off, ln * P.decay * rng.uniform(0.85, 1.1), w * 0.68, d - 1);
-      if (rng.random() < (kind === "twisted" && d <= 3 ? 0.6 : 0.15)) tips.push([x1, y1]);   // twisted: pads along its limbs too, not bare poles with a tuft at the end
+    // One branch envelope dominates. Keep sprays around its perimeter.
+    const mass=(conifer?1.01:birch?1.06:profile.flat?1.12:1.21)*(far?1.08:near?1:1.04);
+    tuft(0,0,0,mass);
+    if (profile.hang) for(let i=-3;i<=3;i++){
+      const length=Math.min(c[1]*.85,random(14,42));
+      tuft(i*.27,-length/(2*ry),.15,.11+random(0,.06),length/(.25*ry));
     }
-  };
-  branch(x, gy, Math.PI / 2 + rng.normal(0, 0.08), trunkLen, Math.max(2, Ht / 12), P.depth);
-  if (kind === "palm") {
-    const [tx, ty] = tips[tips.length - 1];
-    const n = rng.integers(5, 8);
-    for (let k = 0; k < n; k++) {
-      const a = Math.PI * (k / 6) + rng.normal(0, 0.15), ln = rng.uniform(9, 15) * size, m = trunc(ln);
-      for (let j = 0; j < m; j++) {
-        const t = m === 1 ? 0 : j / (m - 1);
-        L.faced([Math.cos(a) * 0.5, -0.7 + t * 0.6], () => L.px(tx + Math.cos(a) * ln * t, ty - Math.sin(a) * ln * t * 0.6 + t * t * ln * 0.5, fcol[0]));   // a frond: its top to the sky, turning down as it droops
+    for(let i=0;i<(far?5:near?26:15);i++){
+      const a=i*2.4, d=random(.38,.95);
+      // Sprays bud on the envelope. Increasing the parent radius must not bury them.
+      const u=d*cos(a)*mass, v=d*sin(a)*mass, r=random(.13,.29);
+      const w=mass*sqrt(1-d*d)-r*random(.34,1.24);
+      tuft(u,v,w,r);
+      // Short sprays, long hanging shoots on birches. Keep their silhouette
+      // at middle distance and merge into the parent in the far layer.
+      if(!far && d>.64) {
+        if(birch && v<0) tuft(u,v-.38,w,.12,4.6);
+        else tuft(u+r*.74*cos(a),v+r*.74*sin(a),w+.06,r*.61,conifer?1.4:.8);
       }
     }
-    return kind;
   }
-  if (bare) {                                         // winter: fine twigs fan out from every branch tip
-    const twig = mul(bark, 0.85);
-    for (const [tx, ty] of tips) for (let k = 0; k < 3; k++) {
-      const a = Math.PI / 2 + (k - 1) * 0.55 + rng.normal(0, 0.2), ln = rng.uniform(3, 6) * size;
-      L.faced(segFacing(tx, ty, tx + Math.cos(a) * ln, ty - Math.sin(a) * ln, 0.5), () => L.line(tx, ty, tx + Math.cos(a) * ln, ty - Math.sin(a) * ln, twig));
-    }
-    if (snow) for (let j = 0; j < tips.length; j += 2) L.faced([0, -0.8], () => L.px(tips[j][0], tips[j][1] - 1, [236, 240, 248]));   // snow lies on top
-    return kind;
+  // Coverage of subpixel twigs can leave a floating tip. Keep only the
+  // eight-connected component that grows from the foot.
+  const attached=new Set([key(0,0)]);
+  for(const i of attached) {
+    for(const d of [-1,1,stride,-stride,stride-1,stride+1,1-stride,-1-stride])
+      if(surface.has(i+d)) attached.add(i+d);
   }
-  const lr = P.leaf;
-  // one colour family per tree; the bundles layered by the light: lower-left (back) first and a notch darker,
-  // upper-right (front) last and lighter, so the crown reads as one lit mass
-  const base = fcol[rng.integers(fcol.length)], order = tips.map((t, j) => j).sort((a, b) => (tips[a][0] * rlx + tips[a][1] * RY) - (tips[b][0] * rlx + tips[b][1] * RY));
-  const tone = new Map(order.map((j, n) => [j, 0.84 + 0.24 * (order.length > 1 ? n / (order.length - 1) : 1)]));
-  const placed = [];
-  // a crown is one mass: behind the bundles at the tips, a darker body spanning them (bundles on forked branches with sky
-  // between read as lollipops - the critic's birch on Y-branches, 24 Nov). Not for the columnar, weeping or bare kinds.
-  // (every leafy kind: a willow's locks and a poplar's tufts on bare forks read as lollipops - critic 8 #8; a poplar's mass a
-  // column from low on its trunk, as a Lombardy poplar's is; the body reaching past every tip, so no tuft stands on its
-  // twig above the crown - critic 8 #8's crowns in crowns, the twisted kind's little trees on top)
-  if (tips.length >= 2 && !["pine", "palm"].includes(kind)) {
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [tx, ty] of tips) { x0 = Math.min(x0, tx); x1 = Math.max(x1, tx); y0 = Math.min(y0, ty); y1 = Math.max(y1, ty); }
-    if (kind === "poplar") y1 = Math.max(y1, gy - Ht * 0.3);
-    const lr0 = (lr[0] + lr[1]) / 2 * size, spread = x1 - x0;
-    if (kind === "poplar") {                          // the column stacked of a few bundles, each a little apart, the top one narrowest
-      const rx = Math.max(lr0, Math.min(spread / 2 + lr0 * 0.6, Ht * 0.13)), top = y0 - lr0 * 0.6, n = Math.max(2, Math.round((y1 - top) / (rx * 1.5)));
-      for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; leafBundle(L, (x0 + x1) / 2 + (hash01(trunc(seed) + k, 734) - 0.5) * rx * 0.3, top + (y1 - top) * t, rx * (0.75 + 0.3 * t), (y1 - top) / n * 0.8, C(ramp(base, 0.8)).map((v) => v * 255), { seed: trunc(seed) * 7 + 99 + k }); }
-    } else if (spread > lr0 * 1.6 || y1 - y0 > lr0 * 1.6) leafBundle(L, (x0 + x1) / 2, (y0 + y1) / 2 + lr0 * (kind === "weeping" ? 0 : 0.2), Math.max(spread / 2 + lr0 * 0.6, lr0 * 1.1), Math.max(lr0 * 0.8, (y1 - y0) / 2 + lr0 * 0.75), C(ramp(base, 0.8)).map((v) => v * 255), { seed: trunc(seed) * 7 + 99 });
-  }
-  order.map((j) => [tips[j], j]).forEach(([[tx, ty], j]) => {
-    if (kind === "poplar" && tips.length >= 2 && j % 2) return;   // (the column is the body: half its tips' bundles over it, each lit; all of them, small, speckled it)
-    const rng = new Rng(Math.abs(trunc(seed)) * 13 + j + 1);   // each bundle its own dice, so the crown's shape is the same whichever side the sun is on
-    const c = C(ramp(base, tone.get(j))).map((v) => v * 255);
-    let rx = rng.uniform(lr[0], lr[1]) * size * (kind === "poplar" ? 0.6 : 1);
-    const ry0 = rng.uniform(0.75, 0.95);
-    // an oak with many twigs close together: a bundle at every tip made a chain of equal discs along the crown's edge (a
-    // caterpillar). One bundle serves the tips it already covers, and the ones kept differ in size.
-    if (kind === "oak") { if (placed.some(([px, py, pr]) => Math.hypot(px - tx, py - ty) < 0.62 * Math.max(pr, rx))) return;
-      rx *= 0.85 + 0.45 * hash01(trunc(seed) + j * 5, 733); placed.push([tx, ty, rx]); }
-    const ry = rx * (kind === "poplar" ? 1.7 : kind === "acacia" || kind === "twisted" ? 0.55 : ry0);
-    leafBundle(L, tx, ty - ry * 0.3, rx, ry, c, { seed: trunc(seed) * 7 + j });
-    if (kind === "weeping")                           // trailing strands in loose locks, lit on the sunny side
-      for (let k = 0; k < trunc(rx * 2); k++) {
-        if (k % 4 === 3 || rng.random() < 0.12) continue;                         // locks of three strands with a gap between, the sky showing through
-        const sx = tx - rx + k, lock = Math.floor(k / 4), drop = (5 + 11 * hash01(trunc(seed) + lock * 7 + j, 21) + rng.uniform(-1.5, 1.5) - (k % 4 === 1 ? 0 : 1.5)) * size;
-        // each strand a facet on the side it hangs (its facing shifted so the reference light gives the old split exactly)
-        const nxs = (k - rx) / rx, n = Math.max(1, Math.round(drop));   // facing out on the side it hangs; lit from a little past the middle
-        for (let q = 0; q <= n; q++) L.facetPx(Math.round(sx + (k - rx) * 0.06 * q / n), Math.round(ty + drop * q / n), c, nxs, lock % 2 ? 1.0 : 0.92, lock % 2 ? 0.82 : 0.74, -0.2, -0.0877);
-        L.facetPx(sx + (k - rx) * 0.06, ty + drop + 1, c, nxs, 1.3, 1.1, -0.2, -0.0877);   // the tip catches the light
-      }
-    const crown = (x, y) => [clamp((x + 0.5 - tx) / rx, -1, 1) * 0.8, clamp((y + 0.5 - ty + ry * 0.3) / ry, -1, 1) * 0.8];   // on the crown's dome
-    if (blossom && rng.random() < 0.85)
-      L.faced(crown, () => { for (let k = 0; k < trunc(rx * 2); k++) L.px(tx + rng.uniform(-rx, rx), ty - ry * 0.3 + rng.uniform(-ry, ry) * 0.8, blossom); });
-    if (snow)
-      L.faced((x, y) => [crown(x, y)[0], -0.8], () => { for (let k = 0; k < trunc(rx * 1.5); k++) L.px(tx + rng.uniform(-rx * 0.8, rx * 0.8), ty - ry * 0.3 - ry * rng.uniform(0.6, 0.95), [236, 240, 248]); });
-  });
-  return kind;
-}
+  for(const i of surface.keys()) if(!attached.has(i)) surface.delete(i);
 
-/* A tree grown like painted examples, in 3D (the forge's trees.py kit; IMAGEGEN.md, Pixel Wanderer TODO 7L): kit is a
- * kind's examples, each read from a painted sheet - its crown's outline and leaf coverage row by row, its wood (what joins
- * the trunk) as pixels with their painted tones, its lobes (middle, half-width, half-height), its tones as value ramps and
- * their shares. A new one: the example nearest the height asked (o.h, px), varied in width, height and lean; built as a
- * thing in the round - the trunk and limbs tubes, each lobe a dome with a scalloped edge (tall ones tapering to a tip, up,
- * or down where the leaves hang), the crown's mass set back behind them, all within the example's own coverage, the
- * nearest surface winning each pixel - then lit as painted (the reference light, upper right): by facing, in shadow where
- * a nearer surface stands toward the light, and the example's tones dealt out by that light in the example's shares.
- * (Stamping the painting's own patches read as "green noise" with no 3D shape - the maker, 12 Dec: copy the shape, light it.)
- * Every pixel its tone on the country's ramp (fol: the season's foliage), its material (leaf, bark), and its facing - drawn
- * neutral with its facing it is lit by rule 9: as painted under the reference light, moved by the hour's sun.
- * o: { h, bark, paleBark (a pale-barked kind's: birch white by default), blossom, snow }. Returns false where it cannot (no examples): the caller draws its own. */
-function growTree(L, x, gy, seed, kit, fol, o = {}) {
-  if (!kit || !kit.length) return false;
-  if (kit[0].paint) return paintTree(L, x, gy, seed, kit, fol, o);
-  const rng = new Rng(Math.abs(trunc(seed)) + 77), want = o.h || kit[0].h;
-  let E = kit[0]; for (const e of kit) if (Math.abs(e.h - want) < Math.abs(E.h - want)) E = e;
-  // (smaller than half its example: grown at half the example's size and then brought down whole, each cell its commonest
-  // material and its mean tone and facing - the example's clumps scaled with it, not stamped full size on a small crown)
-  const red = Math.max(1, Math.min(6, Math.floor(E.h * 0.5 / want))), scale = want * red / E.h;
-  const H = Math.max(6, trunc(E.h * scale * rng.uniform(0.85, 1.12))), sw = scale * rng.uniform(0.82, 1.18), lean = rng.uniform(-0.12, 0.12);
-  const W = trunc(E.w * sw * 1.3) + 16, cx = W / 2, sy = H / E.h, N = W * H;
-  const T = new Int16Array(N).fill(-1), M = new Uint8Array(N), FX = new Float32Array(N), FY = new Float32Array(N);   // tone, material (1 leaf, 2 bark), facing
-  const Z = new Float32Array(N).fill(-1e9), NZ = new Float32Array(N);   // the surface's nearness (px toward the eye) and its normal's z
-  const gx = (ex, ey) => cx + ex * sw + lean * (H - ey * sy);           // the example's point (ex from its trunk, ey from its top) here
-  // The trunk and limbs as round things: each of the example's wood pixels covers its whole cell here (one pixel a row
-  // stretched left specks), then each pixel's round from the run it lies in - across a row where the wood is narrower that
-  // way (a trunk, a rising limb), down a column where it is narrower so (a level limb) - its surface that far toward us.
-  const WM = new Uint8Array(N), WT = new Int8Array(N);                 // (and its painted tone: the bark's furrows)
-  for (let k = 0; k + 2 < E.wood.length; k += 3) { const ex = E.wood[k], ey = E.wood[k + 1];
-    const xa = Math.floor(gx(ex, ey)), xb = Math.max(xa, Math.ceil(gx(ex + 1, ey)) - 1), ya = Math.floor(ey * sy), yb = Math.max(ya, Math.ceil((ey + 1) * sy) - 1);
-    for (let y = ya; y <= yb && y < H; y++) for (let xx = xa; xx <= xb; xx++) if (y >= 0 && xx >= 0 && xx < W) { WM[y * W + xx] = 1; WT[y * W + xx] = E.wood[k + 2]; } }
-  const runOf = (i, step, lim) => { let a = 0, b = 0; while (lim(i, -(a + 1)) && WM[i - step * (a + 1)]) a++; while (lim(i, b + 1) && WM[i + step * (b + 1)]) b++; return [a, b]; };
-  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!WM[i]) continue;
-    const [ra, rb] = runOf(i, 1, (_, d) => xx + d >= 0 && xx + d < W), [ca, cb] = runOf(i, W, (_, d) => y + d >= 0 && y + d < H);
-    const across = ra + rb <= ca + cb, a = across ? ra : ca, b = across ? rb : cb, hw = (a + b + 1) / 2, u = clamp((a + 0.5 - hw) / hw, -0.95, 0.95), nz = Math.sqrt(1 - u * u);
-    M[i] = 2; FX[i] = across ? u : 0; FY[i] = across ? 0 : u; NZ[i] = nz; Z[i] = nz * hw; }
-  // The crown as lobes in 3D (the maker, 12 Dec: the stamped patches read as "green noise" with no 3D shape): each of the
-  // example's lobes, moved a little and sized a little, a dome - an ellipsoid its own half-width and half-height, its edge
-  // scalloped by leaves, a tall one narrowing to its tip (up, or down where the leaves hang in strands: a willow) - standing
-  // as far toward us as the crown's own round puts it there (some behind the trunk); the nearest surface wins each pixel.
-  const top = E.top * sy, bot = E.bot * sy, ccy = (top + bot) / 2, ch = Math.max(2, (bot - top) / 2);
-  let cw = 2; for (const p of E.prof) if (p) cw = Math.max(cw, Math.max(-p[0], p[1]) * sw);
-  const hang = (E.run || 1) > 1.25;
-  // under the lobes, the crown's own mass where the example has leaf (its coverage, through the same warp): a dome set back
-  // behind the lobes, so what shows between them is the crown in their shadow, not sky
-  // (whether the example has leaf at the point the warp takes (xx, y) back to, within tol of its pixels)
-  const covAt = (xx, y, tol) => { const ey = Math.min(E.h - 1, Math.floor(y / sy)), c = E.cov && E.cov[ey]; if (!E.cov) return true; if (!c) return false;
-    const ex = (xx + 0.5 - cx - lean * (H - y)) / sw, t = 0.5 + tol / Math.max(0.5, sw);
-    for (let k = 0; k < c.length; k += 2) if (ex >= c[k] - t && ex <= c[k + 1] + t) return true; return false; };
-  for (let y = 0; y < H; y++) { if (!E.cov || !E.cov[Math.min(E.h - 1, Math.floor(y / sy))]) continue;
-    for (let xx = 0; xx < W; xx++) { if (!covAt(xx, y, 0)) continue;
-      const u = (xx + 0.5 - cx) / cw, v = (y + 0.5 - ccy) / ch, nz = Math.sqrt(Math.max(0.05, 1 - u * u - v * v)), n = Math.hypot(u, v, nz), zs = (nz - 1) * cw * 0.6, i = y * W + xx;
-      if (zs <= Z[i]) continue; M[i] = 1; Z[i] = zs; FX[i] = u / n; FY[i] = v / n; NZ[i] = nz / n; } }
-  const LB = new Uint8Array(N), LO = new Float32Array(N), ST = new Uint8Array(N);   // (a lobe's surface, not the mass under them; its own tone; a strand's lock)
-  // A clump of leaves is a cushion, not a ball (the maker, 12 Dec: balls read as truffula trees): its face nearly flat toward
-  // us, turning only at its rim - so it is painted as the oak in the sheet is, a lit band along its top, a flat middle, a
-  // dark band under it where it turns away - three marks, as Sargent paints a pearl, not a smooth ring of gradient. Where
-  // leaves hang (a willow) the clump's lower half falls as a curtain of strands in locks, each lock its own length.
-  const lobe = (lx, ly, rx, ry) => {
-    const d2 = ((lx - cx) / cw) ** 2 + ((ly - ccy) / ch) ** 2, z0 = (rng.random() < 0.28 ? -1 : 1) * Math.sqrt(Math.max(0, 1 - d2)) * cw * 0.7 * rng.uniform(0.5, 1);
-    const tip = clamp((ry / rx - 0.9) * 1.5, 0, 0.7), bumps = Math.max(4, Math.round(Math.PI * (rx + ry) / 4)), ph = rng.uniform(0, 6.28), rr = Math.min(rx, ry);
-    const own = rng.normal(0, 0.05), ls = rng.integers(1 << 20), P = 2.6, yEnd = hang ? ly + ry * 2.6 : ly + ry;
-    for (let y = Math.floor(ly - ry - 1); y <= Math.ceil(yEnd + 1); y++) for (let xx = Math.floor(lx - rx - 1); xx <= Math.ceil(lx + rx + 1); xx++) {
-      if (y < 0 || y >= H || xx < 0 || xx >= W) continue;
-      if (!covAt(xx, y, 2.5)) continue;                                 // (the painting's own edge and its holes, a birch's air - loosely: a clump cut straight by the outline read as a cut)
-      const v = (y + 0.5 - ly) / ry, narrow = 1 - tip * Math.max(0, hang ? 0 : -v), u = (xx + 0.5 - lx) / (rx * Math.max(0.15, narrow));
-      let nx, ny, nz, zs, st = 0;
-      if (hang && v > 0) {                                              // a strand: round across the curtain, its lock's length
-        // (a real willow's curtain: long, fine, uneven, the limbs seen through it where a lock is short - photo, references/photos/tree-willow)
-        const lock = Math.floor((xx - Math.floor(lx - rx)) / 2), hl = hash01(lock * 31 + ls, 4251), len = 0.7 + 2.0 * hl - (hash01(xx * 17 + ls, 4252) < 0.35 ? 0.25 : 0);
-        if (Math.abs(u) > 1 || v > len || (v > 0.5 && hl < 0.12)) continue;
-        nx = u * 0.9; ny = 0.15; nz = Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny)); zs = z0 + rr * nz * 0.8 - v; st = 1 + (hash01(lock * 7 + ls, 4253) * 3 | 0);
-      } else {
-        const e = 1 + 0.05 * Math.sin(Math.atan2(v, u) * bumps + ph), au = Math.abs(u) / e, av = Math.abs(v) / e, d = (au ** P + av ** P) ** (1 / P); if (d > 1) continue;
-        const gu = Math.sign(u) * au ** (P - 1), gv = Math.sign(v) * av ** (P - 1), gn = Math.hypot(gu, gv) || 1, t = d ** 2.2;   // (the rim's turn)
-        nx = gu / gn * t; ny = gv / gn * t; nz = Math.sqrt(Math.max(0, 1 - t * t)); zs = z0 + rr * Math.sqrt(1 - d ** 4); }
-      const i = y * W + xx; if (zs <= Z[i]) continue;
-      M[i] = 1; LB[i] = 1; Z[i] = zs; FX[i] = nx; FY[i] = ny; NZ[i] = nz; LO[i] = own; ST[i] = st; } };
-  const LS = E.lobes || [];
-  // the lobes as big as the painting's, which cover its crown between them (each lit cap's watershed region is smaller
-  // than the lobe it tops): their areas brought to the crown's
-  let area = 0, sum = 0; for (let i = 0; i < N; i++) if (M[i] === 1) area++; for (const l of LS) sum += Math.PI * l[2] * sw * l[3] * sy;
-  const kz = sum ? clamp(Math.sqrt(area / sum), 1, E.run > 1.05 ? 1.3 : 1.5) : 1;   // (no more: a cypress is many small flames, not a few big ones - the rest fill in below)
-  for (const l of LS) { if (rng.random() < 0.08) continue;
-    const f = kz * rng.uniform(0.85, 1.15), ey = l[1] + rng.normal(0, 0.3) * l[3];
-    lobe(gx(l[0] + rng.normal(0, 0.3) * l[2], ey), ey * sy, Math.max(1.2, l[2] * sw * f), Math.max(1.2, l[3] * sy * f)); }
-  // and wherever the crown is still bare of lobes, more of them, each the shape of one of the example's own (its painting
-  // has lobes over all its crown: the few round its highlights left the mass showing in broad smooth patches)
-  // (only into a hole a lobe wide: the narrow dark gaps between lobes are the painting's too, the limbs seen through them)
-  if (LS.length) for (let k = 0; k < 600; k++) { const xx = rng.integers(W), y = rng.integers(H), i = y * W + xx; if (M[i] !== 1 || LB[i]) continue;
-    const l = LS[rng.integers(LS.length)], f = kz * rng.uniform(0.8, 1.1), rx = Math.max(1.2, l[2] * sw * f), ry = Math.max(1.2, l[3] * sy * f);
-    let n = 0, bare = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const X = Math.round(xx + a * rx / 2.5), Y = Math.round(y + b * ry / 2.5); if (X < 0 || X >= W || Y < 0 || Y >= H) continue; const j = Y * W + X; if (M[j] === 1) { n++; if (!LB[j]) bare++; } }
-    if (n && bare / n > 0.6) lobe(xx + 0.5, y + 0.5, rx, ry); }
-  // Lit as painted (the reference light, upper right and toward us): each pixel by its facing, in shadow where a nearer
-  // surface stands between it and the light (a lobe's base under the lobes over it, the limbs inside the crown), the
-  // crown's far side a little darker; then the example's own tones dealt out by that light in the example's own shares,
-  // so the tree is as dark and as light as its painting (each material its own).
-  const LX = 0.5, LY = -0.6, LZ = 0.62, LL = Math.hypot(LX, LY, LZ), sx = LX / Math.hypot(LX, LY), syl = LY / Math.hypot(LX, LY), rise = LZ / Math.hypot(LX, LY);
-  let zmin = 1e9, zmax = -1e9; for (let i = 0; i < N; i++) if (M[i]) { zmin = Math.min(zmin, Z[i]); zmax = Math.max(zmax, Z[i]); }
-  const val = new Float32Array(N), DM = new Float32Array(N);
-  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!M[i]) continue;
-    // (a clump's rim lit from nearer overhead than the trunk: the painter's lit band runs along each clump's whole top)
-    let lam = LB[i] ? Math.max(0, FX[i] * 0.33 - FY[i] * 0.85 + NZ[i] * 0.41) : Math.max(0, (FX[i] * LX + FY[i] * LY + NZ[i] * LZ) / LL);
-    let sh = 0; for (let s = 1; s <= 10; s++) { const a = Math.round(xx + sx * s), b = Math.round(y + syl * s); if (a < 0 || a >= W || b < 0) break;
-      const j = b * W + a; if (M[j] && Z[j] > Z[i] + rise * s + 0.5) { sh = 1 - (s - 1) / 14; break; } }
-    if (M[i] === 2) lam = 0.45 * lam + 0.55 * WT[i] / Math.max(1, E.bark.length - 1);   // (the bark's furrows as painted, on its round)
-    // each clump its own tone, and its leaves in small strokes a step lighter or darker
-    // (the big form first, as a real oak reads: the whole crown one dome, lit over its top and shaded under it, each clump
-    // only a smaller turn on it - lit alike wherever they stood, the clumps read as a heap of balls; references/photos/tree-oak)
-    if (M[i] === 1) { const u = (xx + 0.5 - cx) / cw, v = (y + 0.5 - ccy) / ch, cz = Math.sqrt(Math.max(0, 1 - Math.min(1, u * u + v * v)));
-      // Big shapes of light and dark first, the clumps stated only where they matter (Albala: "paint the large shapes of
-      // light and dark that the leaves create"; lost and found edges): the crown's dome gives the light mass and the
-      // shadow mass; a clump's own turn shows strongly only near the turn between them, and faintly inside either -
-      // there the clumps merge into one flat light or one flat shadow, as painters' trees do
-      const D = Math.max(0, (u * LX + v * LY + cz * LZ) / LL), wgt = 0.12 + 0.55 * Math.exp(-(((D - 0.5) / 0.16) ** 2));
-      DM[i] = D; lam = D + wgt * (lam - 0.55); }
-    if (ST[i]) lam += [0, -0.05, 0.03, 0.11][ST[i]] + LO[i];   // (a willow's locks, each its own tone)
-    else if (LB[i]) { const vert = (E.run || 1) > 1.05, cwid = vert ? 2 : 3, chgt = vert ? 3 : 2, row = Math.floor(y / chgt);   // leaves in small strokes, the painting's grain (upright in a poplar)
-      lam += LO[i] + 0.08 * (hash01(Math.floor((xx + row * 2) / cwid) * 131 + row, trunc(seed) + 4247) - 0.5); }
-    val[i] = (0.25 + 0.75 * lam) * (1 - (M[i] === 1 ? 0.35 : 0.6) * sh) * (0.8 + 0.2 * (Z[i] - zmin) / Math.max(1, zmax - zmin)) * (M[i] === 1 && !LB[i] ? 0.5 + 0.35 * DM[i] : 1); }   // (the gaps between clumps dark in the shadow mass, lost in the light)   // (the mass under the lobes in their shade)
-  for (const [m, freq, nt] of [[1, E.lfreq, E.leaf.length], [2, E.bfreq, E.bark.length]]) {
-    const idx = []; for (let i = 0; i < N; i++) if (M[i] === m) idx.push(i); if (!idx.length) continue;
-    idx.sort((p, q) => val[p] - val[q]); const fr = freq && freq.length === nt ? freq : new Array(nt).fill(1 / nt), tot = fr.reduce((a, b) => a + b, 0) || 1;
-    let t = 0, cum = fr[0] / tot; idx.forEach((i, k) => { while (t < nt - 1 && (k + 0.5) / idx.length > cum) cum += fr[++t] / tot; T[i] = t; }); }
-  for (let i = 0; i < N; i++) { FX[i] *= 0.8; FY[i] *= 0.8; }
-  if (red > 1) return drawGrown(L, x, gy, seed, E, fol, o, rng, ...reduceGrown(T, M, FX, FY, W, H, red));
-  return drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H);
-}
-/* A tree drawn as Gemini painted it, pixel for pixel (the maker, 12 Dec: the grown ones "still don't look as good as the Gemini
- * ones ... just match them 1 to 1"): one of the kind's painted examples, chosen by the tree's seed, brought down to the
- * height asked (never up) a cell at a time - each cell its commonest material and tone, a lone pixel joined - its
- * trunk on x. Its tones stay the painting's, on the country's season's ramp; its facings are those of the thing in the
- * round (the crown a dome, the trunk and limbs tubes), so the hour's light still moves over it (rule 9). */
-function paintTree(L, x, gy, seed, kit, fol, o) {
-  // (one tall enough for the height asked, by the seed among them - a painting is only ever brought down, not up)
-  const rng = new Rng(Math.abs(trunc(seed)) + 77), w0 = o.h || kit[0].h, tall = kit.filter((e) => e.h >= w0 * 0.92);
-  const pool = tall.length ? tall : [kit.reduce((a, b) => (b.h > a.h ? b : a))], E = pool[rng.integers(pool.length)], want = o.h || E.h;
-  const s = Math.min(1, want / E.h), Ws = E.w, Hs = E.h, P = E.paint, F = E.face, pcx = E.pcx != null ? E.pcx : Ws / 2;
-  const at = (sx, sy) => { const c = P.charCodeAt(sy * Ws + sx); return c >= 97 ? [1, c - 97] : c >= 65 && c <= 90 ? [2, c - 65] : [0, 0]; };
-  // the cells, anchored on the trunk and the foot: cell (x, y) covers the painting from its trunk out and its foot up
-  const half = Math.ceil(Math.max(pcx, Ws - pcx) * s) + 1, W = half * 2 + 1, H = Math.max(4, Math.ceil(Hs * s)), N = W * H;
-  const T = new Int16Array(N).fill(-1), M = new Uint8Array(N), FX = new Float32Array(N), FY = new Float32Array(N);
-  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
-    const ya = Math.floor(Hs - (H - y) / s), yb = Math.max(ya + 1, Math.floor(Hs - (H - y - 1) / s)), xa = Math.floor(pcx + (xx - half - 0.5) / s), xb = Math.max(xa + 1, Math.floor(pcx + (xx - half + 0.5) / s));
-    const n = [0, 0, 0], tc = [null, new Int16Array(26), new Int16Array(26)], fs = [0, 0, 0, 0, 0, 0];
-    for (let sy = Math.max(0, ya); sy < Math.min(Hs, yb); sy++) for (let sx = Math.max(0, xa); sx < Math.min(Ws, xb); sx++) { const [m, t] = at(sx, sy); n[m]++;
-      if (m) { tc[m][t]++; if (F) { const j = (sy * Ws + sx) * 2; fs[m * 2] += (F.charCodeAt(j) - 97) / 7.5 - 1; fs[m * 2 + 1] += (F.charCodeAt(j + 1) - 97) / 7.5 - 1; } } }
-    const tot = n[0] + n[1] + n[2]; if (!tot || n[0] * 2 > tot) continue;
-    const q = n[2] && n[2] * 2 >= n[1] ? 2 : n[1] ? 1 : 2; let best = 0; for (let v = 1; v < 26; v++) if (tc[q][v] > tc[q][best]) best = v;
-    const i = y * W + xx; M[i] = q; T[i] = best; if (F) { FX[i] = fs[q * 2] / n[q] * 0.8; FY[i] = fs[q * 2 + 1] / n[q] * 0.8; } }
-  if (F) return drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H);   // (each pixel's facing as the forge found it: its clump's, its limb's)
-  // facings: the crown a dome over its leaf, the trunk and limbs round across their narrow way
-  let t0 = H, t1 = -1, l0 = W, l1 = -1; for (let i = 0; i < N; i++) if (M[i] === 1) { const y = (i / W) | 0, xx = i % W; t0 = Math.min(t0, y); t1 = Math.max(t1, y); l0 = Math.min(l0, xx); l1 = Math.max(l1, xx); }
-  const ccx = (l0 + l1 + 1) / 2, ccy = (t0 + t1 + 1) / 2, rw = Math.max(1, (l1 - l0 + 1) / 2), rh = Math.max(1, (t1 - t0 + 1) / 2);
-  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx;
-    if (M[i] === 1) { FX[i] = clamp((xx + 0.5 - ccx) / rw, -1, 1) * 0.8; FY[i] = clamp((y + 0.5 - ccy) / rh, -1, 1) * 0.8; }
-    else if (M[i] === 2) { let a = 0, b = 0; while (xx - a - 1 >= 0 && M[i - a - 1] === 2) a++; while (xx + b + 1 < W && M[i + b + 1] === 2) b++;
-      const hw = (a + b + 1) / 2; FX[i] = clamp((a + 0.5 - hw) / hw, -0.95, 0.95) * 0.8; } }
-  return drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H);
-}
-function reduceGrown(T, M, FX, FY, W, H, k) {
-  const w = Math.ceil(W / k), h = Math.ceil(H / k), t = new Int16Array(w * h).fill(-1), m = new Uint8Array(w * h), fx = new Float32Array(w * h), fy = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const n = [0, 0, 0], tc = [new Int16Array(16), new Int16Array(16), new Int16Array(16)], ax = [0, 0, 0], ay = [0, 0, 0];   // (anchored at the foot: the bottom row of cells ends on the tree's last row)
-    for (let b = 0; b < k; b++) for (let a = 0; a < k; a++) { const yy = H - h * k + y * k + b, xx = x * k + a; if (yy < 0 || xx >= W) continue;
-      const i = yy * W + xx, q = M[i]; n[q]++; if (q) { tc[q][clamp(T[i], 0, 15)]++; ax[q] += FX[i]; ay[q] += FY[i]; } }
-    const q = n[2] * 2 >= n[1] && n[2] ? 2 : n[1] ? 1 : 0;   // (the trunk kept where it is a cell's half: a small tree still stands on one)
-    if (!q || n[0] > k * k * 0.6) continue;
-    let best = 0; for (let v = 1; v < 16; v++) if (tc[q][v] > tc[q][best]) best = v;   // (its commonest tone: a mean of a lit cap and a dark gap is a flat middle)
-    const j = y * w + x; m[j] = q; t[j] = best; fx[j] = ax[q] / n[q]; fy[j] = ay[q] / n[q];
+  const pigment=fol[Math.floor(hash01(seed,352)*fol.length)];
+  const leaf=profile.tint ? pigment.map((v,i)=>Math.min(255,v*profile.tint[i])) : pigment;
+  const wood=o.bark || profile.bark || [104,75,60];
+  const tones=c=>[.46,.63,.82,1,1.19,1.4].map(k=>ramp(c,k));
+  const colours=[tones(wood),tones(leaf),tones(o.blossom || leaf),tones([220,233,241])];
+  // Overlapping shallow leaf domes on the exposed surface. Evaluate the
+  // upper envelope in tree coordinates so neighbours and chunk cuts agree.
+  // Relief is small relative to a shoot. Its gradient perturbs the shoot
+  // normal, preserving the large-scale horizon and transmitted light.
+  const pitch=Math.min(6,scale*(birch?5.6:conifer?6.4:profile.hang?6:8.5));
+  const rowStep=pitch*(conifer?1.04:.7), gain=Math.min(1,(pitch-1.5)/1.7);
+  const groups=[[],[],[],[]];
+  for(const p of surface.values()){
+    if(gain>0 && p.group?.c){
+      let best=0, dx=0, dy=0;
+      const py=p.y/rowStep, px=p.x/pitch, row=round(py);
+      for(let j=row-1;j<=row+1;j++){
+        // Reject outside the ellipse plus its full jitter and shear.
+        // A surviving sample follows exactly the original evaluation.
+        if(Math.abs(py-j)>.78+.16)continue;
+        const phase=hash01(j,seed), col=round(px-phase);
+        for(let k=col-1;k<=col+1;k++){
+          const local=px-k-phase;
+          if(Math.abs(local)>.72+.19+.12)continue;
+          const q=hash2(k,j,seed);
+          const v=(py-j-.32*(q-.5))/.78;
+          if(v*v>=1-best)continue;
+          const a=(local+.19*v-.24*(hash2(k,j,seed+52)-.5))/.72;
+          const z=1-a*a-v*v;
+          if(z>best){best=z; dx=a; dy=v;}
+        }
+      }
+      const f=.23*gain*pitch;
+      p.z+=best*f;
+      p.n=unit(p.n[0]+2*f*dx/(.72*pitch),p.n[1]+2*f*(dy/.78+.19*dx/.72)/rowStep,p.n[2]);
+    }
+    p.tone=3;
+    // Longitudinal splits wander with the grain. Palm frond scars
+    // run across the trunk. Both cut into the visible wood.
+    if(!p.group && near && p.z>1.5){
+      const palm=kind==="palm", phase=palm?p.y/max(3,round(7*scale)):
+        (p.x+1.6*sin(.12*p.y+seed)+.5*sin(.34*p.y))/3.8;
+      const f=phase-floor(phase);
+      if(f<.31){
+        const [a,b,c]=p.n, tilt=(f<.155?1:-1)*.72;
+        p.z-=.8;
+        p.n=unit(a+(palm?0:tilt*c),b+(palm?tilt*c:0),c);
+      }
+    }
+    const top=!surface.has(key(p.x,p.y+1));
+    // Loose snow needs a shelf wide enough to stay on the branch.
+    const shelf=o.snow && top && p.n[1]>0 && [-1,1].some(dx=>{
+      const q=surface.get(key(p.x+dx,p.y));
+      return q && q.n[1]>0 && !surface.has(key(p.x+dx,p.y+1));
+    });
+    const m=shelf ? 3 : !p.group ? 0 :
+      o.blossom && hash2(p.x,p.y,seed)<.17 ? 2 : 1;
+    p.m=m;
+    if(m===3) p.tone=3;
+    groups[m].push(p);
   }
-  return [t, m, fx, fy, w, h];
-}
-function drawGrown(L, x, gy, seed, E, fol, o, rng, T, M, FX, FY, W, H) {
-  const cx = W / 2, nl = E.leaf.length;
-  const base = jitter(fol[rng.integers(fol.length)], rng, 0.05), bark = E.barkCol ? o.paleBark || [226, 222, 212] : jitter(o.bark || [92, 66, 50], rng, 0.08);   // (a pale bark - birch, beech - by its own tones on the birch's white: the sheet's own colour carried the key's pink)
-  const x0 = Math.round(x - cx), y0 = Math.round(gy) - H + 1, snow = [236, 240, 248];
-  const leafCols = E.leaf.map((k) => ramp(base, k)), barkCols = E.bark.map((k) => ramp(bark, k));
-  // lone pixels joined, as a pixel artist cleans a sprite (the land's lint: under 50 a thousand - the grown trees left
-  // 68-89, 11 Dec): a cell alone in its material goes; a tone no 4-neighbour shares takes its neighbours' commonest
-  for (let pass = 0; pass < 2; pass++) for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx, m = M[i]; if (!m) continue;
-    const nb = [[xx - 1, y], [xx + 1, y], [xx, y - 1], [xx, y + 1]].filter(([a, b]) => a >= 0 && a < W && b >= 0 && b < H && M[b * W + a] === m).map(([a, b]) => T[b * W + a]);
-    if (!nb.length) { M[i] = 0; continue; }
-    if (nb.includes(T[i])) continue;
-    const cnt = {}; let best = nb[0]; for (const v of nb) { cnt[v] = (cnt[v] || 0) + 1; if (cnt[v] > cnt[best]) best = v; } T[i] = best; }
-  const draw = (m) => { for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (M[i] !== m) continue;
-    let col = m === 1 ? leafCols[T[i]] : barkCols[clamp(T[i], 0, barkCols.length - 1)];
-    if (m === 1 && o.snow && FY[i] < -0.45) col = snow;                                                       // snow lies on what faces the sky
-    else if (m === 1 && o.blossom && T[i] >= nl - 2 && hash01(trunc(seed) * 31 + i, 4244) < 0.3) col = o.blossom;   // in flower: on the lit caps
-    L.faced([FX[i], FY[i]], () => L.px(x0 + xx, y0 + y, col)); } };
-  L.material("bark", () => draw(2));
-  L.material("leaf", () => draw(1));
+  // A visible sample keeps its branch even after the volume is flattened
+  // for the worker. Later writers erase ownership just like model depth.
+  const moving=L.liveOK && h>=15;
+  const trunk={}, ids=new Map();
+  function branchOf(p){
+    const g=p.group || trunk;
+    if(ids.has(g)) return ids.get(g);
+    const [a,b]=g.c || (p.group?[p.x/scale,p.y/scale]:[0,85]);
+    const reach=Math.min(1,(Math.abs(a)+b*.57)/86);
+    const size=Math.min(1,(g.rx||9)/22);
+    const bough={x:x+a*scale,y:gy-b*scale,h,root:gy,wood:!p.group,
+      omega:3+reach*4+(1-size)*5, travel:h*(p.group?.018+.05*reach*(1.4-size):.014)};
+    const id=(L.boughs ||= []).push(bough);
+    ids.set(g,id);
+    return id;
+  }
+  groups.forEach((ps,m)=>{
+    if(!ps.length) return;
+    L.material(["bark",kind==="palm"?"leaf":"foliage","leaf","snow"][m],()=>L.faced([0,0],()=>{
+      for(const p of ps){
+        const px=x+p.x, py=gy-p.y;
+        L.hit(px,py,p.z,p.n[0],-p.n[1],colours[m][p.tone]);
+        if(px<0 || px>=L.W || py<0 || py>=L.H) continue;
+        if(moving && (p.group || p.y>.52*h))
+          (L.branch ||= new Uint16Array(L.W*L.H))[py*L.W+px]=branchOf(p);
+        if(far) continue;
+        // Sky visibility from the horizon of the neighbouring shoots.
+        // The diffuse dome is fixed in the world as the sun crosses it.
+        let blocked=0;
+        for(let a=-2;a<=2;a++){
+          let slope=0;
+          for(let d=2;d<=h*.5;d*=2){
+            const q=surface.get(key(p.x+a*d,p.y+d));
+            if(q) slope=max(slope,(q.z-p.z)/(d*sqrt(1+a*a)));
+          }
+          blocked+=slope/sqrt(1+slope*slope);
+        }
+        if(blocked) L.occlude(py*L.W+px,blocked/5);
+      }
+    }));
+  });
   return true;
 }
 
-/* Land grown like a painted strip (the forge's hills.py extend, ported; TODO 7L): kl is one receding layer of a country's
+/* Land grown like a painted strip (the forge's hills.py extend, ported): kl is one receding layer of a country's
  * hills, painted whole by Gemini (its hidden parts painted in) - a ridge, a palette, each colour's material, the pixels.
  * The layer is made as wide as the world from its own painting: long runs of it moved across only (never sheared, never
  * stepped), each run's start where its ridge goes on from the run before and its paint meets best, the join the path of
@@ -1410,8 +1588,8 @@ const QUILT_BLOCK = 1024, QUILT_OV = 6, QUILT_WHOLE = new Set(["plaster", "tile"
 function quiltPlan(kl, seed) {
   if (!kl._px) { const s = typeof atob === "function" ? atob(kl.px) : Buffer.from(kl.px, "base64").toString("binary"); kl._px = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) kl._px[i] = s.charCodeAt(i);
     kl._plans = new Map(); kl._seams = new Map();
-    // lone pixels joined once, in the strip itself (a painted strip snapped to the grid kept the painter's specks: 60 a
-    // thousand in Greenmere's mid land, the lint's cap 50 - 11 Dec): a colour no 4-neighbour shares takes their commonest
+    // lone pixels joined once, in the strip itself (a painted strip snapped to the grid keeps the painter's specks: up to 60 a
+    // thousand, over the lint's cap of 50): a colour no 4-neighbour shares takes their commonest
     const P0 = kl._px, w0 = kl.w, h0 = kl.h;
     for (let pass = 0; pass < 2; pass++) for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) { const i = y * w0 + x, v = P0[i]; if (!v) continue;
       const nb = []; if (x > 0) nb.push(P0[i - 1]); if (x < w0 - 1) nb.push(P0[i + 1]); if (y > 0) nb.push(P0[i - w0]); if (y < h0 - 1) nb.push(P0[i + w0]);
@@ -1420,7 +1598,7 @@ function quiltPlan(kl, seed) {
   const Ws = kl.w, Hs = kl.h, P = kl._px, pal = kl.pal, OV = QUILT_OV;
   const colOf = (sx, y) => P[y * Ws + sx];
   // the things painted whole in the strip - a farm, a spire (anything built: QUILT_WHOLE) - never cut by a seam: their
-  // columns, joined across gaps of 3 and 2 wider each way, kept out of every run's ends (TODO 7L.2)
+  // columns, joined across gaps of 3 and 2 wider each way, kept out of every run's ends
   if (!kl._whole) { const hit = new Uint8Array(Ws), out = new Uint8Array(Ws);
     for (let i = 0; i < P.length; i++) if (P[i] && QUILT_WHOLE.has(kl.mat[P[i] - 1])) hit[i % Ws] = 1;
     let last = -99; for (let x = 0; x < Ws; x++) if (hit[x]) { const a0 = x - last <= 4 ? last : x; for (let q = Math.max(0, a0 - 2); q <= Math.min(Ws - 1, x + 2); q++) out[q] = 1; last = x; }
@@ -1462,7 +1640,7 @@ function quiltLand(L, ctx, kl, o = {}) {
   const tops = new Float64Array(W); if (!L.ridgeTop) L.ridgeTop = ridge;
   const byMat = {}; for (let x = 0; x < W; x++) {
     const X = x + ctx.x0, c0 = ridge(x), dy = Math.round(drop(x)); tops[x] = c0;
-    // the hill's rise across, from its broad form (its every nick, column by column, lit the land in vertical stripes: 11 Dec)
+    // the hill's rise across, from its broad form (its every nick, column by column, would light the land in vertical stripes)
     const dc = (ridge(x + 20) + ridge(x + 12) - ridge(x - 12) - ridge(x - 20)) / 64;
     for (let y = Math.max(0, Math.ceil(c0)); y < Hd; y++) {
       let sy = y - top - dy; if (sy < 0) continue; if (sy >= Hs) sy = Hs - 8 + ((sy - Hs) % 8);   // (below the strip: its last rows again)
@@ -1480,29 +1658,31 @@ function quiltLand(L, ctx, kl, o = {}) {
 /* ------------------------------------------------------------------ mushrooms */
 
 const CAP_SHAPES = ["dome", "cone", "plate", "funnel", "bell", "parasol", "puffball"];
-const CAP_HEIGHT = { dome: 0.55, cone: 0.9, plate: 0.22, funnel: 0.45, bell: 0.75, parasol: 0.3, puffball: 0.9 };
+const CAP_HEIGHT = { dome: 0.55, cone: 0.9, plate: 0.32, funnel: 0.45, bell: 0.75, parasol: 0.38 };
 
 function genMushroom(L, x, gy, seed, palette, o = {}) {
   const rng = new Rng(Math.abs(trunc(seed)));
   const size = o.size || 1.0;
   const n = o.cluster || rng.choice([1, 1, 1, 2, 3, 4]);
-  const shape = rng.choice(CAP_SHAPES);
+  const shape = o.shape || rng.choice(CAP_SHAPES);
   const baseCol = jitter(palette[rng.integers(palette.length)], rng, 0.1);
   for (let k = 0; k < n; k++) {
     const s = size * (k === 0 ? 1.0 : rng.uniform(0.35, 0.7));
-    const mx = x + (k === 0 ? 0 : rng.uniform(-14, 14) * size);
+    const mx = x + (k === 0 ? 0 : shape==="puffball"
+      ? (k%2?1:-1)*rng.uniform(6,10)*Math.ceil(k/2)*size
+      : rng.uniform(-14, 14) * size);
     oneMushroom(L, mx, gy, rng, shape, baseCol, s, !!o.glow, !!o.frost);
   }
   return shape;
 }
 
-function capWidth(shape, f, rows, r) {
+function capWidth(shape, f) {
   switch (shape) {
-    case "dome": case "puffball": return Math.sqrt(f * (2 - f));
-    case "cone": return f;
-    case "plate": case "parasol": return Math.sqrt(f);
-    case "funnel": return r < rows - 1 ? 0.45 + 0.55 * (1 - f) ** 0.6 : 1;
-    default: return Math.min(1, f ** 0.6 * 1.05);      // bell
+    case "dome": return Math.sqrt(1-(1-1.27*f)**2);
+    case "cone": return Math.min(1,1.15*f,1.94-f);
+    case "funnel": return Math.sqrt(1-Math.max(0,1-4*f)**2*.64)*(f<.25?1:1-.7*(f-.25)/.75);
+    case "plate": case "parasol": return Math.sqrt(1-(1-1.21*f)**2);
+    default: return Math.sqrt(1-(1-1.2*f)**2)*(.79+.21*f*f); // bell
   }
 }
 
@@ -1510,67 +1690,113 @@ function oneMushroom(L, x, gy, rng, shape, col, s, glow, frost) {
   const h = rng.uniform(8, 26) * s;
   const capw = rng.uniform(5, 13) * s * (shape === "plate" || shape === "parasol" ? 1.5 : 1);
   const stem = rng.choice([[232, 222, 206], [210, 196, 186], [196, 170, 150], [236, 230, 240]]);
-  const sw = Math.max(1, capw * rng.uniform(0.12, 0.24));
-  const curve = rng.uniform(-0.35, 0.35) * h;
-  const m = trunc(h) + 1;
-  let tx = x, ty = gy;
-  // every part records the shape it is: the stem a cylinder (its shaded side a facet, so it turns with the
-  // light), the cap a dome by facets, the gills its underside, the frost on its top
-  for (let j = 0; j < m; j++) {
-    const t = m === 1 ? 0 : j / (m - 1);
-    const px = x + curve * Math.sin(Math.PI * t / 2), py = gy - h * t;
-    L.faced(cylAt(px, sw + 0.5), () => L.rect(px - sw, py, px + sw + 1, py + 1, stem));
-    L.facetPx(px - sw, py, stem, -0.85, 1.0, 0.78, 0);
-    tx = px; ty = py;
-  }
-  if (rng.random() < 0.35 && h >= 14 && sw >= 1.5) {   // a ring on the stem: a skirt hanging from it, lit on its top, the stem shaded
-    // under it (a flat bar one pixel wider than the stem, darker, read as a band cut across it: the maker's photo, 28 Nov; too
-    // small to show as a skirt, none)
-    const ry = Math.round(gy - h * 0.7), rx = x + curve * Math.sin(Math.PI * 0.35);
-    L.faced(cylAt(rx, sw + 1), () => L.rect(rx - sw - 0.5, ry, rx + sw + 1.5, ry + 1, ramp(stem, 1.08)));
-    L.faced(cylAt(rx, sw + 1.5), () => L.rect(rx - sw - 1, ry + 1, rx + sw + 2, ry + 2, stem));
-    L.occluded(0.4, () => L.faced(cylAt(rx, sw + 0.5), () => L.rect(rx - sw, ry + 2, rx + sw + 1, ry + 3, stem)));   // (shut in under it)
-  }
-  const rows = trunc(Math.max(2, CAP_HEIGHT[shape] * capw));
-  for (let r = 0; r < rows; r++) {
-    const f = (r + 1) / rows;
-    const w = shape === "funnel" ? capw * (0.25 + 0.75 * (1 - f)) : capWidth(shape, f, rows, r) * capw, yrow = ty - rows + r, top = f < 0.35;
-    for (let px = Math.round(tx - w); px < Math.round(tx + w + 1); px++) {
-      const u = clamp((px + 0.5 - tx) / Math.max(1, w), -1, 1);
-      L.facet3Px(px, yrow, col, u * 0.9, 1.18, top ? 1.1 : 1.0, 0.84, 0.35, -0.45, top ? -0.75 : -0.3 + 0.3 * f);   // lit toward the light, shaded away, the crown brightest
+  fungus(L,x,gy,Math.round(h),capw,shape,col,stem,rng.choice([[250,244,232],[255,220,140],[180,250,240]]),
+    rng.integers(100000),glow,frost);
+}
+
+// A surface of revolution sampled by axial row. At each row the
+// silhouette radius R and centre C give z²=R²-(x-C)². Differentiate
+// the same profile for the normal, including the bend of the stalk.
+function lathe(L,x,y,height,profile,paint) {
+  let prev=profile(-1), row=profile(0);
+  for(let j=0;j<height;j++) {
+    const next=profile(j+1), [c,r]=row, dc=(next[0]-prev[0])/2, dr=(next[1]-prev[1])/2;
+    for(let px=Math.ceil(x+c-r);px<=x+c+r;px++) {
+      const dx=px-x-c, z=Math.sqrt(Math.max(0,r*r-dx*dx)), ny=-r*dr-dx*dc;
+      const d=Math.hypot(r,ny)||1;
+      paint(px,y+j,z,dx/d,ny/d,j,dx/r);
     }
+    prev=row; row=next;
   }
-  // each row's half-width as drawn: the gills under the bottom row, the margin (where a rim lies) the widest row - a funnel's
-  // is its top (both at the full width under a funnel's narrow foot hung a bar in the air either side: the maker's photo, 28 Nov)
-  const rowW = (r) => { const f = (r + 1) / rows; return shape === "funnel" ? capw * (0.25 + 0.75 * (1 - f)) : capWidth(shape, f, rows, r) * capw; };
-  let mr = rows - 1; for (let r = 0; r < rows; r++) if (rowW(r) > rowW(mr) + 0.01) mr = r;
-  const gw = Math.round(rowW(rows - 1)), mw = Math.round(rowW(mr)), my = ty - rows + mr;
-  if (shape !== "puffball") L.faced((px) => [clamp((px + 0.5 - tx) / Math.max(1, gw), -1, 1) * 0.5, 0.8], () => {   // gills: the cap's underside
-    L.occluded(0.45, () => L.rect(tx - gw, ty, tx + gw + 1, ty + 1, col));   // (shut in under the cap: the sky's light, not a darker paint)
-    L.occluded(0.7, () => { for (let gx = -gw; gx < gw; gx += 4) { L.px(tx + gx, ty, col); L.px(tx + gx + 1, ty, col); } });   // the gills' gaps deeper, in pairs (no lone pixels)
-  });
-  const pattern = rng.choice(["spots", "spots", "stripes", "rim", "speckle", "plain"]);
-  const pc = rng.choice([[250, 244, 232], [255, 220, 140], [180, 250, 240], [250, 170, 210], mul(col, 0.6)]);
-  const dome = capAt(tx, ty - rows + 1, capw);         // (marks on the cap lie on its dome)
-  L.faced(dome, () => {
-    if (pattern === "spots" || pattern === "speckle") {
-      for (let k = 0; k < trunc(capw * (pattern === "spots" ? 0.8 : 2)); k++) {
-        const sx = tx + rng.uniform(-capw * 0.85, capw * 0.85), sy = ty - rng.uniform(1, rows - 0.5);
-        if (L.alphaAt(sx, sy) > 0) {
-          L.px(sx, sy, pc, glow);
-          L.px(sx + 1, sy, pc, glow);                  // every spot and fleck two wide: a cluster, never a lone pixel
+}
+function fungus(L,x,gy,h,w,shape,col,stem,mark,seed,glow,frost) {
+  const random=k=>hash01(seed,470+k), lean=(random(1)-.5)*h*.51;
+  if(shape==="puffball") return puffball(L,x,gy,w,col,seed,frost);
+  const rows=Math.max(4,Math.round(w*CAP_HEIGHT[shape]));
+  const tx=Math.round(x+lean), ty=Math.round(gy-h), radius=Math.max(.8,w*(.12+.09*random(2)));
+  const ring=h>15 && random(4)<.44, spots=[];
+  if(w>=5) for(let k=0;k<w*.48;k++)
+    spots.push([(random(10+2*k)-.5)*1.8,random(11+2*k),.08+.09*random(90+k)]);
+
+  L.material("fungus",()=>{
+    if(h) lathe(L,x,ty,h+1,j=>{
+      const t=j/h;
+      return [lean*Math.cos(1.57*t),radius*(1+.48*t**5+(ring && Math.abs(t-.31)<.06?.7:0))];
+    },(px,py,z,nx,ny)=>L.hit(px,py,z,nx,ny,stem));
+    const profile=j=>{
+      const f=clamp((j+.5)/rows,0,1);
+      // Continue beyond the silhouette's widest parallel. A revolved
+      // lip rolls back underneath, even on shallow parasols.
+      const width=capWidth(shape,f)*(shape==="funnel"?1:1-.085*Math.max(0,(f-.81)/.19)**2);
+      return [0,Math.max(.6,w*width)];
+    };
+    lathe(L,tx,ty-rows,rows,profile,(px,py,z,nx,ny,j,u)=>{
+      const f=(j+.5)/rows;
+      const patch=spots.some(([a,b,r])=>((px-tx)/w-a)**2+((f-b)*rows/w)**2<r*r);
+
+      if(frost && ny<-.6) L.material("snow",()=>L.hit(px,py,z,nx,ny,[236,240,250]));
+      else L.hit(px,py,z,nx,ny,patch?mark:col,glow && patch);
+    });
+    // The rolled edge hides the outer ends of the radial folds.
+    // The skirt retreats toward the stipe, closing off the sky.
+    const r=profile(rows-1)[1], depth=Math.max(1,Math.round(.16*r));
+    for(let j=0;j<depth;j++){
+      const t=(j+.5)/depth, span=r*(.95-.46*t*t);
+      L.occluded(.66+.24*t,()=>{
+        for(let i=Math.ceil(-span);i<=span;i++){
+          const u=i/span, z=Math.sqrt(Math.max(0,span*span-i*i));
+          const phase=Math.asin(u)*r*1.6;
+          const nx=.52*u+.12*Math.sin(phase);
+          if(z*.78<radius && j>0) continue;
+          L.hit(tx+i,ty+j,.78*z-.24*(1+Math.cos(phase)),nx,.74,stem);
         }
-      }
-    } else if (pattern === "stripes") {
-      for (let k = trunc(-capw); k <= trunc(capw); k += 3) for (let r = 0; r < rows; r++) L.px(tx + k * (r + 1) / rows, ty - rows + r, pc, glow);
-    } else if (pattern === "rim") {                      // a pale margin: the edge of the cap's widest row, in from its tips, broken
-      // where the gills meet it, and a pixel up the cap at either end (a ruler line the cap's whole width, glowing under a cap
-      // the night had made black, floated as a bar in the air: the maker's photo, 28 Nov)
-      for (let px = Math.round(tx) - mw + 1; px <= Math.round(tx) + mw - 1; px++) if (posmod(px - Math.round(tx) + mw, 6) < 4) L.px(px, my, pc, glow);
-      if (mr > 0) for (const ex of [Math.round(tx) - mw + 1, Math.round(tx) + mw - 1]) if (L.alphaAt(ex, my - 1) > 0) L.px(ex, my - 1, pc, glow);
+      });
     }
   });
-  if (frost) L.faced([0, -0.8], () => L.rect(tx - capw * 0.8, ty - rows, tx + capw * 0.8 + 1, ty - rows + 2, [236, 240, 250]));
+}
+// A slightly flattened sac. Drying contracts the skin in meridional
+// folds. The deepest creases open at the pole as the sac matures.
+function puffball(L,x,gy,w,col,seed,frost) {
+  const age=hash01(seed,83), r=Math.max(2,w*.83), h=Math.round(1.8*r);
+  const skin=(u,v)=>{
+    const a=Math.atan2(u,v), rho=Math.hypot(u,v);
+    const fold=Math.pow(.5+.5*Math.cos(7*a+seed+2*rho),4);
+    const split=age>.57 && v<-.28 && fold>.68 && rho>.72;
+    return Math.sqrt(Math.max(0,1-rho*rho))*(1-age*.19*fold*rho)*(split?.28:1);
+  };
+  const e=.36/r;
+  L.material("fungus",()=>{
+    for(let j=0;j<h;j++) for(let i=Math.ceil(-r);i<=r;i++){
+      const u=i/r,v=(j+.5)*1.85/h-1;
+      if(u*u+v*v>=1) continue;
+      const nx=(skin(u-e,v)-skin(u+e,v))/(2*e);
+      const ny=(skin(u,v-e)-skin(u,v+e))*1.85*r/(2*e*h);
+      const d=Math.hypot(nx,ny,1), z=r*skin(u,v);
+      const put=c=>L.hit(x+i,gy-h+j,z,nx/d,ny/d,c);
+      if(frost && ny/d<-.68) L.material("snow",()=>put([236,240,250]));
+      else put(col);
+    }
+  });
+}
+// A bracket grows from a straight attachment toward a semicircular
+// margin. Project the upper face and its rounded lip separately.
+function shelfFungus(L,x,y,w,seed,col=[197,135,84]) {
+  const bands=[col,ramp(col,.73),ramp(col,1.13)], edge=[246,222,178];
+  L.material("fungus",()=>{
+    for(let k=2;k>=0;k--){
+      const r=w*(1-.17*k), cx=Math.round(x+w*.25*Math.sin(seed+k*4));
+      const cy=y-Math.round(k*(.58*w+1)+w*.42), pitch=.38;
+      for(let i=Math.ceil(-r);i<=r;i++){
+        const reach=Math.sqrt(r*r-i*i), end=Math.round(pitch*reach);
+        for(let j=0;j<end;j++){
+          const z=j/pitch, t=Math.hypot(i,z)/r;
+          L.hit(cx+i,cy+j,z,0,-1/Math.hypot(1,pitch),bands[Math.floor(t*7)%3]);
+        }
+        L.hit(cx+i,cy+end,reach,i/r,0,edge);
+        if(reach>2) L.occluded(.74,()=>L.hit(cx+i,cy+end+1,.76*reach,.55*i/r,.8,col));
+      }
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ relics */
@@ -1593,10 +1819,36 @@ function genRelic(L, x, gy, seed, s = 1.0) {
   x = Math.round(x); gy = Math.round(gy);
   // A solid seen from the front, hw to each side of cx over rows y0..y1-1: round (a drum: its facing turns across it) or
   // square (a block: an edge column each side catches or loses the light). Lit by the real light, from either side.
-  const solid = (cx, y0, y1, hw, col, round = false) => { for (let y = y0; y < y1; y++) for (let dx = -hw; dx <= hw; dx++)
-    L.facet3Px(cx + dx, y, col, hw ? (round ? dx / (hw + 0.5) : dx <= -hw + (hw > 3 ? 1 : 0) ? -0.9 : dx >= hw - (hw > 3 ? 1 : 0) ? 0.9 : 0) : 0, 1.16, 1.0, 0.74, 0.5, -0.5); };
-  const cap = (cx, y, hw, col) => L.faced([0, -0.8], () => L.rect(cx - hw, y, cx + hw + 1, y + 1, mul(col, 1.12)));   // a top face, one row of it seen
-  const under = (cx, y, hw, col) => L.rect(cx - hw, y, cx + hw + 1, y + 1, mul(col, 0.62));                             // the shade under an overhang
+  const ellipsoid=(cx,cy,w,h,c,emit=false)=>{
+    for(let j=Math.ceil(-h);j<=h;j++) for(let i=-w;i<=w;i++){
+      const u=i/w,v=j/h,q=1-u*u-v*v;
+      if(q<0) continue;
+      const z=Math.sqrt(q),d=Math.hypot(u,v*w/h,z);
+      L.hit(cx+i,cy+j,w*z,u/d,v*w/h/d,c,emit);
+    }
+  };
+  const groove=(dx,y0,y1,r,c,m)=>L.material(m,()=>{
+    const z=Math.sqrt((r+.5)**2-dx*dx);
+    const tilt=dx/z+.8;
+    for(let y=y0;y<y1;y++) L.hit(x+dx,y,z-.8,tilt/Math.hypot(1,tilt),0,c);
+  });
+  // Inlays and crusts follow the surface they are set into.
+  const inlay=(px,py,c,emit=false)=>{
+    const i=Math.round(px)+Math.round(py)*L.W;
+    const z=L.modelZ?.[i]?(L.modelZ[i]-128)/2:1;
+    L.material(emit?"crystal":"stone",()=>L.hit(px,py,z+(emit?-.5:.5),
+      L.nrec?.[2*i]||0,L.nrec?.[2*i+1]||0,c,emit));
+  };
+  const solid=(cx,y0,y1,hw,col,round=false)=>{
+    const radius=hw+.5;
+    for(let y=y0;y<y1;y++) for(let dx=-hw;dx<=hw;dx++){
+      const edge=Math.abs(dx)===hw;
+      L.hit(cx+dx,y,round?Math.sqrt(radius*radius-dx*dx):radius-(edge?.75:0),
+        round?dx/radius:edge?.7*Math.sign(dx):0,0,col);
+    }
+  };
+  const cap=(cx,y,hw,col)=>L.panel("stone",hw,()=>L.faced([0,-.8],()=>L.rect(cx-hw,y,cx+hw+1,y+1,col)));
+  const under=(cx,y,hw,col)=>L.occluded(.5,()=>L.faced([0,.74],()=>L.rect(cx-hw,y,cx+hw+1,y+1,col)));
   let top = gy, tw = 4;                                  // the stand's top row, and its half width there
   if (base === "pedestal") {                             // stepped plinth, a shaft, a capital
     const tiers = rng.integers(1, 3);
@@ -1611,23 +1863,23 @@ function genRelic(L, x, gy, seed, s = 1.0) {
     solid(x, gy - 4, gy, n(6), mat); cap(x, gy - 4, n(6), mat); top = gy - 4; tw = n(6);
   } else if (base === "stump") {                         // a sawn stump: bark, the pale cut face, roots
     const hw = n(rng.integers(5, 8)), h = n(rng.integers(5, 9)), bark = [104, 76, 56];
-    solid(x, gy - h, gy, hw, bark, true);
-    for (let k = -hw + 2; k < hw; k += 3) L.rect(x + k, gy - h + 2, x + k + 1, gy - 1, mul(bark, 0.8));   // furrows
-    solid(x - hw - 1, gy - 2, gy, 1, bark); solid(x + hw + 1, gy - 2, gy, 1, bark); L.px(x - hw - 3, gy - 1, bark); L.px(x + hw + 3, gy - 1, bark);
+    L.material("bark",()=>solid(x,gy-h,gy,hw,bark,true));
+    for(let k=-hw+2;k<hw;k+=3) groove(k,gy-h+2,gy-1,hw,bark,"bark");
+    solid(x - hw - 1, gy - 2, gy, 1, bark); solid(x + hw + 1, gy - 2, gy, 1, bark); inlay(x - hw - 3, gy - 1, bark); inlay(x + hw + 3, gy - 1, bark);
     L.faced([0, -0.8], () => { L.rect(x - hw, gy - h - 1, x + hw + 1, gy - h + 1, [196, 166, 124]); L.rect(x - hw + 2, gy - h, x + hw - 1, gy - h + 1, [172, 140, 100]); });
     top = gy - h - 1; tw = hw - 1;
   } else if (base === "column") {                        // a fluted drum on its footing, whole or broken off
     const h = n(rng.integers(10, 19)), hw = n(4), whole = rng.random() < 0.5;
     solid(x, gy - 2, gy, hw + 2, mat); cap(x, gy - 2, hw + 2, mat);
     solid(x, gy - h, gy - 2, hw, mat, true);
-    for (let k = -hw + 1; k < hw; k += 2) L.rect(x + k, gy - h + 1, x + k + 1, gy - 2, mul(mat, 0.84));
+    for(let k=-hw+1;k<hw;k+=2) groove(k,gy-h+1,gy-2,hw,mat,"stone");
     top = gy - h;
     if (whole) { under(x, top, hw, mat); solid(x, top - 2, top, hw + 1, mat); cap(x, top - 2, hw + 1, mat); top -= 2; tw = hw + 1; }
     else { for (let dx = -hw; dx <= hw; dx++) { const j = Math.round(hash01(seed + dx, 2) * 2 + (dx < 0 ? 1 : 0));
         if (j) solid(x + dx, top - j, top, 0, mul(mat, dx < 0 ? 0.8 : 1)); } cap(x, top, hw - 1, mat); tw = hw - 1; }
   } else if (base === "altar") {                         // a table of stone: two piers and a slab over the dark between them
     const hw = n(rng.integers(9, 13)), h = n(rng.integers(5, 8));
-    L.rect(x - hw + 3, gy - h, x + hw - 2, gy, mul(mat, 0.5));
+    L.occluded(.78,()=>L.panel("stone",-3,()=>L.rect(x-hw+3,gy-h,x+hw-2,gy,mat)));
     solid(x - hw + 2, gy - h, gy, 2, mat); solid(x + hw - 2, gy - h, gy, 2, mat);
     solid(x, gy - h - 3, gy - h, hw + 1, mat); cap(x, gy - h - 3, hw + 1, mat); under(x, gy - h, hw - 3, mat);
     top = gy - h - 3; tw = hw + 1;
@@ -1635,78 +1887,83 @@ function genRelic(L, x, gy, seed, s = 1.0) {
     const k = rng.integers(3, 6); let rx = n(8);
     for (let j = 0; j < k; j++) {
       const ry = Math.max(2, n(2.4 - j * 0.15)), ox = rng.integers(-1, 2);
-      blob(L, x + ox, top - ry, rx, ry, mul(mat, rng.uniform(0.86, 1.1)), { seed: seed + j * 13, rough: 0.12 });
+      ellipsoid(x+ox,top-ry,rx,ry,mul(mat,rng.uniform(.86,1.1)));
       top -= ry * 2 - 1; rx = Math.max(2, rx - rng.integers(1, 3));
     }
     top += 1; tw = rx;
   }
   if (base === "pedestal" || base === "altar" || base === "column") {   // runes cut in it, faintly lit: one row, on the stone
     const ry = base === "column" ? gy - 5 : base === "altar" ? top + 1 : gy - 2, hw = base === "column" ? n(3) : base === "altar" ? tw - 2 : n(6);
-    for (let dx = -hw; dx <= hw; dx++) if (hash01(seed * 31 + dx, 5) > 0.5 && L.alphaAt(x + dx, ry) > 0.5) L.px(x + dx, ry, glow, 0.5);
+    for (let dx = -hw; dx <= hw; dx++) if (hash01(seed * 31 + dx, 5) > 0.5 && L.alphaAt(x + dx, ry) > 0.5) inlay(x + dx, ry, glow, 0.5);
   }
   if (rng.random() < 0.6) {                              // moss: on the stone itself, low down and on its ledges, in clusters
     const moss = [86, 134, 70], m2 = [66, 108, 58];
     for (let k = rng.integers(3, 7); k > 0; k--) {
       const mx = x + rng.integers(-tw - 4, tw + 5), my = gy - 1 - Math.floor(rng.random() ** 2 * (gy - top));
-      for (const [ax, ay, c] of [[0, 0, moss], [1, 0, moss], [0, 1, m2], [-1, 1, m2]]) if (L.alphaAt(mx + ax, my + ay) > 0.5 && my + ay < gy) L.px(mx + ax, my + ay, c);
+      for (const [ax, ay, c] of [[0, 0, moss], [1, 0, moss], [0, 1, m2], [-1, 1, m2]]) if (L.alphaAt(mx + ax, my + ay) > 0.5 && my + ay < gy) inlay(mx + ax, my + ay, c);
     }
   }
   let oy = top;                                          // the thing itself: it stands on the stand, or (an orb, a ring) hangs just over it
   if (obj === "orb") {
     const r = Math.min(n(rng.uniform(3, 4.5)), tw + 1);
-    L.px(x - 2, oy - 1, mul(omat, 0.8)); L.px(x + 2, oy - 1, mul(omat, 1.1)); L.rect(x - 1, oy - 1, x + 2, oy, omat);   // its cup
-    blob(L, x, oy - r - 3, r, r, glow, { seed, rough: 0, tones: [1.3, 1.0, 0.75], emit: true });
-    L.px(x + Math.round(r * 0.4), oy - r - 3 - Math.round(r * 0.45), [255, 255, 250], true);
+    inlay(x - 2, oy - 1, mul(omat, 0.8)); inlay(x + 2, oy - 1, mul(omat, 1.1)); L.rect(x - 1, oy - 1, x + 2, oy, omat);   // its cup
+    L.material("crystal",()=>ellipsoid(x,oy-r-3,r,r,glow,true));
+    inlay(x + Math.round(r * 0.4), oy - r - 3 - Math.round(r * 0.45), [255, 255, 250], true);
   } else if (obj === "crystal") {
     const k = rng.integers(1, 4);
     for (const j of [1, 2, 0].slice(0, k)) {             // the tall one in the middle, the others leaning out from its foot
       const h = n(rng.integers(j ? 5 : 9, j ? 9 : 14)), ox = j === 0 ? 0 : j === 1 ? -3 : 3;
-      for (let r = 0; r < h; r++) { const hw = r < 2 ? 0 : 1, lean = j === 0 ? 0 : Math.round((h - r) * 0.25) * (j === 1 ? -1 : 1);
-        for (let dx = -hw; dx <= hw; dx++) L.px(x + ox + lean + dx, oy - h + r, mul(glow, dx < 0 ? 0.62 : dx > 0 ? 1.25 : 0.95), true); }
+      mineral(L,x+ox,oy,h,Math.max(1,1.3*s),glow,seed+j,"quartz",Math.sign(ox)*.25,.8);
     }
   } else if (obj === "idol") {                           // a squat figure: legs, a belly, arms folded, a big head with lit eyes
     const h = n(rng.integers(5, 8));
-    solid(x, oy - h, oy, 2, omat, true); L.rect(x - 3, oy - h + 2, x + 4, oy - h + 3, mul(omat, 0.8)); L.px(x, oy - 1, mul(omat, 0.55));
+    solid(x, oy - h, oy, 2, omat, true); L.rect(x - 3, oy - h + 2, x + 4, oy - h + 3, mul(omat, 0.8)); inlay(x, oy - 1, mul(omat, 0.55));
     solid(x, oy - h - 5, oy - h, 3, omat, true); cap(x, oy - h - 5, 2, omat);
-    L.px(x - 1, oy - h - 3, glow, true); L.px(x + 2, oy - h - 3, glow, true); L.rect(x - 1, oy - h - 1, x + 2, oy - h, mul(omat, 0.55));
+    inlay(x - 1, oy - h - 3, glow, true); inlay(x + 2, oy - h - 3, glow, true); L.rect(x - 1, oy - h - 1, x + 2, oy - h, mul(omat, 0.55));
   } else if (obj === "ring") {                           // a hoop of stone stood on edge, gems set round it
     const r = n(rng.integers(5, 7));
-    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const d = Math.hypot(dx, dy); if (d <= r + 0.3 && d >= r - 1.7) L.domePx(x + dx, oy - r - 1 + dy, omat, dx / r, dy / r, 0); }
-    for (let j = 0; j < 4; j++) { const a = Math.PI / 4 + j * Math.PI / 2; L.px(x + Math.round(Math.cos(a) * (r - 0.7)), oy - r - 1 + Math.round(Math.sin(a) * (r - 0.7)), glow, true); }
-    L.px(x, oy - 2 * r - 1, glow, true);
+    for(let dy=-r;dy<=r;dy++) for(let dx=-r;dx<=r;dx++){
+      const d=Math.hypot(dx,dy), t=d-(r-.7);
+      if(d && Math.abs(t)<=1) L.hit(x+dx,oy-r-1+dy,Math.sqrt(1-t*t),dx*t/d,dy*t/d,omat);
+    }
+    for (let j = 0; j < 4; j++) { const a = Math.PI / 4 + j * Math.PI / 2; inlay(x + Math.round(Math.cos(a) * (r - 0.7)), oy - r - 1 + Math.round(Math.sin(a) * (r - 0.7)), glow, true); }
+    inlay(x, oy - 2 * r - 1, glow, true);
   } else if (obj === "sword") {                          // driven into it point first: pommel, grip, guard, the blade two tones wide
     const h = n(rng.integers(9, 14));
     L.rect(x, oy - h, x + 1, oy, [226, 230, 238]); L.rect(x + 1, oy - h, x + 2, oy, [150, 158, 176]);
-    L.rect(x - 2, oy - h - 1, x + 4, oy - h, omat); L.px(x - 3, oy - h, omat); L.px(x + 4, oy - h, omat);
+    L.rect(x - 2, oy - h - 1, x + 4, oy - h, omat); inlay(x - 3, oy - h, omat); inlay(x + 4, oy - h, omat);
     L.rect(x, oy - h - 4, x + 2, oy - h - 1, [104, 76, 56]); L.rect(x, oy - h - 5, x + 2, oy - h - 4, glow, true);
   } else if (obj === "bell") {                           // a bell stood on its lip: crown loop, shoulder, the flare, a lit clapper under it
     const h = n(rng.integers(6, 9));
     for (let r = 0; r < h; r++) { const hw = r === 0 ? 1 : r < h - 2 ? 2 + Math.floor(r * 2 / h) : 4; solid(x, oy - h + r - 1, oy - h + r, hw, omat, true); }
-    L.rect(x - 4, oy - 1, x + 5, oy, mul(omat, 0.7)); L.px(x, oy - h - 2, omat); L.px(x - 1, oy - h - 3, omat); L.px(x + 1, oy - h - 3, omat); L.px(x, oy - h - 4, omat);
-    L.px(x, oy - 1, glow, true);
+    L.rect(x - 4, oy - 1, x + 5, oy, mul(omat, 0.7)); inlay(x, oy - h - 2, omat); inlay(x - 1, oy - h - 3, omat); inlay(x + 1, oy - h - 3, omat); inlay(x, oy - h - 4, omat);
+    inlay(x, oy - 1, glow, true);
   } else if (obj === "mask") {                           // a face on a short post: brow, lit eyes, a mouth
     const hw = n(rng.integers(3, 5)), h = hw * 2 + 1;
     solid(x, oy - 2, oy, 0, mul(omat, 0.7)); oy -= 2;
     for (let r = 0; r < h; r++) { const q = r / (h - 1), w = Math.round(hw * (q < 0.5 ? 0.75 + q * 0.5 : 1 - (q - 0.5) * 1.1)); solid(x, oy - h + r, oy - h + r + 1, w, omat, true); }
     const ey = oy - h + Math.round(h * 0.38);
     L.rect(x - hw + 1, ey - 1, x + hw, ey, mul(omat, 0.7));
-    L.px(x - Math.ceil(hw / 2), ey, glow, true); L.px(x + Math.ceil(hw / 2), ey, glow, true);
+    inlay(x - Math.ceil(hw / 2), ey, glow, true); inlay(x + Math.ceil(hw / 2), ey, glow, true);
     L.rect(x - 1, oy - 3, x + 2, oy - 2, mul(omat, 0.45));
   } else if (obj === "obelisk") {                        // a needle: square shaft a touch wider at the foot, a point on top, a lit sign down its face
     const h = n(rng.integers(13, 20));
     for (let r = 0; r < h; r++) { const hw = r < 1 ? 0 : r < 3 ? 1 : r > h - 4 ? 3 : 2;
-      for (let dx = -hw; dx <= hw; dx++) L.facet3Px(x + dx, oy - h + r, omat, dx < 0 ? -0.9 : dx > 0 ? 0.9 : 0, 1.16, 1.0, 0.72, 0.5, -0.5); }
-    for (let k = 0; k < Math.floor((h - 8) / 3); k++) L.px(x, oy - h + 5 + k * 3, glow, true);
+      for(let dx=-hw;dx<=hw;dx++){
+        const a=Math.sign(dx), b=r<3?-1:0, d=Math.hypot(a,b,1);
+        L.hit(x+dx,oy-h+r,hw+1-Math.abs(dx),a/d,b/d,omat);
+      } }
+    for (let k = 0; k < Math.floor((h - 8) / 3); k++) inlay(x, oy - h + 5 + k * 3, glow, true);
   } else if (obj === "tablet") {                         // a stele, round-shouldered, lines of lit writing
     const hw = n(rng.integers(4, 6)), h = hw * 2 + 2;
     solid(x, oy - h + 1, oy, hw, omat); solid(x, oy - h, oy - h + 1, hw - 1, mul(omat, 1.1));
     for (let k = 0; k < Math.floor((h - 3) / 2); k++) { const a = rng.integers(0, 2), b = rng.integers(0, 3);
-      L.rect(x - hw + 2 + a, oy - h + 3 + k * 2, x + hw - 1 - b, oy - h + 4 + k * 2, glow, 0.7); }
+      for(let dx=-hw+2+a;dx<hw-1-b;dx++) inlay(x+dx,oy-h+3+k*2,glow,.7); }
   } else {                                               // an egg in a nest of twigs
     const r = n(rng.integers(3, 5));
-    blob(L, x, oy - Math.round(r * 1.3) - 1, r, r * 1.35, omat, { seed, rough: 0.02 });
-    for (let k = 0; k < 3; k++) L.px(x + rng.integers(-r + 1, r), oy - 2 - rng.integers(1, r * 2), glow, 0.8);
-    for (let dx = -r - 1; dx <= r + 1; dx++) { L.px(x + dx, oy - 1, (dx + r) % 2 ? [122, 92, 62] : [92, 68, 48]); if (Math.abs(dx) >= r) L.px(x + dx, oy - 2, [106, 80, 54]); }
+    ellipsoid(x,oy-Math.round(r*1.3)-1,r,r*1.35,omat);
+    for (let k = 0; k < 3; k++) inlay(x + rng.integers(-r + 1, r), oy - 2 - rng.integers(1, r * 2), glow, 0.8);
+    for (let dx = -r - 1; dx <= r + 1; dx++) { inlay(x + dx, oy - 1, (dx + r) % 2 ? [122, 92, 62] : [92, 68, 48]); if (Math.abs(dx) >= r) inlay(x + dx, oy - 2, [106, 80, 54]); }
   }
   return { base, obj, glow };
 }
@@ -1725,7 +1982,7 @@ const FIRE_PALETTES = {
 function genFire(L, x, gy, seed, t = 0.0, s = 1.0, o = {}) {   // o.base: only the hearth (stones, wood, brazier); the flame is the heat automaton's (air.js Flame)
   const rng = new Rng(Math.abs(trunc(seed)));
   // mostly honest flame; a magic fire now and then (o.magic false: wood burning as wood burns - a traveler's own campfire,
-  // whose green flame nothing in the world explained: playtest 2 Dec)
+  // whose green flame nothing in the world explained)
   const kind = rng.choice(Object.keys(FIRE_PALETTES), o.magic === false ? [0.55, 0, 0, 0, 0.18, 0.18] : [0.55, 0.03, 0.03, 0.03, 0.18, 0.18]);
   const pal = FIRE_PALETTES[kind];
   const layout = rng.choice(["teepee", "cross", "log", "ring", "brazier"]);
@@ -1812,7 +2069,7 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
   const T4 = [0.12, 0.42, 0.74, 1.0].map((t) => [shade[0] + (lit[0] - shade[0]) * t, shade[1] + (lit[1] - shade[1]) * t, shade[2] + (lit[2] - shade[2]) * t].map((v) => v / 255));
   const paint4 = (i, k) => L.set(i, T4[k][0], T4[k][1], T4[k][2]);
   // (congestus: the fair-weather afternoon's towering heap - a tower's body with no anvil; the anvil is the storm's. Drawn
-  // with one, a clear summer sky held a mushroom cloud: the critic's only critical, 24 Nov)
+  // with one, a clear summer sky held a mushroom cloud)
   const towerish = kind === "tower" || kind === "congestus";
   if (kind === "cumulus" || towerish) {
     // a cauliflower of round puffs painted from the bottom up; each puff is shaded on its own toward
@@ -1825,7 +2082,7 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
       let u, hfrac, r;
       if (towerish) {                                   // a heavy broad base, a column nearly as broad climbing from it
         // (it narrowed to under half its width and held few puffs up high, so under its anvil it read as a stem under a
-        // cap: the critic's mushroom cloud, 24 Nov)
+        // cap)
         hfrac = rng.uniform(0, 1) ** 1.1;
         u = rng.uniform(-1, 1) * (1.0 - 0.36 * hfrac);
         r = rng.uniform(7, 11) * size * (1.15 - 0.25 * hfrac);
@@ -1881,11 +2138,10 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
       const u = (xx - x) / (w / 2), env = Math.max(0, 1 - u * u) ** 0.75;   // (its ends taper)
       const crown = th * env * (0.55 + 0.45 * vnoise2(xx / 6.0, 0.5, seed)) + 1.5 * vnoise2(xx / 2.5, 1.5, seed + 1);
       // its underside sags and lifts in lumps and frays a pixel here and there: a smooth curve under a long bank read as
-      // a ruled grey bar (the critic's "flat strips")
+      // a ruled grey bar (the)
       const bot = y + th * env * (0.2 + 0.45 * vnoise2(xx / 7.0, 2.5, seed + 2)) + (vnoise2(xx / 2.0, 3.5, seed + 3) > 0.72 ? 1 : 0);
       for (let yy = Math.max(0, Math.round(y - crown)); yy <= Math.min(Hd - 1, Math.round(bot)); yy++) {
-        // (modelled in four tones as the cumulus are - lit crown, light body, shaded belly, its base - not one flat tone: the
-        // critic's "pancakes", 26 Nov)
+        // (modelled in four tones as the cumulus are - lit crown, light body, shaded belly, its base - not one flat tone: the)
         const depth = yy - (y - crown), span = Math.max(1, bot - (y - crown)), f = depth / span;
         paint4(yy * Wd + xx, depth < 1.5 ? 3 : f < 0.45 ? 2 : yy >= Math.round(bot) - 0.5 ? 0 : 1);
       }
@@ -1893,7 +2149,7 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
   } else if (kind === "cirrus") {
     // a veil, not strokes: one feathered band bending along the wind, its thickness swelling and thinning, combed into
     // fibres along its length (a noise stretched along the band), lit where thickest and fading through a broken mid tone
-    // into the blue at its edges (combs of parallel ruler-straight streaks read as cartoon speed lines: critic 26 Nov)
+    // into the blue at its edges (combs of parallel ruler-straight streaks read as cartoon speed lines)
     // (two to four veils, overlapping, each its own length, lean and bend - one read as a lens)
     const nv = rng.integers(2, 5);
     for (let q = 0; q < nv; q++) {
@@ -1926,12 +2182,12 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
     // rows of small rounded cloudlets, each a little puff lit along its top, shrinking toward the
     // edges of the patch (whole shapes, no torn fragments)
     // (one rippled sheet: the cloudlets close enough to touch, a thin veil of the same cloud under them that the rows ride
-    // on, thinning out at the patch's edge - cloudlets standing apart read as confetti: critic 26 Nov)
+    // on, thinning out at the patch's edge - cloudlets standing apart read as confetti)
     const pw = Math.min(90.0, rng.uniform(55, 95) * size), ph = Math.min(22.0, rng.uniform(12, 22) * size);
     const ang = rng.uniform(-0.2, 0.2), ca = Math.cos(ang), sa = Math.sin(ang), row = rng.uniform(4, 5.5);
     for (let yy = Math.max(0, trunc(y - ph - 4)); yy <= Math.min(Hd - 1, y + ph + 4); yy++) for (let xx = Math.max(0, trunc(x - pw - 4)); xx <= Math.min(Wd - 1, x + pw + 4); xx++) {
       const u = (xx - x) * ca + (yy - y) * sa, v = -(xx - x) * sa + (yy - y) * ca, env = 1 - (u / pw) ** 2 - (v / ph) ** 2 + (vnoise2(xx / 9, yy / 4, seed + 9) - 0.5) * 0.5;
-      if (env > 0.55 || (env > 0.42 && bayer(xx, yy) < (env - 0.42) / 0.13)) paint4(yy * Wd + xx, 0); }   // (the veil only at the patch's heart: spread under it all it read as a flat slab - critic 26 Nov)
+      if (env > 0.55 || (env > 0.42 && bayer(xx, yy) < (env - 0.42) / 0.13)) paint4(yy * Wd + xx, 0); }   // (the veil only at the patch's heart: spread under it all it read as a flat slab)
     for (let v = -ph; v <= ph; v += row) {
       const off = rng.uniform(0, 4);
       for (let u = -pw + off; u <= pw; u += rng.uniform(3.5, 6.5)) {
@@ -1970,7 +2226,7 @@ function segDist(px, py, ax, ay, bx, by) {
 /* Leaves, whatever draws them, are marked as such on the layer (Layer.leaf), so their shadows can be
  * lighter and dappled than the shadows of trunks, walls and stones (engine.chunkSil). */
 const asLeaves = (fn) => function (L, ...a) { const m = L.leafMode; L.leafMode = true; try { return fn(L, ...a); } finally { L.leafMode = m; } };
-blob = asLeaves(blob); leafyTree = asLeaves(leafyTree); willow = asLeaves(willow); leafBundle = asLeaves(leafBundle);
+blob = asLeaves(blob); leafBundle = asLeaves(leafBundle);
 
 /* A lighthouse seen from the side: a small steady glow that flares as the turning beam sweeps toward the viewer,
  * once a period (seconds). phase: something per lighthouse so they do not flash together; a: the beam's own
@@ -1992,20 +2248,20 @@ PX.glowLevel = (e) => e === true ? 255 : e === "lamp" ? 254 : !e ? 0 : Math.max(
 /* Materials by how glossy they are (Layer.gloss, 0 matte .. 127; lighting.js gives the shine): stone is matte until the
  * rain wets it (1: the lighting reads it as wet * GLOSS.wet); worn and polished metal shines, rust a little; glass and
  * ice most; the wet edge of water between. */
-const GLOSS = { stone: 1, brick: 2, wet: 64, metal: 70, rust: 16, glass: 110, ice: 96, water: 104, wetEdge: 56, lacquer: 40 };
+const GLOSS = { stone: 1, brick: 2, wet: 64, metal: 70, rust: 16, glass: 110, ice: 96, water: 104, film: 105, wetEdge: 56, lacquer: 40 };
 // the material each gloss of the kit stands for (materials.js names), so a pixel drawn glossy or as leaves knows what it is
 // made of (0, matte, where materials.js is not loaded)
 var GLOSS_MAT_IDS = null, LEAF_ID = 0;
 function matIds() { if (GLOSS_MAT_IDS || !PX.matId) return; GLOSS_MAT_IDS = {};
-  for (const [g, n] of Object.entries({ 1: "stone", 2: "brick", 64: "wet", 70: "metal", 16: "rust", 110: "glass", 96: "ice", 104: "water", 56: "wet edge", 40: "lacquer" })) GLOSS_MAT_IDS[g] = PX.matId(n);
+  for (const [g, n] of Object.entries({ 1: "stone", 2: "brick", 64: "wet", 70: "metal", 16: "rust", 110: "glass", 96: "ice", 104: "water", 105: "wet sand", 56: "wet edge", 40: "lacquer" })) GLOSS_MAT_IDS[g] = PX.matId(n);
   LEAF_ID = PX.matId("leaf"); }
 function MAT_OF_GLOSS(g) { matIds(); return GLOSS_MAT_IDS ? GLOSS_MAT_IDS[g] || 0 : 0; }
 function MAT_LEAF() { matIds(); return LEAF_ID; }
 /* What rain does to a material that is matte while dry (its gloss byte 1 or 2): how much darker wet (the water filling
  * its pores and surface takes light the dry grains scattered back), and how glossy wet, as a share of a full film of water
  * (GLOSS.wet). Smooth stone, slate, tile, flags and boards hold a film and shine; brick is porous and rough - it soaks the
- * rain up, goes much darker, and keeps only a faint sheen. (Brick shone like a puddle: 25 Nov.) */
-/* Wet materials, from what they are (25 Nov; before, hand-set numbers): a surface darkens when water fills its pores - the
+ * rain up, goes much darker, and keeps only a faint sheen. */
+/* Wet materials, from what they are (not hand-set numbers): a surface darkens when water fills its pores - the
  * light that went in is caught inside by the water's surface (Lekner and Dorf, 1988: the share kept is about 1 - 1/n^2,
  * n the water's index, 1.333) - so by how porous it is; and it shines by the film of water left on top once the pores are
  * full, as smooth as the surface under it. Material 1: stone (dense, smooth: a dark film, a mirror when wet); material
@@ -2030,15 +2286,18 @@ class KitRecord {
 const kitRec = (name, f) => function (L, ...a) {
   const R = L && L.rec; if (!R) return f.call(this, L, ...a);
   R.open(name, a, L); try { return f.call(this, L, ...a); } finally { R.close(); } };
+specimen = kitRec("specimen", specimen);
+boulder = kitRec("boulder", boulder);
 blob = kitRec("blob", blob); leafBundle = kitRec("leafBundle", leafBundle); limb = kitRec("limb", limb); stampLine = kitRec("stampLine", stampLine);
 fillRidge = kitRec("fillRidge", fillRidge); rollingHills = kitRec("rollingHills", rollingHills); leafyTree = kitRec("leafyTree", leafyTree);
 farTree = kitRec("farTree", farTree); mushroom = kitRec("mushroom", mushroom); crystal = kitRec("crystal", crystal); willow = kitRec("willow", willow); floatingIsland = kitRec("floatingIsland", floatingIsland);
-genTree = kitRec("genTree", genTree); growTree = kitRec("growTree", growTree); quiltLand = kitRec("quiltLand", quiltLand); genMushroom = kitRec("genMushroom", genMushroom); oneMushroom = kitRec("oneMushroom", oneMushroom);
-genRelic = kitRec("genRelic", genRelic); genFire = kitRec("genFire", genFire); genCloud = kitRec("genCloud", genCloud); shadeForms = kitRec("shadeForms", shadeForms);
+vein = kitRec("vein", vein); mineral = kitRec("mineral", mineral); canopy = kitRec("canopy", canopy); genTree = kitRec("genTree", genTree); growTree = kitRec("growTree", growTree); quiltLand = kitRec("quiltLand", quiltLand); genMushroom = kitRec("genMushroom", genMushroom); oneMushroom = kitRec("oneMushroom", oneMushroom);
+const buildRelic=genRelic;
+genRelic=kitRec("genRelic",(L,...args)=>L.panel("stone",1,()=>buildRelic(L,...args))); genFire = kitRec("genFire", genFire); genCloud = kitRec("genCloud", genCloud); shadeForms = kitRec("shadeForms", shadeForms);
 PX.KitRecord = KitRecord;
 // what each of the kit's shapes is made of, the least said about its pixels (Layer.madeOf: its leaves, its gloss and any
 // material the caller names say more): a tree's wood is bark, a mushroom's flesh fungus, a crystal crystal, a cloud cloud,
-// a relic and a floating island stone (every pixel a material: Pixel Wanderer VISTAS-LIFE.md step 0)
+// a relic and a floating island stone (every pixel a material)
 const madeOfK = (name, f) => function (L, ...a) { return L && L.madeOf ? L.madeOf(name, () => f.call(this, L, ...a)) : f.call(this, L, ...a); };
 genTree = madeOfK("bark", genTree); leafyTree = madeOfK("bark", leafyTree); willow = madeOfK("bark", willow); farTree = madeOfK("bark", farTree);   // (not limb: it draws ferns and reeds too - its caller says)
 genMushroom = madeOfK("fungus", genMushroom); oneMushroom = madeOfK("fungus", oneMushroom); mushroom = madeOfK("fungus", mushroom);
@@ -2046,10 +2305,10 @@ crystal = madeOfK("crystal", crystal); genCloud = madeOfK("cloud", genCloud); ge
 
 /* The engine's own pass on a piece's toned base (px.js setup posts; lighting.js ruleBase): flat shapes given form. */
 PX.formPost = (L, post, side) => shadeForms(L, post.seed, post.form, post.near, side);
-Object.assign(PX, { treeBare, treeBloom, detailAt, barkDetail, GLOSS, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, ramp01, beamFlash, limb, rgb2hsv, hsv2rgb,
+Object.assign(PX, { specimen, lathe, fungus, shelfFungus, recordGenerator: kitRec, treeBare, treeBloom, detailAt, barkDetail, GLOSS, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, ramp01, beamFlash, limb, rgb2hsv, hsv2rgb,
   posmod, clamp, hash01, hash2, zoneAt, shadeForms, leafBundle, vnoise1, fbm1, vnoise2, fbm2, bayer, smooth1d, lerp, C, mul,
-  Rng, strHash, Layer, Ctx, scatter, ridgeTops, fillRidge, leafyTree, farTree, mushroom, crystal, willow,
-  floatingIsland, jitter, stampLine, blob, genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire, genCloud,
+  Rng, strHash, Layer, Ctx, scatter, ridgeTops, fillRidge, leafyTree, farTree, mushroom, crystal, mineral, vein, mineralHabits, willow,
+  boulder, floatingIsland, jitter, stampLine, blob, canopy, treeHabits:Object.keys(habits), genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire, genCloud,
   inPoly, segDist,
 });
 })(typeof self !== "undefined" ? self : this);

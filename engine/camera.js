@@ -1,5 +1,5 @@
-/* The one camera and its lens (ENGINE.md decision 2; made by PX.setup's camera, PX.CAM). Until H1 (29 Nov) it was
- * Pixel Wanderer's (regions.js); the numbers are still the project's, given to PX.makeCamera.
+/* The one camera and its lens (ENGINE.md decision 2; made by PX.setup's camera, PX.CAM). The numbers
+ * are the project's, given to PX.makeCamera.
  *
  * The camera: the pinhole the parallax always implied. A thing's parallax (its pace) is how near it is: its distance
  * d = D0 / pace, D0 the path's (where the feet are, pace 1). The eye sits HC above the path, looking level: the horizon
@@ -23,6 +23,7 @@
 (function (G) {
 "use strict";
 const PX = G.PX;
+PX.gravityAt = (pace = 1) => 9.81 * PX.CAM.pxPerM(pace);
 PX.makeCamera = function (o) {
   const { F, D0 } = o, HOR = o.horizon, FEET = o.feet, W = PX.W, a = o.groundTop, P = o.pace;
   const GV = a - P.near * (FEET - a) / (P.feet - P.near);

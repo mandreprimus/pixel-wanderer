@@ -1,6 +1,6 @@
 /* The scene's context on the graphics chip (WebGL2), standing in for the 2D canvas context the world draws through.
  * Every country, sprite and catalog entry draws with the calls of a 2D canvas context, and they are drawn here as quads in
- * a few batched draws a frame (Phase 2, R1-R5, TODO.md: since R5 the only way the picture is made).
+ * a few batched draws a frame: the only way the picture is made.
  *
  * What it takes (tools/ctx-surface.js measured it, every catalog entry run): fillRect, drawImage (3, 5 and 9
  * arguments), globalAlpha, globalCompositeOperation ("source-over", "lighter"), fillStyle (colour strings, vertical
@@ -44,7 +44,7 @@ uniform int mode;                        // 0: picture x colour; 1: the picture'
 in vec2 vt; in vec4 vc; flat in int vu; out vec4 o;
 void main() {
   // one picture a batch (T1) and the fills (slot 0, no picture): one lookup a pixel. A choice among eight pictures in one
-  // batch cost every pixel all eight lookups on this chip (it runs every branch): 4-8 ms a frame (pw perf, Deepwood, 20 Nov)
+  // batch cost every pixel all eight lookups on this chip (it runs every branch): 4-8 ms a frame (pw perf, Deepwood)
   vec4 s = vu == 0 ? vec4(1.0) : texture(T1, vt);
   o = mode == 1 ? vec4(vec3(s.a * vc.a), 1.0) : mode == 2 ? vec4(s.rgb * vc.a, 1.0) : s * vc;
 }`;
@@ -53,10 +53,10 @@ const BUDGET = 160 * 1024 * 1024;           // texture memory kept before the lo
 
 class GL2D {
   constructor(canvas) {
-    // (alpha: true and preserveDrawingBuffer: false were tried, 19 Nov, with the TV idle: no gain in the page's loop)
+    // (alpha: true and preserveDrawingBuffer: false measured: no gain in the page's loop)
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: true, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     // every program linked on it held to what every WebGL2 screen allows (16 samplers a shader), not to this chip's own more
-    // generous limit - the Pi allows 24 and passed a G-buffer shader of 18 that Windows refused (2 Dec)
+    // generous limit - the Pi allows 24 and passed a G-buffer shader of 18 that Windows refused
     if (gl && !gl.__limited) { gl.__limited = true; const link = gl.linkProgram.bind(gl);
       gl.linkProgram = (p) => { link(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return;
         const S = [gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY, gl.INT_SAMPLER_2D, gl.UNSIGNED_INT_SAMPLER_2D, gl.SAMPLER_2D_SHADOW];
@@ -262,7 +262,7 @@ class GL2D {
     if (this.nq >= MAXQ) this.flush();
     // drawn after the frame's end (a project's screens over it: the window, a menu, the score): handed to the chip before the
     // browser shows the picture, or the last of it waited for the next frame's clear and was never seen (the game menu's
-    // last row, a find's words: playtest 2 Dec)
+    // last row, a find's words)
     if (this.ended) { this.ended = false; queueMicrotask(() => this.flush()); }
     let u = this.slots.indexOf(tex);
     if (u > 0 && this.slotFilter[u] !== smooth) { this.why = "filter"; this.flush(); u = -1; }   // (the same picture wanted sharp and smooth in one batch)

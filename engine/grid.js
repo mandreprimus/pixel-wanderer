@@ -1,4 +1,4 @@
-/* A grid, its paths and ranges, and turns (TODO H14; ENGINE.md "Grid and turns"): the strategy RPG's core.
+/* A grid, its paths and ranges, and turns (ENGINE.md "Grid and turns"): the strategy RPG's core.
  *
  *   const g = new PX.Grid(w, h, { cost(i, j) (Infinity: never), height(i, j), climb (the most a step may rise or fall), diag })
  *   PX.Grid.fromLevel(level, layer?) - the level's terrains' cost and height (level.js terrains { cost, height }; none: 1, 0;

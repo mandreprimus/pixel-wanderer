@@ -46,7 +46,7 @@ journal keeps the countries walked, the things done and the wonders seen.
 
 ## What is in the folder
 
-`index.html` the page; the `.js` files the engine (`parts.js` lists them in order) and the world; `run.py` and
+`index.html` the page; `src/` the world's scripts (`src/parts.js` lists every script in the order it loads) and `engine/` the engine under them; `run.py` and
 `bin/pw-server.py` the little server; `install.sh`, `bin/pixel-wanderer`, `pixel-wanderer.desktop` and `systemd/` the
 Linux menu entry and service.
 

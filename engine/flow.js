@@ -1,4 +1,4 @@
-/* The land's surface and what flows on it (VISTAS-LIFE.md steps 1 and 2; the maker, 4 Dec: "water that falls across a
+/* The land's surface and what flows on it (water that falls across a
  * simulated 3D surface, lava with heat, glow and viscosity that flows down a 3D surface and lights it - realistic
  * simulation, hydrology, geology, etc. as much as possible").
  *
@@ -99,8 +99,11 @@ class FlowGrid {
     this.d = new Float32Array(N); this.T = new Float32Array(N).fill(288); this.k = new Uint8Array(N); this.f = new Float32Array(N * 8); this.u = new Float32Array(N);
     this.crust = new Float32Array(N); this.Ts = new Float32Array(N); this.age = new Float32Array(N); this.ice = new Uint8Array(N); this.rock = new Uint8Array(N); this.b = Float32Array.from(S.Y);
     this.to = new Int32Array(N * 8).fill(-1); this.L = new Float32Array(N * 8); this.A = new Float32Array(N); this.cw = new Float32Array(N);   // pipes: R, D, L, U and the four diagonals (D8: a flow can run slantwise down a flank) - the cell each leads to (-2: off the picture), its length; each cell's area and width
+    this.flight = []; this.inFlight = this.absorbed = this.supplied = this.solidified = this.evaporated = this.debt = 0;
+    this.visible = new Set();
+    this.frost = new Float32Array(N);
     this.maxFall = o.maxFall ?? h; this.fallP = new Uint8Array(N * 8);
-    this.mark = new Uint32Array(N); this.chg = new Float32Array(N).fill(1); this.stamp = 0; this.act = []; this.t = 0; this.umax = 0; this.dmax = 0; this.left = 0; this.outs = []; this.Lmin = Infinity; this.Lc = new Float32Array(N).fill(Infinity); this.dtNext = 0.5;
+    this.mark = new Uint32Array(N); this.chg = new Float32Array(N).fill(1); this.stamp = 0; this.act = []; this.t = 0; this.umax = 0; this.dmax = 0; this.left = 0; this.outs = []; this.outHeat = []; this.Lmin = Infinity; this.Lc = new Float32Array(N).fill(Infinity); this.dtNext = 0.5;
     this.work = { vin: new Float32Array(N), vout: new Float32Array(N), hin: new Float32Array(N), ain: new Float32Array(N), kin: new Uint8Array(N) }; this.steam = []; this.sources = []; this.porous = new Float32Array(N);
     const P = (i) => [S.X[i], S.Y[i], S.Z[i]], dist = (a, b) => Math.hypot(S.X[a] - S.X[b], S.Y[a] - S.Y[b], S.Z[a] - S.Z[b]);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const c = j * w + i; if (!S.solid[c]) continue;
@@ -112,7 +115,7 @@ class FlowGrid {
         if (!S.solid[n]) { if (q !== 1) continue;   // (open air beside it: no way that way; below it, a lip - it pours to the first surface beneath)
           let bb = b; while (bb < h && bb - j <= this.maxFall && !S.solid[bb * w + a]) bb++; if (bb >= h || bb - j > this.maxFall) { this.to[c * 8 + 1] = -2; this.L[c * 8 + 1] = 1; continue; } n = bb * w + a; this.fallP[c * 8 + 1] = 1; }
         this.to[c * 8 + q] = n; this.L[c * 8 + q] = dist(c, n); }
-      const r = this.to[c * 8] >= 0 ? this.L[c * 8] : this.to[c * 8 + 2] >= 0 ? this.L[c * 8 + 2] : null, dn = this.to[c * 8 + 1] >= 0 ? this.L[c * 8 + 1] : this.to[c * 8 + 3] >= 0 ? this.L[c * 8 + 3] : null;
+      const r = this.to[c * 8] >= 0 ? this.L[c * 8] : this.to[c * 8 + 2] >= 0 ? this.L[c * 8 + 2] : null, dn = !this.fallP[c*8+1] && this.to[c * 8 + 1] >= 0 ? this.L[c * 8 + 1] : this.to[c * 8 + 3] >= 0 ? this.L[c * 8 + 3] : null;
       const px = Math.abs(S.X[c] - (i + 1 < w ? S.X[c + 1] : S.X[c] + 1)) || 1;   // (a pixel's width in metres here)
       this.cw[c] = r || px; this.A[c] = (r || px) * Math.min(dn || px, (r || px) * 4);
       let lc = Infinity; for (let q = 0; q < 8; q++) if (this.to[c * 8 + q] !== -1) { this.L[c * 8 + q] = Math.max(this.L[c * 8 + q], 0.25 * this.cw[c]); lc = Math.min(lc, this.L[c * 8 + q]); } this.Lc[c] = lc;   // (no pipe shorter than a quarter of its cell: pixels nearly on one another in depth are neighbours, not one place)
@@ -123,24 +126,37 @@ class FlowGrid {
     const s = { c: j * this.w + i, rate, k: kind === "lava" ? 2 : 1, T: T ?? (kind === "lava" ? 1420 : 285) }; this.sources.push(s); return s; }
   /* dt seconds: in substeps short enough that nothing crosses more than half a cell in one (the CFL condition: the
    * fastest of its flow or its shallow-water wave, sqrt(g h)), over the cells that are wet and the ones beside them */
-  step(dt, env = {}) { this.steam = []; this.outs = []; let left = dt, guard = 0;   // outs: [cell, m3, kind] what left off the picture's foot this step
-    while (left > 1e-6 && guard++ < 400) { const h = Math.min(left, this.dtNext); this.sub(h, env); left -= h; }
-    this.t += dt - left;
-    // (still water asleep freezes too, and thaws: a sweep over every wet cell now and then)
-    const Ta = env.Tair ?? 288; if ((Ta < 273 || this.anyIce) && this.t - (this.frostAt || -9) > 2) { this.frostAt = this.t; this.anyIce = false;
-      for (let c = 0; c < this.N; c++) { if (this.k[c] !== 1 || this.d[c] <= 1e-5) continue; if (Ta < 273 && this.chg[c] < 0.002) this.ice[c] = 1; else if (Ta > 274) this.ice[c] = 0; if (this.ice[c]) this.anyIce = true; } } }
+  step(dt, env = {}, deadline = Infinity) {
+    this.steam = []; this.outs = []; this.outHeat = [];
+    let left = dt + this.debt;
+    for (let i = 0; left > 1e-9 && i < 400; i++) {
+      if (deadline !== Infinity && performance.now() >= deadline) break;
+      let h = Math.min(left, this.dtNext);
+      for (const s of this.sources) if (s.rate > 0) {
+        const c = s.c, depth = this.d[c] + s.rate * h / this.A[c];
+        h = Math.min(h, .45 * this.Lc[c] / (this.u[c] + Math.sqrt(g * depth) + .001));
+      }
+      this.sub(h, env);
+      this.t += h;
+      left -= h;
+    }
+    this.debt = left;
+  }
   /* the cells to visit: those wet, a source's, and their neighbours */
   /* (a cell settled - nothing in or out, nothing cooling - sleeps until a neighbour changes: a full paddy costs nothing) */
   active() { const { d, to, chg, k, T } = this, mark = this.mark, st = ++this.stamp, out = []; const put = (c) => { if (c >= 0 && mark[c] !== st) { mark[c] = st; out.push(c); } };
     for (const s of this.sources) if (s.rate > 0) put(s.c);
-    for (const c of this.act) if (d[c] > 1e-5 && (chg[c] > 1e-4 || (k[c] === 2 && T[c] > SOLIDUS))) { put(c); for (let q = 0; q < 8; q++) put(to[c * 8 + q]); }
+    for (const c of this.act) if (d[c] > 1e-5 && (this.porous[c] || this.u[c] > 0 || this.frost[c] || this.cold || chg[c] > 1e-4 || (k[c] === 2 && T[c] > SOLIDUS))) { put(c); for (let q = 0; q < 8; q++) put(to[c * 8 + q]); }
     this.wet = out; return (this.act = out); }
   /* every wet cell, awake or asleep (to draw it) */
   wetCells() { const out = []; for (let c = 0; c < this.N; c++) if (this.d[c] > 1e-5) out.push(c); return out; }
   sub(dt, env) {
+    const cold = env.Tair < 273.15;
+    if (cold && !this.cold) this.act.push(...this.wetCells());
+    this.cold = cold;
     const { d, T, k, f, to, L, A, cw, crust, age, ice, b, u } = this, Ta = env.Tair ?? 288, act = this.active(), W = this.work, { vin, vout, hin, ain, kin } = W;
     for (const c of act) { vin[c] = vout[c] = hin[c] = ain[c] = 0; kin[c] = 0; }
-    for (const s of this.sources) if (s.rate > 0) { const c = s.c, v = s.rate * dt, V0 = d[c] * A[c];
+    for (const s of this.sources) if (s.rate > 0) { const c = s.c, v = s.rate * dt, V0 = d[c] * A[c]; this.supplied += v;
       if (k[c] && k[c] !== s.k && d[c] > 1e-4) this.meet(c, s.k, v, s.T); else { T[c] = (T[c] * V0 + s.T * v) / (V0 + v); d[c] += v / A[c]; k[c] = s.k; age[c] = age[c] * V0 / (V0 + v); } }
     // the pipes' fluxes, out of every wet cell
     let umax = 0, dmax = 0, dtn = 0.5;
@@ -152,61 +168,140 @@ class FlowGrid {
       for (let q = 0; q < 8; q++) { const p = c * 8 + q, n = to[p]; if (n === -1) continue; const dh = n === -2 ? d[c] + L[p] : (b[c] + d[c]) - (b[n] + d[n]); if (dh / L[p] > smax) smax = dh / L[p]; }
       for (let q = 0; q < 8; q++) { const p = c * 8 + q, n = to[p]; if (n === -1 || still) { f[p] = 0; continue; }
         const dh = n === -2 ? d[c] + L[p] : (b[c] + d[c]) - (b[n] + d[n]); if (dh <= 0) { f[p] = 0; continue; }
-        if (dh / L[p] < 0.8 * smax) { f[p] = 0; continue; }
+        const ratio = Math.max(0, Math.min(1, (dh / L[p] / smax - .65) / .15));
+        const weight = ratio * ratio * (3 - 2*ratio);
         const sin = Math.min(1, dh / L[p]), hm = n >= 0 ? Math.max(d[c], (d[c] + d[n]) / 2) : d[c];
         const wq = cw[c] * (q < 4 ? 0.5 : 0.35);   // (the cell's width shared among its pipes: a sheet down a slope leaves by three)
-        let fq = Math.max(0, f[p] * Math.exp(-dt * 0.5) + dt * g * wq * hm * dh / L[p]);   // (its momentum kept, a little lost each second: a pool's slosh dies away)
-        const sheer = sin > 0.94;   // (a face steeper than ~70 degrees: what comes over it falls clear of it, as a curtain - no film on it to hold or drag)
+        let fq = Math.max(0, f[p] * Math.exp(-dt * 0.5) + dt * g * wq * hm * dh / L[p] * weight);   // (its momentum kept, a little lost each second: a pool's slosh dies away)
+        const sheer = this.fallP[p] || sin > 0.94;   // (a face steeper than ~70 degrees: what comes over it falls clear of it, as a curtain - no film on it to hold or drag)
         const tauD = fl.rho * g * hm * sin; if (!sheer && tauD <= ty) fq = 0;   // (Bingham: below its yield it does not move)
         else if (!sheer) { const qv = wq * fl.rho * g * hm * hm * hm * sin * (1 - ty / tauD) / (3 * mu); if (fq > qv) fq = qv; }
         if (!this.fallP[p] && !sheer) { const qm = wq * hm * Math.pow(hm, 2 / 3) * Math.sqrt(sin) / 0.04; if (fq > qm) fq = qm; }   // (Manning: the bed's friction; a fall's pipe is through the air)
+        // At a free lip the bed ends. Transport the approach momentum
+        // into the falling sheet instead of accelerating a stagnant pipe.
+        if (this.fallP[p]) {
+          const up = to[c*8+3], approach = up < 0 ? 0 : u[up];
+          fq = cw[c] * d[c] * Math.sqrt(approach*approach + g*d[c]);
+        }
         f[p] = fq; out += fq; }
       const have = d[c] * A[c]; if (out * dt > have) { const K = have / (out * dt); for (let q = 0; q < 8; q++) f[c * 8 + q] *= K; out *= K; }
       u[c] = out / Math.max(1e-6, cw[c] * Math.max(0.02, d[c])); if (u[c] > umax) umax = u[c]; if (d[c] > dmax) dmax = d[c];
-      const cfl = 0.45 * this.Lc[c] / (Math.min(60, u[c]) + Math.sqrt(g * d[c]) + 1e-3); if (cfl < dtn) dtn = cfl; }
-    this.umax = Math.min(umax, 60); this.dmax = dmax; this.dtNext = Math.max(0.005, Math.min(0.5, dtn));   // (the next step by the CFL condition where it flows)
-    // what moves: volume, heat and age carried with it (each cell: what it kept, and what came in at what temperature and age)
-    for (const c of act) { if (d[c] <= 1e-5) continue;
-      for (let q = 0; q < 8; q++) { const p = c * 8 + q, v = f[p] * dt; if (v <= 0) continue; const n = to[p]; vout[c] += v; if (n < 0) { this.left += v; if (n === -2) this.outs.push(c, v, k[c]); continue; }
-        if (k[n] && k[n] !== k[c] && d[n] > 1e-4) { this.meet(n, k[c], v, T[c]); continue; }
-        if (this.mark[n] !== this.stamp) { this.mark[n] = this.stamp; act.push(n); vin[n] = vout[n] = hin[n] = ain[n] = 0; kin[n] = 0; }
-        vin[n] += v; hin[n] += v * T[c]; ain[n] += v * age[c]; if (!kin[n]) kin[n] = k[c]; } }
+      const cfl = 0.45 * this.Lc[c] / (u[c] + Math.sqrt(g * d[c]) + 1e-3); if (cfl < dtn) dtn = cfl; }
+    this.umax = Math.min(umax, 60); this.dmax = dmax; this.dtNext = Math.min(0.5, dtn);   // (the next step by the CFL condition where it flows)
+    // Debit each donor once. Arrivals join only after all fluxes are fixed.
+    const contacts = [];
+    const receive = (n, v, kind, temp, a) => {
+      if (this.mark[n] !== this.stamp) {
+        this.mark[n] = this.stamp; act.push(n);
+        vin[n] = vout[n] = hin[n] = ain[n] = kin[n] = 0;
+      }
+      if ((k[n] || kin[n]) !== 0 && (k[n] || kin[n]) !== kind) {
+        contacts.push([n, kind, v, temp]); return;
+      }
+      vin[n] += v; hin[n] += v * temp; ain[n] += v * a; kin[n] = kind;
+    };
+    const count = act.length;
+    for (let i = this.flight.length - 1; i >= 0; i--) {
+      const p = this.flight[i];
+      if (p.arrival > this.t + dt) continue;
+      receive(p.n,p.v,p.kind,p.temp,p.age);
+      this.inFlight -= p.v;
+      this.flight[i] = this.flight.at(-1); this.flight.pop();
+    }
+    for (let i = 0; i < count; i++) {
+      const c = act[i];
+      if (d[c] <= 1e-5) continue;
+      for (let q = 0; q < 8; q++) {
+        const p = c * 8 + q, v = f[p] * dt, n = to[p];
+        if (v <= 0) continue;
+        vout[c] += v;
+        if (n < 0) { this.left += v; this.outs.push(c,v,k[c]);
+          this.outHeat.push(k[c] === 2 ? v * FL[2].rho * FL[2].c * Math.max(0,T[c]-373) : 0); continue; }
+        if (this.fallP[p]) {
+          // The lip has no air gap in its bed area. Leave it with the
+          // downward component already acquired on the approach.
+          const up = to[c*8+3];
+          const down = up >= 0 ? u[c] * Math.max(0,(b[up]-b[c])/L[c*8+3]) : 0;
+          const delay = (Math.sqrt(down*down + 2*g*Math.max(0,b[c]-b[n])) - down)/g;
+          this.flight.push({n,v,kind:k[c],temp:T[c],age:age[c]+delay,arrival:this.t+dt*.5+delay});
+          this.inFlight += v;
+        } else receive(n,v,k[c],T[c],age[c]);
+      }
+    }
     for (const c of act) { if (!A[c]) continue; const kept = Math.max(0, d[c] * A[c] - vout[c]), V = kept + vin[c];
       if (vin[c] > 0) { T[c] = (T[c] * kept + hin[c]) / V; age[c] = (age[c] * kept + ain[c]) / V; if (!k[c] || kept <= 1e-6) k[c] = kin[c]; }
       const nd = V / A[c]; this.chg[c] = Math.abs(nd - d[c]) / dt; d[c] = nd; if (d[c] > 0) age[c] += dt; }
+    for (const args of contacts) this.meet(...args);
     // heat, crust, rock; soaking in, freezing, drying
-    for (const c of act) { if (!A[c]) continue; if (d[c] <= 1e-5) { d[c] = 0; if (k[c] === 1) k[c] = 0; u[c] = 0; continue; }
+    for (const c of act) { if (!A[c]) continue; if (d[c] <= 0) { ice[c] = this.frost[c] = 0; if (k[c] === 1) k[c] = 0; u[c] = 0; continue; }
       if (k[c] === 2) { const fl = FL[2], q = 0.95 * SIGMA * (T[c] ** 4 - Ta ** 4) * (1 - 0.7 * crust[c]) + 40 * (T[c] - Ta);   // (a thin margin, slow and crusted, still loses enough to set: its levees hold the channel)
         T[c] = Math.max(Ta, T[c] - q * dt / (fl.rho * fl.c * Math.max(0.05, d[c])));
-        // its skin: the surface radiates far faster than the core can bring heat up to it, so it cools within minutes of
-        // leaving the vent (a thermal boundary layer, its drop growing with the time exposed) - less where the flow shears
-        // fast and turns it over; the crust is that skin gone below ~1250 K, dark, insulating, stiff (Hon et al. 1994 on
-        // pahoehoe's crust growth)
-        const fast = Math.min(1, u[c] / 0.5), Ts = T[c] - 420 * (1 - Math.exp(-age[c] / 70)) * (1 - 0.5 * fast); this.Ts[c] = Ts;
-        crust[c] = Math.max(0, Math.min(1, (1180 - Ts) / 260));   // (a channel running fast stays open and bright a long way: the maker, 5 Dec, "a little more vibrant")
-        if (T[c] < SOLIDUS && u[c] < 0.01) { b[c] += d[c]; d[c] = 0; k[c] = 0; this.rock[c] = 1; crust[c] = 1; } }   // (still and below its solidus: rock, and the land is higher by it)
-      else { d[c] = Math.max(0, d[c] - this.porous[c] * 2e-4 * dt);   // (soaking into the ground: by how porous it is)
-        T[c] += (Math.max(272, Ta) - T[c]) * Math.min(1, dt * 0.02);
-        if (Ta < 273 && u[c] < 0.05 && d[c] < 0.5) ice[c] = 1; else if (Ta > 274) ice[c] = 0; } }
+        // Treat the advected exposure as a heat deficit per kg of
+        // surface material. Across the crystallisation interval some
+        // of it pays for fusion instead of reducing the temperature.
+        // 240 kJ/kg is the model's effective latent heat for this skin.
+        const fast=Math.min(1,u[c]/.5), latent=240000/fl.c;
+        const deficit=420*(-Math.expm1(-age[c]/70))*(1-.5*fast);
+        const coreSolid=Math.max(0,Math.min(1,(1180-T[c])/260));
+        const fraction=Math.max(0,Math.min(1,(1180-T[c]+deficit+latent*coreSolid)/(260+latent)));
+        crust[c]=fraction;
+        this.Ts[c]=T[c]-deficit+latent*(fraction-coreSolid);
+        if (T[c] < SOLIDUS && u[c] < 0.01) { this.solidified += d[c] * A[c]; b[c] += d[c]; d[c] = 0; k[c] = 0; this.rock[c] = 1; crust[c] = 1; } }   // (still and below its solidus: rock, and the land is higher by it)
+      else {
+        const sink = Math.min(d[c], this.porous[c] * 2e-4 * dt * (1 - ice[c]));
+        d[c] -= sink; this.absorbed += sink * A[c];
+        // Surface heat loss opposed by warm water renewing the skin.
+        T[c] += (Ta - T[c]) * -Math.expm1(-dt * .02);
+        const cooling = (273.15 - Ta) - (T[c] - 273.15) * (.1 + 20 * u[c]);
+        this.frost[c] = Math.max(0, Math.min(300, this.frost[c] + cooling * dt));
+        ice[c] = d[c] > 0 && this.frost[c] > 30 ? 1 : 0;
+      }
+    }
+    for (const c of act) {
+      if (d[c] > 1e-5) this.visible.add(c);
+      else this.visible.delete(c);
+    }
   }
-  meet(c, kin, v, Tin) {   // water and lava in one cell: the water flashes to steam, the lava is quenched
-    const { d, T, k, A } = this; const lavaV = k[c] === 2 ? d[c] * A[c] : v, waterV = k[c] === 2 ? v : d[c] * A[c], Tl = k[c] === 2 ? T[c] : Tin;
-    const E = waterV * 1000 * (4186 * 100 + 2.26e6), Tq = Tl - E / Math.max(1e-6, lavaV * 2600 * 1200);
-    this.steam.push([c % this.w, Math.floor(c / this.w), waterV]);
-    if (Tq < SOLIDUS) { this.b[c] += lavaV / A[c]; this.rock[c] = 1; d[c] = 0; k[c] = 0; T[c] = Math.max(288, Tq); }
-    else { d[c] = lavaV / A[c]; k[c] = 2; T[c] = Tq; } }
+  meet(c, kin, v, Tin) {
+    const {d,T,k,A} = this;
+    const lava = kin === 2 ? v : d[c]*A[c], water = kin === 1 ? v : d[c]*A[c];
+    const hot = kin === 2 ? Tin : T[c], cold = kin === 1 ? Tin : T[c];
+    if (!lava || !water) {
+      if (v > 0) { d[c] = v/A[c]; T[c] = Tin; k[c] = kin; }
+      return;
+    }
+    // Charge each kg for heating from its actual temperature and vaporisation.
+    // Quenched material joins the bed. Its residual sensible heat stays there.
+    const capacity = 2600 * 1200 * lava;
+    const cost = 1000 * (2260000 + 4186 * Math.max(0,373.15-cold));
+    const vapour = Math.min(water, capacity * Math.max(0,hot - SOLIDUS) / cost);
+    if (vapour) this.steam.push([c % this.w, Math.floor(c / this.w), vapour]);
+    this.evaporated += vapour;
+    const cooled = hot - vapour * cost / capacity;
+    if (cooled <= SOLIDUS + 1e-6) {
+      this.b[c] += lava / A[c]; this.solidified += lava; this.rock[c] = 1;
+      this.rockHeat = (this.rockHeat || 0) + capacity * cooled;
+      d[c] = (water - vapour)/A[c]; k[c] = d[c] ? 1 : 0; T[c] = cold;
+    } else { d[c] = lava / A[c]; k[c] = 2; T[c] = cooled; }
+    this.chg[c] = 1;
+  }
   /* the brightest blocks of hot lava: [[i, j, power (W), T]] - each a light for the lamps pass (the flow lights the slope) */
   lights(n = 6, B = 8) { const { w, h, d, T, k, A, crust } = this, out = [];
     for (let j0 = 0; j0 < h; j0 += B) for (let i0 = 0; i0 < w; i0 += B) { let P = 0, si = 0, sj = 0, sT = 0;
       for (let j = j0; j < Math.min(h, j0 + B); j++) for (let i = i0; i < Math.min(w, i0 + B); i++) { const c = j * w + i; if (k[c] !== 2 || d[c] <= 0) continue;
-        const p = 0.95 * SIGMA * T[c] ** 4 * A[c] * (1 - 0.9 * crust[c]) * Math.max(0, Math.min(1, (T[c] - 798) / 600)); P += p; si += i * p; sj += j * p; sT += T[c] * p; }
+        const skin = this.Ts[c] || T[c], p = 0.95 * SIGMA * A[c] * (skin ** 4 * crust[c] + T[c] ** 4 * (1 - crust[c])); P += p; si += i * p; sj += j * p; sT += (skin * crust[c] + T[c] * (1 - crust[c])) * p; }
       if (P > 0) out.push([si / P, sj / P, P, sT / P]); }
     return out.sort((a, b) => b[2] - a[2]).slice(0, n); }
   /* standing water filled to its rim (a paddy, a pool as drawn: full when the flow begins) */
-  fillStill(depth = 0.12) { const S = this.S; if (!S.still) return; for (let c = 0; c < this.N; c++) if (S.still[c]) { this.d[c] = depth; this.k[c] = 1; this.act.push(c); } }
+  fillStill(depth = 0.12) { const S = this.S; if (!S.still) return; for (let c = 0; c < this.N; c++) if (S.still[c]) { this.d[c] = depth; this.k[c] = 1; this.visible.add(c); this.act.push(c); } }
   /* forward by sim seconds, within ms of the processor's time (a flow made as a view comes into sight is run on to where it
    * would be, a little each frame); returns true when it has caught up */
-  catchUp(until, ms, env) { const t0 = performance.now(); while (this.t < until && performance.now() - t0 < ms) this.step(Math.min(5, until - this.t), env); return this.t >= until; }
+  catchUp(until, ms, env) {
+    const end = performance.now() + ms;
+    while (until - this.t > 1e-8 && performance.now() < end)
+      this.step(Math.max(0, Math.min(5, until - this.t) - this.debt), env, end);
+    return until - this.t <= 1e-8;
+  }
   volume(kind = 0) { let V = 0; for (let c = 0; c < this.N; c++) if (!kind || this.k[c] === kind) V += this.d[c] * this.A[c]; return V; }
 }
 PX.FlowGrid = FlowGrid;

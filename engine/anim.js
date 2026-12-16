@@ -1,4 +1,4 @@
-/* Animation (TODO H7; ENGINE.md "Animation"): clips of frames, a state machine choosing among them, tweens and timelines
+/* Animation (ENGINE.md "Animation"): clips of frames, a state machine choosing among them, tweens and timelines
  * for anything with a number in it, events on frames - all components of an entity (entities.js), run by its "animation"
  * system. Frames are drawn frames (hand-made art: art.js, an Aseprite file's tags), each with its own facings, so the light
  * moves with them; a light can hang on a slice and follow it frame by frame. (Cut-out and skeletal animation: later.)

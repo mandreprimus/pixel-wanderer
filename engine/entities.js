@@ -1,4 +1,4 @@
-/* Entities (TODO H4; ENGINE.md decision 4): a thing in the world is a place (a transform, with a parent) and its
+/* Entities (ENGINE.md decision 4): a thing in the world is a place (a transform, with a parent) and its
  * components - plain objects, each of a type the engine or a project defines - run by systems in one order each frame.
  * Unity's GameObject and components, Godot's tree of nodes, not a data-oriented ECS: a scene holds thousands of things,
  * not millions, and plain objects read well (the hot paths - particles, the light's list - keep their own arrays).

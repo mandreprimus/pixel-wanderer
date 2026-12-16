@@ -14,8 +14,8 @@ onmessage = (e) => {
     if (job === "chunk") {
       out = PX.BUILD(...args);
       if (out && out.rgba) { out.nrmPacked = PX.normalsPacked(out, true, args[2] !== "ground"); if (out.rule && out.nrec) {   // the ruled pixels' place in their shape at full precision (the rules' thresholds are sharp; 8 bits tipped pixels)
-        const n = out.w * out.h, f = new Int16Array(n * 2); for (let i = 0; i < n; i++) if (out.rule[i] && out.rule[i] !== 9) { f[i * 2] = out.nrec[i * 2] * 32000; f[i * 2 + 1] = out.nrec[i * 2 + 1] * 32000; } out.rform = f; }
-      delete out.nrm; delete out.mat; delete out.nrec; delete out.nhas; }   // the gloss rides in the normal map   // every piece of land gets a normal map, built here off the page
+        const n = out.w * out.h, f = new Int16Array(n * 2); for (let i = 0; i < n; i++) if (out.rule[i] && (out.rule[i] !== 8 || out.leaf?.[i]) && out.rule[i] !== 9) { f[i * 2] = out.nrec[i * 2] * 32000; f[i * 2 + 1] = out.nrec[i * 2 + 1] * 32000; } out.rform = f; }
+      delete out.modelZ; delete out.nrm; delete out.mat; delete out.nrec; delete out.nhas; }   // the gloss rides in the normal map   // every piece of land gets a normal map, built here off the page
       // (the relief, normals.js reliefOf: every piece but the ground's, whose depth by row is true and whose facings carry no bumps)
       if (out && out.rgba && PX.LAND_LAYERS.includes(args[2])) out.line = PX.landLine(out);   // its land's line in the one heightfield (heightfield.js)
       if (out && out.standers) for (const st of out.standers) st.nrmPacked = PX.normalsPacked(st, false, true);   // each standing thing's facings, as a sprite's

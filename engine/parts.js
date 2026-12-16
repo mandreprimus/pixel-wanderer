@@ -12,15 +12,15 @@ const ENGINE = [
   "sky.js", "climate.js", "fx.js", "arch.js", "air.js",
   // the facings, the one light, the one land
   "normals.js", "lighting.js", "heightfield.js",
-  // the picture on the graphics chip: the G-buffer, the WebGL2 context, light, shadow, reflection, shafts, falling water
-  "gbuffer.js", "gl2d.js", "chiplight.js", "gbgl.js", "gpass.js", "shadow.js", "light.js", "reflect.js", "shafts.js", "falls.js",
+  // what things are made of (read by the chip's light), the picture on the graphics chip: the G-buffer, the WebGL2 context, light, shadow, reflection, shafts, falling water
+  "materials.js", "gbuffer.js", "gl2d.js", "chiplight.js", "gbgl.js", "gpass.js", "shadow.js", "light.js", "reflect.js", "shafts.js", "falls.js",
   // water that answers: the wave field under ponds, streams, puddles and open water (P4: the engine's)
   "water.js",
-  // things in the world as entities with components (H4), hand-made art brought in (H6), animation (H7), collision (H8), scripts and hot reload (H9), levels (H10), the editor (H11), pixel UI and text (H12), input (H13), grid and turns (H14), saving (H15); the frame: streaming the pieces, drawing the layers, the
+  // things in the world as entities with components, hand-made art brought in, animation, collision, scripts and hot reload, levels, the editor, pixel UI and text, input, grid and turns, saving; the frame: streaming the pieces, drawing the layers, the
   // G-buffer and the passes over it; a project extends it
   "entities.js", "art.js", "anim.js", "collide.js", "script.js", "level.js", "editor.js", "pxui.js", "input.js", "grid.js", "agents.js", "save.js", "stage.js",
-  // what things are made of (their light, heat and matter), quality by the frame's time (H5), the free camera (H3)
-  "materials.js", "reactions.js", "flow.js", "lavalake.js", "quality.js", "camera3d.js",
+  // how they change (heat and matter), quality by the frame's time, the free camera
+  "reactions.js", "flow.js", "lavalake.js", "quality.js", "camera3d.js",
 ];
 if (typeof module !== "undefined" && module.exports) module.exports = ENGINE;
 else root.PX_PARTS = ENGINE;

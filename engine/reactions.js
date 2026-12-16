@@ -1,4 +1,4 @@
-/* Reactions: what materials do to each other and what the world does to them (P5, 1 Dec - the maker: "ice turns to water over
+/* Reactions: what materials do to each other and what the world does to them ("ice turns to water over
  * a certain temperature, wood touching fire catches fire, glass shatters if force exceeds a value, fabric flaps, metal
  * stands still"). ENGINE.md "Reactions".
  *
@@ -159,7 +159,7 @@ class MatterGrid {
 }
 PX.MatterGrid = MatterGrid;
 
-/* ---- the wind on a thing, from what it is made of: no number of the wind's own (the maker, 1 Dec: "more basic than a wind
+/* ---- the wind on a thing, from what it is made of: no number of the wind's own ("more basic than a wind
  * specific variable"). A thing L metres long of a material (its stiffness E, density, and the usual thickness t of a piece
  * of it, or its own) in a wind of v m/s, whose pressure is q = 1/2 rho_air v^2 Cd:
  *   standing (a stem, a pole, a blade): a beam fixed at its foot, loaded along its length - its tip moves

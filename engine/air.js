@@ -46,9 +46,17 @@ class Air {
     if (!this.live || !this.box) { this.acc = 0; this.box = null; return; }
     this.t += dt; const { gw, gh, tmp } = this, t = this.t;
     this.acc += shift; const sc = this.acc >= C ? Math.floor(this.acc / C) : this.acc <= -C ? -Math.floor(-this.acc / C) : 0; this.acc -= sc * C;   // the ground moved: so does what lies over it
-    const b = this.box, m = 3 + Math.abs(sc), x0b = Math.max(1, b[0] - m), x1b = Math.min(gw - 2, b[2] + m), y0b = Math.max(1, b[1] - m), y1b = Math.min(gh - 2, b[3] + 2);
-    const ux = new Float32Array(gw), ey = new Float32Array(gw), exr = new Float32Array(gh);
-    for (let x = x0b; x <= x1b; x++) { ux[x] = wind(x * C) + Math.sin(x * C * 0.07 - t * 0.3) * 1.2; ey[x] = Math.sin(x * C * 0.09 + t * 0.35) * 1.4; }
+    // A gale crosses several cells per tick. Expand the active domain
+    // by the longest characteristic (dust has the highest drift factor).
+    const ux=new Float32Array(gw);
+    let reach=0;
+    for(let x=1;x<gw-1;x++){
+      ux[x]=wind(x*C)+Math.sin(x*C*.07-t*.3)*1.2;
+      reach=Math.max(reach,Math.abs(ux[x]));
+    }
+    const b = this.box, m = 3 + Math.abs(sc)+Math.ceil((reach*KIND.dust.wind+1.6)*dt/C), x0b = Math.max(1, b[0] - m), x1b = Math.min(gw - 2, b[2] + m), y0b = Math.max(1, b[1] - m), y1b = Math.min(gh - 2, b[3] + 2);
+    const ey = new Float32Array(gw), exr = new Float32Array(gh);
+    for (let x = x0b; x <= x1b; x++) { ey[x] = Math.sin(x * C * 0.09 + t * 0.35) * 1.4; }
     for (let y = y0b; y <= y1b; y++) exr[y] = Math.sin(y * C * 0.11 + t * 0.4) * 1.6;
     let any = false; const nb = [1e9, 1e9, -1, -1];
     for (const kind of KINDS) {

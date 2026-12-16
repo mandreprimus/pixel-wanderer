@@ -1,0 +1,6 @@
+/* Pixel Wanderer: its background builder - the engine's builder (builder.js) with this world's land: terrain chunks
+ * (regions.js buildLayer, given to the engine as its build), the sky, cloud shapes and the sheets of cloud are built here,
+ * off the page's thread, the way the Python program used a process pool. */
+// the engine's (px.js first: its namespace; arch: buildings in the terrain too; normals: for the lighting), then the game's,
+// then the builder's jobs
+importScripts("../engine/px.js", "../engine/gen.js", "../engine/materials.js", "../engine/camera.js", "../engine/sky.js", "../engine/climate.js", "../engine/arch.js", "../engine/normals.js", "../engine/lighting.js", "../engine/heightfield.js", "regions.js", "kits.js", "clock.js", "land.js", "../engine/builder.js");   // (clock.js: the moons' faces, for the sky)

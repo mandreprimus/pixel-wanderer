@@ -1,4 +1,4 @@
-/* Quality by the frame's time on the device (TODO H5): a ladder of levels, from all of it
+/* Quality by the frame's time on the device: a ladder of levels, from all of it
  * down to the plainest, stepped by how long frames take. Q.frame(ms) after each frame (an average over the last ~20); a
  * step down after 20 frames over the budget, a step up after 150 frames under 0.7 of it - the gap between the two keeps
  * it from flickering between levels. Q.apply(opts) turns off on a frame's options what the level does not allow.

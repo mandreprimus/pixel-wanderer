@@ -1,4 +1,4 @@
-/* Input (TODO H13; ENGINE.md "Input"): one map from the devices to a game's actions, so a game asks "jump?" and never
+/* Input (ENGINE.md "Input"): one map from the devices to a game's actions, so a game asks "jump?" and never
  * "space or pad A?"; rebindable by the player, kept between visits; a pointer in art pixels for a point-and-click's
  * hotspots.
  *

@@ -51,7 +51,7 @@ const REGION_PARTICLES = {
   embers: [3, [[255, 190, 110], [255, 150, 80], [200, 160, 255]], "rise", "spore"],   // Cinderveil: sparks rising like fireflies, a few of them crystal-violet
 };
 
-/* Everything in the air is at a distance of its own (TODO C5): its pace z, from the far land (0.3) to the grass at the eye
+/* Everything in the air is at a distance of its own: its pace z, from the far land (0.3) to the grass at the eye
  * (1.35), more of them near (rainZ); the row (in this 960-wide pass) where one at that pace meets the land's plane (landY:
  * the ground's rows, linear in pace, carried on past the near trees - where the land there stands higher, or something
  * nearer covers the spot, the G-buffer hides it: FX.hidden); and the rows a metre of height spans there (metre: the
@@ -116,7 +116,20 @@ class FX {
       }
     }
     this.bolts.push({ pts, branches, life: 0.35 });
-    this.flash = Math.max(this.flash, this.u(0.35, 0.8));
+    this.pulseAt = [x/2,y/2];
+    this.afterglow = this.u(.35,.8);
+  }
+  stormStep(dt, storm) {
+    if (!(dt > 0)) return;
+    if (storm && (this.nextStrike -= dt) <= 0) {
+      this.strike();
+      this.nextStrike = this.u(3,18);
+    }
+    // Average exponential afterglow over the exposure.
+    const decay = -Math.expm1(-dt/.14);
+    this.flash = (this.afterglow || 0) * decay * .14 / dt;
+    this.afterglow = (this.afterglow || 0)*(1-decay);
+    if (this.afterglow < .001) { this.pulseAt = null; this.afterglow = 0; }
   }
   spawn(list, cap, k, make) { for (let i = 0; i < k && list.length < cap; i++) list.push(make()); }
 
@@ -136,24 +149,18 @@ class FX {
     const reach = (vx, vy) => Math.min(1500, HW + 60 + (Math.abs(vx) + cam) * HH / Math.max(20, Math.abs(vy)));
     if (mods.particles) regionKind = mods.particles;
     const rs = mods.rainSpeed || 1, up = rs < 0;
-    if (mods.forceRain && weather !== "storm") { weather = "rain"; intensity = Math.max(intensity, mods.forceRain); }
-    if ((weather === "rain" || weather === "storm") && intensity > 0) {
-      const rate = (weather === "rain" ? 900 : 1500) * intensity * (mods.canopy ? 0.3 : 1);   // under a closed canopy the leaves take most of it
-      this.spawn(this.rain, 1400, Math.floor(rate * dt * Math.min(1, Math.abs(rs) * 3) + r.random()), () => {
-        // rain is drawn about five times faster than it falls, so its slant is the air's speed times five
-        // (each drop at its own distance, TODO C5: its pace z - more of them near, where the eye sees more of a sheet of rain
-        // - falling and drifting at that pace, passed by the walking camera at it, hidden behind what is nearer: hidden)
-        const z = rainZ(this.u(0, 1)), vy = this.u(700, 950) * rs * z, x = this.u(-60, HW + 120), vx = -air(x, z, 20) * 5 * this.u(0.9, 1.1) * Math.abs(rs);
-        return { x: this.u(-60, reach(vx, vy)), y: up ? HH + 10 : -20, vx, vy, life: 2 / Math.abs(rs) / Math.max(0.3, z), cam: z, z, land: up ? null : landY(z), drop: 1 };
-      });
-    }
-    if (weather === "shower" && intensity > 0)         // a sunshower: a sprinkle of fine drops, slower and sparser than rain, catching the light
-      this.spawn(this.rain, 300, Math.floor(130 * intensity * dt + r.random()), () => {
-        const z = rainZ(this.u(0, 1)), vy = this.u(330, 460) * z, x = this.u(-60, HW + 120), vx = -air(x, z, 20) * 2.5 * this.u(0.9, 1.1);
-        return { x: this.u(-60, reach(vx, vy)), y: -20, vx, vy, life: 3 / Math.max(0.3, z), cam: z, z, land: landY(z), drop: 1, sh: 1, ph: this.u(0, 6.28) };
-      });
-    if (weather === "snow" && intensity > 0)
-      this.spawn(this.snow, 900, Math.floor(160 * intensity * (mods.snowRate || 1) * dt + r.random()), () => {
+    // A visible drop represents a parcel. Sample fewer parcels with longer
+    // flight times, independently of the camera exposure used for the streak.
+    const flux = mods.flux || { rain: weather === "rain" ? intensity : weather === "storm" ? intensity * 2 : weather === "shower" ? intensity * .25 : 0,
+      shower: weather === "shower", snow: weather === "snow" ? intensity : 0 };
+    if (flux.rain > 0) this.spawn(this.rain, 1400, Math.floor(210 * flux.rain * dt + r.random()), () => {
+      const z = rainZ(this.u(0, 1)), sh = flux.shower > 0, vy = metre(z) * rs * (sh ? this.u(3, 5) : this.u(6, 9));
+      const x = this.u(-60, HW + 120), vx = -air(x, z, 20);
+      return { x, y: up ? HH + 10 : -20, vx, vy, drag: 3, follow: 1, dx: 0,
+        life: (HH + 60) / Math.abs(vy), cam: z, z, land: up ? null : landY(z), drop: 1, sh, ph: this.u(0, 6.28) };
+    });
+    if (flux.snow > 0)
+      this.spawn(this.snow, 900, Math.floor(160 * flux.snow * (mods.snowRate || 1) * dt + r.random()), () => {
         const z = rainZ(this.u(0, 1)), vy = this.u(30, 70) * z, dx = this.u(-8, 8) * z, vx = -air(HW / 2, z, 20) + dx;
         return { x: this.u(-60, reach(vx, vy)), y: -10, vx, vy, dx, drag: 1.5, follow: 1, cam: z, life: 40 / Math.max(0.3, z), ph: this.u(0, 6.28), z, land: landY(z), settles: 1 };
       });
@@ -163,7 +170,7 @@ class FX {
       rate *= mods.particleRate || 1;
       if (regionKind === "leaves" || regionKind === "petals") rate *= 0.3 + 1.8 * Math.min(1, mods.gust ?? 0.3);   // they come down with the gusts
       if (regionKind === "fireflies") rate *= (0.3 + 1.5 * night) * 0.11;
-      if (regionKind === "wisps") rate *= Math.max(0, night - 0.3) * 0.25;   // only after dark, and only a handful about at once   // (each now stays nine times longer: as many about as before)
+      if (regionKind === "wisps") rate *= Math.max(0, night - 0.3) * 0.25;   // only after dark, and only a handful about at once   // (each stays long: a handful about)
       if ((regionKind === "spores" || regionKind === "glitter") && night > 0.5) rate *= 1.4;
       const k = Math.floor(rate * dt + r.random());
       // (each at its own distance by the rain's rule: placed in metres above the land at its pace - leaves off the crowns
@@ -171,7 +178,7 @@ class FX {
       // its speeds in metres, so a far one creeps and a near one passes quickly, ending where it meets the land)
       this.spawn(this.amb, 500, k, () => {
         // (a tuft of thistledown or a clump of pollen, some 2.5 cm, is a third of a pixel at the path's pace and nothing further
-        // off: drawn a whole pixel there, the far ones were white specks in clear daylight - critic 8 #23. Only as near as it
+        // off: drawn a whole pixel there, the far ones would be white specks in clear daylight. Only as near as it
         // can be seen; what glows is seen by its light, at any distance)
         const z = regionKind === "dust" ? 0.8 + this.u(0, 0.55) : rainZ(this.u(0, 1)), land = landY(z), m = metre(z), at = (h0, h1) => land - this.u(h0, h1) * m;
         const p = { col: cols[r.integers(cols.length)], look, ph: this.u(0, 6.28), cam: z, z, land };
@@ -186,11 +193,11 @@ class FX {
         else if (motion === "hover" || motion === "twinkle")
           Object.assign(p, { x: this.u(0, HW), y: motion === "twinkle" ? at(0.3, 6) : at(0.3, 2.5), vx: 0, dx: this.u(-0.6, 0.6) * m, drag: 0.5, follow: 0.15, vy: this.u(-0.35, 0.35) * m, life: look === "firefly" ? this.u(20, 40) : this.u(1.5, 5) });   // (fireflies stay long enough to answer each other)
         else { const dx = this.u(-0.4, 0.4) * m, vx = -air(HW / 2, z, 1) + dx;
-          Object.assign(p, { x: this.u(0, reach(vx, 3)), y: at(0.2, 2.5), vx, dx, drag: 1.5, follow: 1, vy: this.u(-0.2, 0.2) * m, life: this.u(8, 16) }); }   // (pollen and spray drift low over the land and water they come off: single specks high in a clear sky read as dead pixels - critic 26 Nov)
+          Object.assign(p, { x: this.u(0, reach(vx, 3)), y: at(0.2, 2.5), vx, dx, drag: 1.5, follow: 1, vy: this.u(-0.2, 0.2) * m, life: this.u(8, 16) }); }   // (pollen and spray drift low over the land and water they come off: single specks high in a clear sky read as dead pixels)
         return p;
       });
     }
-    // where something meets what it falls onto (TODO C5): the G-buffer read back (this.depth) at its cell - a surface at
+    // where something meets what it falls onto: the G-buffer read back (this.depth) at its cell - a surface at
     // about its own distance there, whose top it is (the cell above it further off, or sky: it faces up), takes it - a flake
     // or a leaf settles on a roof, a crown, a wall's coping, and lies there a while; a drop that reaches the land at its
     // distance lands: in water it rings the wave field there, on the ground it splashes (mods.landed)
@@ -206,7 +213,7 @@ class FX {
         let zt; if (p.settles && !p.settled && p.vy > 0 && (n++ & 3) === 0 && (zt = topAt(p))) { p.settled = true; p.vx = p.vy = 0; p.z = zt + 0.002; p.life = p.look ? this.u(20, 50) : this.u(4, 14); }   // (asked every fourth: a few hundred at once; it lies on that surface, in front of it)
         if (p.land != null && !p.settled && p.y > p.land) {   // it reaches the land at its distance
           if (p.settles && p.vy > 0) { p.settled = true; p.vx = p.vy = 0; p.y = p.land; p.z += 0.01; p.life = p.look ? this.u(30, 70) : this.u(3, 9); p.ground = 1; }
-          else if (p.drop) { p.life = 0; if (p.drop === 1 && mods.landed && dm) { const lk = mods.landed(p.x / K, p.land / K, p.z); if (lk === "ground" && this.splashes.length < 300) this.splashes.push({ x: p.x, y: p.land, z: p.z, life: 0.18 }); } }
+          else if (p.drop) { p.x -= (p.vx - cam * p.cam) * (p.y - p.land) / p.vy; p.life = 0; if (p.drop === 1 && mods.landed && dm) { const lk = mods.landed(p.x / K, p.land / K, p.z, p.vy / metre(p.z)); if (lk === "ground" && this.splashes.length < 300) this.splashes.push({ x: p.x, y: p.land, z: p.z, life: 0.18 }); } }
           else { p.y = p.land; p.vy = -Math.abs(p.vy); } }   // (what hovers keeps above the land)
       }
       return list.filter((p) => p.life > 0 && p.y < HH + 20 && p.y > -40 && p.x > -40 && p.x < 1600);
@@ -236,10 +243,7 @@ class FX {
         p.life = 8; }   // and a gust takes it on
     }
     this.amb = move(this.amb, 14);
-    if (weather === "storm" && intensity > 0.4) {
-      this.nextStrike -= dt;
-      if (this.nextStrike <= 0) { this.strike(); this.nextStrike = this.u(3, 18); }
-    }
+    if (!mods.flux) this.stormStep(dt,weather === "storm" && intensity > .4);
     // small lives: butterflies over the meadow by day, bats over the trees at dusk
     const fa = mods.fauna || {};
     if (fa.fly) this.spawn(this.fauna, 6, Math.floor(0.25 * dt + r.random()), () => ({ kind: "fly", x: HW + 20, y: this.u(HH * 0.72, HH * 0.84), vx: 0, dx: -this.u(5, 20), drag: 0.8, follow: 0.35, cam: 1, vy: 0, life: 60, ph: this.u(0, 6.28),
@@ -256,7 +260,7 @@ class FX {
     this.fauna = move(this.fauna, 0);
     for (const b of this.bolts) b.life -= dt;
     this.bolts = this.bolts.filter((b) => b.life > 0);
-    this.flash = Math.max(0, this.flash - dt * 2.5);
+
     for (const s of this.stars) { s.x += s.dx * dt; s.y += s.dy * dt; s.life -= dt; }
     this.stars = this.stars.filter((s) => s.life > 0);
     for (const f of this.birds) this.stepFlock(f, dt, air);
@@ -286,7 +290,7 @@ class FX {
     const t = this.t, rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
     // a matte thing in the air (a butterfly, a leaf, a petal, seed down) is lit as everything else is: by the scene's light,
     // and over the ground by what of it reaches its spot (engine.lightLeft: in a tree's shadow, the shade's light) - drawn at
-    // its own colour, a white or sky-blue butterfly flashed in the shade under the trees (25 Nov). The shade asked again
+    // its own colour, a white or sky-blue butterfly flashed in the shade under the trees. The shade asked again
     // every eighth frame a speck (they drift slowly; a few hundred about at once)
     const G0 = PX.G0, n = (this.litN = (this.litN || 0) + 1);
     const lit = (p) => { if (!LS) return rgb(p.col);
@@ -347,8 +351,8 @@ class FX {
       g.fillStyle = "rgba(170,185,205,0.55)";
       for (const p of this.rain) if (!p.sh) {
         if (this.hidden(p)) continue;
-        const ax0 = Math.round(p.x / 2), ay0 = Math.round(p.y / 2), dx = Math.round((p.x - p.vx * 0.022) / 2) - ax0, dy = Math.round((p.y - p.vy * 0.022) / 2) - ay0;
-        if (dx < -RS.R || dx > RS.R || dy < -RS.R || dy > RS.R) { aline(p.x, p.y, p.x - p.vx * 0.022, p.y - p.vy * 0.022); continue; }   // (a rain no sheet holds: an event's)
+        const ax0 = Math.round(p.x / 2), ay0 = Math.round(p.y / 2), dx = Math.round((p.x - p.vx * 0.075) / 2) - ax0, dy = Math.round((p.y - p.vy * 0.075) / 2) - ay0;
+        if (dx < -RS.R || dx > RS.R || dy < -RS.R || dy > RS.R) { aline(p.x, p.y, p.x - p.vx * 0.075, p.y - p.vy * 0.075); continue; }   // (a rain no sheet holds: an event's)
         const c = RS.C * 2, sx = (dx + RS.R) * c, sy = (dy + RS.R) * c;
         g.drawImage(RS.cv, sx, sy, c, c, (ax0 - RS.R) * 2, (ay0 - RS.R) * 2, c, c);
       }

@@ -1,4 +1,4 @@
-/* Hand-made art (TODO H6; ENGINE.md decision 5, "Hand-made art"): pictures drawn by hand brought into the engine with
+/* Hand-made art (ENGINE.md decision 5, "Hand-made art"): pictures drawn by hand brought into the engine with
  * what the light needs of them, packed into atlases, and loaded again when their file changes.
  *
  *   await PX.readPNG(bytes) -> { w, h, rgba }            PNG (the format's own description, W3C): colour types 0, 2, 3, 4,
@@ -125,7 +125,7 @@ PX.artAsset = function (L, o = {}) {
     out[i * 4] = Math.round((nx * 0.5 + 0.5) * 255); out[i * 4 + 1] = Math.round((ny * 0.5 + 0.5) * 255); out[i * 4 + 2] = 128;
     out[i * 4 + 3] = L.emit && L.emit[i * 4 + 3] ? Math.max(128, Math.round(128 + L.emit[i * 4] / 255 * 127)) : L.gloss ? Math.min(127, L.gloss[i * 4] >> 1) : 0; }
   a.nrmPacked = out; a.facingsFrom = from; if (from === "painted" && nSeen > 8) a.greenFlipped = flipCorr / nSeen < -0.02;
-  // what each pixel is made of and how far it stands out (every pixel a material and a place: the maker, 4 and 11 Dec) - a
+  // what each pixel is made of and how far it stands out (every pixel a material and a place) - a
   // material layer (ids, Uint8Array; or a painted layer whose colours o.materialKey names, "#rrggbb": "stone"), else one
   // material for the whole drawing (o.material), else none, said: a.materialFrom; its relief toward the eye from the
   // height layer (0..1, near 1: a.relief). PX.artComplete(a) is what may go into a world: every opaque pixel made of

@@ -1,17 +1,16 @@
-/* The G-buffer on the graphics chip (Phase 2, R2; TODO.md): the same buffers as gbuffer.js - depth, facing,
+/* The G-buffer on the graphics chip: the same buffers as gbuffer.js - depth, facing,
  * material, stage, lit colour, baked shade, foot row - made by the chip from the same records of what the frame drew
  * (engine.gbChip walks gb.rec as buildDepth does), into render targets of GX cells an art pixel across and GY down
  * (engine opts.gbScale: by default one, the art's size, 480 x 270; [2, 1] the screen's own columns at the TV's scale, so
  * the passes that read it light what is shown where it is shown - ENGINE.md "Motion" for what each costs). Each record is
  * placed on that grid where it is drawn; a cell knows which art pixel of its picture it holds. (At the art's size every
  * pass that repaints a colour from it - the bounce, the lamps, the moving shadows - lays it on the art's grid while the
- * picture under it moves by half pixels: a lit bush steps "=00" against its own leaves - the motion critic, 3 Dec;
- * the maker, 4 Dec: "try the buffer at full res" - TODO P-motion 2.)
+ * picture under it moves by half pixels: a lit bush steps against its own leaves.)
  *   target 0  RGBA8    the facing and material, the bytes of gbuffer.js's N (normals.js packing; the fourth the material)
  *   target 1  RGBA8    the colour as lit, the bytes of C (alpha 0 where it is not known)
  *   target 2  RGBA32F  (Z, S, FT, SH): depth, stage, foot row (-1: a surface of its own), shade kept from the sun 0..255
  *   target 3  RGBA8    its own colour, unlit (albedo: the chip light's base for what is lit there, else the colour over the
- *            light it was drawn in) - what the lamps light (gpass lamps: they add, TODO "One light", step 9)
+ *            light it was drawn in) - what the lamps light (gpass lamps: they add)
  * Rows are the art's rows from the top (row 0 of the framebuffer is the art's row 0), so a read-back needs no flip.
  * Each record is drawn as one quad, or one a row where the record says something row by row (the receding ground, the
  * sea); later quads cover earlier ones with no blending, as later writes do in buildDepth. Kinds of quad:
@@ -37,7 +36,7 @@ const K = { FILL: 0, IMAGE: 1, GROUND: 2, TERRAIN: 4, SEA: 5 };
 // Texture units a batch, by role - colour (or the terrain's depths), facing, shade - each looked up only among its own:
 // the Pi's chip runs every branch of a chain of lookups, so a chain of twelve asked three times was 36 reads a cell
 // (16 samplers in all: the most a shader may use on every WebGL2 screen - the Pi's chip allows 24 and hid that m's four made
-// it 18, which Windows' Chrome refused, 2 Dec: "FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)")
+// it 18, which Windows' Chrome refuses: "FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)")
 const ROLE = { c: [0, 4], n: [4, 4], s: [8, 2], a: [10, 4], m: [24, 2] }, UNITS = 26, UP = 15, FLOATS = 26, MAXQ = 8192;   // (a: the sources' own colours, albedo - units gpass rebinds before its passes)   // [first unit, how many]; the unit used for uploads; floats a vertex; quads a batch
 
 const VS = `#version 300 es
@@ -107,10 +106,10 @@ void main() {
   // each pixel at its own depth: its picture's, brought nearer by its relief (the facings integrated into how far it stands
   // out toward the eye, px of the picture: normals.js reliefOf, the z byte 128 + 2 h) - a crown's dome, a peak's face
   // receding up its slope, a tower's round - so the lamps, the air, the shadows' marches and the mirrors meet the shape,
-  // not a sheet (until 5 Dec only the lamps added it, each on its own)
+  // not a sheet
   if ((kind == 1 || kind == 2) && FOC > 0.0) z /= max(0.25, 1.0 - (floor(N.b * 255.0 + 0.5) - 128.0) * 0.5 / FOC);
   oN = N; oC = C; oZ = vec4(z, b1.x, b1.y, sh);
-  oA = vec4(A.x >= 0.0 ? A.rgb : min(vec3(1.0), C.rgb / max(MULT, vec3(0.02))), mid / 255.0);   // albedo: the source's own colour, or what lit it taken off; a: its material id (P3)
+  oA = vec4(A.x >= 0.0 ? A.rgb : min(vec3(1.0), C.rgb / max(MULT, vec3(0.02))), mid / 255.0);   // albedo: the source's own colour, or what lit it taken off; a: its material id
 }`;
 
 // the cells the processor asks of, four bytes each: depth (x 2^19, 21 bits), stage (3 bits), material (a byte)
@@ -131,8 +130,8 @@ const PACK_UNITS = [10, 12];   // (gN, gZ: the units gpass.js reads them from to
  * the camera's move times its own pace (a layer's PAR; a ground row's groundPar; the depth z is that pace), so what stood
  * at x now stood at x + dx z then: reprojected, as a renderer's temporal passes reproject the last frame (Nehab et al.,
  * "Accelerating real-time shading with reverse reprojection caching", 2007) - exact for all that stands still; a thing
- * walking with the camera is off by its own step (under a pixel). Until 6 Dec the questions were answered a frame late:
- * a particle hidden by a crown's edge a pixel off, a light's depth taken from the land beside it. */
+ * walking with the camera is off by its own step (under a pixel). (Answered a frame late, a particle
+ * would hide by a crown's edge a pixel off, a light take its depth from the land beside it.) */
 class LateGB {
   constructor(W, H) { this.W = W; this.H = H; this.u8 = new Uint8Array(W * H * 4); this.u32 = new Uint32Array(this.u8.buffer); this.n = 0; this.cam = null; this.dx = 0; }
   at(j) {                                              // the cell that held what is at j now
@@ -250,7 +249,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     for (const r in ROLE) S[r].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + ROLE[r][0] + i); gl.bindTexture(gl.TEXTURE_2D, t); });
     // every other unit the shader declares emptied: one left holding a G-buffer target (the passes read theirs on 10-13,
     // gpass UNIT) is "sampled while drawn into" and the whole draw refused - after the lamps' pass bound the albedo on 13,
-    // the G-buffer stopped filling and the TV's lamps went dark (pw glerrors, 27 Nov; gl2d binds its unused units to white)
+    // the G-buffer stops filling and the lamps go dark (gl2d binds its unused units to white)
     for (const r in ROLE) for (let i = S[r].length; i < ROLE[r][1]; i++) { gl.activeTexture(gl.TEXTURE0 + ROLE[r][0] + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     // (the buffer given new storage each draw, not written over: writing into one the last draw still reads makes the
     // driver wait for the chip - ~2 ms a draw on the Pi)

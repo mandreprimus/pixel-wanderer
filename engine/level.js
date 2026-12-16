@@ -1,4 +1,4 @@
-/* Level authoring (TODO H10; ENGINE.md "Levels"): tilemaps that tile themselves, things placed by hand, generated land
+/* Level authoring (ENGINE.md "Levels"): tilemaps that tile themselves, things placed by hand, generated land
  * and hand-made land in one level, in the engine's own file and read from LDtk's and Tiled's.
  *
  * The engine's level (JSON, version 1):

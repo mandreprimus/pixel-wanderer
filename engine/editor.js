@@ -1,4 +1,4 @@
-/* The editor (TODO H11; ENGINE.md "The editor"): in the page, over the world as it runs - select a thing, see and change
+/* The editor (ENGINE.md "The editor"): in the page, over the world as it runs - select a thing, see and change
  * its components, move it, place new ones, paint the level's tiles, save the level; scripts and art go on reloading live
  * (H9, H6) while it is open; a profiler's overlay shows where the frame's time goes.
  *

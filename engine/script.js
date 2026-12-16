@@ -1,4 +1,4 @@
-/* Scripting and hot reload (TODO H9; ENGINE.md "Scripts"): a project's game logic as small modules on entities, loaded
+/* Scripting and hot reload (ENGINE.md "Scripts"): a project's game logic as small modules on entities, loaded
  * from its own files and loaded again when a file changes, the world going on as it was.
  *
  * A script is a module defined by name: `define("door", { state: () => ({ open: false }), start(e, s, api), update(e,

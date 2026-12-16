@@ -70,7 +70,7 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   bot = bot.map((v, i) => clamp(v * air.col[i], 0, 1));
   if (canopy) { bot = [bot[0] * 0.8, bot[1] * 0.95, bot[2] * 0.78];
     // (the sky in the canopy's gaps is seen through the wood's own air: in fog or haze it takes the air's green, by how thick
-    // the air is - grey gaps over green-fogged trunks were "a grey hole in the sky", the critic 40, 15, 6 Dec)
+    // the air is - grey gaps over green-fogged trunks were "a grey hole in the sky")
     const fk = clamp((beta - 0.3) * 0.9, 0, 0.85); top = v3(top, bot, fk); mid = v3(mid, bot, fk); }
   const hazeK = 1 - Math.exp(-beta);
   let contrast = CONTRAST[weather];
@@ -92,7 +92,7 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
     glow: clip3(v3(C(pal[1]), C(pal[0]), 0.35)), afterglow: smooth(-6.5, -2, el) * (1 - smooth(1.5, 6, el)) * (1 - grey) * Math.min(1.15, k + 0.2) };
 }
 
-/* ---- The one light (TODO "One light, one shadow", step 2). Every pixel's light is a sum of sources, in linear light:
+/* ---- The one light. Every pixel's light is a sum of sources, in linear light:
  *    sun x N.L x V_sun  +  moon x N.L x V_moon  +  sky(N) x V_sky
  * with sky(N) the hemisphere (the dome's light from above, the ground's bounce from below, blended by the facing:
  * Activision's hemispherical lighting), then one exposure. Lamps and glows add on top (light.js, gpass). The sources carry
@@ -142,7 +142,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, n
   const tw = smooth(-8, 2, el);                                             // twilight's dome by day's hue, the night's below
   const skyHueNow = dayHue.map((v, i) => v * tw + nHue[i] * (1 - tw));
   const sun = { D: sunN.map((v) => v * NREF * dfac), Hu: skyHueNow.map((v) => v * skyAmt), H: sunH.map((v) => v * dfac) };
-  // the moons (the project's list, renderSky above - Pixel Wanderer's the moon and the rose moon: each by its own phase, size, colour and place - TODO D1): each by
+  // the moons (the project's list, renderSky above - Pixel Wanderer's the moon and the rose moon: each by its own phase, size, colour and place): each by
   // Allen's phase law, magnitude 0.026 per degree of phase angle and 4e-9 by its fourth power, through the air as the sun
   // is, times its own brightness against the full moon (k: the rose moon's smaller disc) and its colour (the light a rose
   // moon gives is rose, a red moon's red). The brightest is "the moon" (its light by the one direct term and its shadows the
@@ -156,7 +156,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, n
   const moonN = m1.N, moonH = m1.H, mH = ms.reduce((a, m) => a + lumOf(m.H), 0);
   const mAmt = mH * 0.2 * afac + mH * (1 - dfac) * 0.3 * afac;
   const moon = { D: moonN.map((v) => v * NREF * dfac), Hu: nHue.map((v) => v * mAmt), H: moonH.map((v) => v * dfac) };
-  const moon2 = m2 ? { D: m2.N.map((v) => v * NREF * dfac), H: m2.H.map((v) => v * dfac), el: m2.o.el, az: m2.o.az, id: m2.o.id } : null;
+  const moon2 = m2 ? { D: m2.N.map((v) => v * NREF * dfac), H: m2.H.map((v) => v * dfac), r: m2.o.r, el: m2.o.el, az: m2.o.az, id: m2.o.id } : null;
   const sky = { D: [0, 0, 0], Hu: nHue.map((v) => v * STARS_LUX / 1e5 * afac), H: [0, 0, 0] };   // starlight and airglow
   // an aurora's curtains (air.aurora, engine: while one shows) light the land from the dome, green, about as a quarter moon
   // does - snow under one goes green (it coloured only the sky before)
@@ -169,7 +169,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, n
   const cv = canopy ? { d: 0.35, s: 0.3, tint: [0.8, 1.0, 0.62] } : { d: 1, s: 1, tint: [1, 1, 1] };   // (the canopy's leaves: shadow.js canopy)
   for (const s of [sun, moon, sky]) { s.D = s.D.map((v) => v * cv.d); s.H = s.H.map((v) => v * cv.d); s.Hu = s.Hu.map((v, i) => v * cv.s * cv.tint[i]); }
   if (moon2) { moon2.D = moon2.D.map((v) => v * cv.d); moon2.H = moon2.H.map((v) => v * cv.d); }
-  return { sun, moon, sky, moon2, moonDir: { el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN), canopy };
+  return { sun, moon, sky, moon2, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN), canopy };
 };
 /* The bounce and the sum, the sources switched as asked (on: { sun, moon, sky }), and the exposure from the whole scene
  * (so a source's picture alone and the whole add up). The exposure: the eye adapting to the scene's key (the light on a
@@ -177,11 +177,11 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, n
  * overcast noon's at 0.8, a sunset's at about 0.45, a full moon's at 0.36, a moonless night's at 0.28 (never black, never
  * bright: Whistler's nocturnes) - and half of the key light's colour taken out (partial white balance: von Kries), so a
  * low sun stays warm and the moon a little cool. */
-// (night is not lifted (the maker, 27 Nov): a moonless land falls to a silhouette against its sky, a full moon shows it dim and
+// (night is not lifted: a moonless land falls to a silhouette against its sky, a full moon shows it dim and
 // blue, the last of twilight leaves black trees against a pale sky - what one sees by comes from sources: the lantern, the
 // windows, fireflies, the moon; 0.3 at a moonless night made it a dim day)
-// (the low sun, TODO D2, 28 Nov: a sunset's key, ~3000 lux, was shown at 0.82 against noon's 1.08 - the eye adapting nearly
-// all the way, so dawn and dusk lit the land as at noon and only the painted sky changed (critic 8 #11). Photographs and
+// (the low sun: a sunset's key, ~3000 lux, is not shown near noon's - an eye adapting nearly
+// all the way lights dawn and dusk as noon, and only the painted sky changes. Photographs and
 // painters of a low sun (references: Claude's Sea Port at Sunset, Turner's Temeraire, Monet's Impression) keep the land
 // well under the bright sky - darker and warmer, toward a silhouette at the sun's going - so the curve falls faster below
 // about 20,000 lux: golden hour (5-10 klux) about 0.65, the sun at the horizon about 0.45, civil twilight's end 0.17)
@@ -196,7 +196,7 @@ PX.exposeSources = function (S, on) {
   const P = { sun: part("sun"), moon: part("moon"), sky: part("sky") };
   // (a second moon's direct light, exposed as the rest: laid by the chip by its own direction - gpass FS_LAMPS - with the moon's
   // switch in the light's books)
-  P.moon2 = m2 && on.moon ? { D: m2.D.map((v, i) => v * X * wb[i]), el: m2.el, az: m2.az, id: m2.id } : null;
+  P.moon2 = m2 && on.moon ? { D: m2.D.map((v, i) => v * X * wb[i]), r: m2.r, el: m2.el, az: m2.az, id: m2.id } : null;
   const tot = (f) => [0, 1, 2].map((i) => P.sun[f][i] + P.moon[f][i] + P.sky[f][i]);
   const D = tot("D"), Hu = tot("Hu"), Hd = tot("Hd");
   const Dd = S.moonSun ? S.moon.D : S.sun.D, Dc = lumOf(Dd) > 1e-12 ? Dd : S.sky.Hu, ref = (p) => p.D.map((v, i) => v + (p.Hu[i] + p.Hd[i]) / 2);   // (the light's colour: the direct source's, or with none the sky's)
@@ -205,7 +205,7 @@ PX.exposeSources = function (S, on) {
   const parts = { sky: ref(P.sky).map(PX.lin2srgb), moon: ref(P.moon).map(PX.lin2srgb), sun: ref(P.sun).map(PX.lin2srgb) };
   return { D, Hu, Hd, X, wb, key: kl, Dc: Dc.map((v, i) => v * wb[i]), parts, P, sunShare: Math.min(0.84, 1.1 * lumOf(P.sun.D) / allL), dirShare: lumOf(D) / allL };
 };
-/* ---- The painter (TODO "One light, one shadow", step 3): what painters do that light does not, in one place, after the
+/* ---- The painter: what painters do that light does not, in one place, after the
  * physical sum, set by hand (feedback_hand_weights) - Gurney (Color and Light), Carlson's Guide to Landscape Painting,
  * Chevreul and the Impressionists, Kazuo Oga's warm light and cool shadow, Whistler's nocturnes. LS.paint, for lightBase:
  *  - fill: the shadow family kept within about two stops of the light (Gurney's lighting ratio: the sky's term raised where
@@ -244,7 +244,7 @@ PX.paintedRef = function (LS) {
 // few metres, everything a few hundred out - and the air pass lays it over every pixel by its own distance (gpass FS_AIR:
 // FOG). Counted here by the picture's depth scale, which grows as the log of distance for the clear air's sake, the walker
 // at the road was as fogged as the land behind him, and what is drawn after the layers - flags, mirrors, a glow - not at
-// all: the maker's TV photo, 5 Dec)
+// all)
 PX.hazeAt = (LS, d) => { const fp = LS.air && LS.air.parts ? LS.air.parts.fog || 0 : 0;
   return Math.min(0.95, 1 - Math.exp(-Math.max(0, (LS.beta ?? -Math.log(1 - (LS.hazeK || 0))) - fp) * d)); };
 PX.srgb2lin = (v) => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
@@ -276,23 +276,69 @@ function skyLight(elDeg, T) {
   const m = Math.max(R, G, B, 1e-6); return [Math.max(0, R / m), Math.max(0, G / m), Math.max(0, B / m)];
 }
 /* A real sky position on screen: we look south; east is left, west is right. */
+function skyAngles(x, y) {
+  return [(HORIZON - y) * 55 / (HORIZON - H * .05), 180 + (x - W / 2) * 200 / W];
+}
 function skyXY(el, az) {
   return [W * (0.05 + (az - 90.0) / 180.0 * 0.9), HORIZON - el / 55.0 * (HORIZON - H * 0.05)];
 }
 
-/* Stars and the milky way, twice the screen wide so they can drift with the hour. */
-let STARS = null;
-function stars() {
-  if (STARS) return STARS;
-  const w2 = W * 2, n = w2 * H, s = new Uint8Array(n), b = new Float32Array(n), band = new Float32Array(n);
-  for (let y = 0; y < H; y++) for (let x = 0; x < w2; x++) {
-    const i = y * w2 + x;
-    s[i] = hash2(x, y, 9091) > 0.9935 ? (hash2(x, y, 9094) > 0.93 ? 2 : 1) : 0;   // 2: a bright star with four short rays
-    b[i] = 0.4 + 0.6 * hash2(x, y, 9092);
-    const e = Math.exp(-(((y - (H * 0.95 - x * 0.32)) / (H * 0.13)) ** 2));
-    band[i] = e > 1e-3 ? e * fbm2(x / 18, y / 18, 9093) : 0;
+// Direction in the painted camera, relative to the receiver's horizon.
+// Horizontal mirrors use the ground vanishing row, upright facets eye level.
+PX.discLights = function (LS, sun, horizon = HORIZON) {
+  const P = LS.src?.P;
+  if (!P) return [];
+  const sources = [{r: 7+3*(LS.gold??0), el: sun[0], az: sun[1], D: P.sun.D}, {...LS.raw.moonDir, D: P.moon.D}, P.moon2];
+  return sources.filter(s => s && s.el > 0 && Math.max(...s.D) > 1e-6)
+    .sort((a,b) => Math.max(...b.D) - Math.max(...a.D)).map(({el, az, D, r}) => {
+      const [x, y] = skyXY(el, az), F = PX.CAM.F;
+      const ray = [(x - W / 2) / F, (horizon - y) / F, Math.cos(az * Math.PI / 180) <= 0 ? 1 : -1];
+      const n = Math.hypot(...ray);
+      return {radius: (r??8)/F, v: ray.map(a => a / n), c: D.map(a => Math.min(1, a))};
+    });
+};
+
+// Fixed equatorial catalogue. Rotate around the pole before projection.
+// The worker and the twinkle overlay use the same identifiers and epoch.
+let catalogue;
+function projectStars(hour, latitude = 40, visit) {
+  const rad = Math.PI / 180, angle = hour * 15 * rad;
+  const sp = Math.sin(latitude * rad), cp = Math.cos(latitude * rad);
+  catalogue ||= Array.from({length: 2400}, (_, i) => {
+    const s = hash2(i,0,9091) * 2 - 1;
+    return [s, Math.sqrt(1 - s*s), hash2(i,0,9092) * 2 * Math.PI];
+  });
+  for (let i = 0; i < catalogue.length; i++) {
+    const [s,c,ra] = catalogue[i], h = angle - ra, z = c * Math.cos(h);
+    const up = sp*s + cp*z;
+    if (up <= 0) continue;
+    const [x,y] = skyXY(Math.asin(up)/rad, 180 + Math.atan2(c*Math.sin(h), sp*z - cp*s)/rad);
+    if (x >= 0 && x < W && y >= 0 && y < HORIZON) visit(i, Math.floor(x), Math.floor(y));
   }
-  return (STARS = { s, b, band });
+}
+// Cache one seamless turn at panorama pixel pitch, then shift by sidereal time.
+const bandWidth = Math.round(W * 360 / 200);
+let band, STARS;
+function galaxy(x, y) {
+  band ||= new Float32Array(bandWidth * H).fill(-1);
+  const i = y * bandWidth + x;
+  if (band[i] < 0) {
+    const a = x * 2 * Math.PI / bandWidth;
+    const v = (y / H - .45 - .36 * Math.sin(a)) / .13;
+    band[i] = Math.abs(v) < 2.6 ? Math.exp(-v*v) * fbm2(8*Math.cos(a), y/18 + 8*Math.sin(a), 9093) * .12 : 0;
+  }
+  return band[i];
+}
+function stars(hour, latitude) {
+  const n = W*H;
+  STARS ||= {s:new Uint8Array(n), b:new Float32Array(n)};
+  const {s,b} = STARS;
+  s.fill(0);
+  projectStars(hour, latitude, (i,x,y) => {
+    s[y*W+x] = hash2(i,0,9094) > .93 ? 2 : 1;
+    b[y*W+x] = .4 + .6 * hash2(i,0,9093);
+  });
+  return STARS;
 }
 
 /* The moons are the project's (a list of them, made each frame: Pixel Wanderer's clock.js moonList), each { id, el, az,
@@ -308,7 +354,8 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
   const [gk, ga] = grade;
   const out = new Uint8ClampedArray(W * H * 4), sky = new Float32Array(3);
   const [sel, saz] = sun, [sx, sy] = skyXY(sel, saz);
-  const st = LS.night > 0.05 ? stars() : null, off = Math.trunc(hour * 6) % W, kStar = LS.night * clear;
+  const offset = ((hour / 24 - 100 / 360) % 1 + 1) % 1 * bandWidth;
+  const st = LS.night > 0.05 ? stars(hour, LS.latitude) : null, kStar = LS.night * clear;
   const sunCol = v3(C([255, 250, 228]), C([255, 190, 120]), LS.gold), sunR = 7 + 3 * LS.gold;
   const moons = [];
   for (const o of moonList || []) {
@@ -319,7 +366,7 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
   }
   // a moon passing behind another (pass.t 0..1, left to right): drawn beside it at the other's place, hidden by its disc
   for (const r of moons) { const m = r.pass && moons.find((q) => q.id === r.pass.of);
-    if (m) { r.mx = m.mx + (r.pass.t * 2 - 1) * (m.r + r.r + 4); r.my = m.my - 1; r.behind = m; } }
+    if (m) r.behind = m; }
   // the twin-moon night: the two full together, a pale ring of the air's ice round the pair (a paraselenic halo - what one
   // sees round a bright moon through thin high cloud), the one thing that night has that no other does
   // (only where the two stand close enough to share one: a ring round a pair far apart is a circle drawn across the sky)
@@ -331,12 +378,12 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
   // the Earth's shadow (as high as the sun is low, a few degrees of it) and the Belt of Venus, opposite the sun, from just
   // before sunset into civil twilight (and the same at dawn)
   const tw = LS.grey > 0.5 ? 0 : smooth(-9, -5, sel) * (1 - smooth(-0.5, 1.5, sel)), anti = sx < W / 2 ? 1 : -1, eH = Math.round(clamp((-sel + 0.8) * 4.5, 1, 36));
-  // (the stars shine down to the horizon: the maker, 28 Nov - a forest with stars between its trunks is a wood that does not
+  // (the stars shine down to the horizon - a forest with stars between its trunks is a wood that does not
   // reach far enough, not a sky that should fade; the stars kept no fade by the air mass, the aurora none either)
   const F_SKY = PX.CAM.F;
   // the aurora: a curtain hanging along a wandering line about 400 km off (its foot ~100 km up), seen through the camera:
   // where the line runs toward the eye the ray runs along the sheet and it is bright (its folds); its foot follows its
-  // distance (the far parts lower), not a row of bars cut at one height (critic 8 #19)
+  // distance (the far parts lower), not a row of bars cut at one height
   const AU = aurora > 0 ? Array.from({ length: W }, (_, x) => {
     const Zof = (xx) => 400000 * (1 + 0.6 * (fbm1(xx / 140 + hour * 0.05, 7071, 3) - 0.5)), Z = Zof(x), s = (Zof(x + 1) - Zof(x - 1)) / 2 * F_SKY / Z;
     const fold = clamp(fbm1(x / 60 + hour * 0.3, 7072, 3) * 2.2 - 0.6, 0, 1), rays = 0.75 + 0.25 * fbm1(x / 3 + hour * 2, 7073, 2);
@@ -345,8 +392,8 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
     const t = clamp(y / (H * 0.70), 0, 1);
     for (let x = 0; x < W; x++) {
       // each step's edge in brush strokes: horizontal dabs of their own lengths (3-9 px), each row's set off from the next,
-      // the edge itself wandering a little across the sky - a gradient painted, as the sky was until 24 Nov (the maker, 29 Nov:
-      // "I liked the more textured, painterly sky we used to have"; an even checker there made perfect bands)
+      // the edge itself wandering a little across the sky - a gradient painted, textured,
+      // painterly (an even checker there makes perfect bands)
       const sl = 3 + (hash01(y, 7701) * 7 | 0), so = hash01(y, 7702) * 9 | 0;
       const bay = 0.5 + (hash2(Math.floor((x + so) / sl), y, 7703) - 0.5) * 0.6 + (fbm1(x / 37 + y * 0.13, 7710, 2) - 0.5) * 0.45;
       const tq = clamp(Math.floor(t * NB + bay) / NB, 0, 1);
@@ -365,12 +412,14 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
       }
       const b0 = sky[0], b1 = sky[1], b2 = sky[2];       // (the sky with no stars in it: what shows round a moon's dark side - no star shines through a moon)
       if (st) {
-        const i = y * W * 2 + x + off, bd = st.band[i] * 0.12 * kStar;
+        const i = y * W + x;
+        const u = (x + Math.floor(offset)) % bandWidth;
+        const bd = lerp(galaxy(u,y), galaxy((u+1)%bandWidth,y), offset % 1) * kStar;
         sky[0] += bd * 0.8; sky[1] += bd * 0.8; sky[2] += bd;
         if (st.s[i] && y < HORIZON) {
           const bb = (st.s[i] === 2 ? 1.2 : st.b[i]) * kStar;
           sky[0] = Math.min(1, sky[0] + bb * 0.85); sky[1] = Math.min(1, sky[1] + bb * 0.88); sky[2] = Math.min(1, sky[2] + bb);
-        } else if (y < HORIZON && (st.s[i - 1] === 2 || st.s[i + 1] === 2 || st.s[i - W * 2] === 2 || st.s[i + W * 2] === 2)) {
+        } else if (y < HORIZON && (st.s[i - 1] === 2 || st.s[i + 1] === 2 || st.s[i - W] === 2 || st.s[i + W] === 2)) {
           const bb = 0.38 * kStar;                       // its rays
           sky[0] = Math.min(1, sky[0] + bb * 0.85); sky[1] = Math.min(1, sky[1] + bb * 0.9); sky[2] = Math.min(1, sky[2] + bb);
         }
@@ -404,7 +453,7 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
           // painted in as a grey disc, a blot beside the lit crescent in every afternoon sky)
           for (let j = 0; j < 3; j++) sky[j] = lerp(st ? bs[j] : sky[j], m.c[j] * 0.28, m.vis * 0.5 * clamp((LS.night - 0.25) / 0.4, 0, 1));
           // the light falls off toward the terminator (a sphere lit from the side, not a disc cut in two: at a quarter the
-          // line is straight, and drawn hard it read as a flat half-disc - the critic's crude moon)
+          // line is straight, and drawn hard it read as a flat half-disc)
           const e = m.p < 0.5 ? u - m.c2 * s : -m.c2 * s - u, dim = e < 0.22 ? 0.72 : e < 0.45 ? 0.88 : 1;
           if (lit) { const f = m.face_(m, u, v, d / m.r); for (let j = 0; j < 3; j++) sky[j] = lerp(sky[j], m.c[j] * dim * f[j], m.vis); }
         }
@@ -426,7 +475,7 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
 /* One cloud's grey shading mask (lit = 1, shade = 0) and coverage, trimmed to its bounds. */
 function cloudMask(kind, seed, size) {
   // headroom, so tall puffs are never cut flat - grown with the cloud: a high-summer cumulus is drawn up to ~3.8 times the
-  // size these were made for, and ran off its canvas (flat tops, a straight right edge: critic 24 Nov)
+  // size these were made for, and ran off its canvas (flat tops, a straight right edge)
   const tw = kind === "tower" || kind === "congestus", k = Math.max(1, size), [Wc, Hc] = (tw ? [180, 130] : [200, 84]).map((v) => Math.ceil(v * k));
   const base = Hc * (tw ? 0.93 : 0.7);
   const L = new Layer(Wc, Hc), N = Wc * Hc;
@@ -446,11 +495,11 @@ function cloudMask(kind, seed, size) {
   }
   // (geo: the puffs' shapes, lit at draw time by the light's side - PX.cloudTone. Lit from the right and from the left and
   // the two blended by where the sun stood, the two sets of terminators crossed in wedges of half-tone: a low-poly cloud
-  // beside the round ones - critic 9 #3)
+  // beside the round ones)
   return { g, gL, a, geo, ox: x0 - Wc / 2, oy: y0 - base + (tw ? 35 : 0), w, h };   // towers stand where they always did
 }
 
-/* ---------------------------------------------------------------- the sky in depth (TODO C1, 28 Nov)
+/* ---------------------------------------------------------------- the sky in depth
  * Every cloud is a thing in the world, seen through the one camera (camera.js PX.CAM): at an altitude A above the path
  * and a distance Z, its base stands at row HOR - F (A - HC) / Z, it spans F / Z pixels a metre, the wind moves it in
  * metres and the air hazes it by the air it is seen through. Two kinds:
@@ -458,7 +507,7 @@ function cloudMask(kind, seed, size) {
  *   (CloudField in engine.js);
  * - sheets (the overcast deck, altocumulus, cirrus): one layer of cloud over the whole sky at its altitude, a field in
  *   the world's own metres; each row of the screen sees the sheet at its own distance, so its shapes shrink and crowd
- *   toward the horizon as a ceiling does (the critic's flat slab with holes, 27 Nov: a band drawn in screen space), and
+ *   toward the horizon as a ceiling does (not a flat slab with holes, a band drawn in screen space), and
  *   the puffs above or below it are covered or not by where each row meets it (engine drawClouds).
  * The camera's walk moves the sky by one pace in metres (SKY_WALK: the far ranges' own pace at their 4 km, so a cloud as
  * far as a range scrolls with it): the whole sky moves as one rigid world, nearer rows faster. */
@@ -598,6 +647,10 @@ const WEATHER_CLOUDS = { clear: [["cumulus"], [3, 10]],
 const WEATHER_SHEETS = { clear: [["cirrus", 0.35, 0.3, 0.55], ["mackerel", 0.18, 0.35, 0.6]],
   overcast: [["deck", 1, 0.74, 0.86]], rain: [["deck", 1, 0.95, 0.98]], storm: [["deck", 1, 0.93, 0.97]], snow: [["deck", 1, 0.9, 0.96]], fog: [] };
 
-Object.assign(PX, { smooth, lightState, skyXY, skyLight, renderSky, cloudMask, renderSheet, sheetMips, SHEET_N, SHEET_CELL, skyRow, skyDist, skyHaze, skyWalk,
+Object.assign(PX, { smooth, lightState, skyXY, skyAngles, projectStars, skyLight, renderSky, cloudMask, renderSheet, sheetMips, SHEET_N, SHEET_CELL, skyRow, skyDist, skyHaze, skyWalk,
   CLOUD_ALT, CLOUD_SPAN, CLOUD_REFW, SHEET_ALT, WEATHER_CLOUDS, WEATHER_SHEETS, v3, sc3, add3, clip3 });
+PX.antisolar = (el,az)=>{
+  const [cx,cy]=PX.skyXY(-el,(az+180)%360);
+  return {cx,cy,deg:PX.HORIZON-PX.skyXY(1,180)[1]};
+};
 })(typeof self !== "undefined" ? self : this);

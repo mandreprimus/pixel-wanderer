@@ -1,4 +1,4 @@
-/* Saving (TODO H15; ENGINE.md "Saving"): a project's state written and read back - its things (entities.js: every
+/* Saving (ENGINE.md "Saving"): a project's state written and read back - its things (entities.js: every
  * thing, its place, its components' data, its scripts' state), its levels' changes (only what differs from the level's
  * file), its flags, its clock - versioned, checked, and never only one copy.
  *

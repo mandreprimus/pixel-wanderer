@@ -1,4 +1,4 @@
-/* The engine's namespace, PX (ENGINE.md decision 6, TODO H1): the first script of the engine, loaded before any other
+/* The engine's namespace, PX (ENGINE.md decision 6): the first script of the engine, loaded before any other
  * (the page by parts.js, the builders by worker.js's importScripts, the node tools by their lists).
  *
  * The engine's files write and read only PX. A project's own namespace is made by its first script as an object whose
@@ -8,7 +8,7 @@
  *   PX.setup(o)   the project's declarations, each part optional and given once (any file may give its own part):
  *     layers   [[name, pace], ...] far to near: the cards the world is drawn in and how fast each moves with the
  *              camera (PX.LAYERS, PX.PAR) - the side view's stage; four names are its roles, which the engine's passes
- *              ask by name until H3 makes the layers depths: "far" (the farthest land), "near" (the last card before
+ *              ask by name: "far" (the farthest land), "near" (the last card before
  *              the ground: the ground plane starts at its foot), "ground" (the receding ground, pace 1 at the feet)
  *              and "fg" (what passes at the eye)
  *     stages   the G-buffer's stages in their order, "sky" first (PX.GB_STAGES, PX.GB_STAGE_ID: 0 is not a surface)

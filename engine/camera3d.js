@@ -1,4 +1,4 @@
-/* The free camera (TODO H3; ENGINE.md decision 2, "The free camera"): the stage's one camera in the world - a pinhole
+/* The free camera (ENGINE.md decision 2, "The free camera"): the stage's one camera in the world - a pinhole
  * (PX.viewPersp) or an orthographic view (PX.viewOrtho) - with the modes a project asks for, moved smoothly between them.
  *
  *   const cam = new PX.Camera({ w, h, F, horizon, mode, ground(x, z) -> metres, grid (metres: the eye's snap) })
