@@ -589,17 +589,35 @@ class Life {
     const noise = (u, v) => { const iu = Math.floor(u), iv = Math.floor(v), fu = sm(u - iu), fv = sm(v - iv);
       const a0 = H2(iu, iv, 611), a1 = H2(iu + 1, iv, 611), b0 = H2(iu, iv + 1, 611), b1 = H2(iu + 1, iv + 1, 611);
       return (a0 + (a1 - a0) * fu) * (1 - fv) + (b0 + (b1 - b0) * fu) * fv; };
+    // The gusts are carried by the air down among the grass, not at ten metres: the log profile at the canopy (~0.5 m)
+    // gives a third of the ten-metre wind, and the eddies that make the waves travel at ~0.8 of that (Finnigan, "Turbulence
+    // in plant canopies", 2000: honami convected at ~the canopy-top wind). Each patch of grass is a damped spring, fixed in
+    // the world (a cell every 3 px along each row), driven by the gust over it: it bends with the stiffness and natural
+    // sway of the stems (~0.6 Hz, damping 0.25 - cereal stems sway at 0.5-1.5 Hz), lags the gust, overshoots and springs back.
+    const dt = Math.min(0.1, this.dt || 0); this.airC = (this.airC || 0) + this.U * 0.28 * PW.CAM.pxPerM(1) * dt;
+    const om = 2 * Math.PI * 0.6, ze = 0.25, nsub = Math.max(1, Math.ceil(dt / 0.03)), h = dt / nsub, CW3 = 3, N = 1024;
+    const SP = this.grassSprings || (this.grassSprings = new Map());
     const runs = new Map(), op = g.globalCompositeOperation;
     const add = (k, x0, x1, y) => { if (!k || x1 <= x0) return; const f = LV[k]; if (Math.abs(f) < 0.04) return; (runs.get(f) || runs.set(f, []).get(f)).push(x0, y, x1 - x0); };
     for (const [y0, y1] of [[G0 + 2, PATH0], [PATH1, H]]) for (let y = y0; y < y1; y++) {
       const sc = E.groundScale(y), dep = 40 / sc;                    // (the row's depth, in the field's units)
+      let R = SP.get(y); if (!R) SP.set(y, R = { id: new Float64Array(N).fill(NaN), d: new Float32Array(N), v: new Float32Array(N) });
+      const wx0 = cam + W / 2 - W / 2 / sc, i0 = Math.floor(wx0 / CW3) - 1, i1 = Math.ceil((cam + W / 2 + W / 2 / sc) / CW3) + 1;
+      for (let i = i0; i <= i1; i++) {                               // the springs on this row in view: driven, stepped
+        const j = ((i % N) + N) % N, wx = (i + 0.5) * CW3, u = (wx + this.airC) / 70;
+        const n = 0.62 * noise(u, dep / 9 - t * 0.007) + 0.38 * noise(u * 2.3 + 5.1, dep / 4 + t * 0.01);
+        const F = this.strength * Math.max(0, (n - 0.45) / 0.4) * (0.35 + 0.65 * this.gustAt(W / 2 + (wx - cam - W / 2) * sc)) * 1.6;
+        if (R.id[j] !== i) { R.id[j] = i; R.d[j] = F; R.v[j] = 0; }  // (a spring come into view starts settled under its gust)
+        let d = R.d[j], v = R.v[j];
+        for (let q = 0; q < nsub; q++) { v += h * (om * om * (F - d) - 2 * ze * om * v); d += h * v; }
+        R.d[j] = d; R.v[j] = v;
+      }
       let cur = 0, from = 0;
       for (let x = 0; x < W; x++) {
-        const wx = cam + W / 2 + (x - W / 2) / sc, u = (wx + air) / 70;   // the ground under this pixel; the field moves with the air
-        const n = 0.62 * noise(u, dep / 9 - t * 0.02) + 0.38 * noise(u * 2.3 + 5.1, dep / 4 + t * 0.03);
-        const gust = Math.max(0, (n - 0.45) / 0.4) * (0.35 + 0.65 * this.gustAt(x));
+        const wx = cam + W / 2 + (x - W / 2) / sc, fi = wx / CW3 - 0.5, i = Math.floor(fi), a0 = R.d[((i % N) + N) % N], a1 = R.d[(((i + 1) % N) + N) % N];
+        const bend = a0 + (a1 - a0) * (fi - i);                      // the lean under this pixel, between its two springs
         const blade = H2(Math.floor(wx / 3), Math.floor(wx * 0.37) + y * 7, 613) * 0.35;   // its own stiffness: streaks along the wind
-        const k = Math.max(0, Math.min(7, Math.round((this.strength * gust * 1.6 - blade) * 7)));
+        const k = Math.max(0, Math.min(7, Math.round((bend - blade) * 7)));
         if (k !== cur) { add(cur, from, x, y); cur = k; from = x; }
       }
       add(cur, from, W, y);
