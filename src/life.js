@@ -596,11 +596,12 @@ class Life {
     // and dies by its own damping (the material's stiffness, density and thickness: PX.swayFreq - ~0.5 Hz for grass half a
     // metre tall), lags the gust, overshoots and springs back.
     const dt = Math.min(0.1, this.dt || 0); this.airC = (this.airC || 0) + this.U * 0.28 * PW.CAM.pxPerM(1) * dt;
-    const SW = PW.swayFreq ? PW.swayFreq("grass", 0.5) : { f: 0.5, damping: 0.2 }, om = 2 * Math.PI * SW.f, ze = SW.damping, nsub = Math.max(1, Math.ceil(dt / 0.03)), h = dt / nsub, CW3 = 3, N = 1024;
+    const SW = PW.swayFreq ? PW.swayFreq("grass") : { f: 0.5, damping: 0.2 }, om = 2 * Math.PI * SW.f, ze = SW.damping, nsub = Math.max(1, Math.ceil(dt / 0.03)), h = dt / nsub, CW3 = 3, N = 1024;
     const SP = this.grassSprings || (this.grassSprings = new Map());
-    const runs = new Map(), op = g.globalCompositeOperation;
-    const add = (k, x0, x1, y) => { if (!k || x1 <= x0) return; const f = LV[k]; if (Math.abs(f) < 0.04) return; (runs.get(f) || runs.set(f, []).get(f)).push(x0, y, x1 - x0); };
-    for (const [y0, y1] of [[G0 + 2, PATH0], [PATH1, H]]) for (let y = y0; y < y1; y++) {
+    // (every row of the ground, the road's too: which pixels lean is said by what each is made of, on the chip - gpass lean -
+    // so paving, a street's stone, a track's earth stay still and the grass between them moves)
+    const buf = this.leanBuf || (this.leanBuf = new Uint8Array(W * H * 4)); buf.fill(0);
+    for (let y = G0 + 2; y < H; y++) {
       const sc = E.groundScale(y), dep = 40 / sc;                    // (the row's depth, in the field's units)
       let R = SP.get(y); if (!R) SP.set(y, R = { id: new Float64Array(N).fill(NaN), d: new Float32Array(N), v: new Float32Array(N) });
       const wx0 = cam + W / 2 - W / 2 / sc, i0 = Math.floor(wx0 / CW3) - 1, i1 = Math.ceil((cam + W / 2 + W / 2 / sc) / CW3) + 1;
@@ -613,22 +614,14 @@ class Life {
         for (let q = 0; q < nsub; q++) { v += h * (om * om * (F - d) - 2 * ze * om * v); d += h * v; }
         R.d[j] = d; R.v[j] = v;
       }
-      let cur = 0, from = 0;
       for (let x = 0; x < W; x++) {
         const wx = cam + W / 2 + (x - W / 2) / sc, fi = wx / CW3 - 0.5, i = Math.floor(fi), a0 = R.d[((i % N) + N) % N], a1 = R.d[(((i + 1) % N) + N) % N];
         const bend = a0 + (a1 - a0) * (fi - i);                      // the lean under this pixel, between its two springs
         const blade = H2(Math.floor(wx / 3), Math.floor(wx * 0.37) + y * 7, 613) * 0.35;   // its own stiffness: streaks along the wind
-        const k = Math.max(0, Math.min(7, Math.round((bend - blade) * 7)));
-        if (k !== cur) { add(cur, from, x, y); cur = k; from = x; }
+        buf[(y * W + x) * 4] = Math.max(0, Math.min(7, Math.round((bend - blade) * 7)));
       }
-      add(cur, from, W, y);
     }
-    for (const [f, R] of runs) {
-      const c = Math.round(255 * (f > 0 ? f : 1 + f));
-      g.globalCompositeOperation = f > 0 ? "brighten" : "multiply"; g.fillStyle = `rgb(${c},${c},${c})`;
-      for (let i = 0; i < R.length; i += 3) g.fillRect(R[i], R[i + 1], R[i + 2], 1);
-    }
-    g.globalCompositeOperation = op;
+    E.leanField = { buf, lv: Float32Array.from(LV) };   // (laid by the engine once the ground is drawn: stage.js, gpass lean)
   }
   /* The road after weather: wet and dark, snow whitening it; what stands and stays on it is the ground's (ground.js). */
   road(LS) {

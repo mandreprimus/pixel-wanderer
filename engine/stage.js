@@ -1934,6 +1934,7 @@ class Stage {
         // before the grass and the blur nearest the eye are drawn over them (the G-buffer so far says what lies where)
         this.gbDone = this.gb.rec.length; this.buildDepth(); this.gbChip(this.gbTd, 0, this.gbDone); this.mark("gbuffer");
         this.gpass.ground(this.shadowLays(LS), this.reflect.chipArgs(LS), this.gb.skyRec); this.mark("shadows");   // (both in one, gpass.js)
+        if (this.leanField) { if (!(PX.off && PX.off.has("lean"))) this.gpass.lean(this.leanField); this.leanField = null; }   // (what grows on the ground leant by the wind: the project's field, by each pixel's material - gpass lean)
         this.low(); for (const f of this.afterMirror) f(); this.afterMirror = [];   // what lies on a mirror's surface (crests, ripples), over what it shows
         this.afterGround(LS);
       }

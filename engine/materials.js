@@ -42,7 +42,8 @@
  *             flaps, a hung thing leans by the wind against its weight - no number of the wind's own
  *             damping: how fast its sway dies, a share of critical (structural, wood and stone a few hundredths; a plant's
  *             stems and leaves ~0.2, mostly the air's drag on them: de Langre, "Effects of wind on plants", 2008). Its
- *             natural sway follows from stiffness, density and thickness (reactions.js PX.swayFreq)
+ *             natural sway follows from stiffness, density and thickness (reactions.js PX.swayFreq). height: how tall a
+ *             standing piece of it usually grows (m: grass 0.5, a reed 1.8) - a stem's lean goes as its height cubed
  *
  *   PX.defineMaterial(name, props, like)  -> id     a material of the game's own; like: one to start from (its properties
  *                                                    copied, then props over them). A name defined again is changed in place.
@@ -60,7 +61,7 @@ const DEF = PX.MATERIAL_DEFAULTS = { colour: null, opacity: 1, gloss: 0, glow: 0
   wrap: 0, transmit: 0, transmitColour: null, porosity: 0.1, rough: 0.6, bands: 0, bandBias: 0, bandSpread: 2 / 3, shadow: null,
   snowHold: null,
   state: "solid", density: 1000, hardness: 2, friction: 0.6, bounce: 0.3, temperature: 288, melts: null, boils: null, ignites: null, conductivity: 1, heatCapacity: 1000,
-  melted: null, frozen: null, boiled: null, condensed: null, burnt: null, burnTime: 4, breaks: null, shards: null, stiffness: 1e9, thickness: 0.01, damping: 0.03 };
+  melted: null, frozen: null, boiled: null, condensed: null, burnt: null, burnTime: 4, breaks: null, shards: null, stiffness: 1e9, thickness: 0.01, damping: 0.03, height: 0.5 };
 const LIST = [], BY = new Map();
 let version = 0;
 PX.defineMaterial = function (name, props = {}, like = null) {
@@ -190,6 +191,7 @@ for (const [n, E, t] of [["stone", 5e10, 0.1], ["brick", 1.5e10, 0.1], ["earth",
 L("reed", { colour: [120, 150, 90], wrap: 1, transmit: 0.3, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, burnt: "ash", burnTime: 1.5, conductivity: 0.2, heatCapacity: 2500, stiffness: 3e9, thickness: 0.004 });   // (a reed's or a tall stem's culm)
 // a house's and a town's: lime plaster and stucco, fired roof tile, slate; a fungus's flesh; salt (Saltglass's flats)
 for (const n of ["grass", "leaf", "reed"]) L(n, { damping: 0.2 }, n);   // (plants: their sway dies within a few swings)
+L("reed", { height: 1.8 }, "reed");
 L("plaster", { colour: [226, 216, 196], density: 1700, hardness: 2, friction: 0.7, bounce: 0.2, conductivity: 0.7, heatCapacity: 840, stiffness: 5e9, thickness: 0.02 });
 L("tile", { colour: [176, 86, 60], gloss: 2 / 127, density: 1900, hardness: 5, friction: 0.6, bounce: 0.2, melts: 1800, conductivity: 0.8, heatCapacity: 840, stiffness: 1.5e10, thickness: 0.015 });
 L("slate", { colour: [84, 86, 98], gloss: 8 / 127, density: 2800, hardness: 4, friction: 0.5, bounce: 0.25, melts: 1300, conductivity: 2, heatCapacity: 760, stiffness: 3e10, thickness: 0.008 });

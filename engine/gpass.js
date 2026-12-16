@@ -22,7 +22,7 @@
 "use strict";
 const PX = G.PX;
 const { W, H, G0, PAR } = PX;
-const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21 };   // texture units of the passes (gl2d batches use 0-7, gbgl 0-9 and 15)
+const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22 };   // texture units of the passes (gl2d batches use 0-7, gbgl 0-9 and 15)
 const HW = W >> 1;
 /* A pass's source put on the G-buffer's lattice (see the head): every read of the G-buffer (and of the lamps' sum, LUM,
  * at its size too) by an art pixel q reads the cell q * GS + PH; the fragment's own art pixel c is gl_FragCoord / GS;
@@ -119,6 +119,21 @@ const FS_PIC = `#version 300 es
 precision mediump float;
 uniform sampler2D P; uniform float AL; in vec2 t; out vec4 o;
 void main() { o = texture(P, t) * AL; }`;
+// the lean: what grows on the ground bent by the wind (the project's lean field: a step 0..7 a pixel, LEANF.r) shows its
+// colour scaled by that step's factor (LV: the light its new facing takes over the upright one), each pixel by how much
+// its own material bends (BENDM: reactions.js PX.bendOf - grass and reeds, not paving, earth, stone or a walker's cloth),
+// and only what lies on the ground (its stage). Laid with gl2d's "scale": dst x (rgb + a) - (0,0,0,1) leaves it as it is.
+const FS_LEAN = `#version 300 es
+precision highp float; precision highp int;
+uniform highp sampler2D gZ, gM, LEANF; uniform float GROUND; uniform vec4 BENDM[16]; uniform float LV[8]; out vec4 o;
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy); o = vec4(0.0, 0.0, 0.0, 1.0);
+  int k = int(floor(texelFetch(LEANF, c, 0).r * 255.0 + 0.5)); if (k <= 0) return;
+  if (abs(texelFetch(gZ, c, 0).y - GROUND) >= 0.5) return;
+  int mi = int(floor(texelFetch(gM, c, 0).a * 255.0 + 0.5)); float b = BENDM[mi >> 2][mi & 3]; if (b <= 0.0) return;
+  float f = LV[min(k, 7)] * b;
+  o = f >= 0.0 ? vec4(f, f, f, 1.0) : vec4(0.0, 0.0, 0.0, 1.0 + f);
+}`;
 // the ground's passes in one, at the art's size, a fragment a cell (rows from the top, as the G-buffer's): the moving shadows and over them the mirrors, one and then the other
 const FS_GROUND = `#version 300 es
 precision highp float; precision highp int;
@@ -920,6 +935,22 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (this.light) { st.op = "multiply"; g.quad(this.tGs, false, 0, 0, W, H, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); st.op = "source-over"; }   // the shade, as a share of the light kept, then the mirrors over
     g.quad(this.tG, false, 0, 0, W, H, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); st.op = op; st.alpha = al;
     if (lap) { g.flush(); lap("laid over"); }
+  }
+  /* ---- the lean (FS_LEAN): o { buf (W x H RGBA8, r: the step), y0, y1 (its rows), lv (8 factors) }, after the ground's
+   * passes, once the G-buffer says what each pixel is made of. */
+  lean(o) {
+    const gl = this.gl, g = this.g2d;
+    if (!this.leanProg) { this.leanProg = this.program(FS_LEAN, true); this.tLeanF = this.texture(gl.RGBA8, W, H); this.tLean = this.texture(gl.RGBA8, this.GW, this.GH); this.fbLean = this.fbo(this.tLean);
+      gl.useProgram(this.leanProg.pr); gl.uniform1i(this.leanProg.u.LEANF, UNIT.LEAN); gl.useProgram(g.prog); }
+    g.flush(); this.upload(this.tLeanF, o.buf, 0, 0, W - 1, H - 1);
+    const u = this.offscreen(this.fbLean, this.GW, this.GH, this.leanProg); this.bindTex(UNIT.GM, this.gbgl.tA); this.bindTex(UNIT.LEAN, this.tLeanF);
+    if (this.bendV !== PX.materialsVersion()) { const v = new Float32Array(64), n = Math.min(64, PX.materials().length); for (let id = 0; id < n; id++) v[id] = PX.bendOf ? PX.bendOf(id) : 0;
+      gl.uniform4fv(u["BENDM[0]"], v); this.bendV = PX.materialsVersion(); }
+    gl.uniform1fv(u["LV[0]"], o.lv); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.resize(); gl.enable(gl.BLEND); g.setBlend(g.blend === "brighten" ? g.st.op : g.blend); g.applyClip(g.clipOn || 0);
+    this.E.low(); const st = g.st, op = st.op, al = st.alpha; st.op = "scale"; st.alpha = 1;
+    g.quad(this.tLean, false, 0, 0, W, H, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); g.flush(); st.op = op; st.alpha = al;
   }
   /* ---- light.apply on the chip: the lamps' light (the light builder's answer, uploaded when a new one comes) and the one
    * bounce, worked out per cell into one picture at the art's size (rgb: the light by channel; alpha: its mean, for the tools) and

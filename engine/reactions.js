@@ -179,9 +179,16 @@ PX.windResponse = function (mat, length = 1, wind = 10, thick = null) {
  * foot, f = (1.875^2 / 2 pi) sqrt(E I / (m L^4)), a metre of width: I = t^3 / 12, m = density t - so
  * f = 0.5596 (t / L^2) sqrt(E / (12 density)). Grass 0.5 m tall: ~0.5 Hz; a reed 1.5 m: ~0.3 Hz; a steel pole: tens of Hz
  * (still). (Cereal stems measure 0.5-1.5 Hz: de Langre 2008.) With it the material's damping (materials.js). */
-PX.swayFreq = function (mat, length = 1, thick = null) {
-  const M = PX.material(PX.matId(mat)), t = thick ?? M.thickness ?? 0.01, E = M.stiffness ?? 1e9, rho = Math.max(1, M.density ?? 1000);
+PX.swayFreq = function (mat, length = null, thick = null) {
+  const M = PX.material(PX.matId(mat)); length = length ?? M.height ?? 1; const t = thick ?? M.thickness ?? 0.01, E = M.stiffness ?? 1e9, rho = Math.max(1, M.density ?? 1000);
   return { f: 0.5596 * t / (length * length) * Math.sqrt(E / (12 * rho)), damping: M.damping ?? 0.03 };
+};
+/* How much a material bends over in a wind, 0..1 (a stem's lean at its own height in a fresh breeze, 8 m/s, less what
+ * cannot hold its shape and flaps instead): grass and reeds 1, stone, earth, wood 0, cloth and paper ~0 (they flap). What
+ * lies on the ground leans with a gust over it by this much; at the height a piece of it grows to, materials.js height) (the chip's lean pass, gpass.js lean). */
+PX.bendOf = function (mat) {
+  const M = PX.material(PX.matId(mat)); if (M.state && M.state !== "solid") return 0;
+  const r = PX.windResponse(M.id, M.height ?? 0.5, 8); return Math.max(0, Math.min(1, (r.lean * (1 - r.flutter) - 0.05) * 1.5));
 };
 /* How far a thing's top moves in the wind now (metres a metre of its height), bending and flapping: windBend(material,
  * wind m/s, gust 0..1, t seconds, phase). */
