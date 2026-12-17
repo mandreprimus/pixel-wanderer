@@ -1479,31 +1479,24 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
   // Relief is small relative to a shoot. Its gradient perturbs the shoot
   // normal, preserving the large-scale horizon and transmitted light.
   const pitch=Math.min(6,scale*(birch?5.6:conifer?6.4:profile.hang?6:8.5));
-  const rowStep=pitch*(conifer?1.04:.7), gain=Math.min(1,(pitch-1.5)/1.7);
+  // The domes are scattered, never in rows: one to a cell of a square grid, each at its own place anywhere in its cell
+  // (both ways), its own size and its own shape from upright to wide - a jittered point process, as leaf clumps fall.
+  // (In staggered rows of wide domes the lit tops read as courses of brick.)
+  const cs=pitch*(conifer?.8:.85), gain=Math.min(1,(pitch-1.5)/1.7);
   const groups=[[],[],[],[]];
   for(const p of surface.values()){
     if(gain>0 && p.group?.c){
-      let best=0, dx=0, dy=0;
-      const py=p.y/rowStep, px=p.x/pitch, row=round(py);
-      for(let j=row-1;j<=row+1;j++){
-        // Reject outside the ellipse plus its full jitter and shear.
-        // A surviving sample follows exactly the original evaluation.
-        if(Math.abs(py-j)>.78+.16)continue;
-        const phase=hash01(j,seed), col=round(px-phase);
-        for(let k=col-1;k<=col+1;k++){
-          const local=px-k-phase;
-          if(Math.abs(local)>.72+.19+.12)continue;
-          const q=hash2(k,j,seed);
-          const v=(py-j-.32*(q-.5))/.78;
-          if(v*v>=1-best)continue;
-          const a=(local+.19*v-.24*(hash2(k,j,seed+52)-.5))/.72;
-          const z=1-a*a-v*v;
-          if(z>best){best=z; dx=a; dy=v;}
-        }
+      let best=0, dx=0, dy=0, rx=1, ry=1;
+      const py=p.y/cs, px=p.x/cs, cj=Math.floor(py), ck=Math.floor(px);
+      for(let j=cj-1;j<=cj+1;j++) for(let k=ck-1;k<=ck+1;k++){
+        const ox=k+.5+.9*(hash2(k,j,seed)-.5), oy=j+.5+.9*(hash2(k,j,seed+52)-.5);
+        const r=.6+.45*hash2(k,j,seed+97), asp=(conifer?.75:.8)+.5*hash2(k,j,seed+131);
+        const a=(px-ox)/r, v=(py-oy)/(r*asp), z=1-a*a-v*v;
+        if(z>best){best=z; dx=a; dy=v; rx=r*cs; ry=r*asp*cs;}
       }
       const f=.23*gain*pitch;
       p.z+=best*f;
-      p.n=unit(p.n[0]+2*f*dx/(.72*pitch),p.n[1]+2*f*(dy/.78+.19*dx/.72)/rowStep,p.n[2]);
+      p.n=unit(p.n[0]+2*f*dx/rx,p.n[1]+2*f*dy/ry,p.n[2]);
     }
     p.tone=3;
     // Longitudinal splits wander with the grain. Palm frond scars

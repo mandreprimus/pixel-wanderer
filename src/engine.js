@@ -250,6 +250,7 @@ class Engine extends PW.Stage {
       const rects=this.life.sway(c,x,PW.PAR[name]);
       if(rects){
         c.tinted.gnote=1;
+        this.life.underlay(c.tinted,x,c);
         this.life.drawBoughs(c.tinted,x,0,rects);
         return true;
       }

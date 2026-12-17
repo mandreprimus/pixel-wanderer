@@ -256,12 +256,24 @@ class Life {
       g.drawImage(img,a,t,b-a,h,left+a+dx,y+t,b-a,h);
     }
   }
+  // A crown is a volume: where a bough swings off its place, the leaves behind it show, not the sky. So under the moving
+  // boughs the crown's inside is drawn where it stands - each row between its outermost leaves, two pixels in - and the
+  // silhouette's edge still moves with the boughs; the seams between boughs never open onto what is behind the tree.
+  underlay(img,x,c,y0=0,end=Infinity){
+    let sp=c.rowSpan;
+    if(!sp){ sp=c.rowSpan=new Int16Array(c.h*2).fill(-1);
+      for(let y=0;y<c.h;y++){ let a=-1,b=-1; for(let i=0;i<c.w;i++) if(c.branch[y*c.w+i]){ if(a<0)a=i; b=i; } sp[y*2]=a; sp[y*2+1]=b; } }
+    const g=this.E.g, left=this.E.snap(x);
+    for(let y=0;y<Math.min(c.h,end);y++){ const a=sp[y*2]+2, b=sp[y*2+1]-2; if(sp[y*2]<0||b<a) continue;
+      g.drawImage(img,a,y,b-a+1,1,left+a,y0+y,b-a+1,1); }
+  }
   // The whole tree, including its upper wood, moves by branch.
   drawNear(img, x, runs, c, rigid = c && c.rigid) {
     img.gnote = 1;                                      // (in the G-buffer as its piece: engine.drawLayer)
     if(c?.branch && !rigid){
       const rects=this.sway(c,x,PW.PAR.near);
       const paint=cv=>rects?this.drawBoughs(cv,x,0,rects):this.E.blitRuns(cv,runs,x);
+      if(rects) this.underlay(img,x,c);
       paint(img);
       if(this.strength>.1 && c.leaf && c.rform && !PW.off?.has("flutter")){
         // The gust turns the leaves: blown downwind, they tip toward the light where the sun is on the downwind side

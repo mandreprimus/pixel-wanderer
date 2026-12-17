@@ -2276,7 +2276,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
       const fl = c.flat == null ? c.h : Math.max(0, c.flat);
       E.gbPar = c.p;
       const rects=c.a.branch && E.life?.sway?.(c.a,x,c.p,c.y);
-      if(rects) E.life.drawBoughs(s,x,c.y,rects,fl);
+      if(rects) { E.life.underlay(s,x,c.a,c.y,fl); E.life.drawBoughs(s,x,c.y,rects,fl); }
       else if (fl > 0) g.drawImage(s, 0, 0, c.w, fl, xs, c.y, c.w, fl);
       for (let v = fl; v < c.h; v++) { E.gbPar = PW.flatPar(c, c.y + v); g.drawImage(s, 0, v, c.w, 1, xs, c.y + v, c.w, 1); }
       if(sc.life.curtain?.card===c && E.falls && !PW.off?.has("falls"))
