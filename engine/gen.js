@@ -1163,7 +1163,8 @@ function leafBundle(L, cx, cy, rx, ry, col, o = {}) {
     const sd = o.seed || 0, sr = clamp(rx * 0.3, 5, 8), st = sr * 1.2, subs = [];
     leafBundle(L, cx, cy + ry * 0.08, rx * 0.9, ry * 0.86, ramp(col, 0.8), { ...o, sub: true });   // the crown's mass in its own shade, behind
     for (let y = cy - ry, r = 0; y <= cy + ry; y += st * 0.8, r++) for (let x = cx - rx + (r % 2) * st / 2; x <= cx + rx; x += st) {
-      const jx = x + (hash01(sd * 31 + r * 17 + Math.round(x), 35) - 0.5) * st * 0.6, jy = y + (hash01(sd * 37 + r * 13 + Math.round(x), 36) - 0.5) * st * 0.5;
+      const wx = Math.round(x + (L.x0 || 0));   // (by its place in the world, so a crown across two pieces' edge is one crown)
+      const jx = x + (hash01(sd * 31 + r * 17 + wx, 35) - 0.5) * st * 0.6, jy = y + (hash01(sd * 37 + r * 13 + wx, 36) - 0.5) * st * 0.5;
       const ex = (jx - cx) / rx, ey = (jy - cy) / ry; if (ex * ex + ey * ey > 0.78) continue;
       subs.push([jx, jy, sr * (0.85 + 0.3 * hash01(sd + subs.length, 38)), 0.96 + 0.08 * hash01(sd + subs.length, 39)]);
     }

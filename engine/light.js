@@ -11,7 +11,7 @@
 "use strict";
 const PX = G.PX;
 const { W, H, PAR } = PX;
-const EASE = 0.35, MAXL = 160;   // (the most lights the chip is given: Cinderveil's lava ~135, a town at night ~100; 0.3 ms for 100 on the Pi)
+const EASE = 0.35;
 class Light {
   constructor(E) { this.E = E; this.list = []; this.busy = false; }
   close() { this.list = []; }
@@ -78,26 +78,10 @@ class Light {
       if (!str.has(key)) str.set(key, []); str.get(key).push({ reach: re, wx: p.wx, y: p.y, z: p.z, col: p.col, sky: p.sky, set: p.set, id: p.id, far: p.far }); add(x, p.y, p.z, re, p.col, null, p.sky, p.set, p.id, p.far);
     }
     this.str = str; this.camWas = cam; this.nSent = batches.reduce((n, b) => n + b[1].length, 0);
-    // more than the chip is given (a field of lava cracks, a town at night): the lights that reach furthest, and those
-    // already chosen last frame kept unless one left out reaches half as far again - so the same ones are lit frame after
-    // frame (taking the furthest-reaching afresh each frame chose a different few as they eased and scrolled: Cinderveil's
-    // ground flickered, P2). (Not a budget of area: a pool's box grows and shrinks at the screen's edge, so what fits
-    // changed frame to frame - the towns flickered.)
-    this.list = this.choose(out);
-  }
-  choose(out) {
-    const was = this.chosen || new Set(), keyOf = (l) => l.id ?? Math.round(l.wx / 4) + "," + Math.round(l.y / 4) + "," + Math.round(l.z * 50);
-    this.cut = 0; if (out.length <= MAXL) { this.chosen = new Set(out.map(keyOf)); return out; }
-    const chosen = new Set();
-    for (const l of out) {
-      const [x0,y0,x1,y1] = l.box;
-      const luminance = .2126*l.col[0] + .7152*l.col[1] + .0722*l.col[2];
-      l.score = luminance * l.k * (x1-x0)*(y1-y0) * (was.has(keyOf(l)) ? 1.5 : 1);
-    }
-    out.sort((a,b) => b.score - a.score);
-    const res = out.slice(0,MAXL);
-    for (const l of res) chosen.add(keyOf(l));
-    this.chosen = chosen; this.cut = out.length - res.length; return res;
+    // every light, however many: the chip draws them all in one call, each a quad over its own pool added into one
+    // picture, so what they cost is the pixels their pools cover - a glow a few pixels across costs a few pixels - not how
+    // many there are.
+    this.list = out; this.cut = 0;
   }
   /* The light lit into the picture (gpass lamps), and the one bounce. k: how much the lamps show (night). */
   apply(LS, k) {

@@ -57,7 +57,7 @@
 (function (G) {
 "use strict";
 const PX = G.PX || (G.PX = {});
-const DEF = PX.MATERIAL_DEFAULTS = { colour: null, opacity: 1, gloss: 0, glow: 0, glowColour: null, lamp: false,
+const DEF = PX.MATERIAL_DEFAULTS = { colour: null, viscosity: null, absorb: null, opacity: 1, gloss: 0, glow: 0, glowColour: null, lamp: false,
   wrap: 0, transmit: 0, transmitColour: null, porosity: 0.1, rough: 0.6, bands: 0, bandBias: 0, bandSpread: 2 / 3, shadow: null,
   snowHold: null,
   state: "solid", density: 1000, hardness: 2, friction: 0.6, bounce: 0.3, temperature: 288, melts: null, boils: null, ignites: null, conductivity: 1, heatCapacity: 1000,
@@ -140,7 +140,12 @@ L("grass", { colour: [112, 184, 76], wrap: 1, transmit: 0.4, shadow: 0.9, bands:
 L("moss", { colour: [92, 130, 60], wrap: 0.8, transmit: 0.2, shadow: 0.9, bands: 3, bandBias: 0, density: 300, hardness: 0.2, friction: 0.9, bounce: 0.05 });
 L("snow", { colour: [236, 240, 248], gloss: 4 / 127, wrap: 0.6, transmit: 0.2, density: 300, hardness: 0.5, friction: 0.25, bounce: 0.05, state: "powder", temperature: 268, melts: 273, conductivity: 0.2, heatCapacity: 2100 });
 L("ice", { colour: [190, 220, 240], gloss: 96 / 127, opacity: 0.85, transmit: 0.3, density: 917, hardness: 1.5, friction: 0.05, bounce: 0.2, temperature: 268, melts: 273, conductivity: 2.2, heatCapacity: 2100 });
-L("water", { colour: [70, 120, 170], gloss: 104 / 127, opacity: 0.7, transmit: 0.5, state: "liquid", density: 1000, hardness: 0, friction: 0.05, bounce: 0, melts: 273, boils: 373, conductivity: 0.6, heatCapacity: 4186 });
+L("water", { colour: [70, 120, 170], gloss: 104 / 127, opacity: 0.7, transmit: 0.5, absorb: [0.34, 0.056, 0.009], state: "liquid", density: 1000, hardness: 0, friction: 0.05, bounce: 0, melts: 273, boils: 373, conductivity: 0.6, heatCapacity: 4186 });
+// how clear water is: absorb, what a metre of it takes out of light, red, green, blue (/m) - pure water (Pope and Fry 1997:
+// 650, 550, 450 nm); sea water near a coast holds plankton and dissolved matter, so takes more of each (Jerlov's coastal
+// types: about 0.45, 0.12, 0.08), and is a little denser. What is seen through it - a beach under the shallows, a pond's
+// bed - is its light times exp(-absorb x path).
+L("seawater", { absorb: [0.45, 0.12, 0.08], density: 1025 }, "water");
 L("wet", { colour: [96, 96, 104], gloss: 64 / 127, friction: 0.4 }, "stone");
 L("wet edge", { colour: [110, 108, 112], gloss: 56 / 127, friction: 0.45 }, "stone");
 L("glass", { colour: [200, 225, 235], gloss: 110 / 127, opacity: 0.35, transmit: 0.8, density: 2500, hardness: 5.5, friction: 0.4, bounce: 0.2, melts: 1700, conductivity: 1, heatCapacity: 840 });
@@ -188,6 +193,11 @@ for (const [n, E, t] of [["stone", 5e10, 0.1], ["brick", 1.5e10, 0.1], ["earth",
   ["leaf", 3e7, 3e-4], ["grass", 1e9, 5e-4], ["moss", 1e6, 0.003], ["snow", 1e6, 0.05], ["ice", 9e9, 0.05], ["glass", 7e10, 0.004], ["lamp glass", 7e10, 0.003],
   ["metal", 2e11, 0.004], ["rust", 1e11, 0.004], ["lacquer", 1.1e10, 0.02], ["cloth", 3e6, 4e-4], ["paper", 3e9, 1e-4], ["skin", 1e6, 0.002], ["fur", 1e6, 0.01],
   ["crystal", 7e10, 0.02], ["glowcap", 3e6, 0.02], ["ember", 3e9, 0.02], ["rubber", 1e7, 0.005], ["glass shards", 7e10, 0.004], ["ash", 1e5, 0.001]]) L(n, { stiffness: E, thickness: t }, n);
+// what flows: dynamic viscosity, Pa s (fluid.js: the one solver, the material its only difference) - air 1.8e-5, steam
+// 1.3e-5, water 1.0e-3 at 20 C; basaltic lava by its temperature, an Arrhenius law from ~1e3 Pa s at the liquidus
+// (1400 K) stiffening as it cools (Giordano et al. 2008, as flow.js has used)
+for (const [n, mu] of [["air", 1.8e-5], ["smoke", 1.8e-5], ["steam", 1.3e-5], ["water", 1.0e-3], ["seawater", 1.07e-3],
+  ["lava", (T) => 1000 * Math.exp(Math.min(30, 20000 * (1 / Math.max(800, T) - 1 / 1400)))]]) L(n, { viscosity: mu }, n);
 L("reed", { colour: [120, 150, 90], wrap: 1, transmit: 0.3, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, burnt: "ash", burnTime: 1.5, conductivity: 0.2, heatCapacity: 2500, stiffness: 3e9, thickness: 0.004 });   // (a reed's or a tall stem's culm)
 // a house's and a town's: lime plaster and stucco, fired roof tile, slate; a fungus's flesh; salt (Saltglass's flats)
 for (const n of ["grass", "leaf", "reed"]) L(n, { damping: 0.2 }, n);   // (plants: their sway dies within a few swings)

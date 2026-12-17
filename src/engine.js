@@ -629,6 +629,14 @@ class Engine extends PW.Stage {
     // the great ebb (catalog "great-ebb"): the sea drawn back from the shore out to the horizon and past it - below the
     // waterline the plane is wet sand, the far islands standing on it; it holds the sky in a sheen, in its pools and runnels
     const ebb = P.tidal && this.events.mods ? this.events.mods.ebb || 0 : 0, yW = ebb > 0 ? Math.round(HH - ebb * HH) : HH;
+    // the sea is clear: over a beach it is shallow, and the sand shows through it, less the deeper it lies - the light down
+    // to the sand and back up taken out by the water as its material says (materials.js seawater: absorb, Beer-Lambert,
+    // red first), so the shallows go from the sand's colour through turquoise to the sea's own body. Over a beach of 8% the
+    // water d metres out is 0.08 d deep, and the light's path through it at the look's angle about twice that.
+    const shore = P.tidal && !ebb ? this.shoreRows(PW.coastAt(w.now, 0).level, PW.tideHigh(w.now)) : null, DT = shore && new Float32Array(W), KA = PW.material("seawater").absorb;
+    const sandC = R.snow ? [214, 214, 222] : [226, 206, 160], bed = [0, 1, 2].map((i) => Math.min(255, sandC[i] * 0.72 * m[i] + zz[i]));
+    if (shore) for (let x = x0; x < x1; x++) DT[x] = shore[x] ? PW.CAM.dist(P.depth(this, shore[x].yT, top)) : -1;
+    this.seaLook = { base: [0, 1, 2].map((i) => Math.min(255, body[i] * m[i] + zz[i])), bed, KA, top: top0, P };   // (the surf's water is this same sea)
     for (let y = 0; y < HH; y++) {
       const gy = top + y, f = Math.min(1, (gy - top0) / Math.max(1, bot - top0 - 1));   // (by the whole plane's rows, wherever this drawing starts)
       if (y >= yW) { this.ebbRow(d32, y, gy, x0, x1, f, P, top, LS, m, zz, y - yW); continue; }
@@ -638,6 +646,10 @@ class Engine extends PW.Stage {
       const base = [0, 1, 2].map((i) => Math.min(255, body[i] * m[i] + zz[i]));
       const row = 0xff000000 | (Math.round(base[2]) << 16) | (Math.round(base[1]) << 8) | Math.round(base[0]);
       d32.fill(row, y * W + x0, y * W + x1);
+      if (shore) { const D = PW.CAM.dist(P.depth(this, gy, top));
+        for (let x = x0; x < x1; x++) { if (DT[x] < 0 || D <= DT[x]) continue; const path = 2 * 0.08 * (D - DT[x]); if (KA[2] * path > 5) continue;
+          const c = [0, 1, 2].map((i) => { const T = Math.exp(-KA[i] * path); return Math.round(bed[i] * T + base[i] * (1 - T)); });
+          d32[y * W + x] = 0xff000000 | (c[2] << 16) | (c[1] << 8) | c[0]; } }
     }
     ctx.putImageData(Buf.img, 0, 0);
     this.low(); const g = this.g, sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = false;
@@ -648,6 +660,22 @@ class Engine extends PW.Stage {
     // (its waves are seen through the mirrors: the field's facets - gpass mirrorCol; no painted crests over it)
   }
   /* The moving shore and the wet film left by the last crest. */
+  /* The beach's shoreline across the screen, once a frame: for each column the shore's row on the ground (row, lo), the
+   * water's edge at this tide (yT) and at the last high water (yH), and the column's place in the world (wx); null where
+   * no sea meets the sand. The sea (drawSea: how deep it is over the sand) and the surf (drawSurf) read the one line. */
+  shoreRows(tide, high) {
+    const w = this.world, key = this.t + "|" + w.camX + "|" + tide + "|" + high;
+    if (this.shoreKey === key) return this.shoreCache; this.shoreKey = key;
+    const out = this.shoreCache || (this.shoreCache = new Array(W)); out.fill(null);
+    for (let x = 0; x < W; x++) {
+      let row = G0 + 10, wx = 0;
+      for (let k = 0; k < 2; k++) { wx = W / 2 + (x + 0.5 - W / 2) / this.groundScale(row) + w.camX; const s = PW.beachShore(w.region, wx, w.seed); if (s == null) { row = -1; break; } row = s; }
+      if (row < G0 - 3) continue;
+      const lo = Math.round(row), span = 2 + (row - G0 - 2) * 0.55;            // the beach's depth here: the tide covers more of a broad beach
+      out[x] = { row, wx, lo, yT: Math.round(lo + tide * span), yH: Math.round(lo + high * span) };
+    }
+    return out;
+  }
   drawSurf(LS) {
     const plane = this.planeW?.[this.world.region];
     if (!plane) return;
@@ -663,12 +691,10 @@ class Engine extends PW.Stage {
     const crabsAt = new Set(), face = this.gbFace;
     const cols=plane.shoreColumns ||= new Array(W);
     cols.fill(null);
+    const shore = this.shoreRows(tide, high);
     for (let x = 0; x < W; x++) {
-      let row = G0 + 10, wx = 0;
-      for (let k = 0; k < 2; k++) { wx = W / 2 + (x + 0.5 - W / 2) / this.groundScale(row) + w.camX; const s = PW.beachShore(w.region, wx, w.seed); if (s == null) { row = -1; break; } row = s; }
-      if (row < G0 - 3) continue;                                              // (no sea here: dunes, sand to their foot)
-      const lo = Math.round(row), span = 2 + (row - G0 - 2) * 0.55;            // the beach's depth here: the tide covers more of a broad beach
-      const yT = Math.round(lo + tide * span), yH = Math.round(lo + high * span);
+      const sh = shore[x]; if (!sh) continue;                                  // (no sea here: dunes, sand to their foot)
+      const { row, wx, lo, yT, yH } = sh;
       // Intersect the incoming wave with an 8% beach. Convert its run
       // in metres to rows by the same perspective as the wave field.
       const waveRow = Math.min(plane.rows - 1, Math.max(0, yT - plane.yW));
@@ -680,6 +706,7 @@ class Engine extends PW.Stage {
       c.bore=surf; c.lo=lo; c.yT=yT; c.yH=yH;
     }
     plane.F.shoreStep(cols,this.t);
+    const look = this.seaLook && this.seaLook.P === PLANES[w.region] ? this.seaLook : null, h0 = PLANES[w.region].swell.length / 2;
     for(let x=0;x<W;x++){
       const c=cols[x];
       if(!c) continue;
@@ -687,8 +714,20 @@ class Engine extends PW.Stage {
       // (each band one fill down the column, not a fill a pixel)
       const band = (a, b, c) => { if (b > a) { g.fillStyle = c; g.fillRect(x, a, 1, b - a); } };
       this.gbFace=this.gb.WATER;
-      band(lo,Math.max(lo,yT-2),seaN);
-      band(Math.max(lo,yT-2),yT,seaE);
+      // the water over the beach is the sea's own (drawSea: its body over the sand by how deep it lies), and the surf is its
+      // waves breaking: each crest of the one wave field shoals as the water shallows (Green's law, height as depth^-1/4 from
+      // deep water at half a wavelength) and breaks where its height passes 0.78 of the depth - white on the crest there.
+      if (look) { const DT = PW.CAM.dist(look.P.depth(this, yT, look.top));
+        for (let gy = yT - 1; gy >= Math.max(look.top, lo - 12); gy--) {
+          const D = PW.CAM.dist(look.P.depth(this, gy, look.top)), h = 0.08 * Math.max(0, D - DT), path = 2 * h;
+          if (h > 2.5) break;
+          if (gy >= lo) { const col = look.base.map((v, i) => { const T = Math.exp(-look.KA[i] * path); return Math.round(look.bed[i] * T + v * (1 - T)); });
+            g.fillStyle = `rgb(${col})`; g.fillRect(x, gy, 1, 1); }
+          const r = gy - plane.yW; if (r < 0 || r >= plane.rows || !plane.F.train?.[r]) continue;
+          const a = plane.F.elevation(r, plane.colOf(x, gy)) * Math.pow(Math.max(1, h0 / Math.max(0.05, h)), 0.25), br = a - 0.39 * h;
+          if (br > 0 && a > 0) { g.fillStyle = froth; g.globalAlpha = Math.min(1, 0.35 + br / Math.max(0.05, 0.2 * h)); g.fillRect(x, gy, 1, 1); g.globalAlpha = 1; }
+        } }
+      else { band(lo,Math.max(lo,yT-2),seaN); band(Math.max(lo,yT-2),yT,seaE); }
       let filmEnd=yT;
       for(let j=0;j<8;j++){
         const a=yT+Math.round(.5*j*c.scale), b=yT+Math.round(.5*(j+1)*c.scale);
@@ -696,7 +735,9 @@ class Engine extends PW.Stage {
         const flowing=c.h[j]>.002;
         const bubbles=flowing && c.air[j]>.35*c.h[j];
         this.gbFace=bubbles?(6<<24)|(128<<16)|128:flowing?this.gb.WATER:film;
-        band(a,b,bubbles?froth:flowing?seaE:wetC);
+        // (the water running up the sand: centimetres of the sea over wet sand, coloured by its depth as the shallows are)
+        const run = flowing && !bubbles && look ? `rgb(${look.base.map((v, i) => { const T = Math.exp(-look.KA[i] * 2 * c.h[j]); return Math.round(look.bed[i] * T + v * (1 - T)); })})` : seaE;
+        band(a,b,bubbles?froth:flowing?run:wetC);
         filmEnd=b;
       }
       this.gbFace = face;

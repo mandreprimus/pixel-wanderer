@@ -580,11 +580,21 @@ function lampSources(L, lights, par = 0.55) {
     // glazing bars - not the wall between two windows), one light for each. (In 6 px cells a window was cut into several
     // small lights, and as reach goes by the root of the light, each threw its light far shorter than the whole window.)
     const w = A.w ?? A.W, h = A.h ?? A.H, em = A.emit, rgb = A.rgba || null, f = A.rgb || null, at = new Map(), px = [];
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, e = em[i]; if (e < 254) continue;
+    const dim = new Map();                               // what glows of itself (foxfire, glowing moss and caps, a crystal), by 8 px cells
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, e = em[i]; if (!e) continue;
       const r = rgb ? rgb[i * 4] / 255 : f[i * 3], g = rgb ? rgb[i * 4 + 1] / 255 : f[i * 3 + 1], b = rgb ? rgb[i * 4 + 2] / 255 : f[i * 3 + 2];
       if (rgb ? rgb[i * 4 + 3] < 128 : L.a[i] < 0.5) continue;
-      if (e === 255 && !(r > 0.85 && g > 0.5 && g <= r && b < 0.72 * r)) continue;   // (what glows of itself - crystals, fungi - lists its own light)
+      if (e < 254 || (e === 255 && !(r > 0.85 && g > 0.5 && g <= r && b < 0.72 * r))) {
+        // a glowing surface lights what is round it as a lit window does, in proportion to the light it gives: its share of
+        // its own light (e) times its colour's luminance.
+        const k = Math.floor(x / 8) + "," + Math.floor(y / 8), lv = (e >= 254 ? 1 : e / 255) * (0.3 * r + 0.59 * g + 0.11 * b);
+        let c = dim.get(k); if (!c) dim.set(k, c = { n: 0, x: 0, y: 0, r: 0, g: 0, b: 0 });
+        c.n += lv; c.x += (x + ox + 0.5) * lv; c.y += (y + oy + 0.5) * lv; c.r += r * lv; c.g += g * lv; c.b += b * lv; continue; }
       at.set(i, px.length); px.push([x, y, r, g, b]); }
+    for (const c of dim.values()) { if (c.n <= 0) continue; const x = c.x / c.n, y = c.y / c.n;
+      if (lights.some((l) => (l[0] - x) ** 2 + (l[1] - y) ** 2 < Math.max(36, (l[3] * 0.5) ** 2))) continue;   // (it lists its own)
+      const m = Math.max(c.r, c.g, c.b) || 1, rad = LANTERN[1] * Math.sqrt(AREA_LM * c.n * mpp * mpp / LANTERN[0]);
+      if (rad >= 1) lights.push([x, y, [c.r / m, c.g / m, c.b / m], Math.round(rad * 10) / 10, 0, foot, ax]); }
     const up = px.map((_, k) => k), root = (k) => { while (up[k] !== k) k = up[k] = up[up[k]]; return k; };
     for (let k = 0; k < px.length; k++) { const [x, y] = px[k];
       for (let dy = 0; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { if (dy === 0 && dx <= 0) continue; const xx = x + dx, yy = y + dy;
@@ -2027,6 +2037,9 @@ function canopyBand(L, ctx, y0, y1, step, rad, cols, gap, sd, list, glade = null
       PW.leafBundle(L, x, y, r, r * 0.8, ramp(cols[posmod(i, cols.length)], 0.78 + 0.3 * hash01(i, sd + 4)), { seed: i });
     }
   }
+  // its underside, for what hangs from it or rises into it: the row (in the layer) a thing at wx meets the leaves, inside
+  // the fringe's bundles, or null where the band is open (sky above: nothing to hang from, and a trunk there needs its own crown)
+  return (wx) => { const gx = Math.round(wx / step) * step; return open(gx) || open(wx) ? null : Math.min(y1, bandY(gx) + step * 0.5); };
 }
 /* An old trunk: a cylinder (limb) from its foot to where the canopy takes it, wider at the foot, leaning a little,
  * furrowed (the furrows keep the cylinder's facing, so they are lit by the same rule), with buttress roots flaring
@@ -2812,12 +2825,16 @@ function mid(L, ctx, R, lights) {
   const rg = ctx.region, sd = ctx.seed + 2 + regionSalt(rg), snowy = !!R.snow;
   if (rg === "deepwood") {                              // a nearer stand: bigger trunks, ferns at their feet, a lower ceiling of leaves
     const sky = R.sky[1], haze = (c, k) => c.map((v, j) => Math.round(v + (sky[j] - v) * k));
-    const tops = fillRidge(L, ctx, H * 0.7, H * 0.02, 40, sd, R.mid, mul(R.mid, 0.85), { soft: true, oct: 2 });
+    const tops = fillRidge(L, ctx, H * 0.7, H * 0.02, 40, sd, R.mid, mul(R.mid, 0.85), { soft: true, oct: 2 }), crowned = []; let under;
     for (const [x, i, a, b] of scatter(ctx, 10, ctx.seed + 480)) { if (a < 1.3 * fbm1((x + ctx.x0) / 80, ctx.seed + 483, 2) - 0.1 || openAt(ctx, x) > 0.02) continue;   // (thickets and gaps; none in a vista's valley)
       const w = 2 + Math.round(b * b * 7), fork = w >= 4 && hash01(i, 484) < 0.3 ? Math.round(H * (0.2 + hash01(i, 485) * 0.1)) : 0;   // (many slim, a few broad)
-      forestTrunk(L, x, topAt(L, tops, x) + 2, 14, w, haze(ramp([78, 62, 50], 0.8 + hash01(i, 486) * 0.25), 0.22), i, { moss: haze(snowy ? [220, 226, 232] : [86, 128, 60], 0.22), fork }); }
+      forestTrunk(L, x, topAt(L, tops, x) + 2, 14, w, haze(ramp([78, 62, 50], 0.8 + hash01(i, 486) * 0.25), 0.22), i, { moss: haze(snowy ? [220, 226, 232] : [86, 128, 60], 0.22), fork }); crowned.push([x, i, w, 14]); }
     if (!snowy) for (const [x, i, a] of scatter(ctx, 8, ctx.seed + 481)) if (a > 0.4) fern(L, x, topAt(L, tops, x) + 3, 3 + a * 3, haze(R.fol[1], 0.2), i);
-    canopyBand(L, ctx, -6, H * 0.17, 9, 7, R.fol.map((c) => haze(mul(c, 0.85), 0.22)), 0.4, ctx.seed + 482, null);
+    under = canopyBand(L, ctx, -6, H * 0.17, 9, 7, R.fol.map((c) => haze(mul(c, 0.85), 0.22)), 0.4, ctx.seed + 482, null, (wx) => openAt(ctx, wx - ctx.x0) > 0.02);   // (open where its trunks are left out: leaves held by nothing)
+    // under a gap in the ceiling a trunk's top would show, cut off in the sky: there the tree ends in a crown of its own
+    for (const [x, i, w, top] of crowned) if (under(x + ctx.x0) === null) for (let k = 0; k < 4; k++) {
+      const r = 4 + w * 0.6 + hash01(i * 5 + k, 487) * 3, bx = x + (k - 1.5) * r * 0.7, by = top + (k % 2 ? -r * 0.4 : r * 0.2);
+      PW.leafBundle(L, bx, by, r, r * 0.8, ramp(haze(mul(R.fol[k % R.fol.length], 0.85), 0.22), 0.85 + 0.25 * hash01(i + k, 488)), { seed: i * 9 + k }); }
   } else if (rg === "frostspire") {
     const tops = fillRidge(L, ctx, H * 0.72, H * 0.1, 30, sd, R.mid, mul(R.mid, 0.82));
     const ICE = [[110, 200, 236], [132, 214, 240], [96, 180, 222], [150, 196, 236], [120, 214, 226]];   // blue, pale, deep, lilac, teal
@@ -4033,6 +4050,7 @@ function near(L, ctx, R, lights) {
     // a wood stands in thickets and gaps, old trunks among young ones: some fork as they rise, a young tree now and then
     // ends in its own crown under the canopy (trunks of one kind at an even pitch, all straight up out of the picture, read as
     // a barcode)
+    const threads = [];
     for (const [x, i, a, b] of scatter(ctx, 26, ctx.seed + 471)) {
       if (a < 0.15 + 0.6 * fbm1((x + ctx.x0) / 150, ctx.seed + 476, 2) || deepGlade(x + ctx.x0, ctx.seed) || openAt(ctx, x) > 0.02) continue;   // (and none where a vista's clearing is: openingsOf)
       const young = hash01(i, 477) < 0.2;
@@ -4044,20 +4062,22 @@ function near(L, ctx, R, lights) {
       forestTrunk(L, x, g, -4, w, ramp(bark, 0.8 + a * 0.35), i, { roots: true, moss, fungi: true, glow: !snowy, fork });
       // glow-worms' threads (Arachnocampa: silk lines hung from the canopy, beaded with drops lit blue-green from above) on
       // some trunks' undersides of the leaves - the lowest bead the brightest (not in the cold)
-      if (!snowy && hash01(i, 55) > 0.6) for (let k = 0; k < 3 + Math.floor(hash01(i, 56) * 4); k++) {
-        const tx = Math.round(x + (hash01(i * 3 + k, 57) - 0.5) * (w + 26)), ty = 18 + Math.round(hash01(i * 5 + k, 58) * 40), len = 6 + Math.round(hash01(i * 7 + k, 59) * 16);
-        L.faced([0, 0], () => { for (let r = 0; r < len; r++) if (r % 2 === 1 || r === len - 1) L.px(tx, ty + r, r === len - 1 ? [170, 236, 255] : [96, 176, 210], r === len - 1 ? 0.9 : 0.35 + 0.35 * r / len); });
-      }
+      if (!snowy && hash01(i, 55) > 0.6) threads.push([x, i, w]);   // (drawn once the ceiling is there, hung from it)
       if (!snowy && hash01(i, 53) > 0.75) for (let k = 0; k < 2; k++)            // little glowing caps at its foot, half their own light
         PW.mushroom(L, x + (k - 1) * 4 + w * 0.7 * (hash01(i, 54) > 0.5 ? 1 : -1), g + 1, 3 + (k % 2) * 2, 2 + (k % 2), [130, 230, 200], [214, 220, 200], [236, 255, 240], 0.5, i * 3 + k);
     }
     if (!snowy) for (const [x, i, a] of scatter(ctx, 9, ctx.seed + 472)) if (a > 0.35) fern(L, x, g + 1, 5 + a * 6, R.fol[1], i);
-    const shafts = [];
-    L.occluded(0.4, () => canopyBand(L, ctx, -6, 34, 13, 11, R.fol.map((c) => mul(c, 0.85)), 0.3, ctx.seed + 470, shafts, (wx) => deepGlade(wx, ctx.seed) || openAt(ctx, wx - ctx.x0) > 0.3));   // the ceiling, seen from below (its undersides dark), with its gaps (and open over a vista's clearing)
+    const shafts = []; let under = () => null;
+    L.occluded(0.4, () => under = canopyBand(L, ctx, -6, 34, 13, 11, R.fol.map((c) => mul(c, 0.85)), 0.3, ctx.seed + 470, shafts, (wx) => deepGlade(wx, ctx.seed) || openAt(ctx, wx - ctx.x0) > 0.02));   // the ceiling, seen from below (its undersides dark), with its gaps (and open over a vista's clearing)
     L.shafts = shafts;
+    for (const [x, i, w] of threads) for (let k = 0; k < 3 + Math.floor(hash01(i, 56) * 4); k++) {
+      const tx = Math.round(x + (hash01(i * 3 + k, 57) - 0.5) * (w + 26)), uy = under(tx + ctx.x0); if (uy === null) continue;
+      const ty = Math.round(uy) + Math.round(hash01(i * 5 + k, 58) * 4), len = 6 + Math.round(hash01(i * 7 + k, 59) * 16);
+      L.faced([0, 0], () => { for (let r = 0; r < len; r++) if (r % 2 === 1 || r === len - 1) L.px(tx, ty + r, r === len - 1 ? [170, 236, 255] : [96, 176, 210], r === len - 1 ? 0.9 : 0.35 + 0.35 * r / len); });
+    }
     for (const [x, i, a] of scatter(ctx, 22, ctx.seed + 473)) {                 // vines hanging from it, swaying a little
-      if (a < 0.45 || openAt(ctx, x) > 0.3) continue;
-      const vy = 26 + Math.round(hash01(i, 51) * 8), len = 10 + Math.round(hash01(i, 52) * 26), vc = R.fol[0];
+      const uy = under(x + ctx.x0); if (a < 0.45 || openAt(ctx, x) > 0.3 || uy === null) continue;   // (hung from the leaves over it: none under a gap)
+      const vy = Math.round(uy) - 2 + Math.round(hash01(i, 51) * 3), len = 10 + Math.round(hash01(i, 52) * 26), vc = R.fol[0];
       L.hang(x,vy,()=>PW.specimen(L,x,vy,len,i,"vine",vc),"reed");
     }
   } else if (rg === "emberwood") {

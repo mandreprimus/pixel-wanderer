@@ -27,15 +27,15 @@ let EDDIES = 8, EDDY_K = 1.5;                             // (whirls shed a tick
 const prof = (h) => Math.max(0.15, Math.min(1.6, Math.log(Math.max(0.15, h) / Z0M) / Math.log(10 / Z0M)));   // the log profile, 1 at ten metres
 class Wind3D {
   constructor(o = {}) {
-    const nx = this.nx = o.nx || 64, ny = this.ny = o.ny || 10, nz = this.nz = o.nz || 40;
-    this.dx = o.dx || 4; this.dy = o.dy || 3; this.z0 = o.z0 ?? 14;
-    const n = this.n = nx * ny * nz;
-    this.u = new Float32Array(n); this.v = new Float32Array(n); this.w = new Float32Array(n);
-    this.u2 = new Float32Array(n); this.v2 = new Float32Array(n); this.w2 = new Float32Array(n);
-    this.p = new Float32Array(n); this.div = new Float32Array(n);
-    this.i0 = null; this.acc = 0; this.T = 0; this.U = 0; this.dirZ = 0; this.seed = o.seed || 1; this.k = 0; this.H = 1 / 10; this.drift = 0; this.dZ = 0;
+    // the air: the one fluid core (fluid.js), a volume of air over a floor - this file adds only its far field and its sources
+    const f = this.f = new PX.Fluid({ nx: o.nx || 64, ny: o.ny || 10, nz: o.nz || 40, dx: o.dx || 4, dy: o.dy || 3, dz: o.dx || 4, kind: "volume", material: "air", floor: true });
+    this.nx = f.nx; this.ny = f.ny; this.nz = f.nz; this.dx = f.dx; this.dy = f.dy; this.z0 = o.z0 ?? 14;
+    this.acc = 0; this.T = 0; this.U = 0; this.dirZ = 0; this.seed = o.seed || 1; this.k = 0; this.H = 1 / 10; this.drift = 0; this.dZ = 0;
   }
-  id(i, j, k) { return (k * this.ny + j) * this.nx + i; }
+  get i0() { return this.f.i0; }
+  get u() { return this.f.u; } get v() { return this.f.v; } get w() { return this.f.w; }
+  id(i, j, k) { return this.f.id(i, j, k); }
+  lerp(A, x, y, z) { return this.f.lerp(A, x, y, z); }
   mean(h) { return Math.abs(this.U) * prof(h); }
   /* The far field: the mean wind at (X, H, Z) with the gust pattern carried on it (the same pattern the inflow brings in). */
   far(X, H, Z, out) {
@@ -44,18 +44,10 @@ class Wind3D {
     out[0] = s * c * g; out[1] = 0; out[2] = Math.abs(s) * this.dirZ * g; return out;
   }
   /* Scroll the box with the camera: whole cells, the cells come into it from the far field. */
-  scroll(camM) {
-    const i0 = Math.floor(camM / this.dx) - (this.nx >> 1);
-    if (this.i0 === null || Math.abs(i0 - this.i0) >= this.nx) { this.i0 = i0; this.fill(0, this.nx); return; }
-    const s = i0 - this.i0; if (!s) return;
-    const { nx, ny, nz } = this;
-    for (const A of [this.u, this.v, this.w]) for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) {
-      const r = (k * ny + j) * nx; if (s > 0) A.copyWithin(r, r + s, r + nx); else A.copyWithin(r - s, r, r + nx + s); }
-    this.i0 = i0; if (s > 0) this.fill(nx - s, nx); else this.fill(0, -s);
-  }
-  fill(a, b) { const o = [0, 0, 0];
+  scroll(camM) { this.f.scroll(camM, (a, b) => this.fill(a, b)); }
+  fill(a, b) { const o = [0, 0, 0], { u, v, w } = this;
     for (let k = 0; k < this.nz; k++) for (let j = 0; j < this.ny; j++) for (let i = a; i < b; i++) {
-      const q = this.id(i, j, k); this.far((this.i0 + i + 0.5) * this.dx, (j + 0.5) * this.dy, this.z0 + (k + 0.5) * this.dx, o); this.u[q] = o[0]; this.v[q] = o[1]; this.w[q] = o[2]; } }
+      const q = this.id(i, j, k); this.far((this.i0 + i + 0.5) * this.dx, (j + 0.5) * this.dy, this.z0 + (k + 0.5) * this.dx, o); u[q] = o[0]; v[q] = o[1]; w[q] = o[2]; } }
   step(dt, o) {
     this.U = o.U; this.dirZ = Math.max(-0.6, Math.min(0.6, o.dirZ || 0)); this.T = o.t ?? this.T + dt;
     this.drift = (this.drift || 0) - this.U * dt * 0.9; this.dZ = (this.dZ || 0) + Math.abs(this.U) * this.dirZ * dt * 0.9;   // (the gust pattern carried at about the mean)
@@ -90,35 +82,7 @@ class Wind3D {
     for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) { const s = -this.U * prof((j + 0.5) * dy), mu = s * c, mw = Math.abs(s) * this.dirZ;
       for (let i = 0; i < nx; i++) { const q = this.id(i, j, k); u[q] += (mu - u[q]) * pull; w[q] += (mw - w[q]) * pull; v[q] -= v[q] * pull;
         if (j === 0) v[q] = Math.max(0, v[q]) * 0.5; } }   // (the ground's friction is in the profile the pull holds it to)
-    this.advect(h); this.project();
-  }
-  /* Semi-Lagrangian: each cell takes the velocity from where the air in it came from, a step ago. */
-  advect(h) {
-    const { nx, ny, nz, dx, dy, u, v, w, u2, v2, w2 } = this, sx = h / dx, sy = h / dy;
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const q = this.id(i, j, k), x = i - u[q] * sx, y = j - v[q] * sy, z = k - w[q] * sx;
-      u2[q] = this.lerp(u, x, y, z); v2[q] = this.lerp(v, x, y, z); w2[q] = this.lerp(w, x, y, z); }
-    this.u = u2; this.u2 = u; this.v = v2; this.v2 = v; this.w = w2; this.w2 = w;
-  }
-  lerp(A, x, y, z) {
-    const { nx, ny, nz } = this;
-    x = Math.max(0, Math.min(nx - 1.001, x)); y = Math.max(0, Math.min(ny - 1.001, y)); z = Math.max(0, Math.min(nz - 1.001, z));
-    const i = x | 0, j = y | 0, k = z | 0, fx = x - i, fy = y - j, fz = z - k, q = this.id(i, j, k), s = nx, t = nx * ny;
-    const a = A[q] + (A[q + 1] - A[q]) * fx, b = A[q + s] + (A[q + s + 1] - A[q + s]) * fx, c = A[q + t] + (A[q + t + 1] - A[q + t]) * fx, d = A[q + t + s] + (A[q + t + s + 1] - A[q + t + s]) * fx;
-    const e = a + (b - a) * fy, f = c + (d - c) * fy; return e + (f - e) * fz;
-  }
-  /* The pressure projection: the divergence, a pressure that cancels it (Jacobi, 10 sweeps, warm-started from the last), its gradient taken off. */
-  project() {
-    const { nx, ny, nz, dx, dy, u, v, w, p, div } = this, ax = 1 / (dx * dx), ay = 1 / (dy * dy), den = 1 / (4 * ax + 2 * ay);
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const q = this.id(i, j, k), xm = i > 0 ? q - 1 : q, xp = i < nx - 1 ? q + 1 : q, ym = j > 0 ? q - nx : q, yp = j < ny - 1 ? q + nx : q, zm = k > 0 ? q - nx * ny : q, zp = k < nz - 1 ? q + nx * ny : q;
-      div[q] = (u[xp] - u[xm]) / (2 * dx) + (j > 0 ? (v[yp] - v[ym]) / (2 * dy) : (v[yp] + v[q]) / (2 * dy)) + (w[zp] - w[zm]) / (2 * dx); p[q] *= 0.9; }
-    for (let it = 0; it < 10; it++) for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const q = this.id(i, j, k), xm = i > 0 ? q - 1 : q, xp = i < nx - 1 ? q + 1 : q, ym = j > 0 ? q - nx : q, yp = j < ny - 1 ? q + nx : q, zm = k > 0 ? q - nx * ny : q, zp = k < nz - 1 ? q + nx * ny : q;
-      p[q] = ((p[xm] + p[xp]) * ax + (p[ym] + p[yp]) * ay + (p[zm] + p[zp]) * ax - div[q]) * den; }
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const q = this.id(i, j, k), xm = i > 0 ? q - 1 : q, xp = i < nx - 1 ? q + 1 : q, ym = j > 0 ? q - nx : q, yp = j < ny - 1 ? q + nx : q, zm = k > 0 ? q - nx * ny : q, zp = k < nz - 1 ? q + nx * ny : q;
-      u[q] -= (p[xp] - p[xm]) / (2 * dx); w[q] -= (p[zp] - p[zm]) / (2 * dx); v[q] -= (p[yp] - p[ym]) / (2 * dy); if (j === 0 && v[q] < 0) v[q] = 0; }
+    this.f.advect(h); this.f.project();
   }
   /* The wind at a point: the grid's, blended into the far field over the box's last two cells (and above its top). */
   at(X, H, Z, out = [0, 0, 0]) {
