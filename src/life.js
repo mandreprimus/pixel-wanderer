@@ -30,7 +30,8 @@ class Life {
     this.listen = new PW.Listener(analyser, playing);
     this.t = 0; this.gust = 0; this.U = 0; this.airX = 0; this.strength = 0;
     this.wet = 0; this.snow = 0; this.ground = new PW.Ground(E);   // the road's memory: standing water, footprints (ground.js)
-    this.air = PW.Air ? new PW.Air(W, H) : null;      // smoke and steam on the one wind (air.js)
+    this.air = PW.Air ? new PW.Air(W, H) : null;
+    this.wind3 = PW.Wind3D ? new PW.Wind3D({ seed: 7 }) : null;   // the air itself, solved: a coarse 3D grid round the road (wind.js) - every wind below is read from it      // smoke and steam on the one wind (air.js)
     this.art = null;
     this.stars = null;
   }
@@ -52,6 +53,9 @@ class Life {
     this.Um = (this.Um || 0) + (breath - (this.Um || 0)) * Math.min(1, dt / 4);
     this.U = this.Uw + this.Um;
     this.airX += this.U * PW.CAM.pxPerM(1) * dt;
+    // the solved air: the day's wind in at its upwind face, turning slowly off the road's line (a quarter-hour's swing,
+    // toward and away from the eye), eddies shed off the land; the grid scrolls with the camera
+    if (this.wind3) this.wind3.step(dt, { U: this.U, dirZ: 0.35 * Math.sin(this.t * 0.0045 + 1.3) + 0.15 * Math.sin(this.t * 0.011), camM: w.camX * PW.CAM.D0 / PW.CAM.F, t: this.t });
     if (this.shake) this.shake = Math.max(0, this.shake - dt * 1.5);   // a footfall's tremor dying away (E.quake)
     this.strength = clamp(Math.abs(this.U) / 20, 0, 1);
     this.gust = this.strength * (0.35 + 0.65 * this.gustAt(w.lead ? w.lead.x - w.camXf : W * 0.4));
@@ -117,15 +121,24 @@ class Life {
       if (F.wet(wx, r)) air.add("steam", E.groundX(wx - cam, y), y - 1, 0.8 * misty);
     }
   }
-  /* How gusty the air is at screen x (art px), 0..1. The pattern lives in the air's own frame. */
+  /* How gusty the air is at screen x (art px), 0..1: the solved wind's speed two metres up at the road against the day's
+   * mean there (0.5 the mean, 1 half again as strong, 0 a lull). (Without the grid: a pattern carried with the air.) */
   gustAt(sx) {
+    if (this.wind3) { const v = this.velocity3At(sx, 1, 2), m = this.wind3.mean(2); return m < 0.05 ? 0 : clamp(0.5 + (Math.hypot(v[0], v[2]) / m - 1) * 1.2, 0, 1); }
     const u = sx + this.E.world.camX + this.airX, t = this.t;
     const v = 0.5 + 0.5 * (0.55 * Math.sin(u * 0.009 + t * 0.05) + 0.3 * Math.sin(u * 0.023 + 1.7 - t * 0.03) + 0.15 * Math.sin(u * 0.051 + 4.1));
     return v * v * (3 - 2 * v);
   }
-  // Signed m/s, positive toward screen right. Surface gusts blend into
-  // the free wind above the canopy. No ambient drive in a dead calm.
+  /* The wind where a thing is: screen x sx (art px), at pace z, h metres above the land - [along the road (+: toward
+   * screen right), up, away from the eye], m/s. From the solved grid (wind.js); without it, the old profile. */
+  velocity3At(sx, z = 1, h = 2, out = this._v3 || (this._v3 = [0, 0, 0])) {
+    const C = PW.CAM, d = C.D0 / Math.max(0.02, z), X = this.E.world.camX * C.D0 / C.F + (sx - W / 2) * d / C.F;
+    if (this.wind3) return this.wind3.at(X, h, d, out);
+    out[0] = this.velocityAt(sx, z, h); out[1] = 0; out[2] = 0; return out;
+  }
+  // Signed m/s, positive toward screen right: the solved wind along the road where the thing is.
   velocityAt(sx, z = 1, h = 2) {
+    if (this.wind3) return this.velocity3At(sx, z, h)[0];
     const ground = -this.U;
     const free = ground * 1.52 * (1 + h / 8000);
     if (h >= 100) return free;
@@ -134,6 +147,7 @@ class Life {
     const local = ground * prof * (.6 + .8*gust);
     return local + (free-local)*Math.max(0,(h-20)/80);
   }
+  airV3(sx, z = 1, h = 2) { return this.velocity3At(sx, z, h)[1]; }   // (the air's rise, m/s: fx.js)
   driftAt(sx, z = 1, h = 2) { return this.velocityAt(sx,z,h)*PW.CAM.pxPerM(z); }
   // Local headwind for articulated props (m/s). FX needs road px/s
   // and projects them once by the particle's pace.
@@ -576,7 +590,7 @@ class Life {
    * Each pixel's blade has its own threshold, fixed in the world, so a patch's edge is ragged in streaks along the wind. */
   grassWaves(LS) {
     if (PW.off && PW.off.has("waves")) return;
-    if (this.strength < 0.12 || this.snow > 0.5) return;            // (grass under snow does not lean)
+    if (Math.abs(this.U) < 0.3 || this.snow > 0.5) return;           // (a dead calm; grass under snow does not lean)
     const g = this.E.g, E = this.E, cam = E.world.camX, air = this.airX, dir = Math.sign(-this.U) || -1, t = this.t;
     const s = LS.sunL, sk = s ? Math.max(0, s.k) * Math.max(0, -s.y + 0.15) * 1.4 : 0, sn = s ? Math.hypot(s.x, s.y, s.z) || 1 : 1;
     const light = (a) => {                                           // the light on the meadow's mean facing, its blades leant by a
@@ -596,19 +610,25 @@ class Life {
     // and dies by its own damping (the material's stiffness, density and thickness: PX.swayFreq - ~0.5 Hz for grass half a
     // metre tall), lags the gust, overshoots and springs back.
     const dt = Math.min(0.1, this.dt || 0); this.airC = (this.airC || 0) + this.U * 0.28 * PW.CAM.pxPerM(1) * dt;
-    const SW = PW.swayFreq ? PW.swayFreq("grass") : { f: 0.5, damping: 0.2 }, om = 2 * Math.PI * SW.f, ze = SW.damping, nsub = Math.max(1, Math.ceil(dt / 0.03)), h = dt / nsub, CW3 = 3, N = 1024;
+    const GH = PW.material ? PW.material("grass").height ?? 0.5 : 0.5, SW = PW.swayFreq ? PW.swayFreq("grass") : { f: 0.5, damping: 0.2 }, om = 2 * Math.PI * SW.f, ze = SW.damping, nsub = Math.max(1, Math.ceil(dt / 0.03)), h = dt / nsub, CW3 = 3, N = 1024;
     const SP = this.grassSprings || (this.grassSprings = new Map());
     // (every row of the ground, the road's too: which pixels lean is said by what each is made of, on the chip - gpass lean -
     // so paving, a street's stone, a track's earth stay still and the grass between them moves)
     const buf = this.leanBuf || (this.leanBuf = new Uint8Array(W * H * 4)); buf.fill(0);
     for (let y = G0 + 2; y < H; y++) {
       const sc = E.groundScale(y), dep = 40 / sc;                    // (the row's depth, in the field's units)
+      const par = E.groundPar(y);                                      // (its pace: where the solved wind is read)
       let R = SP.get(y); if (!R) SP.set(y, R = { id: new Float64Array(N).fill(NaN), d: new Float32Array(N), v: new Float32Array(N) });
       const wx0 = cam + W / 2 - W / 2 / sc, i0 = Math.floor(wx0 / CW3) - 1, i1 = Math.ceil((cam + W / 2 + W / 2 / sc) / CW3) + 1;
       for (let i = i0; i <= i1; i++) {                               // the springs on this row in view: driven, stepped
         const j = ((i % N) + N) % N, wx = (i + 0.5) * CW3, u = (wx + this.airC) / 70;
-        const n = 0.62 * noise(u, dep / 9 - t * 0.007) + 0.38 * noise(u * 2.3 + 5.1, dep / 4 + t * 0.01);
-        const F = this.strength * Math.max(0, (n - 0.45) / 0.4) * (0.35 + 0.65 * this.gustAt(W / 2 + (wx - cam - W / 2) * sc)) * 1.6;
+        // the push: the solved wind among the grass here (wind.js, at the blades' mid-height, its own gusts and eddies), through
+        // the grass's own bending (reactions.js windResponse: a blade's lean as its height cubed over stiffness x thickness
+        // cubed, softly capped - it lies down, it does not fold); the finer gusts the grid's 4 m cells cannot hold carried
+        // on at the canopy's pace as a smaller share
+        const xs = W / 2 + (wx - cam - W / 2) * sc, vw = this.velocity3At(xs, par, GH * 0.5), sp = Math.hypot(vw[0], vw[2]);
+        const raw = PW.windResponse ? PW.windResponse("grass", GH, sp).raw * 0.25 : sp * sp * 0.05, n = noise(u * 2.3 + 5.1, dep / 4 + t * 0.01);
+        const F = raw / (1 + raw) * (0.75 + 0.5 * n) * 1.4;
         if (R.id[j] !== i) { R.id[j] = i; R.d[j] = F; R.v[j] = 0; }  // (a spring come into view starts settled under its gust)
         let d = R.d[j], v = R.v[j];
         for (let q = 0; q < nsub; q++) { v += h * (om * om * (F - d) - 2 * ze * om * v); d += h * v; }

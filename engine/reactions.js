@@ -173,7 +173,7 @@ PX.windResponse = function (mat, length = 1, wind = 10, thick = null) {
   const M = PX.material(PX.matId(mat)), t = thick ?? M.thickness ?? 0.01, E = M.stiffness ?? 1e9, q = 0.5 * RHO_AIR * wind * wind * CD;
   const lean = 1.5 * q * length * length * length / (E * t * t * t), hang = q / Math.max(1e-6, M.density * t * GRAV);
   const flutter = Math.max(0, Math.min(1, Math.log10(Math.max(1, lean) / 20) / 2));   // (from 20 times its length - a leaf - to 2000 - cloth)
-  return { lean: Math.min(1, lean), hang: Math.atan(hang) / (Math.PI / 2), flutter };
+  return { lean: Math.min(1, lean), raw: lean, hang: Math.atan(hang) / (Math.PI / 2), flutter };
 };
 /* The natural sway of a standing thing L metres tall (a stem, a blade, a pole) in Hz: the first mode of a beam fixed at its
  * foot, f = (1.875^2 / 2 pi) sqrt(E I / (m L^4)), a metre of width: I = t^3 / 12, m = density t - so
@@ -182,6 +182,15 @@ PX.windResponse = function (mat, length = 1, wind = 10, thick = null) {
 PX.swayFreq = function (mat, length = null, thick = null) {
   const M = PX.material(PX.matId(mat)); length = length ?? M.height ?? 1; const t = thick ?? M.thickness ?? 0.01, E = M.stiffness ?? 1e9, rho = Math.max(1, M.density ?? 1000);
   return { f: 0.5596 * t / (length * length) * Math.sqrt(E / (12 * rho)), damping: M.damping ?? 0.03 };
+};
+/* How fast a bit of a material falls through still air, m/s (its terminal speed): a grain or drop d metres across
+ * (shape "grain": a sphere) or a flake or leaf of thickness d (shape "flake": a flat plate falling face-on). The drag's
+ * quadratic law, sqrt(2 m g / (rho_air Cd A)), or Stokes' law for the smallest (v = rho g d^2 / 18 mu), whichever is
+ * slower: a leaf ~1.4, a petal ~0.8, a snowflake ~1, a raindrop several, a drop of spray 0.3, fine dust a few cm/s. */
+PX.settleSpeed = function (mat, d, shape = "grain") {
+  const rho = PX.material(PX.matId(mat)).density ?? 1000, mPerA = shape === "flake" ? rho * d : rho * d * 2 / 3, cd = shape === "flake" ? 1.2 : 0.47;
+  const quad = Math.sqrt(2 * mPerA * GRAV / (RHO_AIR * cd)), stokes = shape === "flake" ? Infinity : rho * GRAV * d * d / (18 * 1.8e-5);
+  return Math.min(quad, stokes);
 };
 /* How much a material bends over in a wind, 0..1 (a stem's lean at its own height in a fresh breeze, 8 m/s, less what
  * cannot hold its shape and flaps instead): grass and reeds 1, stone, earth, wood 0, cloth and paper ~0 (they flap). What

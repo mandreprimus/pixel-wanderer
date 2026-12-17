@@ -145,6 +145,10 @@ class FX {
     // stronger with height; a thing at pace z is carried z times as many pixels by the same metres)
     const K = HW / 480, airAt = mods.airAt || (() => wind * 1.2), air3 = mods.airAt3 || ((x) => airAt(x)), cam = camSpeed * K;
     const air = (x, z = 1, h = 2) => air3(x / K, z, h) * K * z;
+    // the air's rise and fall where a thing is (m/s, + up: mods.airV3, the solved wind's - wind.js), and each falling thing's
+    // own settling speed (p.fall, m/s: reactions.js PX.settleSpeed) - so what is light hangs and wanders up and down on
+    // the eddies and what is heavy comes down, each answering in its own time (tau = fall / g)
+    const airV = mods.airV3 ? (x, z = 1, h = 2) => mods.airV3(x / K, z, h) : () => 0;
     const hOf = (p) => p.land != null ? Math.max(0.1, (p.land - p.y) / metre(p.z || 1)) : 2;
     // where a falling thing must start to be in view: the frame, widened upwind by how far it drifts on screen (its wind
     // less the camera's pace at its depth) in the time it takes to fall from y0 to the land (or across the frame)
@@ -171,7 +175,7 @@ class FX {
       // wider span as over the frame alone, so the snow is as thick)
       this.spawn(this.snow, 2400, Math.floor(160 * flux.snow * (mods.snowRate || 1) * dt * snowSpan() / (HW + 40) + r.random()), () => {
         const z = rainZ(this.u(0, 1)), vy = this.u(30, 70) * z, dx = this.u(-8, 8) * z, land = landY(z), vx = -air(HW / 2, z, fallH(-10, land, z)) + dx;
-        return { x: this.u(...span(vx, vy, z, -10, land)), y: -10, vx, vy, dx, drag: 1.5, follow: 1, cam: z, life: 40 / Math.max(0.3, z), ph: this.u(0, 6.28), z, land, settles: 1 };
+        return { x: this.u(...span(vx, vy, z, -10, land)), y: -10, vx, vy, fall: vy / metre(z), dx, drag: 1.5, follow: 1, cam: z, life: 40 / Math.max(0.3, z), ph: this.u(0, 6.28), z, land, settles: 1 };
       });
     const P = REGION_PARTICLES[regionKind];
     if (P) {
@@ -194,7 +198,7 @@ class FX {
         if (motion === "fall") {
           // petals and leaves come off the trees (the height the crowns are), not out of the sky; ash falls from above
           const fromTrees = regionKind === "petals" || regionKind === "leaves", vy = (fromTrees ? this.u(0.6, 1.6) : this.u(1.2, 3.2)) * m, dx = this.u(-0.6, 0.6) * m, vx = -air(HW / 2, z, 6) + dx;
-          Object.assign(p, { x: this.u(0, fromTrees ? HW : reach(vx, vy)), y: fromTrees ? at(3, 12) : -10, vx, vy, dx, drag: 1, follow: 1, life: 40, settles: 1 });
+          Object.assign(p, { x: this.u(0, fromTrees ? HW : reach(vx, vy)), y: fromTrees ? at(3, 12) : -10, vx, vy, fall: vy / m, dx, drag: 1, follow: 1, life: 40, settles: 1 });
         }
         else if (motion === "rise") Object.assign(p, { x: this.u(0, HW), y: at(0, 3), vx: 0, dx: this.u(-0.5, 0.5) * m, drag: 0.6, follow: 0.4, vy: -this.u(0.5, 1.6) * m, life: this.u(4, 10), land: null });
         else if (motion === "wisp")                    // low over the wet ground, drifting a little with the air, breathing in and out over seconds
@@ -202,7 +206,10 @@ class FX {
         else if (motion === "hover" || motion === "twinkle")
           Object.assign(p, { x: this.u(0, HW), y: motion === "twinkle" ? at(0.3, 6) : at(0.3, 2.5), vx: 0, dx: this.u(-0.6, 0.6) * m, drag: 0.5, follow: 0.15, vy: this.u(-0.35, 0.35) * m, life: look === "firefly" ? this.u(20, 40) : this.u(1.5, 5) });   // (fireflies stay long enough to answer each other)
         else { const dx = this.u(-0.4, 0.4) * m, vx = -air(HW / 2, z, 1) + dx;
-          Object.assign(p, { x: this.u(0, reach(vx, 3)), y: at(0.2, 2.5), vx, dx, drag: 1.5, follow: 1, vy: this.u(-0.2, 0.2) * m, life: this.u(8, 16) }); }   // (pollen and spray drift low over the land and water they come off: single specks high in a clear sky read as dead pixels)
+          // (each its own weight: spray a drop of water a tenth of a millimetre, dust a grain of sand a sixteenth - they sink a
+          // little in still air and ride the eddies up and down, settling where they come down)
+          const fall = PX.settleSpeed ? PX.settleSpeed(regionKind === "spray" ? "water" : "sand", regionKind === "spray" ? 1e-4 : 6e-5) * this.u(0.6, 1.4) : 0.2;
+          Object.assign(p, { x: this.u(0, reach(vx, 3)), y: at(0.2, 2.5), vx, dx, drag: 1.5, follow: 1, vy: fall * m, fall, life: this.u(8, 16), settles: 1 }); }   // (pollen and spray drift low over the land and water they come off: single specks high in a clear sky read as dead pixels)
         return p;
       });
     }
@@ -216,6 +223,7 @@ class FX {
     const move = (list, sway) => {
       for (const p of list) {
         if (p.drag && !p.settled) p.vx += (-air(p.x, p.z || 1, hOf(p)) * p.follow + p.dx - p.vx) * Math.min(1, p.drag * dt);   // carried by the air
+        if (p.fall != null && !p.settled) { const z = p.z || 1; p.vy += ((p.fall - airV(p.x, z, hOf(p))) * metre(z) - p.vy) * Math.min(1, dt * 9.81 / Math.max(0.1, p.fall)); }
         if (p.cam) p.x -= cam * p.cam * dt;                // in the world, so the walking camera passes them
         p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
         if (sway && !p.settled) p.x += Math.sin(this.t * 2 + p.ph) * sway * (p.z || 1) * dt;
