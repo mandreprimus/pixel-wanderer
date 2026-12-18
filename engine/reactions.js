@@ -183,6 +183,23 @@ PX.swayFreq = function (mat, length = null, thick = null) {
   const M = PX.material(PX.matId(mat)); length = length ?? M.height ?? 1; const t = thick ?? M.thickness ?? 0.01, E = M.stiffness ?? 1e9, rho = Math.max(1, M.density ?? 1000);
   return { f: 0.5596 * t / (length * length) * Math.sqrt(E / (12 * rho)), damping: M.damping ?? 0.03 };
 };
+/* A thing hung or flying in the wind - a flag, a pennant, washing, bunting, a lantern on its hook, a kite's tail, a
+ * kerchief - as one law, from what it is made of and the wind where it is (v m/s along the road, +: toward screen right):
+ * it hangs from its pin as a pendulum of its length (omega^2 = g / L), pushed toward the angle where the wind's pressure
+ * meets its weight (windResponse hang), the air damping it the more the harder it blows; what cannot hold its shape flaps,
+ * as far as windResponse's flutter says, at the rate a flag does - Strouhal's St = f L / U ~ 0.2 over its length - so it
+ * flaps faster in a stronger wind and lies still in a calm. st: its own state, kept with it ({} to start).
+ * Returns st with lean (the share of its length blown out sideways, -1..1), flap (0..1) and ph (the flap's phase, rad). */
+PX.windOn = function (st, mat, len, v, dt, thick = null) {
+  dt = Math.min(0.1, Math.max(0, dt || 0)); len = Math.max(0.05, len);
+  const r = PX.windResponse(mat, len, Math.abs(v), thick), aim = Math.sign(v) * r.hang * Math.PI / 2, om2 = GRAV / len;
+  const c = 2 * (PX.material(PX.matId(mat)).damping ?? 0.03) * Math.sqrt(om2) + 0.15 * Math.abs(v) / len;
+  if (st.th == null) { st.th = aim; st.w = 0; st.ph = 0; }
+  for (let q = 0, n = Math.ceil(dt / 0.02); q < n; q++) { const h = dt / n; st.w += (-om2 * Math.sin(st.th - aim) - c * st.w) * h; st.th += st.w * h; }
+  st.ph = (st.ph + 2 * Math.PI * 0.2 * Math.abs(v) / len * dt) % (2 * Math.PI);
+  st.lean = Math.max(-1, Math.min(1, Math.sin(st.th))); st.flap = r.flutter * Math.min(1, Math.abs(v) / 3);
+  return st;
+};
 /* How fast a bit of a material falls through still air, m/s (its terminal speed): a grain or drop d metres across
  * (shape "grain": a sphere) or a flake or leaf of thickness d (shape "flake": a flat plate falling face-on). The drag's
  * quadratic law, sqrt(2 m g / (rho_air Cd A)), or Stokes' law for the smallest (v = rho g d^2 / 18 mu), whichever is
@@ -226,7 +243,7 @@ PX.defineComponent && PX.defineComponent("matter", { system: "simulate", default
       if (c.burning <= 0) { const to = p.burnt >= 0 ? PX.materials()[p.burnt].name : null; tell("burnt", { to }); if (e.comps.light && e.comps.light._fire) e.remove ? e.remove("light") : (e.comps.light.on = false);
         if (to) c.material = to; else { e.destroy(); return; } } return; }
     if (p.ignites != null && c.temp >= p.ignites) { c.burning = p.burnTime * Math.max(1, Math.cbrt(c.mass)); tell("ignited");
-      if (!e.comps.light) { e.add("light", { col: [1, 0.6, 0.25], reach: 1.5, strength: 1, on: true }); e.comps.light._fire = true; } return; }
+      if (!e.comps.light) { e.add("light", { col: PX.lightCol("flame"), reach: 1.5, strength: 1, on: true }); e.comps.light._fire = true; } return; }
     const ch = changeOf(p, c.temp); if (ch) { const to = PX.materials()[ch[0]].name; tell(ch[1], { from: c.material, to }); c.material = to;
       if (e.comps.body) e.comps.body.material = to; }
     // breaking: struck at its material's breaks speed or harder (collide.js body: hitSpeed, the hardest strike this step)

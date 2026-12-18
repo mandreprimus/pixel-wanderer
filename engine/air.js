@@ -14,7 +14,7 @@
 const PX = G.PX;
 const C = 2;                                            // art px a cell
 const KIND = { smoke: { rise: 7, life: 9, col: [176, 172, 168] }, steam: { rise: 4.5, life: 3.2, col: [236, 240, 244] },
-  dust: { rise: -2.5, life: 3.5, col: [214, 196, 150], al: [0.14, 0.26, 0.4], wind: 1.4 },   // sand, salt or ash lifted off the ground by the wind: it falls back
+  dust: { rise: -2.5, life: 3.5, col: [214, 196, 150], al: [0.14, 0.26, 0.4] },   // sand, salt or ash lifted off the ground by the wind: it falls back
   mist: { rise: 0, life: 70, col: [222, 228, 236], al: [0.1, 0.18, 0.27] } };   // mist: as heavy as the air, it lies where it forms, on the low ground
 const KINDS = Object.keys(KIND);
 
@@ -46,27 +46,23 @@ class Air {
     if (!this.live || !this.box) { this.acc = 0; this.box = null; return; }
     this.t += dt; const { gw, gh, tmp } = this, t = this.t;
     this.acc += shift; const sc = this.acc >= C ? Math.floor(this.acc / C) : this.acc <= -C ? -Math.floor(-this.acc / C) : 0; this.acc -= sc * C;   // the ground moved: so does what lies over it
-    // A gale crosses several cells per tick. Expand the active domain
-    // by the longest characteristic (dust has the highest drift factor).
+    // A gale crosses several cells per tick: the active domain grows by the farthest the air carries anything in one.
     const ux=new Float32Array(gw);
     let reach=0;
     for(let x=1;x<gw-1;x++){
-      ux[x]=wind(x*C)+Math.sin(x*C*.07-t*.3)*1.2;
+      ux[x]=wind(x*C);   // (the solved wind's own: its eddies are its own, wind.js)
       reach=Math.max(reach,Math.abs(ux[x]));
     }
-    const b = this.box, m = 3 + Math.abs(sc)+Math.ceil((reach*KIND.dust.wind+1.6)*dt/C), x0b = Math.max(1, b[0] - m), x1b = Math.min(gw - 2, b[2] + m), y0b = Math.max(1, b[1] - m), y1b = Math.min(gh - 2, b[3] + 2);
-    const ey = new Float32Array(gw), exr = new Float32Array(gh);
-    for (let x = x0b; x <= x1b; x++) { ey[x] = Math.sin(x * C * 0.09 + t * 0.35) * 1.4; }
-    for (let y = y0b; y <= y1b; y++) exr[y] = Math.sin(y * C * 0.11 + t * 0.4) * 1.6;
+    const b = this.box, m = 3 + Math.abs(sc)+Math.ceil((reach+1.6)*dt/C), x0b = Math.max(1, b[0] - m), x1b = Math.min(gw - 2, b[2] + m), y0b = Math.max(1, b[1] - m), y1b = Math.min(gh - 2, b[3] + 2);
     let any = false; const nb = [1e9, 1e9, -1, -1];
     for (const kind of KINDS) {
       const a = this.d[kind], K = KIND[kind], mist = kind === "mist", fade = Math.exp(-dt / (K.life * (mist ? this.mistLife : 1)));
       const rise = mist ? K.rise + this.mistRise : K.rise, fl = mist && this.floor ? this.floor : null, sp = mist ? 0.006 : 0.04;   // (mist hardly spreads: it lies)
       for (let y = y0b - 1; y <= y1b + 1; y++) tmp.fill(0, y * gw + x0b - 1, y * gw + x1b + 2);
       for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) {
-        let vy = -rise + ey[x] * (mist ? 0.3 : 1);
+        let vy = -rise;
         if (fl) { const f = fl(x * C) / C; if (y > f) vy = -Math.min(6, (y - f) * 3); }   // mist settles on the ground and goes no lower: it pools in the hollows
-        const sx = x - sc - (ux[x] * (mist ? 0.6 : K.wind || 1) + exr[y]) * dt / C, sy = y - vy * dt / C;   // where this cell's air was a moment ago (semi-Lagrangian)
+        const sx = x - sc - ux[x] * dt / C, sy = y - vy * dt / C;   // where this cell's air was a moment ago (semi-Lagrangian)
         const xi = Math.floor(sx), yi = Math.floor(sy), fx = sx - xi, fy = sy - yi;
         if (xi < 0 || yi < 0 || xi + 1 >= gw || yi + 1 >= gh) continue;
         const i = yi * gw + xi, val = (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (a[i + gw] * (1 - fx) + a[i + gw + 1] * fx) * fy;
@@ -139,10 +135,11 @@ class Flame {
         if (k < 0) { d[i * 4 + 3] = 0; continue; } d[i * 4] = pal[k][0]; d[i * 4 + 1] = pal[k][1]; d[i * 4 + 2] = pal[k][2]; d[i * 4 + 3] = 255; }
       this.cv.getContext("2d").putImageData(this.img, 0, 0); this.dirty = false;
       // into the G-buffer as a light of its own (engine.buildDepth): its tongues, all its own light
-      const gs = this.cv.gsrc || (this.cv.gsrc = { w, h, rgba: d, nrmPacked: new Uint8Array(w * h * 4) }), nr = gs.nrmPacked; gs.spans = null;
-      for (let i = 0; i < w * h; i++) { nr[i * 4] = 128; nr[i * 4 + 1] = 128; nr[i * 4 + 2] = 128; nr[i * 4 + 3] = 255; } }
+      const gs = this.cv.gsrc || (this.cv.gsrc = { w, h, rgba: d, one: true, nrmPacked: new Uint8Array(w * h * 4), emit: new Uint8Array(w * h), mid: new Uint8Array(w * h).fill(PX.matId ? PX.matId("flame") : 0) }), nr = gs.nrmPacked; gs.spans = null;
+      for (let i = 0; i < w * h; i++) { nr[i * 4] = 128; nr[i * 4 + 1] = 128; nr[i * 4 + 2] = 128; nr[i * 4 + 3] = 255; gs.emit[i] = d[i * 4 + 3] ? 255 : 0; }
+      if (PX.emittersDrop) PX.emittersDrop(gs); }   // (its light, its tongues' as they are now: emit.js)
     g.drawImage(this.cv, Math.round(x - (w - 1) / 2), Math.round(base - h + 1));
-    for (const e of this.embers) { const k = e.h > 0.6 ? 1 : e.h > 0.3 ? 2 : 3; g.fillStyle = `rgb(${pal[k]})`; g.fillRect(Math.round(x + e.x), Math.round(base + 1 + e.y), 1, 1); }
+    for (const e of this.embers) { const k = e.h > 0.6 ? 1 : e.h > 0.3 ? 2 : 3, c = pal[k]; g.fillStyle = PX.noteGlowStyle ? PX.noteGlowStyle("#" + c.map((v) => (v < 16 ? "0" : "") + v.toString(16)).join(""), "ember") : `rgb(${c})`; g.fillRect(Math.round(x + e.x), Math.round(base + 1 + e.y), 1, 1); }   // (each its own light)
   }
 }
 PX.Air = Air; PX.Flame = Flame; PX.airShades = shades; PX.airStep = step;

@@ -4,6 +4,7 @@
 (function (G) {
 "use strict";
 const PX = G.PX;
+let UID = 0;   // (each glowing speck's name, so its light is followed from frame to frame: light.js)
 const HW = 960, HH = 540;
 
 /* Glows of the things that shine in the air (fireflies, embers, wisps, lightning, a sun dog): light, not a disc laid over
@@ -11,11 +12,13 @@ const HW = 960, HH = 540;
  * (engine.flushGlows) lights what is already drawn with it - right after the layer it belongs to, so nearer things still
  * cover it - in whole art pixels and three steps whose edges break in dashes: the glowing body at its middle gives its
  * own colour, the halo round it brightens each pixel by that pixel's own colour (matte), with only a little of the
- * light's tint. (x, y, radius) in 960-space; col 0..255; strength up to 2. */
+ * light's tint. (x, y) in 960-space; area: the lit body in art px; col 0..255; strength up to 2; mat its material (emit.js emitK); z its pace - its halo is its light's reach. */
 class Glows {
   constructor() { this.q = []; this.px = []; }
-  draw(g, x, y, radius, col, strength = 1, body = true) {   // body false: light with nothing shining at its middle (a flash in a cloud)
-    if (strength > 0.02) this.q.push([x / 2, y / 2, Math.max(1, radius / 2), col, Math.min(2, strength), body]);
+  draw(g, x, y, area, col, strength = 1, body = true, gives = true, mat = null, z = null, id = null) {   // body false: light with nothing shining at its middle (a flash in a cloud); gives false: the halo of pixels that give their light already (E.emit)
+    if (strength > 0.02) { const s = Math.min(2, strength), n = area * s * (0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2]) / 255 * PX.emitK(mat);
+      this.q.push([x / 2, y / 2, Math.max(1, PX.emitReach(n, PX.CAM.dist(1) / PX.CAM.F) * (z ?? 1)), col, s, body]);   // (its halo as far as its light reaches: emit.js, the one rule for every source, seen at its depth)
+      if (body && gives && this.onBody) this.onBody(x / 2, y / 2, col, Math.min(2, strength), mat, id, z); }   // (what shines lights what is round it: its body's light, the engine's emitLight)
   }
 }
 
@@ -92,15 +95,18 @@ class FX {
     const B = f.b, n = B.length; let cx = 0, cy = 0, ax = 0, ay = 0; for (const p of B) { cx += p.x; cy += p.y; ax += p.vx; ay += p.vy; } cx /= n; cy /= n; ax /= n; ay /= n;
     for (const p of B) {
       let sx = 0, sy = 0; for (const q of B) { if (q === p) continue; const dx = p.x - q.x, dy = p.y - q.y, d2 = dx * dx + dy * dy; if (d2 < 100 && d2 > 0) { sx += dx / d2; sy += dy / d2; } }
-      p.vx += ((cx - p.x) * 0.15 + (ax - p.vx) * 0.6 + sx * 60 + (f.vx - p.vx) * 0.25 - air(p.x) * 0.15) * dt;
+      p.vx += ((cx - p.x) * 0.15 + (ax - p.vx) * 0.6 + sx * 60 + (f.vx - p.vx) * 0.25) * dt;   // (its flight through the air: steering by its neighbours)
       p.vy += ((cy - p.y) * 0.15 + (ay - p.vy) * 0.6 + sy * 60 + Math.sin(this.t * 0.5 + p.ph) * 4 - p.vy * 0.4) * dt;
-      p.x += p.vx * dt; p.y += p.vy * dt; p.ph += dt * 6;
+      p.x += (p.vx - air(p.x)) * dt; p.y += p.vy * dt; p.ph += dt * 6;   // (over the ground: its flight plus the air it flies in)
     }
     f.x = Math.max(...B.map((p) => p.x));
   }
-  strike() {
-    let x = this.u(HW * 0.05, HW * 0.95), y = 0;
-    const yEnd = this.u(HH * 0.32, HH * 0.62), pts = [[x, 0]], branches = [];
+  /* A bolt, its flash on everything (the sky's light, the ground lit, the halos) and the place it struck (pulseAt: what
+   * scatters the birds and sends the townsfolk running): at [x, y] in art px from a storm cell's base, else anywhere in
+   * the storm's sky. Every lightning goes through here. */
+  strike(at = null, y0 = 0) {
+    let x = at ? at[0] * 2 : this.u(HW * 0.05, HW * 0.95), y = y0 * 2;
+    const yEnd = at ? at[1] * 2 : this.u(HH * 0.32, HH * 0.62), pts = [[x, y]], branches = [];
     while (y < yEnd) {
       // (the last step is cut short in both directions, so the bolt ends on its own line - it had kept its full sideways
       // step with the drop clamped, and ended in a flat hook; and a fork leaves from the bolt itself, to one side, going
@@ -199,6 +205,7 @@ class FX {
           // petals and leaves come off the trees (the height the crowns are), not out of the sky; ash falls from above
           const fromTrees = regionKind === "petals" || regionKind === "leaves", vy = (fromTrees ? this.u(0.6, 1.6) : this.u(1.2, 3.2)) * m, dx = this.u(-0.6, 0.6) * m, vx = -air(HW / 2, z, 6) + dx;
           Object.assign(p, { x: this.u(0, fromTrees ? HW : reach(vx, vy)), y: fromTrees ? at(3, 12) : -10, vx, vy, fall: vy / m, dx, drag: 1, follow: 1, life: 40, settles: 1 });
+          p.vx = -air(Math.max(0, Math.min(HW, p.x)), z, 6) + dx;   // (moving with the air where it starts)
         }
         else if (motion === "rise") Object.assign(p, { x: this.u(0, HW), y: at(0, 3), vx: 0, dx: this.u(-0.5, 0.5) * m, drag: 0.6, follow: 0.4, vy: -this.u(0.5, 1.6) * m, life: this.u(4, 10), land: null });
         else if (motion === "wisp")                    // low over the wet ground, drifting a little with the air, breathing in and out over seconds
@@ -209,7 +216,7 @@ class FX {
           // (each its own weight: spray a drop of water a tenth of a millimetre, dust a grain of sand a sixteenth - they sink a
           // little in still air and ride the eddies up and down, settling where they come down)
           const fall = PX.settleSpeed ? PX.settleSpeed(regionKind === "spray" ? "water" : "sand", regionKind === "spray" ? 1e-4 : 6e-5) * this.u(0.6, 1.4) : 0.2;
-          Object.assign(p, { x: this.u(0, reach(vx, 3)), y: at(0.2, 2.5), vx, dx, drag: 1.5, follow: 1, vy: fall * m, fall, life: this.u(8, 16), settles: 1 }); }   // (pollen and spray drift low over the land and water they come off: single specks high in a clear sky read as dead pixels)
+          Object.assign(p, { x: this.u(0, reach(vx, 3)), y: at(0.2, 2.5), vx, dx, drag: 1.5, follow: 1, vy: fall * m, fall, life: this.u(8, 16), settles: 1 }); p.vx = -air(Math.max(0, Math.min(HW, p.x)), z, 1) + dx; }   // (pollen and spray drift low over the land and water they come off: single specks high in a clear sky read as dead pixels)
         return p;
       });
     }
@@ -226,7 +233,8 @@ class FX {
         if (p.fall != null && !p.settled) { const z = p.z || 1; p.vy += ((p.fall - airV(p.x, z, hOf(p))) * metre(z) - p.vy) * Math.min(1, dt * 9.81 / Math.max(0.1, p.fall)); }
         if (p.cam) p.x -= cam * p.cam * dt;                // in the world, so the walking camera passes them
         p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
-        if (sway && !p.settled) p.x += Math.sin(this.t * 2 + p.ph) * sway * (p.z || 1) * dt;
+        if (sway && !p.settled) { if (p.fall) p.ph += dt * 2 * Math.PI * 1.5 * p.fall; else p.ph += dt * 2;   // (a falling leaf or flake rocks side to side as fast as it falls; a flier's own wandering flight)
+          p.x += Math.sin(p.ph) * sway * (p.z || 1) * dt; }
         let zt; if (p.settles && !p.settled && p.vy > 0 && (n++ & 3) === 0 && (zt = topAt(p))) { p.settled = true; p.vx = p.vy = 0; p.z = zt + 0.002; p.life = p.look ? this.u(20, 50) : this.u(4, 14); }   // (asked every fourth: a few hundred at once; it lies on that surface, in front of it)
         if (p.land != null && !p.settled && p.y > p.land) {   // it reaches the land at its distance
           if (p.settles && p.vy > 0) { p.settled = true; p.vx = p.vy = 0; p.y = p.land; p.z += 0.01; p.life = p.look ? this.u(30, 70) : this.u(3, 9); p.ground = 1; }
@@ -316,18 +324,18 @@ class FX {
       return PX.litCss(p.col, LS, 1, ay > G0 + 2 ? p.lk : null); };
     for (const p of this.lanterns) {
       g.fillStyle = "rgb(255,214,140)"; g.fillRect(Math.round(p.x), Math.round(p.y), 3, 4);
-      this.glow.draw(g, p.x + 1, p.y + 2, 16, [255, 150, 60], 0.6);
+      this.glow.draw(g, p.x + 1, p.y + 2, 6, [255, 150, 60], 0.6, true, true, null, 1, p.uid ||= ++UID);
     }
     for (const p of this.amb) {
       if (this.hidden(p)) continue;
       const tw = 0.5 + 0.5 * Math.sin(t * 6 + p.ph);
       // (a flash swells and fades over most of a second, small: a third of a second at ten pixels read as a light popping in)
       if (p.look === "firefly") { const fl = p.fl > 0 ? Math.sin(Math.PI * p.fl / 0.8) : 0.08;
-        this.glow.draw(g, p.x, p.y, 6 * Math.min(1.3, Math.max(0.5, p.z || 1)), [180, 255, 100], fl * Math.max(0, night * 1.4 - 0.15) * (1 + this.pulse * 0.25)); }   // (only as it darkens: by day they were yellow dots in the rain)   // its flash (above)
+        this.glow.draw(g, p.x, p.y, 1, [180, 255, 100], fl * Math.max(0, night * 1.4 - 0.15) * (1 + this.pulse * 0.25), true, true, null, p.z || 1, p.uid ||= ++UID); }   // (only as it darkens: by day they were yellow dots in the rain)   // its flash (above)
       else if (p.look === "wisp") { const b = Math.pow(0.5 + 0.5 * Math.sin(t * 6.283 / p.per + p.ph), 2), fade = Math.min(1, p.life / 6);
-        this.glow.draw(g, p.x, p.y, 8, p.col, b * fade * Math.min(1, night * 1.3) * 0.7); }   // (fades as it goes: nothing switched off)
+        this.glow.draw(g, p.x, p.y, 2, p.col, b * fade * Math.min(1, night * 1.3) * 0.7, true, true, null, p.z || 1, p.uid ||= ++UID); }   // (fades as it goes: nothing switched off)
       else if (p.look === "glitter") { if (tw > 0.7) { g.fillStyle = "#fff"; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); } }
-      else if (p.look === "spore") { g.fillStyle = rgb(p.col); g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); this.glow.draw(g, p.x + 1, p.y + 1, 3, p.col, 0.3 + 0.3 * tw); }   // (a crisp point with a little light: a 7-px glow alone read as a fuzzy disc)
+      else if (p.look === "spore") { g.fillStyle = rgb(p.col); g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); const age = (p.life0 ??= p.life) - p.life; this.glow.draw(g, p.x + 1, p.y + 1, 0.3, p.col, (0.3 + 0.3 * tw) * Math.min(1, age / 0.6, p.life / 1.5), true, true, null, p.z || 1, p.uid ||= ++UID); }   // (brightening as it comes up, dimming as it cools: its light comes and goes with it)   // (a crisp point with a little light: a 7-px glow alone read as a fuzzy disc)
       else { g.fillStyle = lit(p); g.fillRect(Math.round(p.x), Math.round(p.y), (p.z || 1) > 1.1 ? 4 : (p.z || 1) < 0.5 ? 2 : 3, 2); }   // (by its distance: a near leaf a step bigger)
     }
     // a drop landing on the ground at its distance (fx update: mods.landed), a crown of three specks near, one far
@@ -346,7 +354,7 @@ class FX {
     }
     for (const p of this.extras) {
       if (this.hidden(p)) continue;
-      if (p.kind === "ember") this.glow.draw(g, p.x, p.y, 6, [255, 150, 60], 0.6 + 0.4 * Math.sin(t * 5 + p.ph));
+      if (p.kind === "ember") this.glow.draw(g, p.x, p.y, 1, [255, 150, 60], 0.6 + 0.4 * Math.sin(t * 5 + p.ph), true, true, null, p.z || 1, p.uid ||= ++UID);
       else { g.fillStyle = Math.sin(t * 20 + p.ph) > 0.6 ? "#fff" : "rgb(190,225,255)"; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 3); }
     }
     if (this.snow.length) {

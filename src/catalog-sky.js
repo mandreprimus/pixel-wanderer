@@ -22,11 +22,9 @@ PW.CATALOG.push(
         const d = Math.round((gy - 10) * (1 - e.t / 3)), hx = x + d, hy = gy - d;
         for (let q = 1; q < 16; q++) E.emit(hx + q, hy - q, 1, 1, [255, 250, 220], [0.8, 0.55, 0.35, 0.2][q >> 2]);
         E.emit(hx - 1, hy - 1, 2, 2, [255, 252, 232], 1);
-        E.light([hx, hy, [1, 0.98, 0.86], 12, 0.8]);
       } else {                                          // where it lies: a bright grain and its pool of cold light, cooling over its first twenty minutes to a steady glow
         const cool = Math.min(1, (e.t - 3) / 1200), k = (0.88 + 0.12 * Math.sin(E.t * 0.6)) * fade(e, 1e-3, 300) * (1 - 0.35 * cool);
-        E.emit(x - 1, gy - 1, 2, 2, [214, 236, 255], k); E.emit(x, gy - 1, 1, 1, [255 - 50 * cool, 255 - 30 * cool, 255], k);
-        E.light([x, gy, [0.78, 0.9, 1], 20 - 6 * cool, 0.8 * k]); }
+        E.emit(x - 1, gy - 1, 2, 2, [214, 236, 255], k); E.emit(x, gy - 1, 1, 1, [255 - 50 * cool, 255 - 30 * cool, 255], k);}
     } },
   { id: "starstone", name: "The starstone", tier: "arc", regions: any,
     when: (w) => w.arcs.fallenStar && !w.arcs.starstone && w.now - w.arcs.fallenStar.at > 2 * PW.DAY && day(w), dur: 600, layer: "road",
@@ -35,7 +33,6 @@ PW.CATALOG.push(
       const w = E.world, y = Math.floor(H * 0.86), sx = E.groundX(e.x - w.camX, y);
       if (!e.got) {
         E.g.fillStyle = PW.glowCss([230, 240, 255], LS); E.g.fillRect(E.snap(sx) - 1, y - 2, 3, 2);   // the stone shines with its own light
-        E.light([sx, y - 1, [0.8, 0.9, 1.0], 18, 0.9]);
         const lead = w.lead;
         if (lead && Math.abs(lead.x - e.x) < 8) { w.holdFor(8, true); e.got = true; w.arcs.starstone = true; }
       }
@@ -86,7 +83,6 @@ PW.CATALOG.push(
         g.fillStyle = st([196, 176, 140]); g.fillRect(x + 1, top, 1, e.h);
         g.fillStyle = st([120, 104, 82]); g.fillRect(x - 3, top - 1, 6, 2);
         E.emit(x - 1, top - 4, 2, 3, [255, 236, 190], 0.5 + 0.5 * k);   // the crystal, waking
-        E.light([x, top - 3, [1.0, 0.9, 0.7], 10 + 8 * k, 0.5 + 0.5 * k]);
       }
       const mid = (a + b) / 2, r = (b - a) / 2, y0 = top - 3;
       const seen = new Set();                                                    // the arc: light in stepped bands of whole pixels, brightest along its line
@@ -101,7 +97,7 @@ PW.CATALOG.push(
     // one pink murk thickening downward; banks of it lying at three heights; or thinner, with spores rising in columns
     init(e) { const r = new Rng(e.seed + 5); e.v = r.integers(3); e.cols = Array.from({ length: 6 }, () => r.uniform(0, W)); },
     draw(e, E, LS) {                                  // drawn over the far layers, under the road: only the glowing caps show
-      const g = E.g, k = fade(e, 40), drift = E.life ? -E.life.airX * 0.25 : E.t * 4;   // carried by the one air (its banks at the far hills' pace)
+      const g = E.g, k = fade(e, 40), drift = E.life ? -E.life.airDrift(PW.PAR.far, 40) : E.t * 4;   // carried by the one air (its banks at the far hills' depth and height)
       if (e.v === 1) {
         for (const [y0, a] of [[HORIZON - 20, 0.35], [HORIZON + 4, 0.5], [PW.G0 - 14, 0.6]]) {
           g.fillStyle = PW.litCss([236, 156, 214], LS, a * k);
@@ -114,12 +110,12 @@ PW.CATALOG.push(
       { const n = 7, a1 = e.v === 2 ? 0.42 : 0.7;
         EV.bandWash(g, W, Array.from({ length: n + 1 }, (_, b) => Math.round((PW.G0 + 2) * b / n)), (b) => PW.litCss([230 + b, 150 + b, 210 + b], LS, (0.15 + (a1 - 0.15) * b / (n - 1)) * k), Math.round(drift * 0.2)); }
       if (e.v === 2)                                   // spores rising in columns, each its own small light, leaning downwind as they climb
-        for (const cx of e.cols) for (let j = 0; j < 14; j++) { const t = (E.t * 0.06 + j / 14) % 1, y = PW.G0 - t * 90, lean = E.life ? E.life.airAt(Math.max(0, Math.min(W, cx))) * t * 6 : 0;
-          E.emit(Math.round(cx + lean + Math.sin(E.t * 0.7 + j + cx) * (2 + t * 6)), Math.round(y), 1, 1, [255, 214, 240], 0.8 * k * (1 - t * 0.5)); }
+        for (const cx of e.cols) for (let j = 0; j < 14; j++) { const t = (E.t * 0.06 + j / 14) % 1, y = PW.G0 - t * 90, lean = E.life ? E.life.driftAt(Math.max(0, Math.min(W, cx)), PW.PAR.near, 2 + t * 90 / PW.CAM.pxPerM(PW.PAR.near)) * t / 0.06 : 0;   // (as far as the wind has carried them on their climb)
+          E.emit(Math.round(cx + lean + (PW.hash01(j, Math.round(cx)) - 0.5) * (4 + t * 12)), Math.round(y), 1, 1, [255, 214, 240], 0.8 * k * (1 - t * 0.5)); }
     } },
   { id: "sunshower", name: "Sunshower procession", tier: "rare", regions: ["greenmere", "emberwood"], when: all(day, is("clear")), dur: 240, layer: "fx",
     mods: { forceRain: 0.35 },
-    draw(e, E) { for (let k = 0; k < 10; k++) E.fx.glow.draw(E.g, -50 + e.t * 2 - k * 11, HORIZON * 2 - 16 + Math.sin(k * 1.3) * 2, 4, [255, 210, 130], 0.7); } },
+    draw(e, E) { for (let k = 0; k < 10; k++) E.fx.glow.draw(E.g, -50 + e.t * 2 - k * 11, HORIZON * 2 - 16 + Math.sin(k * 1.3) * 2, 0.6, [255, 210, 130], 0.7); } },
   { id: "cloud-sea", variants: 3, name: "Cloud sea", tier: "uncommon", regions: ["frostspire", "glimmerfen", "jadestep"], when: all(dawn, is("fog")), dur: 1500, layer: "far",
     // a level sea with small waves; the same with summits standing out of it like islands; or great slow billows
     init(e) { const r = new Rng(e.seed + 5); e.v = r.integers(3); e.isl = Array.from({ length: 3 + r.integers(3) }, () => [r.uniform(0, W), r.uniform(10, 26), r.uniform(5, 13)]); },
@@ -141,7 +137,7 @@ PW.CATALOG.push(
   { id: "fog-river", name: "Fog river", tier: "rare", regions: ["frostspire"], when: all(dawn, is("fog")), dur: 900, layer: "far",
     init(e) { e.x = new Rng(e.seed).uniform(W * 0.2, W * 0.7); },
     draw(e, E, LS) {
-      const g = E.g, k = fade(e, 60), x0 = e.x - e.t * E.world.speed * 0.08 + (E.life ? E.life.airAt(W / 2) * 1.5 : 0);   // poured down the slope, leaning with the air
+      const g = E.g, k = fade(e, 60), x0 = e.x - e.t * E.world.speed * 0.08 + (E.life ? E.life.velocityAt(Math.max(0, Math.min(W, e.x)), PW.PAR.far, 20) * PW.CAM.pxPerM(PW.PAR.far) * 20 : 0);   // (leaning as far as the wind there carries it while it pours: some twenty seconds' fall)   // poured down the slope, leaning with the air
       g.fillStyle = PW.litCss([240, 244, 250], LS, 0.5 * k);
       for (let j = 0; j < 40; j++) {
         const f = ((j / 40 + E.t * 0.02) % 1), y = 70 + f * (HORIZON - 70), x = x0 - f * 40 + Math.sin(j * 3.1 + E.t) * 4;
@@ -156,8 +152,8 @@ PW.CATALOG.push(
     draw(e, E, LS) {
       const k = fade(e, 60), L = E.life; if (L) { L.frostForce = Math.max(L.frostForce || 0, k * (e.v === 2 ? 1 : 0.8)); if (e.v !== 2) L.frostGlitter = k; }
       if (e.v !== 1) return;
-      const g = E.g, ax = L ? -L.airX : E.t * 6; g.fillStyle = PW.litCss([226, 234, 246], LS);
-      for (let j = 0; j < 70; j++) { const x = ((PW.hash01(j, 11) * W + ax * 0.4 * (0.5 + PW.hash01(j, 12))) % W + W) % W, y = (PW.hash01(j, 13) * H + E.t * (4 + 5 * PW.hash01(j, 14))) % (H * 0.85);
+      const g = E.g; g.fillStyle = PW.litCss([226, 234, 246], LS);   // (each mote carried by the air at its own depth: life.airDrift)
+      for (let j = 0; j < 70; j++) { const x = ((PW.hash01(j, 11) * W - (L ? L.airDrift(0.4 + 0.6 * PW.hash01(j, 12), 3) : E.t * 6)) % W + W) % W, y = (PW.hash01(j, 13) * H + E.t * (4 + 5 * PW.hash01(j, 14))) % (H * 0.85);
         const hs = PW.hash01(j, 15), tw = Math.pow(Math.max(0, Math.sin(E.t * 6.283 / (2 + 3 * hs) + hs * 40)), 16);
         if (tw > 0.4) E.emit(Math.round(x), Math.round(y), 1, 1, [255, 255, 250], tw * k); else if (hs < 0.5) g.fillRect(Math.round(x), Math.round(y), 1, 1); }
     } },
@@ -205,8 +201,7 @@ PW.CATALOG.push(
       const g = E.g, y = Math.floor(H * 0.835) + 1;
       for (let j = 0; j < 5; j++) { const x = E.groundX(e.x + j * 5 + (j % 2) * 2 - E.world.camX, y - (j % 2));
         g.fillStyle = PW.litCss([240, 236, 220], LS); g.fillRect(E.snap(x), y - 3 - (j % 2), 1, 3);
-        g.fillStyle = PW.glowCss([255, 220, 120], LS); g.fillRect(E.snap(x), y - 4 - (j % 2), 1, 1);
-        if (x > -10 && x < W + 10) E.light([x + 0.5, y - 4, [1.0, 0.8, 0.45], 9, 0.8 * k]); }   // (left behind as they walk on; the frost stays the hour)
+        g.fillStyle = PW.glowCss([255, 220, 120], LS, 1, "flame"); g.fillRect(E.snap(x), y - 4 - (j % 2), 1, 1); }   // (left behind as they walk on; the frost stays the hour)
     } },
   { id: "winter-solstice", name: "Winter solstice", tier: "calendar", regions: any, when: (w) => PW.isAstroDay(w.now, "december") && w.sun()[0] < -4, dur: 3600 * 16, layer: "road",
     draw(e, E, LS) {                                  // candles along the longest night's road
@@ -215,8 +210,7 @@ PW.CATALOG.push(
         if (PW.hash01(i, 4141) < 0.5) continue;
         const y = Math.floor(H * 0.835), x = E.groundX(i * sp + PW.hash01(i, 4142) * 20 - w.camX, y);   // on the receding ground at its row
         E.g.fillStyle = PW.litCss([240, 236, 220], LS); E.g.fillRect(E.snap(x), y - 3, 1, 3);
-        E.g.fillStyle = PW.glowCss([255, 220, 120], LS); E.g.fillRect(E.snap(x), y - 4, 1, 1);
-        E.light([x, y - 4, [1.0, 0.8, 0.45], 10, 0.9]);
+        E.g.fillStyle = PW.glowCss([255, 220, 120], LS, 1, "flame"); E.g.fillRect(E.snap(x), y - 4, 1, 1);
       }
     } },
   { id: "spring-equinox", name: "Spring equinox", tier: "calendar", regions: ["greenmere", "emberwood", "jadestep"], when: (w) => PW.isAstroDay(w.now, "march") && day(w), dur: 3600 * 12, layer: "none",

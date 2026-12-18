@@ -71,9 +71,10 @@ class GBuffer {
 }
 /* The material byte of a fill: its own light when its colour came from PX.glowCss (lit windows, embers drawn as pixels),
  * else matte. glowCss notes each colour it hands out (a bounded set: the colours repeat frame to frame). */
-const GLOW_STYLES = new Set();
-PX.noteGlowStyle = (s) => { if (GLOW_STYLES.size > 4000) GLOW_STYLES.clear(); GLOW_STYLES.add(s); return s; };
+const GLOW_STYLES = new Map();   // (each with what it is made of, when the drawing says: a candle's flame, a lantern - how bright it is, emit.js)
+PX.noteGlowStyle = (s, mat = null) => { if (GLOW_STYLES.size > 4000) GLOW_STYLES.clear(); if (mat != null || !GLOW_STYLES.has(s)) GLOW_STYLES.set(s, mat); return s; };
 PX.isGlowStyle = (s) => GLOW_STYLES.has(s);
+PX.glowMatOf = (s) => GLOW_STYLES.get(s) ?? null;
 /* The colours PX.litCss hands out lit by the sun's light alone (no shade asked for): a fill of one on the ground is a
  * matte thing standing in the scene, and takes the shade where it stands (engine.shadeFill). A bounded set, as above. */
 const LIT_STYLES = new Map();

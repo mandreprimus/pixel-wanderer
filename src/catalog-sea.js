@@ -91,7 +91,7 @@ const CAT = [
           b.wake = pw.F.tick;
         }
         E.g.restore();
-        const hd = MAST[name]; if (LS.night > 0.3 && hd) { E.g.fillStyle = PW.glowCss([255, 222, 150], LS);
+        const hd = MAST[name]; if (hd) { E.g.fillStyle = PW.lampCss([255, 222, 150], [150, 140, 120], LS, E.lampOn || 0, "lantern");
           E.g.fillRect(E.snap(x - 10) + hd[0], y + 2 + bob - 17 + hd[1] - 1, 1, 1); }   // its riding light
       }
       return alive && e.t < 600;

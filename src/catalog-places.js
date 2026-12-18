@@ -6,7 +6,7 @@
 "use strict";
 const PW = G.PW;
 const { W, H, HORIZON, G0, HW, HH, Rng, EV, prop, blitProp, person, cottage, mul, hash01, house, tower, tent } = PW;
-const { day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, calm, windy, FEET_Y, fade, backX, farX, startFar, glowWin } = EV;
+const { day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, calm, windy, FEET_Y, fade, backX, farX, startFar } = EV;
 const startBack = (E, m = 80) => EV.startBack(E, m);   // towns start a little further off
 const any = null;
 const BACK_Y = G0 + 1;                        // standing on the near layer's ground line (feet at +3 sank into the ground layer drawn after)
@@ -50,7 +50,7 @@ const TOWNS = [
       L.rect(85 + k * 5, 25, 86 + k * 5, 30, mul(c, 0.8)); }), "cloth"));   // stirring on the line
     for (let fx = 136; fx < 150; fx += 4) { L.rect(fx, 33, fx + 1, 39, [120, 90, 64]); }  // a bit of fence
     L.rect(136, 35, 150, 36, [140, 108, 78]);
-  }, { anim(e, E, LS, x) { for (const cx of [-50, -7, 45]) smoke(e, E, x + cx, BACK_Y - 28, cx); glowWin(E, x - 63, BACK_Y - 20, LS); glowWin(E, x + 32, BACK_Y - 20, LS); } }),
+  }, { anim(e, E, LS, x) { for (const cx of [-50, -7, 45]) smoke(e, E, x + cx, BACK_Y - 28, cx); } }),
   place("windmills", "Windmill village", "uncommon", ["greenmere"], () => true, 140, 56, (L) => {
     for (const mx of [24, 104]) {                                   // tower mills: tapered, lit on the right, a capped head
       const body = [222, 216, 200];
@@ -82,12 +82,13 @@ const TOWNS = [
       PW.blob(L, tx - 6, ty - 10, 14, 8, [190, 70, 40], { seed: tx }); PW.blob(L, tx + 8, ty - 12, 13, 8, [206, 92, 46], { seed: tx + 1 });
       L.rect(tx - 10, ty - 2, tx + 11, ty, [110, 80, 56]); L.rect(tx - 10, ty - 2, tx + 11, ty - 1, [140, 104, 74]);   // the platform
       house(L, tx - 7, ty - 2, 15, { seed: tx + 50, style: "planks", kind: "shingle", wall: [200, 170, 130], roof: [140, 60, 50], wallH: 9, chimney: false });
+      PW.windowAt(L, tx - 1, ty - 7, 2, 2, [200, 170, 130]);                                     // its one window
     }
     for (const [a, b] of [[[30, 28], [70, 18]], [[90, 18], [130, 32]]]) {             // rope bridges, sagging, with planks
       for (let k = 0; k <= 20; k++) { const t = k / 20, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t + Math.sin(Math.PI * t) * 4;
         L.px(x, y, k % 2 ? [150, 116, 80] : [120, 90, 64]); L.px(x, y - 4, [100, 80, 60]); }
     }
-  }, { anim(e, E, LS, x) { for (const dx of [-60, 0, 60]) glowWin(E, x + dx, BACK_Y - 58, LS, 16); } }),
+  }),
   place("stilt-village", "Stilt village", "uncommon", ["glimmerfen"], () => true, 170, 44, (L) => {
     for (let k = 0; k < 4; k++) {
       const x = 10 + k * 42;
@@ -96,7 +97,7 @@ const TOWNS = [
       house(L, x - 1, 25, 24, { seed: k + 20, style: "planks", kind: "thatch", wall: [130, 100, 70], roof: [120, 126, 76], wallH: 10 });
       for (let r = 0; r < 12; r += 2) L.rect(x + 27 + r * 0.6, 28 + r, x + 30 + r * 0.6, 29 + r, [170, 156, 120]);   // a ladder down to the water
     }
-  }, { anim(e, E, LS, x) { for (let k = 0; k < 4; k++) glowWin(E, x - 75 + k * 42, BACK_Y - 26, LS); } }),
+  }),
   place("mushroom-homes", "Mushroom homes", "uncommon", ["mycelium"], () => true, 150, 70, (L) => {
     for (const [mx, h, c] of [[24, 50, [200, 70, 150]], [80, 64, [70, 170, 180]], [128, 44, [230, 130, 60]]]) {
       const stem = [232, 220, 206], sw = 7;
@@ -114,9 +115,9 @@ const TOWNS = [
       for (let k = 0; k < 6; k++) { const sx = mx - 10 + Math.round(hash01(mx + k, 31) * 20), sy = 70 - h - 10 + Math.round(hash01(mx + k, 32) * 7);
         L.rect(sx, sy, sx + 2, sy + 2, [250, 240, 226]); L.px(sx + 1, sy + 1, [226, 214, 200]); }
       L.rect(mx - 3, 62, mx + 3, 70, [110, 70, 50]); L.rect(mx - 2, 61, mx + 2, 62, [110, 70, 50]); L.px(mx + 1, 66, [220, 180, 90]);   // a round door
-      L.rect(mx - 4, 70 - h + 6, mx, 70 - h + 10, [255, 214, 130], true); L.px(mx - 4, 70 - h + 6, [255, 240, 200], true);
+      L.material("lamp glass", () => { L.rect(mx - 4, 70 - h + 6, mx, 70 - h + 10, [255, 214, 130], "lamp"); L.px(mx - 4, 70 - h + 6, [255, 240, 200], "lamp"); });   // its window
     }
-  }, { anim(e, E, LS, x) { for (const dx of [-53, 3, 51]) glowWin(E, x + dx, BACK_Y - 40, LS, 12); } }),
+  }),
   place("hot-spring", "Hot-spring inn", "rare", ["frostspire"], cold(0), 130, 40, (L) => {
     house(L, 8, 39, 44, { seed: 31, style: "timber", kind: "tile", wall: [206, 186, 156], roof: [72, 66, 78], wallH: 14 });
     for (const px of [66, 102]) {
@@ -124,7 +125,7 @@ const TOWNS = [
       L.material("water", () => { for (let r = 0; r < 3; r++) L.rect(px - 13 + r, 35 + r, px + 13 - r, 36 + r, [100, 170, 196]); });   // the pool: open water, lit and mirrored by the engine (no painted rim)
     }
   }, { anim(e, E, LS, x) {                          // steam off both pools, in the one air (the threads' own steam)
-    E.chimneySmoke([[x + 1, BACK_Y - 6, 3, 5], [x + 37, BACK_Y - 6, 3, 9]], 0, LS, 0.9, "steam"); glowWin(E, x - 40, BACK_Y - 20, LS);
+    E.chimneySmoke([[x + 1, BACK_Y - 6, 3, 5], [x + 37, BACK_Y - 6, 3, 9]], 0, LS, 0.9, "steam");
   } }),
   place("watchtower", "Ruined watchtower", "uncommon", ["greenmere", "emberwood", "bramblemoor"], () => true, 50, 76, (L) => {
     tower(L, 24, 76, 20, 60, { ruin: true, moss: [90, 130, 70], seed: 41, slits: 2 });
@@ -139,7 +140,8 @@ const TOWNS = [
     tent(L, 130, 46, 9, 24, [230, 170, 50], [244, 236, 220]);
     });
     for (let k = 0; k <= 20; k++) { const t = k / 20; L.px(43 + t * 25, 22 + Math.sin(Math.PI * t) * 4, k % 3 ? [240, 220, 120] : [230, 80, 80]); }   // bunting
-  }, { anim(e, E, LS, x) { if (LS.night > 0.25) for (let k = 0; k < 8; k++) E.light([x - 60 + k * 16, BACK_Y - 30 + Math.sin(k) * 4, [1.0, 0.8, 0.4], 9, 0.8]); } }),
+    for (let k = 0; k < 8; k++) L.material("lantern", () => L.px(15 + k * 16, 16 + Math.round(Math.sin(k) * 4), [255, 214, 130], "lamp"));   // its string of lamps, lit after dusk
+  }),
   place("night-market", "Night market", "rare", ["emberwood", "mycelium"], night, 160, 30, (L) => {
     for (let k = 0; k < 5; k++) {
       const x = 8 + k * 30, c = [[200, 80, 70], [80, 140, 180], [220, 180, 80], [140, 90, 170], [90, 160, 110]][k];
@@ -150,9 +152,9 @@ const TOWNS = [
       for (let dx = 0; dx < 22; dx++) if (dx % 3 !== 2) L.px(x + dx, 15, mul(c, 0.8));                       // its scalloped hem
       }),"cloth");
       for (let g = 0; g < 5; g++) { const gc = [[230, 90, 70], [240, 200, 80], [120, 180, 90], [200, 140, 220], [250, 240, 220]][(g + k) % 5]; L.rect(x + 2 + g * 4, 20, x + 4 + g * 4, 22, gc); }
-      L.px(x + 11, 17, [255, 214, 130], true); L.px(x + 11, 18, [255, 240, 200], true);              // a lantern
+      L.material("lantern", () => { L.px(x + 11, 17, [255, 214, 130], "lamp"); L.px(x + 11, 18, [255, 240, 200], "lamp"); });   // a lantern
     }
-  }, { anim(e, E, LS, x) { for (let k = 0; k < 5; k++) E.light([x - 69 + k * 30, BACK_Y - 14, [1.0, 0.7, 0.35], 14, 0.9]); } }),
+  }),
   place("fort", "Abandoned fort", "uncommon", ["emberwood", "glimmerfen", "bramblemoor"], () => true, 170, 40, (L) => {
     const stone = [140, 136, 130];
     PW.masonry(L, 0, 14, 72, 40, stone, { seed: 51, moss: [90, 130, 70] }); PW.masonry(L, 100, 14, 170, 40, stone, { seed: 52, moss: [90, 130, 70] });
@@ -192,7 +194,6 @@ const TOWNS = [
     g.fillStyle = col([96, 74, 56]); for (let k = 0; k < 16; k++) { const t = e.a + k * Math.PI / 8;
       g.fillRect(E.snap(cx + Math.cos(t) * 10), Math.round(cy + Math.sin(t) * 10), 2, 2); }   // the paddles
     g.fillStyle = col([222, 236, 246]); for (let k = 0; k < 3; k++) g.fillRect(E.snap(cx - 6 + k * 5 + Math.sin(E.t * 4 + k) * 1.5), cy + 9, 2, 1);   // spray where it dips
-    glowWin(E, x - 20, BACK_Y - 22, LS);
   } }),
   place("amphitheater", "Amphitheater ruins", "rare", ["skyreach"], windy, 160, 30, (L) => {
     const st = [214, 190, 146];
@@ -230,7 +231,7 @@ for (const [sea, fol] of Object.entries(OLD_TREE)) prop("oldtree-" + sea, 120, 9
   } else for (const [x, y] of tips) { L.px(x, y - 1, [236, 240, 248]); L.px(x + 1, y - 1, [236, 240, 248]); }   // snow along the twigs
   L.line(36, 32, 36, 70, [200, 190, 160]); L.line(46, 32, 46, 70, [200, 190, 160]); L.rect(34, 70, 49, 72, [140, 100, 66]);   // the swing
   PW.planks(L, 74, 86, 94, 89, [140, 104, 72]); L.rect(75, 89, 77, 94, [110, 80, 56]); L.rect(91, 89, 93, 94, [110, 80, 56]);   // the bench
-  L.rect(98, 80, 100, 96, [80, 70, 64]); L.rect(96, 74, 102, 80, [60, 56, 54]); L.rect(97, 75, 101, 79, [255, 214, 130], true);   // its lantern
+  L.rect(98, 80, 100, 96, [80, 70, 64]); L.rect(96, 74, 102, 80, [60, 56, 54]); L.material("lantern", () => L.rect(97, 75, 101, 79, [255, 214, 130], "lamp"));   // its lantern
 });
 const oldTree = { id: "old-tree", name: "The Old Tree", tier: "arc", regions: any, dur: 900, layer: "back",
   when: (w) => w.region === w.rhythm.home(w) && w.fade >= 1 && day(w) && w.arcs.oldTree !== PW.dayOrdinal(w.now),   // whenever the road comes through the week's home by day (once a day), once it has fully arrived
@@ -238,7 +239,6 @@ const oldTree = { id: "old-tree", name: "The Old Tree", tier: "arc", regions: an
   draw(e, E, LS) {
     const x = backX(E, e);
     blitProp(E, "oldtree-" + e.sea, x, BACK_Y + 2, LS);
-    glowWin(E, x + 39, BACK_Y - 18, LS, 14);
     if (!e.pathed && E.life && E.life.ground) { e.pathed = true; E.life.ground.mark("path", E.world.camX + W / 2 + (x - W / 2) / E.groundScale(BACK_Y + 3)); }   // the path worn to it from the road, daily
     const lead = E.world.lead;                          // a habit: they stop a while in its shade before going on
     if (!e.rested && lead && !E.world.piece && Math.abs(lead.x - E.world.camXf - x) < 10) { e.rested = true; E.world.holdFor(30, true); }
@@ -269,7 +269,7 @@ const fireworks = { id: "fireworks", name: "Fireworks", tier: "calendar", region
         for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + (ring ? 0 : Math_random() * 0.2), v = sp * (ring ? 1 : 0.65 + Math_random() * 0.45);
           e.bits.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: willow ? 3 + Math_random() : 1.4 + Math_random() * 0.8, max: willow ? 4 : 2.2, c, drag: willow ? 2.2 : 0.8 }); }
         // (over the far hills: it lights them, in its colour, for a moment - light.js sky - fading as its stars burn out)
-        E.light([r.x, r.y, c.map((v) => v / 255), 45, 0.7]); e.flash = { x: r.x, y: r.y, c, t: 0.4 };
+        e.flash = { x: r.x, y: r.y, c, t: 0.4 };
         if (E.life && E.life.air) for (let k = 0; k < 5; k++) E.life.air.add("smoke", r.x + (k - 2) * 4, r.y + (k % 2) * 3, 1.1);   // its smoke, hanging where it burst
       }
     }
@@ -282,7 +282,7 @@ const fireworks = { id: "fireworks", name: "Fireworks", tier: "calendar", region
       if (big) E.emit(E.snap(b.x), Math.round(b.y), 1, 1, [255, 255, 240], 0.6);   // a white-hot core while fresh
     }
     e.bits = e.bits.filter((b) => b.life > 0);
-    if (e.flash && (e.flash.t -= dt) > 0) E.light([e.flash.x, e.flash.y, e.flash.c.map((v) => v / 255), 70, e.flash.t * 1.5]);
+    if (e.flash && (e.flash.t -= dt) > 0) E.emit(E.snap(e.flash.x) - 1, Math.round(e.flash.y) - 1, 3, 3, e.flash.c, e.flash.t * 2.5);   // the burst's flash: its light over the far hills (emit.js)
     return true;
   } };
 
@@ -310,18 +310,18 @@ const festivalLanterns = { id: "festival-lanterns", name: "Festival lanterns", t
       if (PW.hash01(i, 945) < 0.12) continue;                                  // (now and then a post with nothing strung from it)
       for (let k = 1; k < per * span / 64; k++) {
         const t = k / (per * span / 64), sag = Math.sin(Math.PI * t), xs = x0 + t * span;
-        const ax = E.life ? E.life.airAt(Math.max(0, Math.min(W, xs))) : 0, gu = E.life ? E.life.gustAt(Math.max(0, Math.min(W, xs))) : 0;
-        const x = xs - ax * 0.12 * sag, y = y0 + (y1 - y0) * t + 1 + sag * depth + Math.sin(E.t * 1.3 + i + k) * gu * 1.2 * sag;
+        // the line swings on its posts as a hung rope does in the wind there (motion.js inWind): blown out sideways and lifted
+        const ln = PW.inWind(E, (e.line || (e.line = {}))[i] || (e.line[i] = {}), x0 + span / 2, 0.55, ha / PW.CAM.pxPerM(0.55), depth, "rope");
+        const x = xs + ln.lean * depth * sag, y = y0 + (y1 - y0) * t + 1 + sag * depth * Math.sqrt(1 - ln.lean * ln.lean);
         g.fillStyle = PW.litCss([60, 50, 46], LS); g.fillRect(E.snap(x), Math.round(y) - 1, 1, 1);
         if (kind === 2 && k % 2) continue;                                       // (small bulbs: every other point on the wire)
-        const c = cols[(((i * 3 + k) % cols.length) + cols.length) % cols.length], lit = LS.night > 0.3;
-        g.fillStyle = lit ? PW.glowCss(c.map((v) => v * (0.55 + 0.45 * LS.night)), LS) : PW.litCss(c, LS);
+        const c = cols[(((i * 3 + k) % cols.length) + cols.length) % cols.length];
+        g.fillStyle = PW.lampCss(c, c, LS, E.lampOn || 0, "lantern");                     // (lit by the hour; what it gives off is its own: emit.js)
         const X = E.snap(x), Y = Math.round(y);
         if (kind === 0) { g.fillRect(X - 1, Y, 3, 2); g.fillRect(X, Y + 2, 1, 1); }   // a paper globe
         else if (kind === 1) { g.fillRect(X, Y, 1, 3); g.fillStyle = PW.litCss([50, 44, 40], LS); g.fillRect(X - 1, Y - 1, 3, 1); }   // a tall glass lamp under its cap
         else if (kind === 2) g.fillRect(X, Y + 1, 1, 1);                         // a bulb
         else { g.fillRect(X, Y + 1, 2, 2); }                                     // a candle in a jar
-        if (lit) E.light([x, y + 1, c.map((v) => v / 255), kind === 2 ? 6 : 9, kind === 2 ? 0.45 : 0.7]);
       }
     }
     return true;
@@ -338,10 +338,10 @@ const WOODS = [
     const st = [128, 124, 116], moss = [86, 128, 60], roof = [70, 58, 50];
     L.rect(7, 12, 19, 30, st); L.facetRect(15, 12, 19, 30, st, 0.7, 1.15, 0.75);           // the stone
     L.rect(10, 16, 16, 24, [40, 36, 34]);                                                     // its niche
-    L.px(13, 19, [255, 220, 140], true); L.px(13, 20, [255, 196, 110], true); L.rect(12, 21, 15, 24, [220, 214, 200]);   // a candle burning in it
+    L.material("flame", () => { L.px(13, 19, [255, 220, 140], true); L.px(13, 20, [255, 196, 110], true); }); L.rect(12, 21, 15, 24, [220, 214, 200]);   // a candle burning in it
     for (let r = 0; r < 5; r++) L.rect(4 + r, 7 + r, 22 - r, 8 + r, r === 0 ? PW.ramp(roof, 1.2) : roof);   // a little roof
     for (let k = 0; k < 26; k++) { const x = 4 + Math.floor(hash01(k, 71) * 18), y = 7 + Math.floor(hash01(k, 72) * 22); if (hash01(k, 73) > 0.4) L.px(x, y, moss); }   // grown over with moss
-  }, { anim: (e, E, LS, x) => { if (LS.night > 0.2 || LS.canopy) E.light([x + 0.5, BACK_Y - 11, [1.0, 0.8, 0.5], 22, 0.8]); } }),
+  }),
 ];
 PW.CATALOG.push(...WOODS);
 PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
@@ -442,7 +442,7 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
       const ca = Math.cos(a), len = Math.round(Math.abs(ca) * 160), sg = ca < 0 ? -1 : 1, bk = 0.25 + 0.75 * LS.night;
       for (let d = 3; d < len; d++) { const f = d / 160, hh = 0.5 + 3.5 * f, yc = y + Math.sin(a) * 18 * f;
         E.emit(Math.round(x) + sg * d, Math.round(yc - hh), 1, Math.max(1, Math.round(hh * 2)), [255, 240, 190], [0.32, 0.22, 0.13, 0.06][Math.floor(f * 4)] * bk); }   // light in the air
-      E.light([x, y, [1.0, 0.82, 0.5], 10, PW.beamFlash(E.t, 1 / 0.8 * Math.PI * 2, 0, a)]);
+      E.emit(E.snap(x) - 1, y - 1, 2, 2, [255, 210, 128], PW.beamFlash(E.t, 1 / 0.8 * Math.PI * 2, 0, a));   // its lamp, flashing as the beam sweeps
       return x > -40;
     } },
   { id: "bridge-town", name: "Bridge town", tier: "rare", regions: ["frostspire", "skyreach"], when: () => true, dur: 1500, layer: "far",
@@ -535,7 +535,7 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
       for (let k = 0; k < e.n; k++) {                    // the train behind it
         const cx = tx + 11 - (k + 1) * 9;
         g.fillStyle = PW.litCss(e.goods ? (k % 2 ? [120, 90, 60] : [100, 100, 104]) : e.liv, LS); g.fillRect(E.snap(cx), y - (e.goods ? 4 : 5), 8, e.goods ? 4 : 5);
-        if (!e.goods) { g.fillStyle = LS.night > 0.3 ? PW.glowCss([255, 214, 140], LS) : PW.litCss([210, 220, 220], LS);
+        if (!e.goods) { g.fillStyle = PW.lampCss([255, 214, 140], [210, 220, 220], LS, E.lampOn || 0);
           for (let w = 1; w < 8; w += 3) g.fillRect(E.snap(cx + w), y - 4, 1, 1); }   // windows, lit at night
       }
       E.chimneySmoke([[tx + 16, y - 7, 1, e.seed % 89]], 0, LS, 0.9);   // its stack's smoke, a thread on the one air
@@ -543,16 +543,18 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
     } },
   { id: "lake-lanterns", name: "Lake lanterns", tier: "rare", regions: ["glimmerfen"], when: night, dur: 900, layer: "fx",
     init(e) { const r = new Rng(e.seed); e.l = Array.from({ length: 16 }, () => [r.uniform(0, HW), r.uniform(H * 0.67 * 2, (G0 - 2) * 2), r.uniform(0, 6)]); },
-    // (each floating, blown along by the wind where it is - its paper and frame a sail of a few square centimetres on a raft:
-    // a small share of the wind's speed - rocking on the water's swell; 960-space, as the glows are)
-    draw(e, E) { const dt = Math.min(0.1, E.dtLast ?? 1 / 30); for (const l of e.l) { const ax = Math.max(0, Math.min(W, l[0] / 2)), u = E.life && E.life.airAt ? E.life.airAt(ax) : 2;
-      l[0] -= u * 0.08 * 2 * dt; if (l[0] < -20) l[0] += HW + 40; if (l[0] > HW + 20) l[0] -= HW + 40;
-      E.fx.glow.draw(E.g, l[0], l[1] + Math.sin(E.t * (0.8 + 0.4 * Math.min(1, Math.abs(u) / 8)) + l[2]) * 1.5, 5, [255, 200, 120], 0.8 * fade(e, 30)); } } },
+    // (each floating, blown along by the wind where it is: a sail on a raft drifts at the leeway of air on water - the drag
+    // balance of the two, sqrt(air density / water density x sail area / wetted area), its paper about as tall as its raft is
+    // deep, so some 3% of the wind - rocking on the water's swell; 960-space, as the glows are)
+    draw(e, E) { const dt = Math.min(0.1, E.dtLast ?? 1 / 30), lee = Math.sqrt(PW.material("air").density / PW.material("water").density * 1.5);
+      for (const l of e.l) { const ax = Math.max(0, Math.min(W, l[0] / 2)), u = E.life ? E.life.driftAt(ax, E.groundPar(l[1] / 2), 0.2) : 0;
+      l[0] += u * lee * 2 * dt; if (l[0] < -20) l[0] += HW + 40; if (l[0] > HW + 20) l[0] -= HW + 40;
+      E.fx.glow.draw(E.g, l[0], l[1] + E.waterLift(l[0] / 2, l[1] / 2) * 2, 1, [255, 200, 120], 0.8 * fade(e, 30)); } } },
   { id: "moon-fragment", name: "Fallen moon fragment", tier: "legendary", regions: ["frostspire", "mycelium"], when: night, dur: 300, layer: "back",
     init(e, E) { e.x = startBack(E); prop("moon-rock", 40, 16, (L) => { for (let r = 0; r < 3; r++) L.rect(4 + r * 2, 13 + r, 36 - r * 2, 14 + r, [90, 86, 96]);
         PW.blob(L, 20, 9, 7, 5, [226, 230, 240], { seed: 4, rough: 0.3, emit: true });
         for (let k = 0; k < 8; k++) L.px(6 + k * 4, 13, [[240, 200, 230], [250, 240, 160]][k % 2]); }); },
-    draw(e, E, LS) { const x = backX(E, e); blitProp(E, "moon-rock", x, BACK_Y, LS); E.light([x, BACK_Y - 7, [0.85, 0.9, 1.0], 26, 1]); return x > -30; } },
+    draw(e, E, LS) { const x = backX(E, e); blitProp(E, "moon-rock", x, BACK_Y, LS); return x > -30; } },
   { id: "windmills-stop", name: "Turning windmills that stop", tier: "rare", regions: ["greenmere"], when: calm, dur: 60, layer: "none",
     init(e, E) { if (!E.events.active.some((a) => a.c.id === "windmills")) E.events.force("windmills"); } },
 
@@ -579,10 +581,10 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
       e.caps = Array.from({ length: 8 }, () => [r.uniform(0, W), r.uniform(H * 0.3, H * 0.6), r.uniform(0, 6), [[240, 120, 200], [110, 230, 240], [240, 170, 80]][r.integers(3)]]); },
     draw(e, E, LS) {                                // they come loose from the ground and rise, and settle back down at the end
       const g = E.g, k = fade(e, 15), up = k * k * (3 - 2 * k);
-      for (const [x0, y0, ph, c] of e.caps) {
-        const x = ((x0 - E.world.camX * 0.4) % (W + 40) + W + 40) % (W + 40) - 20, y = (G0 + 6) + (y0 - G0 - 6) * up + Math.sin(E.t * 0.8 + ph) * 5 * up;
+      for (const cap of e.caps) { const [x0, y0, ph, c] = cap, dt = E.dtLast ?? 1 / 30;
+        const x = ((x0 + (cap.wx || 0) - E.world.camX * 0.4) % (W + 40) + W + 40) % (W + 40) - 20, y = (G0 + 6) + (y0 - G0 - 6) * up + Math.sin(E.t * 0.8 + ph) * 5 * up;
+        cap.wx = (cap.wx || 0) + (E.life ? E.life.driftAt(Math.max(0, Math.min(W, x)), 0.4, (G0 + 6 - y) / PW.CAM.pxPerM(0.4) + 0.5) : 0) * up * dt;   // (loose, carried by the wind at its height)
         g.fillStyle = PW.glowCss(c, LS); E.pxEllipse(x, y, 7, 3, true);
-        E.light([x, y, c.map((v) => v / 255), 14, 0.8 * k]);
       }
     } },
   { id: "frozen-moment", name: "Frozen moment", tier: "rare", regions: ["frostspire"], when: () => true, dur: 400, layer: "far",
@@ -644,10 +646,10 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
     draw(e, E, LS) {
       const y = Math.floor(H * 0.83), sx = E.groundX(e.x - E.world.camX, y); if (sx < -30 || sx > W + 30) return true;
       blitProp(E, "start-cairn", sx, y, LS);
-      const air = E.life ? E.life.airAt(Math.max(0, Math.min(W, sx))) : 4, gu = E.life ? E.life.gustAt(Math.max(0, Math.min(W, sx))) : 0, dir = air > 0 ? -1 : 1, g = E.g;
-      g.fillStyle = PW.litCss([220, 70, 60], LS);   // the flag: out from the pole downwind, its far end lifting and dipping as a gust passes
-      for (let k = 0; k < 6; k++) { const yy = Math.round(-21 + y + (k / 6) * Math.max(0, 2 - Math.abs(air) / 6) + Math.sin(E.t * 4 + k * 0.9) * gu * (k / 6) * 1.2);
-        g.fillRect(E.snap(sx + 1 + dir * (k + 1)), yy, 1, 4 - (k > 3 ? 1 : 0)); }
+      const c = PW.inWind(E, e.flag || (e.flag = {}), sx, 1, 2.5, 6), dir = c.lean < 0 ? -1 : 1, g = E.g;
+      g.fillStyle = PW.litCss([220, 70, 60], LS);   // the flag: out from the pole downwind as far as the wind holds it, flapping at the cloth's own rate in it
+      for (let k = 0; k < 6; k++) { const yy = Math.round(-21 + y + (k / 6) * 6 * (1 - Math.abs(c.lean)) + c.flap * Math.sin(c.ph - k * 0.9) * (k / 6) * 1.2);
+        g.fillRect(E.snap(sx + 1 + dir * (k + 1) * Math.max(0.35, Math.abs(c.lean))), yy, 1, 4 - (k > 3 ? 1 : 0)); }
       return true;
     } },
   { id: "stranger-camp", name: "The patient stranger", tier: "arc", regions: any,

@@ -158,12 +158,16 @@ const farX = (E, e) => E.snap(e.x) + E.snap(-E.world.camX * 0.08);
 const hsl = (h, s, l) => { const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12;
     return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
 PW.hslRgb = hsl;   // (hue in degrees, s and l 0..1) as [r, g, b]
+/* A candle's flame: a small fire automaton (air.js) per candle, its heat how bright it burns - it gutters and steadies as a
+ * flame does, never on a timer. */
+const CANDLES = new Map();
+const candle = (E, key, x = W / 2) => { let f = CANDLES.get(key); if (!f) { if (CANDLES.size > 200) CANDLES.clear(); CANDLES.set(key, f = new PW.Flame(0, 6, [[255, 240, 190], [255, 196, 100], [240, 130, 50], [190, 74, 36]], key.length * 7919 + key.charCodeAt(key.length - 1))); }
+  if (f.t !== E.t) { f.step(E.dtLast ?? 1 / 30, 1, E.life ? -E.life.airAt(Math.max(0, Math.min(W, x))) : 0); f.t = E.t; } return Math.min(1, 0.4 + f.heat()); };
 const FAR_FIRE = [[255, 240, 190], [255, 196, 90], [238, 128, 46], [190, 70, 34]];   // a bonfire seen far off (air.js Flame: hottest first)
 /* The far hills barely move (a pixel a second), so things there start in view, not beyond the edge. */
 const startFar = (E) => E.snap(E.world.camX * 0.08 + W * (0.55 + 0.3 * E.world.rng.random()));
 const ahead = (E, m = 40, y = FEET_Y) => E.offRight ? E.offRight(y, m) : E.world.camX + W + m;   // just past the edge at that row (the ground recedes)
 const fixed = (E, e, name, y, LS, o) => { const sx = E.groundX(e.x - E.world.camX, y); PW.blitProp(E, name, sx, y, LS, o); return sx > -80; };   // on the receding ground at its foot's row
-const glowWin = (E, x, y, LS, r = 10) => { if (LS.night > 0.25) E.light([x, y, [1.0, 0.8, 0.45], r, 0.8]); };
 
 /* Something standing on the ground, drawn as the props are (props.js blitProp): its shadow (and a lamp's) first, lit by the
  * scene, shaded where a tree's shadow falls on it, and put into the depth and facing maps. src: {w, h, rgba, emit}; x, y
@@ -194,8 +198,8 @@ const CATALOG = [
       const [x, y] = PW.skyXY(...E.world.sun()), k = Math.sin(Math.PI * e.t / e.dur), g = E.g;
       if (e.v === 1) { E.emit(Math.round(x - 4), Math.round(y - 1), 8, 1, [110, 255, 150], 0.9 * k);
         E.emit(Math.round(x - 2), Math.round(y - 2), 4, 1, [170, 255, 200], 0.6 * k); return; }   // light, not paint
-      if (e.v === 2) { const blink = Math.sin(e.t / e.dur * Math.PI * 4) > 0 ? 1 : 0.2; E.fx.glow.draw(g, x * 2, (y - 3 - e.t) * 2, 6, [90, 255, 140], 1.4 * k * blink); return; }
-      E.fx.glow.draw(g, x * 2, (y + 2) * 2, 10, [90, 255, 140], 1.2 * k);
+      if (e.v === 2) { const blink = Math.sin(e.t / e.dur * Math.PI * 4) > 0 ? 1 : 0.2; E.fx.glow.draw(g, x * 2, (y - 3 - e.t) * 2, 1.5, [90, 255, 140], 1.4 * k * blink); return; }
+      E.fx.glow.draw(g, x * 2, (y + 2) * 2, 4, [90, 255, 140], 1.2 * k);
     } },
   { id: "sun-dogs", name: "Sun dogs", tier: "uncommon", regions: ["frostspire"], when: all(is("clear"), (w) => { const e = w.sun()[0]; return e > 3 && e < 30; }, cold(-2)),   // (ice crystals in the cold air)
     dur: 600, layer: "fx", variants: 3,
@@ -204,7 +208,7 @@ const CATALOG = [
     init(e) { const r = new Rng(e.seed + 5); e.v = r.integers(3); e.side = r.random() < 0.5 ? -1 : 1; },
     draw(e, E) {
       const [x, y] = PW.skyXY(...E.world.sun()), k = Math.min(1, e.t / 30, (e.dur - e.t) / 30), g = E.g;
-      for (const s of e.v === 1 ? [e.side] : [-1, 1]) E.fx.glow.draw(g, (x + s * 34) * 2, y * 2, 12, [255, 230, 200], 1.6 * k);
+      for (const s of e.v === 1 ? [e.side] : [-1, 1]) E.fx.glow.draw(g, (x + s * 34) * 2, y * 2, 4, [255, 230, 200], 1.6 * k);
       E.pxArc(x, y, 35, 33.5, e.v === 1, [[255, 240, 220], 0.3 * k]);   // the 22-degree halo: light in whole art pixels
       if (e.v === 2) { E.emit(Math.round(x) - 1, Math.round(y) - 24, 2, 48, [255, 236, 210], 0.25 * k);   // the pillar
         E.pxArc(x, y - 47, 14, 12.5, false, [[255, 240, 220], 0.35 * k]); }   // the upper tangent arc, a wing on the halo's crown
@@ -235,7 +239,7 @@ const CATALOG = [
       if (e.v === 0 && r.random() < 0.02) e.flashes.push([r.uniform(40, HW - 40), r.uniform(60, 220), 0.4]);
       if (e.v === 1 && r.random() < 0.012) for (let j = 0; j < 2 + r.integers(3); j++) e.flashes.push([e.cx + r.uniform(-20, 20), e.cy + r.uniform(-12, 12), 0.25 + j * 0.12]);
       if (e.v === 2 && r.random() < 0.015) { const x0 = r.uniform(0, HW * 0.6); for (let j = 0; j < 5; j++) e.flashes.push([x0 + j * 70, HORIZON * 2 - 30 + r.uniform(-8, 8), 0.35]); }
-      for (const f of e.flashes) { E.fx.glow.draw(E.g, f[0], f[1], e.v === 2 ? 50 : 70, [170, 120, 255], f[2] * 2.5, false); f[2] -= (E.dtLast ?? 1 / 30) / 2; }   // a flash inside a cloud: light, no body
+      for (const f of e.flashes) { E.fx.glow.draw(E.g, f[0], f[1], e.v === 2 ? 50 : 100, [170, 120, 255], f[2] * 2.5, false); f[2] -= (E.dtLast ?? 1 / 30) / 2; }   // a flash inside a cloud: light, no body
       e.flashes = e.flashes.filter((f) => f[2] > 0);
     }, init(e) { const r = new Rng(e.seed + 5); e.flashes = []; e.v = r.integers(3); e.cx = r.uniform(120, HW - 120); e.cy = r.uniform(90, 180); } },
   { id: "double-rainbow", variants: 3, name: "Double rainbow", tier: "uncommon", regions: ["greenmere", "emberwood", "tidewatch", "bramblemoor"],
@@ -286,7 +290,7 @@ const CATALOG = [
       for (const [a, b] of STAG_LINES) { const ax = x0 + STAG[a][0] * s, ay = y0 + STAG[a][1] * s, bx = x0 + STAG[b][0] * s, by = y0 + STAG[b][1] * s, n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 8));
         for (let q = 1; q < n; q++) E.emit(Math.round((ax + (bx - ax) * q / n) / 2), Math.round((ay + (by - ay) * q / n) / 2), 1, 1, [190, 210, 255], 0.5 * k); }
       for (const [px, py] of STAG) {
-        E.fx.glow.draw(g, x0 + px * s, y0 + py * s, 7, [230, 236, 255], 1.3 * k * (0.8 + 0.2 * Math.sin(E.t * 2 + px)));
+        E.fx.glow.draw(g, x0 + px * s, y0 + py * s, 1, [230, 236, 255], 1.3 * k * (0.8 + 0.2 * Math.sin(E.t * 2 + px)));
         E.emit(Math.round((x0 + px * s - 1) / 2), Math.round((y0 + py * s - 1) / 2), 1, 1, [255, 255, 255], k);   // its core: the art pixel at the middle of its glow
       }
     }, init(e) { e.x = new Rng(e.seed).uniform(HW * 0.3, HW * 0.7); } },
@@ -314,23 +318,24 @@ const CATALOG = [
     draw(e, E, LS) {
       // each goes up from behind the hill where it is flown and is brought down again at the end (nothing appears out of
       // nowhere); it rides the one wind: pushed downwind and higher in a gust, sinking in a lull
-      const g = E.g, k = Math.min(1, e.t / 30, (e.dur - e.t) / 30), up = k * k * (3 - 2 * k), air = E.life ? E.life.airAt(W / 2) : 6;
-      for (const [x0, y0, c, ph, kind] of e.kites) {
-        const lift = Math.max(0.6, Math.min(1.15, Math.abs(air) / 8)), yk = y0 + (1 - lift) * 20, x = E.snap(x0 + Math.sin(E.t * 0.7 + ph) * 6 - e.t * 0.02 - air * 0.6), y = Math.round(G0 - 2 - (G0 - 2 - yk) * up + Math.sin(E.t * 1.3 + ph) * 3);
+      const g = E.g, k = Math.min(1, e.t / 30, (e.dur - e.t) / 30), up = k * k * (3 - 2 * k);
+      for (let n = 0; n < e.kites.length; n++) { const [x0, y0, c, ph, kind] = e.kites[n];
+        const hand = x0 - e.t * 0.02, K = PW.kiteAt(E, (e.ks || (e.ks = []))[n] || (e.ks[n] = {}), hand, G0 + 4, (G0 + 4 - y0) * 1.15, 0.55);   // (flown on the one wind: motion.js kiteAt)
+        const x = E.snap(K.x), y = Math.round(G0 - 2 - (G0 - 2 - K.y) * up);
         if (y >= G0 - 1) continue;
         g.fillStyle = PW.litCss([210, 210, 206], LS);                              // the string, sagging down to someone out of sight: a broken line
-        for (let j = 0; j < 24; j += 2) { const t = j / 24; g.fillRect(E.snap(x + 22 * t + Math.sin(t * 3) * 2), Math.round(y + 3 + t * (G0 - 4 - y) + Math.sin(t * Math.PI) * 6), 1, 1); }
+        for (let j = 0; j < 24; j += 2) { const t = j / 24; g.fillRect(E.snap(x + (hand - x) * t), Math.round(y + 3 + t * (G0 - 4 - y) + Math.sin(t * Math.PI) * 6), 1, 1); }
         const main = PW.litCss(c, LS), dark = PW.litCss(c.map((v) => v * 0.65), LS), lite = PW.litCss(c.map((v) => Math.min(255, v * 1.25)), LS);
         if (kind === 0) {                                                            // diamond, with bows down its tail
           g.fillStyle = main; g.fillRect(x - 1, y - 2, 3, 5); g.fillRect(x - 2, y - 1, 5, 2); g.fillStyle = lite; g.fillRect(x, y - 2, 1, 2);
-          g.fillStyle = PW.litCss([240, 240, 236], LS); for (let j = 1; j < 7; j++) g.fillRect(E.snap(x + Math.sin(E.t * 2 + j) * 1.5 - air * 0.08 * j), y + 2 + j * 2, j % 2 ? 2 : 1, 1);
+          g.fillStyle = PW.litCss([240, 240, 236], LS); for (let j = 1; j < 7; j++) { const [dx, dy] = K.tail(j); g.fillRect(E.snap(x + dx), Math.round(y + 2 + dy), j % 2 ? 2 : 1, 1); }
         } else if (kind === 1) {                                                     // box kite: two open cells on struts
           g.fillStyle = main; g.fillRect(x - 2, y - 4, 5, 3); g.fillRect(x - 2, y + 1, 5, 3); g.fillStyle = dark; g.fillRect(x - 2, y - 1, 1, 2); g.fillRect(x + 2, y - 1, 1, 2);
         } else if (kind === 2) {                                                     // snake: a head and a long rippling body
           g.fillStyle = main; g.fillRect(x - 1, y - 1, 3, 3); g.fillStyle = lite; g.fillRect(x, y - 1, 1, 1);
-          for (let j = 1; j < 14; j++) { g.fillStyle = j % 2 ? dark : main; g.fillRect(E.snap(x - j * 1.4), Math.round(y + Math.sin(E.t * 3 - j * 0.6) * 2), 2, 2); }
+          for (let j = 1; j < 14; j++) { const [dx, dy] = K.tail(j); g.fillStyle = j % 2 ? dark : main; g.fillRect(E.snap(x + dx * 1.2 - K.dir * j * 0.4), Math.round(y + dy * 0.3), 2, 2); }
         } else {                                                                     // bird, wings out, the wingtips flexing
-          const f = Math.sin(E.t * 4 + ph) > 0 ? 1 : 0;
+          const f = K.tailSt.flap * Math.sin(K.tailSt.ph + ph) > 0.2 ? 1 : 0;   // (its wingtips flexing as its cloth flaps in the wind)
           g.fillStyle = main; g.fillRect(x - 1, y - 1, 3, 2); g.fillRect(x - 4, y - 1 - f, 3, 1); g.fillRect(x + 2, y - 1 - f, 3, 1);
           g.fillRect(x - 6, y - f * 2, 2, 1); g.fillRect(x + 5, y - f * 2, 2, 1);
           g.fillStyle = dark; g.fillRect(x, y + 1, 1, 2);
@@ -351,7 +356,7 @@ const CATALOG = [
     } },
   { id: "ridge-lanterns", name: "Lantern procession on the ridge", tier: "rare", regions: any, when: night, dur: 500, layer: "fx",
     init(e) { e.y = new Rng(e.seed).uniform(HORIZON * 2 - 30, HORIZON * 2 - 6); },
-    draw(e, E) { for (let k = 0; k < 9; k++) E.fx.glow.draw(E.g, -60 + e.t * 2.2 - k * 12, e.y + Math.sin(k * 1.7) * 2, 5, [255, 200, 120], 0.9 + 0.1 * Math.sin(E.t * 4 + k)); } },
+    draw(e, E) { for (let k = 0; k < 9; k++) { const x = -60 + e.t * 2.2 - k * 12; E.fx.glow.draw(E.g, x, e.y + Math.sin(k * 1.7) * 2, 1, [255, 200, 120], candle(E, "proc" + k, Math.max(0, Math.min(W, x / 2)))); } } },   // (each its candle's own flame in the air there)
   { id: "fire-festival", name: "Distant fire festival", tier: "rare", regions: ["emberwood", "greenmere", "bramblemoor"], when: night, dur: 1200, layer: "far",
     // a bonfire on the far hills (it stands there and scrolls with them; nearer things hide it): a flame of the fire
     // automaton (air.js Flame) fed up over the first minutes and let burn down at the end, leaning with the one air, its
@@ -362,7 +367,6 @@ const CATALOG = [
       e.fl.step(E.dtLast ?? 1 / 30, fuel, air); const heat = e.fl.heat();
       if (x < -20 || x > W + 20) return true;
       e.fl.draw(g, x, y);
-      E.light([x, y - 4, [1.0, 0.6, 0.25], 26, Math.min(1, 0.4 + heat)]);
       if (fuel > 0.3) E.chimneySmoke([[x, y - 12, 1, e.seed % 97]], 0, LS, fuel);
       g.fillStyle = PW.litCss([30, 20, 24], LS);
       for (let k = 0; k < 6; k++) { const a = E.t * 0.9 + k * Math.PI / 3, dx = Math.cos(a) * 6; if (Math.sin(a) < 0 || fuel < 0.4) continue;
@@ -377,10 +381,10 @@ const CATALOG = [
       const r = E.world.rng, dt = E.dtLast ?? 1 / 30;
       if (e.t < e.dur - 30 && r.random() < 0.5) e.p.push([r.uniform(0, HW), -5, r.uniform(8, 20), r.uniform(0, 6), r.uniform(HH * 0.62, HH * 0.92), 0]);
       for (const p of e.p) {
-        if (p[5] > 0) { p[5] += dt; E.fx.glow.draw(E.g, p[0], p[1], 3, [255, 250, 220], 0.7 * Math.max(0, 1 - p[5] / 9)); continue; }   // lying: going out
-        p[1] += p[2] * dt; p[0] += (E.life ? -E.life.airAt(Math.max(0, Math.min(W, p[0] / 2))) : 0) * 0.6 * dt + Math.sin(E.t + p[3]) * 0.1;
+        if (p[5] > 0) { p[5] += dt; E.fx.glow.draw(E.g, p[0], p[1], 0.3, [255, 250, 220], 0.7 * Math.max(0, 1 - p[5] / 9)); continue; }   // lying: going out
+        p[1] += p[2] * dt; p[0] += (E.life ? 2 * E.life.driftAt(Math.max(0, Math.min(W, p[0] / 2)), E.groundPar(p[4] / 2), Math.max(0.5, (p[4] - p[1]) / 2 / PW.CAM.pxPerM(1))) : 0) * dt;   // (on the air where it falls: life.driftAt)
         if (p[1] >= p[4]) p[5] = 0.01;
-        E.fx.glow.draw(E.g, p[0], p[1], 4, [255, 250, 220], 0.8 + 0.2 * Math.sin(E.t * 2 + p[3]));
+        E.fx.glow.draw(E.g, p[0], p[1], 0.4, [255, 250, 220], 0.8 + 0.2 * Math.sin(E.t * 2 + p[3]));
       }
       e.p = e.p.filter((p) => p[5] < 9);
     } },
@@ -398,7 +402,7 @@ const CATALOG = [
       const k = fade(e, 20), ax = E.life ? -E.life.airX : -E.t * 4.5;
       if (e.v === 1) for (let j = 0; j < 9; j++) { const x = ((PW.hash01(j, 21) * W + ax * 0.9) % W + W) % W, y = (PW.hash01(j, 22) * H + E.t * 3.5) % H, a = 0.55 + 0.3 * Math.sin(E.t * 0.8 + j);
         const c = [255, 130 + j * 8, 60]; E.emit(Math.round(x), Math.round(y), 2, 1, c, a * k); E.emit(Math.round(x) + 1, Math.round(y) - 1, 1, 1, c, a * k * 0.7);
-        E.light([x + 1, y, c.map((v) => v / 255), 7, 0.5 * a * k]); }   // (a glowing flake lights what it passes: next frame's, engine light)
+      }   // (each flake its own light, lighting what it passes: E.emit)
       if (e.v === 2) { const gust = E.life ? Math.min(1, Math.max(0, (E.life.gust || 0) - 0.2) * 1.6) : 0;
         for (let j = 0; j < 40 * gust; j++) { const x = ((PW.hash01(j, 23) * W + ax * 2) % W + W) % W, y = (PW.hash01(j, 24) * H + E.t * 45 * (0.6 + PW.hash01(j, 25))) % H;
           E.emit(Math.round(x), Math.round(y), 1, 1, [255, 170, 70], 0.85 * k); } }
@@ -431,7 +435,7 @@ const CATALOG = [
       if (e.t < e.dur - 15 && r.random() < 0.15) e.p.push([r.uniform(0, HW), HH * 0.86, r.uniform(3, 7), r.uniform(0, 6), r.uniform(10, 22)]);
       E.low(); const side = LS.sunL ? LS.sunL.x : 0;
       for (const p of e.p) {
-        p[1] -= p[4] * dt; p[0] += (E.life ? -E.life.airAt(Math.max(0, Math.min(W, p[0] / 2))) * 2 : 0) * dt; const x = p[0] + Math.sin(E.t * 0.6 + p[3]) * 8;
+        p[1] -= p[4] * dt; p[0] += (E.life ? 2 * E.life.driftAt(Math.max(0, Math.min(W, p[0] / 2)), 1, Math.max(0.5, (HH * 0.86 - p[1]) / 2 / PW.CAM.pxPerM(1))) : 0) * dt; const x = p[0];   // (carried by the air at its height: life.driftAt)
         g.fillStyle = PW.litCss(hsl((p[3] * 50 + E.t * 6) % 360, 0.8, 0.85), LS); E.pxArc(x / 2, p[1] / 2, p[2] / 2 + 0.6, p[2] / 2 - 0.6, false);
         g.fillStyle = PW.litCss([255, 255, 255], LS); g.fillRect(Math.round((x + side * p[2] * 0.3) / 2), Math.round((p[1] - p[2] * 0.5) / 2), 1, 1);
       }
@@ -473,7 +477,7 @@ const CATALOG = [
     draw(e, E) {
       for (const t of E.world.cast) {
         const x = (t.x - E.world.camX) * 2;
-        for (let j = 0; j < 4; j++) E.fx.glow.draw(E.g, x - j * 24 - (E.t * 30 % 24), (G0 - 6) * 2 + (j % 2) * 6, 12, [80, 170, 255], 0.9 - j * 0.2);
+        for (let j = 0; j < 4; j++) E.fx.glow.draw(E.g, x - j * 24 - (E.t * 30 % 24), (G0 - 6) * 2 + (j % 2) * 6, 4, [80, 170, 255], 0.9 - j * 0.2);
       }
     } },
 
@@ -487,10 +491,10 @@ const CATALOG = [
     draw(e, E) {
       const k = Math.min(1, e.t / 6, (e.dur - e.t) / 10), g = E.g;
       if (e.v === 1) { for (let j = 0; j < 6; j++) { const on = Math.max(0, Math.sin(E.t * 1.2 - j * 0.8));
-          E.fx.glow.draw(g, HW * 0.45 + j * 55, HH * 0.72 - j * 7, 8 - j * 0.6, [120, 190, 255], k * on); } return; }
+          E.fx.glow.draw(g, HW * 0.45 + j * 55, HH * 0.72 - j * 7, 2, [120, 190, 255], k * on, true, true, null, 1 - j * 0.07); } return; }
       if (e.v === 2) { const slot = Math.floor(E.t / 7), ph = (E.t / 7) % 1, x = HW * (0.3 + 0.6 * PW.hash01(slot, 41)), y = HH * (0.66 + 0.14 * PW.hash01(slot, 42));
-        E.fx.glow.draw(g, x, y + Math.sin(E.t) * 6, 10, [120, 190, 255], k * Math.sin(Math.PI * ph)); return; }
-      for (const [x, y, ph] of e.w) E.fx.glow.draw(g, x + e.t * 3 + Math.sin(E.t * 0.8 + ph) * 20, y + Math.sin(E.t * 1.3 + ph) * 8, 9, [120, 190, 255], k * (0.7 + 0.3 * Math.sin(E.t * 3 + ph)));
+        E.fx.glow.draw(g, x, y + Math.sin(E.t) * 6, 3, [120, 190, 255], k * Math.sin(Math.PI * ph)); return; }
+      for (const [x, y, ph] of e.w) E.fx.glow.draw(g, x + e.t * 3 + Math.sin(E.t * 0.8 + ph) * 20, y + Math.sin(E.t * 1.3 + ph) * 8, 2.5, [120, 190, 255], k * (0.7 + 0.3 * Math.sin(E.t * 3 + ph)));
     } },
   { id: "jellies", variants: 3, name: "Drifting jellies", tier: "uncommon", regions: ["mycelium"], when: night, dur: 300, layer: "ground",
     // drifting about at their own pace; a school keeping together; or rising slowly out of the caps toward the sky
@@ -501,14 +505,14 @@ const CATALOG = [
         const rise = e.v === 2 ? e.t * 0.12 : 0;
         const x = (((x0 - e.t * (e.v === 2 ? 0.6 : 3) + Math.sin(E.t * 0.4 + ph) * (e.v === 1 ? 2 : 8)) % (W + 20)) + W + 20) % (W + 20) - 10, y = y0 + 30 * (e.v === 2 ? 1 : 0) - rise + Math.sin(E.t * 0.7 + ph) * (e.v === 1 ? 2 : 6);
         blitArt(E, "jelly", x, y, LS);
-        E.light([x, y - 3, [0.8, 0.6, 1.0], 12, 0.6]);
+        E.emit(E.snap(x) - 1, Math.round(y) - 4, 2, 2, [204, 153, 255], 0.6);   // the glow in its bell, its own light
       }
     } },
   { id: "lantern-moths", variants: 3, name: "Lantern moths", tier: "uncommon", regions: ["emberwood", "mycelium", "glimmerfen"], when: night, dur: 240, layer: "fx",
     // small moths round every lamp; a cloud of them drifting along the road; or a few big ones, wings beating, circling
     init(e) { e.v = new Rng(e.seed + 5).integers(3); },
     draw(e, E, LS) {
-      const g = E.g; g.fillStyle = PW.lampLitCss([240, 226, 190], LS);   // pale wings in the lamplight
+      const g = E.g; g.fillStyle = PW.litCss([240, 226, 190], LS);   // pale wings (lit by the lamps they fly round: light.js)
       if (e.v === 1) { const cx = HW * (1.1 - (e.t / e.dur) * 1.3), cy = (PW.EV.FEET_Y - 26) * 2;
         for (let j = 0; j < 26; j++) { const a = E.t * (1.5 + PW.hash01(j, 51)) + j, r = 10 + PW.hash01(j, 52) * 34;
           g.fillRect(Math.round((cx + Math.cos(a) * r) / 2) * 2, Math.round((cy + Math.sin(a * 1.3) * r * 0.5) / 2) * 2, 2, 2); } return; }
@@ -617,7 +621,7 @@ const CATALOG = [
         if (PW.hash01(i, 3131) < 0.55) continue;
         const y = Math.floor(H * 0.83) + Math.floor(PW.hash01(i, 3133) * 3), x = E.groundX(i * sp + PW.hash01(i, 3132) * 30 - w.camX, y);
         blitArt(E, "pumpkin", x, y, LS);
-        if (LS.night > 0.3) E.light([x, y - 4, [1.0, 0.6, 0.2], 14, 0.65 + 0.25 * Math.sin(E.t * 9 + i * 2.3) * Math.sin(E.t * 5.3 + i)]);   // candlelight flickers
+        if (E.lampOn > 0) E.emit(E.snap(x), y - 4, 1, 1, [255, 153, 51], E.lampOn * candle(E, "gourd" + i, x), null, "flame");   // the candle in it, lit at dusk: its flame's heat (air.js)
       }
       return true;
     } },
@@ -634,7 +638,7 @@ const CATALOG = [
       const g = E.g, dt = E.dtLast ?? 1 / 30;
       for (const f of e.f) { const fuel = Math.max(0, Math.min(1, (e.t - f.at) / 60, (e.dur - e.t) / 120)), x = E.snap(f.x) + E.snap(-E.world.camX * 0.08), y = (E.topOf("far", x) ?? Math.round(HORIZON) - 4) + 1;
         f.fl.step(dt, fuel, E.life ? -E.life.airAt(Math.max(0, Math.min(W, x))) : 0); if (fuel <= 0 || x < -20 || x > W + 20) continue;
-        f.fl.draw(g, x, y); E.light([x, y - 3, [1.0, 0.6, 0.25], 20, Math.min(1, 0.3 * fuel + f.fl.heat())]); if (fuel > 0.4) E.chimneySmoke([[x, y - 9, 1, f.at]], 0, LS, fuel); }
+        f.fl.draw(g, x, y); if (fuel > 0.4) E.chimneySmoke([[x, y - 9, 1, f.at]], 0, LS, fuel); }
       return true;   // (each fire's light grows with it - 0.3 of it by its fuel - never on at once: P2)
     } },
 ];
@@ -668,7 +672,7 @@ function walker(E, e, LS, vx, y, run = false) {
   const sx = E.groundX ? E.groundX(e.x - E.world.camX, y) : e.x - E.world.camX;   // on the receding ground at its feet's row
   stand(E, `char|${e.kind}|walk|${fi}`, frames[fi], sx, y, LS, vx <= 0);   // with its shadow, like everyone standing
   const light = PW.carriedLight(frames[fi]);
-  if (light) E.light([sx + (vx <= 0 ? -light[0] : light[0]), y + light[1], [1.0, 0.78, 0.45], 24, 0.8]);
+  if (light && E.lampOn > 0) E.light(E.held([sx + (vx <= 0 ? -light[0] : light[0]), y + light[1], PW.lightCol("lantern"), E.lanternReach(y), 0.8 * E.lampOn], y));   // (its lantern, lit by the hour)
   return sx > -40 && sx < W + (run ? 400 : 60);
 }
 
@@ -799,6 +803,6 @@ class Events {
 }
 
 PW.MOMENTS = PW.MOMENTS || []; PW.PIECES = PW.PIECES || {};
-PW.EV = { art, blitArt, stand, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, glowWin, FEET_Y, STAG };
+PW.EV = { candle, art, blitArt, stand, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, FEET_Y, STAG };
 Object.assign(PW, { CATALOG, Events, TIER });
 })(typeof self !== "undefined" ? self : this);

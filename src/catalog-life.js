@@ -53,7 +53,7 @@ prop("boat", 30, 24, (L) => {
   L.rect(3, 23, 27, 24, [200, 226, 240]); for (let x = 4; x < 27; x += 4) L.px(x, 23, [240, 250, 255]);   // where it sits on the water
   person(L, 14, 19, { body: [80, 110, 150], hat: [200, 180, 120], sit: true, arm: "out" });
   L.line(18, 13, 28, 3, [120, 90, 60]); L.line(28, 3, 29, 20, [210, 210, 210]);
-  L.rect(3, 15, 5, 18, [255, 220, 130], true);          // the bow lantern
+  L.material("lantern", () => L.rect(3, 15, 5, 18, [255, 220, 130], "lamp"));          // the bow lantern, lit after dusk
 });
 prop("painter", 30, 24, (L) => { npcOnto(L, "painter", 7, 23); L.line(17, 23, 19, 9, [120, 90, 60]); L.line(24, 23, 22, 9, [120, 90, 60]);
   L.rect(15, 6, 27, 15, [150, 116, 80]); L.rect(16, 7, 26, 14, [240, 236, 226]); });
@@ -176,7 +176,7 @@ prop("hermit", 40, 52, (L) => {                        // the hermit's tree: a g
   for (const [rx, ry] of [[4, 51], [5, 50], [36, 51], [35, 50], [3, 51], [37, 51]]) L.px(rx, ry, PW.ramp(bark, rx < 20 ? 0.74 : 1.1));                                     // root toes
   for (let y = 33; y < 52; y++) { const w = y < 36 ? y - 32 : 4; L.rect(21 - w, y, 21 + w + 1, y + 1, [40, 28, 22]); }                                                   // the hollow, arched
   L.rect(16, 36, 17, 52, PW.ramp(bark, 0.6)); L.rect(26, 36, 27, 52, PW.ramp(bark, 1.2));                                                                               // its lips: one in shade, one lit
-  L.rect(22, 19, 27, 24, PW.ramp(bark, 0.6)); L.rect(23, 20, 26, 23, [255, 214, 130], true); L.rect(24, 20, 25, 23, PW.ramp(bark, 0.6));                                // the window: a frame, a bar, lit
+  L.rect(22, 19, 27, 24, PW.ramp(bark, 0.6)); L.material("lamp glass", () => L.rect(23, 20, 26, 23, [255, 214, 130], "lamp")); L.rect(24, 20, 25, 23, PW.ramp(bark, 0.6));                                // the window: a frame, a bar, lit
   for (const [cx, cy, rx, ry, k, sd] of [[9, 9, 9, 6, 0.86, 3], [31, 9, 9, 6, 0.92, 5], [20, 11, 10, 5, 0.9, 7], [14, 6, 9, 6, 1, 9], [27, 6, 9, 6, 1.06, 11], [20, 4, 9, 5, 1.1, 13]])   // the crown: bundles, back and low ones darker, the upper ones lit
     PW.leafBundle(L, cx, cy, rx, ry, PW.ramp([80, 124, 62], k), { seed: sd });
   npcOnto(L, "hermit", 21, 51);
@@ -308,7 +308,6 @@ PW.CATALOG.push(
     draw(e, E, LS) {
       const sx = E.groundX(e.x + e.t * 5 - E.world.camX, VERGE_Y - 4), a = 0.25 + 0.2 * Math.sin(E.t * 1.5);   // stepping slowly along the verge, a stride per 10 px
       blitProp(E, PW.gait("glass-deer", e.t * 5 / 10), sx, VERGE_Y - 4, LS, { alpha: a });
-      E.light([sx, VERGE_Y - 12, [0.9, 0.95, 1.0], 10, 0.4]);
       return sx > -30;
     } },
   { id: "ember-salamander", variants: 3, name: "Ember salamander", tier: "uncommon", regions: any, when: (w) => night(w) && w.piece && (w.piece.kind === "camp" || w.piece.kind === "cook"), dur: 40, layer: "ground",
@@ -321,7 +320,7 @@ PW.CATALOG.push(
       const run = e.v === 2 ? Math.max(0, u - 0.25) * 160 : 0, fi = Math.floor((up * 10 + run) / 2) % 2, src = E.critterImgs.salamander[fi];   // a step per 2 px it moves
       EV.stand(E, "crit|salamander|" + fi, src, px + up * 10 + run, Math.round(FEET_Y - 6 - up * 4 + (run ? 4 : 0)) - 1, LS);
       if (e.v === 1) { const up2 = Math.sin(Math.PI * Math.max(0, u - 0.15) / 0.85); EV.stand(E, "crit|salamander|" + fi, src, px - up2 * 9, Math.round(FEET_Y - 5 - up2 * 3) - 1, LS, true); }
-      E.light([px + up * 10 + run, FEET_Y - 8, [1.0, 0.5, 0.2], 6, 0.6]);
+      E.emit(Math.round(px + up * 10 + run) - 1, FEET_Y - 9, 2, 1, [255, 128, 51], 0.6);   // the glow along its back, its own light
     } },
   { id: "sleeping-stone", name: "Sleeping stone", tier: "rare", regions: any, when: () => true, dur: 200, layer: "road",
     init(e, E) { e.x = ahead(E); },
@@ -373,7 +372,7 @@ PW.CATALOG.push(
           const x = x0 - j * 5, y = y0 + Math.sin(E.t * 2 + j * 0.4 + k) * 8;
           E.emit(Math.round(x / 2), Math.round(y / 2), 1, 1, [150, 255, 220], 0.6 * fade(e, 30) * (1 - j / 30));   // light, not paint
         }
-        E.fx.glow.draw(g, x0, y0 + Math.sin(E.t * 2 + k) * 8, 8, [150, 255, 220], 0.9);
+        E.fx.glow.draw(g, x0, y0 + Math.sin(E.t * 2 + k) * 8, 3, [150, 255, 220], 0.9);
       }
     } },
   { id: "frog-choir", name: "Frog choir", tier: "rare", regions: ["glimmerfen"], when: all(dusk, warm(14)), dur: 240, layer: "back",
@@ -478,9 +477,8 @@ PW.CATALOG.push(
     // a rowing boat with a bow lantern, a punt poled from the stern, or a little sailing dinghy
     init(e, E) { e.x = startBack(E); e.boat = ["boat", "punt", "dinghy"][new Rng(e.seed + 5).integers(3)]; },
     draw(e, E, LS) {
-      const x = backX(E, e), dy = Math.round(Math.sin(E.t * (e.boat === "dinghy" ? 1.3 : 1)) * 0.6);
-      blitProp(E, e.boat, x, G0 + dy + (e.boat === "punt" ? 4 : e.boat === "dinghy" ? 6 : 0), LS);
-      if (LS.night > 0.2 && e.boat === "boat") E.light([x - 11, G0 - 6, [1.0, 0.85, 0.5], 12, 0.8]);
+      const x = backX(E, e), y0 = G0 + (e.boat === "punt" ? 4 : e.boat === "dinghy" ? 6 : 0), dy = Math.round(E.waterLift(x, y0));   // (riding the open water's own swell: engine waterLift)
+      blitProp(E, e.boat, x, y0 + dy, LS);
       return x > -40;
     } },
   { id: "painter", name: "Painter at an easel", tier: "rare", regions: ["greenmere", "skyreach", "jadestep"], when: day, dur: 200, layer: "road",
@@ -522,12 +520,14 @@ PW.CATALOG.push(
       const sx = E.groundX(e.x - E.world.camX, VERGE_Y), f = Math.sin(E.t * 0.9) > 0.55 ? 1 : 0, loose = e.v === 0 && e.t > 25;   // they stand, leaning back on the line in a pull now and then
       blitProp(E, "child" + f, sx, VERGE_Y, LS); blitProp(E, "child" + (Math.sin(E.t * 0.9 + 2) > 0.55 ? 1 : 0), sx + 9, VERGE_Y, LS);
       if (e.v === 2) blitProp(E, "child" + f, sx - 9, VERGE_Y + 1, LS);
-      const kx = sx + 20 + (loose ? (e.t - 25) * 6 : Math.sin(E.t) * 4), ky = VERGE_Y - 50 - (loose ? (e.t - 25) * 3 : 0) + Math.sin(E.t * 1.4) * 3;
+      const K = PW.kiteAt(E, e.kite || (e.kite = {}), sx + 10, VERGE_Y - 9, 48);   // (flown on the one wind: motion.js kiteAt; let go, it rides the wind away)
+      if (loose) { const dt = E.dtLast ?? 1 / 30; e.lx = (e.lx ?? K.x - sx) + (E.life ? E.life.driftAt(Math.max(0, Math.min(W, sx + e.lx)), 1, 20) : 6) * dt; e.ly = (e.ly ?? K.y) - 3 * dt; }
+      const kx = loose ? sx + e.lx : K.x, ky = loose ? e.ly : K.y;
       const g = E.g;
       if (e.v === 1) blitProp(E, "kite-box", kx, ky + 5, LS);
       else { g.fillStyle = PW.litCss(e.v === 2 ? [70, 130, 220] : [220, 60, 60], LS); g.fillRect(E.snap(kx) - 1, ky - 2, 3, 5); g.fillRect(E.snap(kx) - 2, ky - 1, 5, 2); }
       if (e.v === 2) for (let j = 1; j < 12; j++) { g.fillStyle = PW.litCss(j % 2 ? [240, 200, 70] : [230, 80, 80], LS);
-        g.fillRect(E.snap(kx + j * 1.2 + Math.sin(E.t * 4 - j * 0.7) * 2), ky + 2 + j * 2, 1, 1); }   // its tail of ribbons
+        const [dx, dy] = K.tail(j); g.fillRect(E.snap(kx + dx), Math.round(ky + 2 + dy), 1, 1); }   // its tail of ribbons, in the wind
       if (!loose) E.pxLine(E.snap(sx + 10), VERGE_Y - 9, E.snap(kx), ky + 2, PW.litCss([226, 226, 222], LS));
       return sx > -60;
     } },
@@ -553,7 +553,7 @@ PW.CATALOG.push(
     init(e, E) { E.events.force("knight"); } },
   { id: "hermit", name: "Hermit", tier: "rare", regions: ["emberwood", "mycelium"], when: () => true, dur: 300, layer: "back",
     init(e, E) { e.x = startBack(E); },
-    draw(e, E, LS) { const x = backX(E, e); blitProp(E, "hermit", x, BACK_Y, LS); if (LS.night > 0.3) E.light([x + 4, BACK_Y - 31, [1.0, 0.8, 0.5], 14, 0.8]); return x > -50; } },
+    draw(e, E, LS) { const x = backX(E, e); blitProp(E, "hermit", x, BACK_Y, LS); return x > -50; } },
   { id: "lost-sprite", name: "Lost sprite", tier: "rare", regions: ["mycelium", "greenmere"], when: day, dur: 3 * 3600, layer: "ground",
     draw(e, E, LS) {                                  // walks with the traveler to the next village, where its family waits
       const w = E.world, lead = w.lead; if (!lead) return true;
@@ -578,7 +578,8 @@ PW.CATALOG.push(
     init(e, E) { e.x = startBack(E); },
     draw(e, E, LS) {
       const x = backX(E, e), lead = E.world.lead, stare = lead && Math.abs((lead.x - E.world.camX) - x) < 40;   // they stop and stare, then carry on
-      E.light([x, BACK_Y - 6, [1.0, 0.6, 0.3], 30, 0.9]);
+      const fl = e.fl || (e.fl = new PW.Flame(3, 10, [[255, 240, 190], [255, 196, 100], [240, 130, 50], [190, 74, 36]], e.seed));   // the fire they dance round (air.js): its light its own
+      fl.step(E.dtLast ?? 1 / 30, 1, E.life ? -E.life.airAt(Math.max(0, Math.min(W, x))) : 0); fl.draw(E.g, E.snap(x), BACK_Y - 1);
       for (let k = 0; k < 5; k++) { const a = (stare ? 0 : E.t * 0.8) + k * 1.256;
         blitProp(E, "dancer" + (stare ? 0 : Math.floor(E.t * 3 + k) % 2), x + Math.cos(a) * 16, BACK_Y + Math.round(Math.sin(a) * 2), LS, { flip: stare }); }
       return x > -60;
@@ -635,13 +636,12 @@ if (harvest) Object.assign(harvest, { layer: "back",
   init(e, E) { e.x = startBack(E, 60); e.on = FARMS.includes(E.world.region); },
   draw(e, E, LS) {
     if (!e.on) return true;                           // (the moon alone where nothing is harvested)
-    const x = backX(E, e) - e.t * 3, ph = e.t * 3 / 18, air = E.life ? E.life.airAt(Math.max(0, Math.min(W, x))) : 3;
+    const x = backX(E, e) - e.t * 3, ph = e.t * 3 / 18;
     if (x < -60 || x > W + 60) return true;
     blitProp(E, PW.gait("harvest-wain", ph, 0.15), x, BACK_Y, LS, { flip: true });
-    const lx = E.snap(x - 8 + Math.sin(E.t * 1.1) * 0.6 - air * 0.06), ly = BACK_Y - 27;   // the lantern, hung from the pole's end
+    const sw = PW.inWind(E, e.lamp || (e.lamp = {}), x - 8, PW.PAR.near, 3, 3, "lamp glass"), lx = E.snap(x - 8 + sw.lean * 3), ly = BACK_Y - 27;   // the lantern, hung from the pole's end, swinging in the wind (motion.js inWind)
     E.g.fillStyle = PW.litCss([60, 50, 40], LS); E.g.fillRect(lx, ly - 2, 1, 2);
-    E.g.fillStyle = PW.glowCss([255, 214, 130], LS); E.g.fillRect(lx - 1, ly, 2, 2);
-    E.light([lx, ly + 1, [1.0, 0.8, 0.45], 16, 0.9]);
+    E.g.fillStyle = PW.lampCss([255, 214, 130], [150, 130, 100], LS, E.lampOn || 0, "lantern"); E.g.fillRect(lx - 1, ly, 2, 2);   // (lit by the hour: its light its own)
     return true;
   } });
 
@@ -658,7 +658,6 @@ if (equinox) Object.assign(equinox, { layer: "back",
   init(e, E) { e.x = startBack(E, 40); },
   draw(e, E, LS) {
     const x = backX(E, e), g = E.g; if (x < -70 || x > W + 70) return x > -70;
-    const air = E.life ? E.life.airAt(Math.max(0, Math.min(W, x))) : 4, gu = E.life ? E.life.gustAt(Math.max(0, Math.min(W, x))) : 0;
     const ring = (front) => { for (let k = 0; k < 8; k++) { const a = e.t * 0.35 + k * Math.PI / 4, s = Math.sin(a); if ((s >= 0) !== front) continue;   // the far half behind the tree, the near half before it
       const dx = Math.cos(a) * 18, f = Math.floor((e.t * 0.35 * 18 + k * 3) / 2) % PW.NPC_FRAMES, kind = ["dancer", "child", "tealady", "musician"][k % 4];
       const fr = (E.charFrames[kind] || PW.npcFrames(kind)).walk[f];
@@ -666,7 +665,8 @@ if (equinox) Object.assign(equinox, { layer: "back",
     ring(false);
     blitProp(E, "equinox-tree", x, BACK_Y, LS);
     for (let r = 0; r < 5; r++) { const ox = x - 8 + r * 4, oy = BACK_Y - 32 + (r % 2) * 3; g.fillStyle = PW.litCss(RIBBON[r], LS);   // ribbons off the boughs, blown downwind
-      for (let j = 0; j < 9; j++) g.fillRect(E.snap(ox - air * 0.16 * j + Math.sin(E.t * 3 + j * 0.8 + r) * gu * 0.8), Math.round(oy + j * (1.4 - Math.min(1, Math.abs(air) / 14) * 0.9)), 1, 1); }
+      const c = PW.inWind(E, (e.rib || (e.rib = []))[r] || (e.rib[r] = {}), ox, PW.PAR.near, 4, 12);   // (cloth in the wind where it hangs: motion.js inWind)
+      for (let j = 0; j < 9; j++) g.fillRect(E.snap(ox + c.lean * 1.3 * j + c.flap * Math.sin(c.ph - j * 0.8) * 0.8 * j / 9), Math.round(oy + j * (1.4 - Math.abs(c.lean) * 0.9)), 1, 1); }
     ring(true);
     return true;
   } });
@@ -680,11 +680,10 @@ if (newYear) Object.assign(newYear, { regions: ["jadestep","applewick"], layer: 
     const r = E.world.rng, dt = E.dtLast ?? 1 / 30;
     if ((e.next -= dt) <= 0 && e.t < e.dur - 300) { e.next = r.uniform(4, 14); const n = 1 + r.integers(3);
       for (let k = 0; k < n; k++) e.p.push({ x: e.src + r.uniform(-40, 40), y: HORIZON - 1, v: r.uniform(2.2, 3.6), ph: r.uniform(0, 6), t: 0 }); }
-    for (const p of e.p) { p.t += dt; p.y -= p.v * dt; p.x += (E.life ? -E.life.airAt(Math.max(0, Math.min(W, p.x))) * 0.25 : 0) * dt + Math.sin(p.t * 0.7 + p.ph) * 0.05;
+    for (const p of e.p) { p.t += dt; p.y -= p.v * dt; p.x += (E.life ? E.life.driftAt(Math.max(0, Math.min(W, p.x)), PW.PAR.far, Math.max(2, (HORIZON - p.y) / PW.CAM.pxPerM(PW.PAR.far))) : 0) * dt;   // (carried by the air at its height, out over the far land: life.driftAt)
       const up = Math.max(0, Math.min(1, (HORIZON - p.y) / HORIZON)), lv = 1 - 0.6 * up, x = E.snap(p.x), y = Math.round(p.y);
       if (up < 0.5) E.emit(x, y - 1, 2, 2, [255, 196, 110], lv); else E.emit(x, y, 1, 1, [255, 196, 110], lv);   // smaller with height (detail by distance)
-      if (up < 0.35) E.light([x + 0.5, y, [1.0, 0.77, 0.43], 12 * (1 - up / 0.35) + 4, 0.7 * lv]);   // low still, it lights the land and the faces round it
-      E.fx.glow.draw(E.g, x * 2 + 1, y * 2, 5 - 2 * up, [255, 180, 100], 0.6 * lv); }
+      E.fx.glow.draw(E.g, x * 2 + 1, y * 2, 1, [255, 180, 100], 0.6 * lv, true, false, null, 1 - 0.5 * up); }   // (its halo; its light is its pixels', E.emit)
     e.p = e.p.filter((p) => p.y > 4);
     return true;
   } });

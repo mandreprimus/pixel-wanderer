@@ -318,8 +318,8 @@ function habit(E, t, fx, top, w, LS, c, feet) {
       px(dx, Math.round(y - top), [255, 255, 240]);
       px(dx + 1, Math.round(y - top) - 1, [255, 255, 240]);
     }
-    const radius = polish ? 14 : 12 + 16 * (p - 0.2) / 0.6;
-    E.light([fx(dx) + 0.5, y, [1.0, 0.8, 0.45], radius, polish ? 0.4 + 0.4 * Math.sin(p * 30) : 0.9]);
+    // (its lantern's light, as every lantern's: polished, steady; else its wick turned up as the fidget goes on)
+    E.light(E.held([fx(dx) + 0.5, y, PW.lightCol("lantern"), E.lanternReach(feet), polish ? 0.9 : 0.4 + 0.5 * (p - 0.2) / 0.6], feet));
   }
 }
 function decorate(E, t, x, top, w, LS, feet) {

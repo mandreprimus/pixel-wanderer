@@ -130,7 +130,7 @@ function planks(L, x0, y0, x1, y1, col) {
 /* ridge: the length of a ridge running along the front (eaves to the street): a plane facing us between hipped ends that
  * face left and right; 0 is a gable (a plain triangle). */
 function roof(L, cx, eave, half, h, col, kind = "tile", seed = 1, ridge = 0) {
-  return L.glossy(kind === "slate" || kind === "tile" ? PX.GLOSS.stone : 0, () => {   // slate and tile: wet in rain
+  return L.material(kind === "slate" || kind === "tile" ? kind : null, () => {   // slate and tile: wet in rain
   cx = Math.round(cx); eave = Math.round(eave);
   // Intersect the front pitch and two hips. Each plane rises
   // from the same eave. Individual courses stand proud of that plane.

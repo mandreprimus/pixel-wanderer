@@ -9,6 +9,7 @@
  * after(layer, LS), shadow/rim around each traveler, and fx(LS) with the effects. */
 (function (G) {
 "use strict";
+const RIPPLE = 0.012;   // how fast sand ripples creep against the wind over them (their crests move about a hundredth of the sand-laden air's run)
 const PW = G.PW;
 const { W, H, HORIZON, G0, HW, HH, clamp, hash01, hash2, v3 } = PW;
 const { FEET_Y } = PW;   // (gen.js: the shared rows)
@@ -152,6 +153,10 @@ class Life {
   // Local headwind for articulated props (m/s). FX needs road px/s
   // and projects them once by the particle's pace.
   airAt(sx) { return -this.velocityAt(sx); }
+  /* How far the air has carried what rides it, in px at pace z, h metres up: the road's run of air (airX, px at pace 1)
+   * scaled to its depth (a px there is z of the road's) and to the wind at its height (the log profile velocityAt
+   * uses) - a fog bank on the far hills, a rain curtain under its cloud, ice motes in the air, each by where it is. */
+  airDrift(z = 1, h = 2) { const prof = (q) => Math.max(.3, Math.min(1.6, Math.log(Math.max(.15, q) / .1) / Math.log(100))); return this.airX * z * prof(h) / prof(2); }
   airAt3(sx,z=1,h=2) { return -this.velocityAt(sx,z,h)*PW.CAM.pxPerM(1); }
   shakeAt(x) { return (this.shake || 0) / (1 + ((x - (this.shakeX ?? W/2))/120)**2); }
   lookAt(x, s) { const w = this.E.world; if (w.piece) return; w.holdFor(s); this.look = { x, until: this.t + s }; }
@@ -385,7 +390,7 @@ class Life {
     const k = w.weather === "storm" ? 1 : w.weather === "rain" ? 0.75 : w.weather === "overcast" && w.nightFlag("showers", 0.35) ? 0.45 : 0;
     if (!k) return;
     const c = v3(LS.top, LS.haze, 0.5).map((v) => v * 0.8 * LS.gradeK), top = H * 0.2, bot = HORIZON + 12, slant = this.U * 0.04;
-    const drift = w.camX * 0.1 + this.airX * 0.5, sp = 230;
+    const drift = w.camX * 0.1 + this.airDrift(0.1, 800), sp = 230;   // (under their clouds, out over the far land)
     // each curtain drawn once into its own picture (its streaks, its fall-off down its height, its slant) and laid with its
     // slow breathing as the alpha: redrawn only when its colour or slant has moved a step (a path of rects
     // every two rows cost 3-7 ms a frame)
@@ -479,7 +484,7 @@ class Life {
     const fl = E.visFlowers || []; E.visFlowers = [];
     if (wet || (PW.off && PW.off.has("insects"))) return;
     if (LS.night > 0.4 && temp > 6) {
-      g.fillStyle = PW.lampLitCss([236, 228, 206], LS); let n = 0;
+      g.fillStyle = PW.litCss([236, 228, 206], LS); let n = 0;   // (lit by the lamps they fly round: light.js)
       for (const [lx, ly, , rad, a] of E.lights) { if ((rad || 0) < 9 || (a ?? 1) < 0.3 || n > 40 || !E.nearLight(lx, ly)) continue;   // (only round near lights)
         // (each moth its own: flying with its back turned to the light, it is held in an orbit round it that keeps breaking -
         // stalls, loops, dives - Fabian et al. 2024, filming moths at lamps; a jinking random walk on top)
@@ -585,9 +590,9 @@ class Life {
   /* Sand ripples on the open desert: rows of little crests across the verges, creeping downwind as the air
    * moves - a pixel every half minute or so in a wind (speed vs degree) - lit on the side toward the light. */
   ripples(LS) {
-    const E = this.E, w = E.world, g = E.g; if (w.region !== "skyreach" || this.snow > 0.2 || (PW.off && PW.off.has("ripples"))) return;
+    const E = this.E, w = E.world, g = E.g; if (!PW.soilOf || PW.soilOf(w.region) !== "sand" || this.snow > 0.2 || w.weather === "rain" || w.weather === "storm" || (PW.off && PW.off.has("ripples"))) return;   // (wherever the soil is loose dry sand)
     const R = PW.seasonReg(w.region, w.scene[1]), lit = (c) => `rgb(${c.map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 30)))})`;
-    const hi = lit(PW.ramp(R.grass, 1.1)), lo = lit(PW.ramp(R.grass, 0.88)), drift = -this.airX * 0.012, cam = w.camX, P0 = PW.GROUND_Y0;
+    const hi = lit(PW.ramp(R.grass, 1.1)), lo = lit(PW.ramp(R.grass, 0.88)), drift = -this.airDrift(1, 0.1) * RIPPLE, cam = w.camX, P0 = PW.GROUND_Y0;
     for (let y = G0 + 6; y < H - 3; y += 3) { if (y >= P0 - 1 && y <= P0 + PW.GROUND_ROWS + 1) continue;   // (not on the road)
       const sc = E.groundScale(y), a = Math.floor((cam + W / 2 - W / 2 / sc + drift) / 13) - 1, b = Math.ceil((cam + W / 2 + W / 2 / sc + drift) / 13) + 1;
       for (let k = a; k <= b; k++) { if (hash01(k, y) < 0.35) continue;

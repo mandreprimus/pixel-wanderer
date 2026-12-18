@@ -88,15 +88,12 @@ prop("cairn-base", 20, 4, (L) => L.rect(2, 0, 18, 4, [130, 126, 120]));
 
 // Sample the same silhouette at all three distances. Keep its local
 // pigments and facings until farProp groups the tones in the haze.
-const innFixtures=new Map();
 function hillPlace(region,size){
   if(region==="greenmere") return size;
   const key=region+"|"+size;
   if(PW.propReady(key))return key;
   const full=prop(region+"|castle-l",110,92,L=>{
-    const fixtures=[];
-    PW.hillInn(L,region,fixtures);
-    innFixtures.set(region,fixtures);
+    PW.hillInn(L,region);
   },false);
   if(size==="castle-l")return key;
   const scale=size==="castle-m"?2:4;
@@ -115,13 +112,6 @@ const lodge = (name, span) => ({                      // the inn (or the castle)
   draw(p, E, LS) {
     const w = E.world, x = sx(E, p, 10);
     blitProp(E, name==="castle-l"?hillPlace(w.region,name):name, x, Math.floor(H * 0.835), LS);
-    if (LS.night > .2) {
-      const lamps=name==="castle-l" && innFixtures.get(w.region);
-      const floor=Math.floor(H*.835);
-      if(lamps?.length){
-        for(const [dx,dy,colour,radius] of lamps) E.light([x-55+dx,floor-91+dy,colour,radius,1]);
-      } else E.light([x,floor-14,[1,.75,.4],46,1]);
-    }
     w.hideParty = p.t > 6 && p.left > 4;
     if (w.sun()[0] > -5 && p.t > 10 && p.left > 4) p.left = 4;      // morning: out they come
   } });
@@ -157,7 +147,7 @@ Object.assign(PW.PIECES, {
   signpost: { layer: "road", stands: true, span: [-2, 14], draw(p, E, LS) { blitProp(E, "signpost", sx(E, p, 6), VERGE_Y + 2, LS); } },
   map: { layer: "ground", draw(p, E, LS) {
     const lead = E.world.lead; if (!lead) return;
-    const x = lead.x - E.world.camXf + 3, flap = Math.sin(E.t * 9) > 0.3 ? 1 : 0;   // the wind fights back
+    const x = lead.x - E.world.camXf + 3, c = PW.inWind(E, p.map || (p.map = {}), x + 4, 1, 1.4, 8, "paper"), flap = c.flap * Math.sin(c.ph) > 0.3 ? 1 : 0;   // the wind fights back (the paper in the wind there: motion.js inWind)
     E.g.fillStyle = PW.litCss([236, 220, 176], LS); E.g.fillRect(E.snap(x), FEET_Y - 14 - flap, 8, 5 + flap);
     E.g.fillStyle = PW.litCss([150, 110, 80], LS); E.g.fillRect(E.snap(x + 3), FEET_Y - 13, 1, 3);
   } },
@@ -182,7 +172,8 @@ Object.assign(PW.PIECES, {
   } },
   leaf: { layer: "ground", draw(p, E, LS) {                          // reaches out; usually misses
     const lead = E.world.lead; if (!lead) return;
-    const f = Math.min(1, p.t / (p.left + p.t)), x = lead.x - E.world.camXf + 4 + Math.sin(p.t * 3) * 6 + (p.seed % 3 ? f * 8 : 0), y = 40 + f * (FEET_Y - 52);
+    const f = Math.min(1, p.t / (p.left + p.t)), y = 40 + f * (FEET_Y - 52), c = PW.inWind(E, p.leaf || (p.leaf = {}), lead.x - E.world.camXf + 4, 1, (FEET_Y - y) / PW.CAM.pxPerM(1), 2, "leaf");
+    const x = lead.x - E.world.camXf + 4 + c.lean * 6 + c.flap * Math.sin(c.ph) * 3 + (p.seed % 3 ? f * 8 : 0);   // (it falls swinging in the wind there: motion.js inWind)
     E.g.fillStyle = PW.litCss([230, 110, 40], LS); E.g.fillRect(E.snap(x), Math.round(y), 2, 1);
   } },
   sneeze: { layer: "ground", draw(p, E, LS) {

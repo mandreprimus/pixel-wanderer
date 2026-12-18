@@ -528,11 +528,11 @@ const pxm = (p) => 1 / PW.CAM.lens.size(p);
  * sills; each window its own by its dice. */
 const CURTAINS = [[222, 210, 190], [176, 70, 60], [96, 120, 90], [210, 190, 120], [120, 100, 150], [236, 232, 222]];
 function glassWindow(L, x, y, w, h, sd, lit) {
-  const d = (n) => hash01(sd, 5300 + n), G = PW.GLOSS ? PW.GLOSS.glass : 110;
+  const d = (n) => hash01(sd, 5300 + n);
   L.faced([0, 0], () => {
     L.rect(x, y, x + w, y + h, [255, 214, 140], "lamp");                                       // the room behind: lit after dusk (some), dark glass by day
     if (!lit && d(9) < 0.5) L.rect(x, y, x + w, y + h, [52, 58, 70]);                          // (not every room lit at night)
-    L.glossy(G, () => { L.rect(x, y, x + w, y + 1, [176, 196, 214]); if (h >= 5) L.rect(x, y + 1, x + Math.ceil(w / 2), y + 2, [150, 172, 194]);   // the sky in the upper panes
+    L.material("glass", () => { L.rect(x, y, x + w, y + 1, [176, 196, 214]); if (h >= 5) L.rect(x, y + 1, x + Math.ceil(w / 2), y + 2, [150, 172, 194]);   // the sky in the upper panes
       if (d(1) < 0.4) L.px(x, y, [240, 246, 250]); });                                         // a glint
     if (w >= 3 && h >= 4) L.rect(x, y + Math.floor(h / 2), x + w, y + Math.floor(h / 2) + 1, [70, 60, 56]);   // the transom
     if (d(2) < 0.45) { const c = CURTAINS[Math.floor(d(3) * CURTAINS.length)];                  // curtains drawn back to the sides
@@ -550,7 +550,7 @@ function shopFront(L, x, gy, w, sh, k, seed, wall) {
   L.faced([0, 0], () => { L.rect(x0, top, x1, gy, PW.ramp(wall, 0.62));                    // the shopfront's frame (painted wood)
     const gx0 = x0 + 1, gx1 = Math.round(x0 + (x1 - x0) * 0.66), gy0 = top + Math.round(sh * 0.3), gy1 = gy - 1;
     L.rect(gx0, gy0, gx1, gy1, [255, 214, 140], "lamp");                                   // its window: lit at dusk
-    L.glossy(PW.GLOSS ? PW.GLOSS.glass : 110, () => L.rect(gx0, gy0, gx1, gy0 + 1, [176, 196, 214]));
+    L.material("glass", () => L.rect(gx0, gy0, gx1, gy0 + 1, [176, 196, 214]));
     for (let i = gx0 + 1; i < gx1; i += 2) L.px(i, gy1 - 1, [[200, 120, 80], [230, 200, 120], [150, 170, 90], [210, 90, 80]][Math.floor(hash01(i, seed) * 4)]);   // the goods in it
     L.rect(gx1 + 1, gy0 - 1, x1 - 1, gy, [86, 60, 46]);                                    // the door
     L.rect(x0, top, x1, top + Math.max(1, Math.round(0.5 * k)), [44, 40, 40]);             // the sign board
@@ -932,7 +932,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     // near by the road at the side away from the ridge - the view framed by its own mills
     for (const [pp, n2, sd] of [[0.15, 9, 1], [0.2, 7, 2], [0.25, 5, 3]]) { const kd = pxm(pp), wd = W + 600, hd = Math.round(20 * kd) + 16;
       add("dyke" + sd, wd, hd, pp, -300, (L) => { const gy = hd - 4;
-        L.glossy(PW.GLOSS.water, () => { for (let x = 0; x < wd; x++) L.faced([0, -0.95], () => L.px(x, gy + 2, [120, 150, 170])); });   // the drain along the dyke
+        L.material("water", () => { for (let x = 0; x < wd; x++) L.faced([0, -0.95], () => L.px(x, gy + 2, [120, 150, 170])); });   // the drain along the dyke
         for (let x = 0; x < wd; x++) { L.faced([0, -0.8], () => L.rect(x, gy, x + 1, gy + 2, PW.ramp(landCol, 0.95))); }
         for (let q = 0; q < n2; q++) { const x = Math.round((q + 0.3 + 0.4 * hash01(q, seed + sd * 31)) * wd / n2); windmill(L, x, gy, kd, seed + sd * 100 + q); } }, { flat: hd - 3 }); }   // (the dyke's top and its drain lying: rows at their own depth)
     { const pn = 0.42, kn = pxm(pn), wn = 120, hn = Math.round(30 * kn) + 12, xn = side > 0 ? 40 : W - 40;
@@ -1080,7 +1080,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     life.birds = { x: hx - side * 10, y: cr.y + 10, p, n: 3, rx: 30, ry: 6 };
     life.wisps = { x: hx, p, n: 7, col: [176, 255, 204] };
   } else if (kind === "ice") {                           // Frostspire: the ice-bound keep on its rock in the frozen lake, needles of ice grown round it
-    const p = 0.2, w = 210, h = 128, ice = [168, 204, 238], snow = [236, 240, 250], stone = PW.ramp(rock, 0.86);
+    const p = 0.2, w = 210, h = 128, ice = PW.through("ice", 1, PW.material("ice").colour), snow = PW.material("snow").colour, stone = PW.ramp(rock, 0.86);
     const cr = add("spires", w, h, p, hx - w / 2, (L) => {
       const ns = [];
       for (let k = 0; k < 8; k++) ns.push([w * (0.14 + 0.72 * (k + r(30 + k) * 0.6) / 8), k === 3 ? 104 : k === 5 ? 78 : 30 + r(40 + k) * 40, 9 + r(50 + k) * 9, (r(60 + k) - 0.5) * 0.24]);
@@ -1183,7 +1183,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       // tallest on its shoulders - a crown, not a forest of spikes
       const am = PW.GEM.amethyst, op = PW.GEM.opal, crown = [[-1.3, 14, am], [-0.9, 22, am], [-0.55, 12, op], [0.6, 13, am], [1.0, 24, am], [1.4, 12, op], [-2.1, 8, am], [2.0, 9, am]];
       for (const [u, ht, col] of crown.sort((a, b) => b[1] - a[1])) { const x = cx + u * crater, hh = ht * (0.85 + 0.3 * hash01(Math.round(u * 10), seed + 1408));
-        PW.shard(L, x, Math.round(topAt(Math.round(x))) + 3, hh, Math.max(1.5, hh * 0.12), u * 0.2, col, col === op ? 0.5 : 0.3, 110); }
+        PW.shard(L, x, Math.round(topAt(Math.round(x))) + 3, hh, Math.max(1.5, hh * 0.12), u * 0.2, col, col === op ? 0.5 : 0.3); }
       for (let x = cx - crater; x <= cx + crater; x++) { const ty = Math.round(topAt(x)); L.px(x, ty, [255, 176, 76], true);
         L.px(x, ty + 1, [236, 96, 40], 0.7); if (hash01(x, seed + 1406) > 0.5) L.px(x, ty + 2, [150, 60, 40], 0.35); }   // the fire in the crown, its light on the rim
       // the lava (plenty of it): not painted - it wells over the crater's rim and runs down the cone's own
@@ -1204,7 +1204,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
         for (let dx = -Math.ceil(hw); dx <= Math.ceil(hw); dx++) { const x = Math.round(gx + dx), e = (x + 0.5 - gx) / hw; if (Math.abs(e) > 1 || !L.alphaAt(x, y)) continue;
           L.faced([-e * 0.6, -0.3 - 0.3 * (1 - Math.abs(e))], () => L.px(x, y, PW.ramp(dark, 0.78 + 0.14 * Math.abs(e)))); } });
       const bedAt = (u2, v2) => { let b = 0; for (const g of gul) { const i = v2 - g.y0; if (i < 0 || i >= g.xs.length) continue; const hw = gw(i), e = (u2 + 0.5 - g.xs[i]) / hw; if (Math.abs(e) < 1) b = Math.min(b, -gd(i) * (1 - e * e)); } return b; };
-      for (let x = cx - crater + 3; x <= cx + crater - 3; x++) for (let y = Math.round(topAt(x)) + 1; y < Math.round(topAt(x)) + 3; y++) L.px(x, y, [255, 170, 70], true);   // the lava lake in the crater, brimming
+      for (let x = cx - crater + 3; x <= cx + crater - 3; x++) for (let y = Math.round(topAt(x)) + 1; y < Math.round(topAt(x)) + 3; y++) L.material("lava", () => L.px(x, y, PW.blackbody(PW.material("lava").temperature), true));   // the lava lake in the crater, brimming: its own heat's colour
       // its true round: at each row the cone's radius (its profile, topAt inverted), each pixel as far toward the eye as the
       // round of the cone there (sqrt(r^2 - dx^2), px) - the surface its lava runs down (flow.js surfaceOf o.relief)
       const radAt = (y) => { const k = Math.max(0, Math.min(1, (h - 1 - y) / 115)); return crater + (w / 2 - crater) * (1 - Math.pow(k, 1 / 1.75)); };
@@ -1239,11 +1239,11 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
         let n = Math.floor((y + bow(x)) / STEP), e = n * STEP - bow(x) + wig(x, n); if (y < e) { n--; e = n * STEP - bow(x) + wig(x, n); }
         const q = y - Math.round(e); if (y - t0 < q || q < 0) continue;
         if (q < 2) { const rice = PW.fbm1(n * 3.1 + x / 60, seed + 1505, 1) > 0.62 && hash01(x, n + seed) > 0.4;   // the paddy's water (or its rice)
-          if (rice) L.faced([0, -0.8], () => L.px(x, y, PW.ramp(grass, 1.1))); else L.glossy(PW.GLOSS.water, () => L.faced([0, -0.95], () => L.px(x, y, mixc(paddy, [120, 150, 160], 0.3))));
+          if (rice) L.faced([0, -0.8], () => L.px(x, y, PW.ramp(grass, 1.1))); else L.material("water", () => L.faced([0, -0.95], () => L.px(x, y, mixc(paddy, [120, 150, 160], 0.3))));
           continue; }
         if (q === 2) { L.faced([0, -0.85], () => L.px(x, y, PW.ramp(grass, 1.12))); continue; }               // the bund's lip
         const sp = Math.abs(x - fx - ((n % 3) - 1)) <= (n % 2 ? 1 : 0);                                      // the stream spilling over this bank into the next
-        if (sp) { L.glossy(PW.GLOSS.water, () => L.faced([0, 0.2], () => L.px(x, y, (y + n) % 3 ? [226, 240, 246] : [190, 220, 234]))); continue; }
+        if (sp) { L.material("water", () => L.faced([0, 0.2], () => L.px(x, y, (y + n) % 3 ? [226, 240, 246] : [190, 220, 234]))); continue; }
         const pa = pathX(n), st = Math.abs(x - (pa + (n % 2 ? -1 : 1) * (q - 3) * 1.4)) < 1.2;                // the path's steps climbing the bank
         if (st) { L.faced([0, -0.6], () => L.px(x, y, mixc(bank, [200, 176, 140], 0.6))); continue; }
         L.faced([0, 0.1], () => L.px(x, y, hash01(x * 3 + y, seed + 1506) > 0.8 ? PW.ramp(bank, 1.12) : bank)); } }   // its bank
@@ -1373,7 +1373,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     const p = 0.26, w = W + 400, h = 220;
     const cr = add("glade", w, h, p, -200, (L) => {
       L.madeOf("bark", () => forest(L, w, h, 7, 12, 20, -200, seed + 1730));
-      const px = Math.round(gapS + 200), gy = h - 3; L.glossy(PW.GLOSS.water, () => { for (let y = gy - 3; y <= gy; y++) for (let x = px - 30 + (gy - y) * 4; x <= px + 30 - (gy - y) * 4; x++) L.faced([0, -0.95], () => L.px(x, y, [70, 96, 104])); });   // the pool
+      const px = Math.round(gapS + 200), gy = h - 3; L.material("water", () => { for (let y = gy - 3; y <= gy; y++) for (let x = px - 30 + (gy - y) * 4; x <= px + 30 - (gy - y) * 4; x++) L.faced([0, -0.95], () => L.px(x, y, [70, 96, 104])); });   // the pool
     });
     life.birds = null; life.light = { card: cr, x: gapS + 200 };
   } else if (kind === "clove") {                        // the Deepwood's second (after Gifford's Kauterskill Clove, 1862): a gorge
@@ -1400,7 +1400,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       for (let y = fy; y < h - 8; y++) { const step2 = y > mid2, fw = (step2 ? 5 : 3) + Math.round((y - (step2 ? mid2 : fy)) / 14), ox = step2 ? side * 4 : 0;   // the fall, in two steps
         if (y >= mid2 - 1 && y <= mid2 + 2) { L.rect(nx - 9 + ox, y, nx + 10 + ox, y + 1, PW.ramp(rock, 0.65)); continue; }   // the ledge between
         L.rect(nx - fw - 1 + ox, y, nx + fw + 2 + ox, y + 1, PW.ramp(rock, 0.6)); for (let x = nx - fw + ox; x <= nx + fw + ox; x++) L.px(x, y, (x + y >> 1) % 3 ? [236, 244, 248] : [206, 222, 232]); }
-      L.glossy(PW.GLOSS.water, () => { for (let y = h - 8; y < h; y++) for (let x = nx - 24 + (h - y) * 2; x <= nx + 24 - (h - y) * 2; x++) L.faced([0, -0.95], () => L.px(x, y, [52, 70, 80])); });   // the pool, dark
+      L.material("water", () => { for (let y = h - 8; y < h; y++) for (let x = nx - 24 + (h - y) * 2; x <= nx + 24 - (h - y) * 2; x++) L.faced([0, -0.95], () => L.px(x, y, [52, 70, 80])); });   // the pool, dark
       for (let x = nx - 14; x < nx + 14; x++) for (let y = h - 12; y < h - 5; y++) if (PW.fbm2(x / 5, y / 3, seed + 1763, 2) > 0.5 + Math.abs(x - nx) / 40) L.px(x, y, [236, 242, 246]);   // its spray
       return { fall: [nx - 6, fy, h - 8, 12] };
     });
@@ -1462,7 +1462,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     // grey ones along its sides; its snout a cliff of ice in seracs where it meets the water, blue in its cracks; floes,
     // flat-topped, standing off it.
     add("range", 900, 70, 0.11, hx - 450, (L) => massif(L, (x) => 69 - 50 * (0.5 + 0.5 * Math.sin(x / 160 + seed % 4)) * (0.7 + 0.3 * PW.fbm1(x / 40, seed + 1860, 3)), 0, 899, 69, [196, 206, 222], seed + 1861, { ribs: 3, cap: [244, 248, 252], capD: 10 }));
-    const ice = [224, 236, 246], blue = [120, 170, 214], deepB = [70, 118, 170], till = [118, 108, 100], p = 0.17, k = pxm(p), w = 960, h = 210;   // (wide enough for both flanks whole: check 14)
+    const IC = PW.material("ice").colour, ice = PW.through("ice", 0.3, IC), blue = PW.through("ice", 3, IC), deepB = PW.through("ice", 6, IC), till = [118, 108, 100], p = 0.17, k = pxm(p), w = 960, h = 210;   // (wide enough for both flanks whole: check 14; its ice as blue as it is deep: materials.js through)
     const cr = add("glacier", w, h, p, hx - w / 2, (L) => {
       const cx = w / 2, mR = PW.ramp(rock, 0.62), snout = h - 1 - Math.round(16 * k), head = h - 92;
       // the mountains either side first; the ice fills the valley between them (where their outlines leave the V open) and,
@@ -1534,7 +1534,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       for (let r = 0; r < hpx; r++) { const y = gy - r, ox = lean * r, hw = r >= hpx - tip ? (wpx / 2) * (hpx - r) / tip : wpx / 2, x0 = Math.round(cx + ox - hw), x1 = Math.round(cx + ox + hw);
         for (let x = x0; x <= x1; x++) { const u = (x - (cx + ox)) / Math.max(1, wpx / 2), f = u < -0.45 ? -1 : u > 0.45 ? 1 : 0;   // three faces of the hexagon: away, toward us, toward the light
           const inCore = Math.abs(u) < 0.22 && r > 3 && r < hpx - tip, c = inCore ? mixc(col, core, 0.45) : col;
-          L.glossy(PW.GLOSS.glass, () => L.facet3Px(x, y, c, f * 0.7, 1.22, 1.0, 0.72, 0.3, -0.3, r >= hpx - tip ? -0.6 : -0.1));
+          L.material("glass", () => L.facet3Px(x, y, c, f * 0.7, 1.22, 1.0, 0.72, 0.3, -0.3, r >= hpx - tip ? -0.6 : -0.1));
           if (inCore && hash01(x * 7 + r, seed + q) < 0.3) L.px(x, y, core, 0.35); }   // its heart lit, glowing faintly after dusk
         if (r > 8 && r < hpx - tip - 4 && r % Math.round(14 * k + 6) === 0) { tops.push([Math.round(cx + ox), y]);   // a balcony ring, its garden
           L.faced([0, -0.85], () => L.rect(x0 - 2, y, x1 + 3, y + 1, PW.ramp(col, 1.18)));
@@ -1551,7 +1551,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
           ledges.push(...prism(L, fx + Math.round(v * 34), h - 1, wM, hM, v * 0.08, q++)); } }
       for (let j = 0; j < 4; j++) { const [ax, ay] = ledges[Math.floor(r(2150 + j) * ledges.length)] || [0, 0], [bx, by] = ledges[Math.floor(r(2160 + j) * ledges.length)] || [0, 0];   // glass bridges
         if (!ax || Math.abs(ax - bx) < 20 || Math.abs(ax - bx) > 140 || Math.abs(ay - by) > 30) continue;
-        for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x++) { const t = (x - ax) / (bx - ax), y = Math.round(ay + (by - ay) * t - 3 * Math.sin(Math.PI * t)); L.glossy(PW.GLOSS.glass, () => L.faced([0, -0.6], () => L.px(x, y, [214, 238, 246]))); } }
+        for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x++) { const t = (x - ax) / (bx - ax), y = Math.round(ay + (by - ay) * t - 3 * Math.sin(Math.PI * t)); L.material("glass", () => L.faced([0, -0.6], () => L.px(x, y, [214, 238, 246]))); } }
       for (let x = 0; x < w; x++) if (PW.fbm1(x / 30, seed + 2170, 2) > 0.45) L.faced([0, -0.8], () => L.px(x, h - 1, [236, 232, 222]));   // salt crust along the waterline
     });
     // the city at their feet (clearly a city): what
@@ -1671,7 +1671,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
         if (big) { const hxm = Math.round(cw / 2 + side * iw * 0.08 - 8 * kk), ht = building(L, hxm, pk + 6, 16, 7, kk, { style: "sky", kind: "flat", lit: 0.4, seed: seed + 2830, side: -side, deep: 10 });   // the great hall
           building(L, hxm + Math.round(4 * kk), ht + 1, 8, 4, kk, { style: "sky", kind: "cone", lit: 0.3, seed: seed + 2831, side: -side, deep: 6 });
           const fx = Math.round(cw / 2 - side * (iw / 2 - 8));   // the river to the rim, and over it
-          for (let x = Math.round(cw / 2); side > 0 ? x > fx : x < fx; x -= side) { const y = cy - 1 + Math.round(Math.sin(x / 9) * 1.5); L.glossy(PW.GLOSS.water, () => L.faced([0, -0.95], () => L.rect(x, y, x + 1, y + 2, [168, 206, 232]))); }
+          for (let x = Math.round(cw / 2); side > 0 ? x > fx : x < fx; x -= side) { const y = cy - 1 + Math.round(Math.sin(x / 9) * 1.5); L.material("water", () => L.faced([0, -0.95], () => L.rect(x, y, x + 1, y + 2, [168, 206, 232]))); }
           for (let y = cy; y < ch; y++) L.madeOf("white water", () => { const sp = 2 + Math.floor((y - cy) / 30); L.rect(fx - sp, y, fx + sp + 1, y + 1, [224, 238, 248]); if (y % 3) L.px(fx + ((y >> 2) % 3) - 1, y, [196, 222, 240]); });
           return { fall: [fx - 3, cy, ch - 2, 7], smokeAt: smoke, paths: st2.map(([a2, b2, y]) => ({ pts: [[a2, y], [b2, y]], n: 3, k: kk })) }; }
         return { smokeAt: smoke, paths: st2.map(([a2, b2, y]) => ({ pts: [[a2, y], [b2, y]], n: 2, k: kk })) };
@@ -1874,7 +1874,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
           const col = mixc([cream, red, PW.ramp(red, 0.85), cream, red][band % 5], [150, 160, 196], clamp(y / h, 0, 1) * 0.35), inRav = rv > 0.15 + 0.5 * (y / h);   // (deeper, bluer: the gulf full of air)
           if (inRav) { facet(L, x, y, PW.ramp(col, 0.8), x % 7 < 3 ? -1 : 1, -0.1, 0.72); continue; }
           if (cliff) rockPx(L, x, y, col, RB, { lean: 0.3, brow: f === 0, joints: 0.12 }); else facet(L, x, y, PW.ramp(col, 0.95), -1, -0.7, hash01(x * 5 + y, seed) > 0.85 ? 0.85 : 0.92); } }
-      if (sd2 === 1973) L.glossy(PW.GLOSS.water, () => { for (let x = 0; x < w; x++) { const y = h - 3 + Math.round(Math.sin(x / 23) * 1.2); L.faced([0, -0.95], () => L.rect(x, y, x + 1, y + 2, [120, 170, 160])); } });   // the river at its foot
+      if (sd2 === 1973) L.material("water", () => { for (let x = 0; x < w; x++) { const y = h - 3 + Math.round(Math.sin(x / 23) * 1.2); L.faced([0, -0.95], () => L.rect(x, y, x + 1, y + 2, [120, 170, 160])); } });   // the river at its foot
     }, { foot: rimY + h - 2 });
     wallCard("farwall", 0.13, 32, 1973, 5);
     const bp = 0.2, k = pxm(bp), bw = Math.round(90 * k) + 20, bh = 30;
@@ -1903,7 +1903,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     const bp = 0.12, bk = pxm(bp), bw = Math.round(60 * bk) + 120, bh = Math.round(14 * bk) + 10;
     add("farm", bw, bh, bp, Math.round(W / 2 - side * 30) - bw / 2, (L) => {                                               // the farm and its bridge, at true size
       const gy = bh - 3, red = [168, 64, 52], stone = [170, 160, 150], dk2 = [40, 30, 28], m = (v) => Math.max(1, Math.round(v * bk));
-      L.glossy(PW.GLOSS.water, () => { for (let x = 0; x < bw; x++) L.faced([0, -0.95], () => L.px(x, gy + 1, [170, 200, 220])); });
+      L.material("water", () => { for (let x = 0; x < bw; x++) L.faced([0, -0.95], () => L.px(x, gy + 1, [170, 200, 220])); });
       const bx = Math.round(bw / 2 - side * m(22)), bl = bx - m(9), br = bx + m(9);              // the covered bridge, 18 m
       for (const ax of [bl - m(1.5), br]) L.faced([0, 0], () => L.rect(ax, gy - 1, ax + m(1.5), gy + 2, stone));
       L.faced([0, 0], () => L.rect(bl, gy - m(4), br, gy - 1, red)); for (let x = bl + 1; x < br; x += 2) L.faced([0, 0], () => L.rect(x, gy - m(4), x + 1, gy - 1, PW.ramp(red, 0.86)));
@@ -2074,7 +2074,6 @@ const MOMENT = {
     const X = c.x + c.crater[0], Y = c.y + c.crater[1], I = swell(k, 0.06, 0.72), hot = [255, 170, 80];
     E.chimneySmoke([[X, Y, 6 + Math.round(5 * I), 17]], 0, o.LS, 1);
     E.world.ash = Math.min(0.6, (E.world.ash || 0) + I * 0.004 * (E.dtLast ?? 1 / 30));   // (the ash it puts into the air - the haze, the sun's colour through it, the light's split all follow: climate.js airState)
-    { const l = [X, Y - 8, [1, 0.45, 0.16], 40 + 50 * I, 1.6 * I * (0.85 + 0.15 * Math.sin(s * 9.3) * Math.sin(s * 3.1))]; l.far = true; E.light(l); }   // (sized where it stands: light.js l.far)
     for (let x = -18; x <= 18; x += 2) E.emit(X + x, Y - 1, 2, 1, hot, 0.5 + 0.6 * I);   // the crater brimming
     if (I > 0.15) for (let i = 0; i < 64; i++) {         // the bombs: each its own period and arc, thrown again and again
       const P = 2.4 + hash01(i, 4410) * 1.8, tau = (s + hash01(i, 4411) * P) % P, vx = (hash01(i, 4412) - 0.5) * 36, vy = 30 + hash01(i, 4413) * 34;
@@ -2085,8 +2084,8 @@ const MOMENT = {
   },
   // a fire lit on the castle's high tower (a beacon - news passing from height to height), its smoke, its light by night
   beacon(o) { const c = subj(o.sc); if (!c) return; const { E } = o, I = swell(o.k, 0.08, 0.85), [x, y] = at(c, 0.5, 0.02);
-    E.emit(x - 1, y - 2, 3, 2, [255, 180, 80], 1.2 * I); E.emit(x, y - 4, 1, 2, [255, 230, 150], I);
-    E.light([x, y - 3, [1, 0.6, 0.25], 30, 0.9 * I]); E.chimneySmoke([[x, y - 4, 2, 7]], 0, o.LS, I); },
+    E.emit(x - 1, y - 2, 3, 2, [255, 180, 80], 1.2 * I, null, "flame"); E.emit(x, y - 4, 1, 2, [255, 230, 150], I, null, "flame");   // (its light its flame's: emit.js)
+    E.chimneySmoke([[x, y - 4, 2, 7]], 0, o.LS, I); },
   // birds of prey turning slowly high over the subject, two of them
   // birds of prey turning slowly high over the subject, two of them, riding its updraught
   hawks(o) { const c = subj(o.sc); if (!c) return; const [x, y] = at(c, 0.5, 0); boids(o, "hawks", 2, [x, y - 30], { rx: 60, ry: 12, speed: 8, sep: 30, view: 90, coh: 0.02, ali: 0.05, big: 1, col: litc(o, [48, 40, 40]) }); },
@@ -2107,15 +2106,13 @@ const MOMENT = {
   leaffall(o) { const c = subj(o.sc); if (!c) return; const R = PW.seasonReg(o.E.world.region, o.E.world.scene[1]); if (!R.fol) return;
     const [x, y] = at(c, 0.5, 0.25); falling(o, x, y, c.w * 0.5, 70, R.fol, c.y + c.h); },
   // lanterns lit in the crown (a festival night): warm points among the leaves, swaying
-  lanterns(o) { if (o.LS.night < 0.4) return; const c = subj(o.sc); if (!c) return; const { E } = o, F = swell(o.k, 0.1, 0.9);
+  lanterns(o) { if (!(o.E.lampOn > 0)) return; const c = subj(o.sc); if (!c) return; const { E } = o, F = swell(o.k, 0.1, 0.9);
     for (let i = 0; i < 16; i++) { const x = c.x + c.w * (0.3 + 0.4 * hash01(i, 4531)), y = c.y + c.h * (0.15 + 0.35 * hash01(i, 4532)) + Math.sin(o.s * 1.3 + i) * 0.6;
-      E.emit(E.snap(x), Math.round(y), 1, 1, [255, 196, 110], F * (0.7 + 0.3 * Math.sin(o.s * 3 + i))); }
-    E.light([c.x + c.w / 2, c.y + c.h * 0.35, [1, 0.7, 0.4], 50, 0.5 * F]); },
+      E.emit(E.snap(x), Math.round(y), 1, 1, [255, 196, 110], F * E.lampOn * PW.EV.candle(E, "crown" + i, x), null, "lantern"); } },   // (each its own light, its flame's heat)
   spores(o) { const c = subj(o.sc); if (!c) return; const [x, y] = at(c, 0.5, 0.3); rising(o, x, y, c.w * 0.6, 60, [220, 255, 200], 3, 6, o.LS.night > 0.3 ? 1 : 0.5); },
   skylanterns(o) { if (o.LS.night < 0.3) return; const c = subj(o.sc); if (!c) return; const [x, y] = at(c, 0.5, 0.75); rising(o, x, y, c.w * 0.5, 40, [255, 190, 110], 2.2, 10, 1.1); },
   stonelight(o) { if (o.LS.night < 0.4) return; const c = subj(o.sc); if (!c) return; const { E } = o, F = swell(o.k, 0.15, 0.85);
-    for (let i = 0; i < 9; i++) { const x = c.x + c.w * (0.36 + 0.28 * (i / 8)), y = c.y + c.h * 0.45 + Math.sin(i) * 3; E.emit(E.snap(x), Math.round(y), 1, 3, [160, 220, 255], F * (0.5 + 0.5 * Math.sin(o.s * 0.8 + i))); }
-    E.light([c.x + c.w / 2, c.y + c.h * 0.45, [0.6, 0.85, 1], 60, 0.6 * F]); },
+    for (let i = 0; i < 9; i++) { const x = c.x + c.w * (0.36 + 0.28 * (i / 8)), y = c.y + c.h * 0.45 + Math.sin(i) * 3; E.emit(E.snap(x), Math.round(y), 1, 3, [160, 220, 255], F * (0.5 + 0.5 * Math.sin(o.s * 0.8 + i))); } },   // (their light their own: emit.js)
   aurora(o) { if (o.LS.night < 0.5) return; o.E.world.events.aurora = 5; },
   // sails: more boats out (a regatta), crossing slowly, each its reflection
   regatta(o) { const { E, g } = o, F = swell(o.k, 0.05, 0.95), y = footOf(0.3) + 1;
@@ -2144,13 +2141,11 @@ const MOMENT = {
       E.emit(E.snap(x), Math.round(y), 1, 1, [200, 255, 140], F * (on - 0.4) * 1.6); } },
   // lightning out of the storm over the moor: now and then a bolt to the ridge, its flash on everything
   lightning(o) { const c = subj(o.sc); if (!c) return; const { E, s } = o, F = swell(o.k, 0.1, 0.85);
-    const n = Math.floor(s / 9), ph = s - n * 9, strike = hash01(n, 4571) < 0.6 * F && ph < 0.25; if (!strike) return;
-    let x = c.x + c.w * (0.2 + 0.6 * hash01(n, 4572)); const y1 = c.y + c.h * 0.4;
-    for (let y = 0; y < y1; y += 2) { x += (hash01(n * 97 + y, 4573) - 0.5) * 5; E.emit(E.snap(x), y, 1, 2, [240, 244, 255], 1.4); }
-    E.light([x, y1 * 0.5, [0.85, 0.9, 1], 200, 2.5 * (1 - ph * 4)]); o.sc.strikeAt = [x, y1]; o.sc.strikeT = E.t; },   // (where it struck: the birds and the townsfolk scatter from it - vistasim.js)
+    const n = Math.floor(s / 9), strike = hash01(n, 4571) < 0.6 * F; if (!strike || o.sc.struck === n) return;
+    o.sc.struck = n; E.fx.strike([c.x + c.w * (0.2 + 0.6 * hash01(n, 4572)), c.y + c.h * 0.4]); },   // (the one lightning: fx.js strike - its bolt, its flash, where it struck)
   // the lava fall surging: the fall swells, gobbets thrown from its lip, steam bursting off the pool
   surge(o) { const c = subj(o.sc); if (!c || !c.vent) return; const { E, s } = o, I = swell(o.k, 0.08, 0.75), X = c.x + c.vent[0], Y = c.y + c.vent[1];
-    E.chimneySmoke([[X, Y, 3 + Math.round(3 * I), 31]], 0, o.LS, 0.9, "steam"); E.light([X, Y - 20, [1, 0.45, 0.16], 40 + 30 * I, 1.2 * I]);
+    E.chimneySmoke([[X, Y, 3 + Math.round(3 * I), 31]], 0, o.LS, 0.9, "steam");
     for (let i = 0; i < 24; i++) { const P = 2 + hash01(i, 4581) * 1.5, tau = (s + hash01(i, 4582) * P) % P, vx = (hash01(i, 4583) - 0.5) * 30, vy = 16 + hash01(i, 4584) * 20;
       const y = Y - vy * tau + 24 * tau * tau; if (y > Y + 2) continue; E.emit(E.snap(X + vx * tau), Math.round(y), 1, 1, [255, 170, 80], I * 1.2); } },
   // a rainbow in the fall's spray: the bow every drop makes, on the ring 42 degrees round the point opposite the sun (the
@@ -2237,7 +2232,6 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     // Fresnel: gpass mirrorCol). Each row's colour, for the water itself and for whatever is mixed into it (a sail's)
     const R = PW.seasonReg(w.region, w.scene[1]), body = sc.water && (sc.water.ice ? [214, 228, 244] : sc.water.tint ? mixc(sc.water.tint, R.far, 0.25) : sc.water.still ? mixc(R.far, [150, 190, 210], 0.6) : R.sea || mixc(R.far, [60, 110, 150], 0.6)).map((v, i) => v * P.m[i] + P.z[i]);
     const waterAt = () => body.map((v) => Math.round(clamp(v, 0, 255)));
-    const mixIn = (c, y, k) => { const wv = waterAt(y); return `rgb(${c.map((v, i) => Math.round(clamp(v * P.m[i] + P.z[i], 0, 255) * k + wv[i] * (1 - k)))})`; };
     if (open && sc.water && !(PW.off && PW.off.has("vistawater"))) {
       E.gbFace = E.gb ? (sc.water.ice ? E.gb.ICE : E.gb.WATER) : null;   // (water or ice to the G-buffer: it mirrors what stands in and beyond it by its gloss, reflect.js)
       for (let y = yW; y < A; y++) { g.fillStyle = `rgb(${waterAt(y)})`; E.gbPar = rowPar(y); g.fillRect(x0, y, x1 - x0, 1); }   // (each row at its own depth, as the floor's)
@@ -2307,9 +2301,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
           PW.blitProp(E, `sea-${bt.rig}${(B.face || 1) > 0 ? "" : "-l"}`, bx, by + 1, LS, { haze: hazeOf(LS, bt.p), shadow: false }); continue; }
         g.fillStyle = lit([92, 70, 54]); g.fillRect(bx - 3, by, 7, 1); g.fillRect(bx - 2, by + 1, 5, 1);
         if (!moored) { g.fillStyle = lit(bt.sail); for (let k = 0; k < 6; k++) g.fillRect((B.face || 1) > 0 ? bx : bx - Math.max(1, 4 - Math.floor(k * 0.7)) + 1, by - 1 - k, Math.max(1, 4 - Math.floor(k * 0.7)), 1); }
-        g.fillStyle = lit([70, 56, 46]); g.fillRect(bx - 1, by - 7, 1, 7);
-        if (!moored) for (let k = 0; k < 4; k++) { g.fillStyle = mixIn(bt.sail, by + 2 + k, 0.4);
-          g.fillRect(bx + (Math.sin(t * 0.7 + k) > 0.5 ? 1 : 0), by + 2 + k, Math.max(1, 4 - k), 1); }   // its reflection, mixed into the water
+        g.fillStyle = lit([70, 56, 46]); g.fillRect(bx - 1, by - 7, 1, 7);   // (its reflection: the water's mirror, as for the rigged boats - reflect.js)
       }
       g.restore();
     }
@@ -2321,20 +2313,19 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     sc.sprayLight = null;
     if (live) MOMENT[mo.id]({ E, g, LS, sc, k: (t - mo.t0) / mo.dur, s: t - mo.t0, dur: mo.dur });
     if (sc.life.steamAt && sc.life.steamAt.x != null && sc.life.steamAt.vent) { const c = sc.life.steamAt; E.chimneySmoke([[c.x + c.vent[0], c.y + c.vent[1], 3, 11]], 0, LS, 0.7, "steam"); }   // (the lava's pool always steaming)
-    if (sc.life.lamp && sc.life.lamp.beam && LS.night > 0.4) { const c = sc.life.lamp, [bx, by] = c.beam, a = Math.cos(t * 0.6), X = c.x + bx, Y = c.y + by;   // the light's beam sweeping round: seen side on, a ray going out and back
+    if (sc.life.lamp && sc.life.lamp.beam && E.lampOn > 0) { const c = sc.life.lamp, [bx, by] = c.beam, a = Math.cos(t * 0.6), X = c.x + bx, Y = c.y + by;   // the light's beam sweeping round: seen side on, a ray going out and back
       for (let q = 4; q < 150; q += 2) E.emit(E.snap(X + a * q), Math.round(Y + q * 0.02), 2, 1, [255, 240, 190], 0.5 * (1 - q / 150) * Math.abs(a)); }
     const wz = sc.life.wisps, wk = wz ? clamp(LS.night * 2 - 0.3, 0, 1) : 0;
     if (wk > 0 && open) { g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, H); g.clip(); const fy = footOf(wz.p);
       for (let k = 0; k < wz.n; k++) { const sl = 0.5 + 0.5 * Math.sin(t * (0.05 + 0.02 * hash01(k, 7)) + k * 2.4), x = E.snap(wz.x - d * wz.p + (hash01(k, 8) - 0.5) * 170 + Math.sin(t * 0.021 + k * 1.9) * 16), y = Math.round(fy - 4 - hash01(k, 9) * 12 - Math.sin(t * 0.034 + k) * 3);
         const b = wk * (0.35 + 0.65 * sl); if (b < 0.15) continue;   // each a glowing body (its own light: the glow), its gleam on the water below
-        g.fillStyle = PW.glowCss(wz.col.map((v) => v * b), LS); g.fillRect(x, y, 1, 1); E.fx.glow.draw(g, x * 2 + 1, y * 2 + 1, 6, wz.col, b * 0.8); }   // (its gleam on the water below: a light's, drawn out by the mirror - reflect.js)
+        g.fillStyle = PW.glowCss(wz.col.map((v) => v * b), LS); g.fillRect(x, y, 1, 1); E.fx.glow.draw(g, x * 2 + 1, y * 2 + 1, 1, wz.col, b * 0.8); }   // (its gleam on the water below: a light's, drawn out by the mirror - reflect.js)
       g.restore(); }
     // smoke from a chimney or two, rising slowly and leaning with the wind; birds turning over the subject
     if (LS.night <= 0.6) E.chimneySmoke(sc.life.smoke.map((sm, i) => [sm.card.x + sm.x, sm.card.y + sm.y, 1, i * 37]), 0, LS, 0.75);   // (the same threads as every chimney's)
     // the townsfolk, the birds and what flows (vistasim.js: the engine's agents and flow, the moment as their state)
     if (PW.vistaSim) { const cone = live && mo.id === "eruption" ? sc.cards.find((q) => q.id === "cone") : null;
-      const struck = sc.strikeAt && t - sc.strikeT < 3 ? sc.strikeAt : null;   // (a lightning strike these last seconds)
-      PW.vistaSim.frame(e, E, LS, { live: live ? mo.id : null, k: live ? (t - mo.t0) / mo.dur : 0, d, at: cone && cone.x != null ? [cone.x + cone.crater[0], cone.y + cone.crater[1]] : struck }); }
+      PW.vistaSim.frame(e, E, LS, { live: live ? mo.id : null, k: live ? (t - mo.t0) / mo.dur : 0, d, at: cone && cone.x != null ? [cone.x + cone.crater[0], cone.y + cone.crater[1]] : null }); }
     return true;
   } };
 PW.CATALOG.push(vista);

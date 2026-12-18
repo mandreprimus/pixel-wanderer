@@ -113,7 +113,6 @@ const paintingHung = { id: "painting-hung", name: "The painter's picture, hung i
     const x = backX(E, e);
     blitProp(E, "story-gallery", x, BACK_Y, LS);
     picture(E.g, E, Math.round(x - 38 + 52), BACK_Y - 46 + 1 + 26, e.home, e.season, LS);
-    if (LS.night > 0.25) E.light([x - 38 + 20, BACK_Y - 10, [1.0, 0.8, 0.45], 12, 0.8]);
     return x > -80;
   } };
 
@@ -130,7 +129,6 @@ const letterRead = { id: "letter-read", name: "A letter arrives", tier: "arc", r
   draw(e, E, LS) {
     const x = backX(E, e);
     blitProp(E, "story-letter", x, BACK_Y, LS);
-    if (LS.night > 0.25) E.light([x - 12, BACK_Y - 10, [1.0, 0.8, 0.45], 12, 0.8]);
     return x > -70;
   } };
 
@@ -152,14 +150,13 @@ const strangerFire = (near) => ({ id: near ? "stranger-fire-near" : "stranger-fi
   draw(e, E, LS) {
     // kindled over the first seconds and let burn down at the end (the automaton's fuel), leaning with the one air; its
     // light is its heat; its smoke a thread on the air (a fire, not a window); nearer each night, the stranger beside it
-    const g = E.g, x = E.snap(e.x - E.world.camX * e.par), y = e.y, k = fade(e, 6, 10), r = [0, 6, 10, 18][e.n];
-    e.fl.step(E.dtLast ?? 1 / 30, k, E.life ? -E.life.airAt(Math.max(0, Math.min(W, x))) : 0); const heat = Math.min(1, e.fl.heat() + 0.25);
+    const g = E.g, x = E.snap(e.x - E.world.camX * e.par), y = e.y, k = fade(e, 6, 10);
+    e.fl.step(E.dtLast ?? 1 / 30, k, E.life ? -E.life.airAt(Math.max(0, Math.min(W, x))) : 0);
     if (x < -30 || x > W + 30) return x > -30;
     e.fl.draw(g, x, y - 1);
     if (k > 0.3) E.chimneySmoke([[x, y - 3 - [0, 3, 5, 8][e.n], 1, e.seed % 53]], 0, LS, k * (e.n === 3 ? 0.7 : 0.9));
     if (e.n === 2) { g.fillStyle = PW.litCss([20, 18, 24], LS); g.fillRect(x + 4, y - 5, 2, 5); g.fillRect(x + 4, y - 6, 1, 1); }   // someone sitting by it
     if (e.n === 3) blitProp(E, "story-stranger-sit", x + 10, y, LS, { flip: true });
-    E.light([x, y - (e.n === 3 ? 3 : 1), [1.0, 0.62, 0.3], e.n === 3 ? 26 : r, k * heat]);
     return x > -30;
   } });
 
@@ -182,8 +179,8 @@ const bunting = { id: "bunting", name: "Bunting up for the new season", tier: "c
         const t = j / 18, x = x0 + t * sp, sag = Math.sin(Math.PI * t) * 7, y = Math.round(y0 + 1 + sag);
         g.fillStyle = PW.litCss([70, 60, 54], LS); g.fillRect(E.snap(x), y - 1, 1, 1);
         if (t > k) continue;                             // (not up yet)
-        const ax = E.life ? E.life.airAt(Math.max(0, Math.min(W, x))) : 4, gu = E.life ? E.life.gustAt(Math.max(0, Math.min(W, x))) : 0;
-        const flap = -ax * 0.2 * (0.7 + 0.3 * gu * Math.sin(E.t * 5 + j * 1.7 + i)), tip = Math.round(flap);   // a pennant, its tip blown downwind
+        const pn = (e.pn || (e.pn = {}))[i + "," + j] || (e.pn[i + "," + j] = {}), c = PW.inWind(E, pn, x, 1, 2, 3);
+        const flap = 2.4 * c.lean + c.flap * Math.sin(c.ph), tip = Math.round(flap);   // a pennant, its tip blown downwind, flapping (the cloth in the wind: motion.js inWind)
         g.fillStyle = PW.litCss(cols[(((i + j) % cols.length) + cols.length) % cols.length], LS);
         const sx = E.snap(x) - 1; g.fillRect(sx, y, 3, 1); g.fillRect(sx + Math.round(flap / 2), y + 1, 2, 1); g.fillRect(sx + 1 + tip, y + 2, 1, 1);
       }

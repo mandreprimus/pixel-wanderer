@@ -66,7 +66,7 @@ function soilOf(rg) { return once("soil" + rg, () => { const L = landIn(rg), C =
   return "loam"; }); }
 /* Streams cross the road where rain falls on ground that holds it: none on salt or ash, none in a dry land. */
 const hasStreams = (rg) => { const s = soilOf(rg); return s !== "salt" && s !== "ash" && climateIn(rg).damp >= 0.4; };
-/* The kind of stream, by its soil (regions.js STREAM_LOOK: its water, its stones, its plants and crossings). */
+/* The kind of stream, by its soil (regions.js STREAM_LOOK: its bed, its stones, its plants and crossings). */
 const STREAM_BY_SOIL = { loam: "meadow", peat: "moor", fen: "fen", litter: "ember", terrace: "terrace", mould: "glow", sand: "sand" };
 const streamKind = (rg) => hasStreams(rg) ? STREAM_BY_SOIL[soilOf(rg)] || "meadow" : null;
 /* A river: a wet flat lowland where the streams gather (no sea or marsh to take them first). */

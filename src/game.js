@@ -533,12 +533,12 @@ Object.assign(PW.PIECES, {
   // a kite on a string from the lead's hand, climbing over its first seconds and leaning with the wind (the gusts move it)
   kite: { layer: "ground", draw(p, E, LS) {
     const w = E.world, lead = w.lead; if (!lead) return;
-    const hx = lead.x - w.camXf + 4, hy = FEET_Y - 13, up = Math.min(1, p.t / 8), wind = E.life ? E.life.strength : 0.5;
-    const kx = hx + 18 + 22 * up + Math.sin(E.t * 0.6) * 3 * wind, ky = hy - (10 + 60 * up) + Math.sin(E.t * 0.9 + 1) * 2 * wind;
+    const hx = lead.x - w.camXf + 4, hy = FEET_Y - 13, up = Math.min(1, p.t / 8), K = PW.kiteAt(E, p.kite || (p.kite = {}), hx, hy, 12 + 62 * up);   // (flown on the one wind: motion.js kiteAt)
+    const kx = K.x, ky = K.y;
     E.pxLine(hx, hy, kx, ky, PW.litCss([236, 232, 220], LS));
     blitProp(E, "kite", kx, ky + 7, LS);
     E.g.fillStyle = PW.litCss([200, 60, 54], LS);
-    for (let i = 1; i <= 4; i++) E.g.fillRect(E.snap(kx - i * 3 + Math.round(Math.sin(E.t * 2 + i) * 1.5)), Math.round(ky + 7 + i * 2), 2, 1);   // its tail of bows
+    for (let i = 1; i <= 4; i++) { const [dx, dy] = K.tail(i); E.g.fillRect(E.snap(kx + dx * 1.5), Math.round(ky + 7 + dy), 2, 1); }   // its tail of bows, in the wind
   } },
 });
 })(typeof self !== "undefined" ? self : this);

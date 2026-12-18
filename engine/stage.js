@@ -209,6 +209,7 @@ class Stage {
     PX.reliefLater = (src, packed) => this.pool.run("relief", [src.w, src.h, src.rgba, packed], (z) => {   // (normals.js normalsPacked)
       if (!z || src.nrmPacked !== packed) return; for (let i = 0; i < z.length; i++) packed[i * 4 + 2] = src.modelZ && src.modelZ[i] || z[i]; src.nrmV = (src.nrmV || 0) + 1; });
     this.fx = new PX.FX(world.seed, this.S / 2);
+    this.fx.glow.onBody = (x, y, col, s, mat, id, z) => this.emitLight(x - 0.5, y - 0.5, 1, 1, col, s, z, mat, id);   // (at its own pace when it has one: a speck in the air)   // a glow's body gives off its light (emit.js)
     this.clouds = new CloudField(world.seed, this.pool);
     this.cloudWeather = null;
     this.sky = mkCanvas(W, H); this.skyReady = false; this.skyKey = null; this.skyAge = 1e9; this.skyBusy = false;
@@ -386,7 +387,7 @@ class Stage {
     const S = this.S, sx0 = Math.round(x * m.a + m.e - this.ox) / S, sx1 = Math.round((x + w) * m.a + m.e - this.ox) / S, sy0 = Math.round(y * m.d + m.f) / S, sy1 = Math.round((y + h) * m.d + m.f) / S;
     const x0 = Math.round(sx0), x1 = Math.round(sx1), y0 = Math.round(sy0), y1 = Math.round(sy1);
     if (sx1 <= sx0 || sy1 <= sy0) return;
-    this.gb.rec.push([REC.FILL, PX.isGlowStyle(st) ? 255 : 0, x0, y0, x1, y1, this.curLayer, PX.styleWord(st), this.gbFace, this.gbShK, this.gbPar ?? null, [sx0, sy0, sx1, sy1]]);   // gbFace: what the fills now are, when the drawing says (a puddle: water); gbShK: the shade already in its colour (shadeFill)
+    const glow = PX.isGlowStyle(st); this.gb.rec.push([REC.FILL, glow ? 255 : 0, x0, y0, x1, y1, this.curLayer, PX.styleWord(st), this.gbFace, this.gbShK, this.gbPar ?? null, [sx0, sy0, sx1, sy1], glow ? PX.glowMatOf(st) : null]);   // gbFace: what the fills now are, when the drawing says (a puddle: water); gbShK: the shade already in its colour (shadeFill)
   }
 
   // part: "leaf" or "still" - the rim on what sways (src.leaf) or on what stands, apart, so each moves as what it lies on
@@ -692,16 +693,16 @@ class Stage {
       if (collectLights) for (const [lx, ly, col, rad, beam, foot, ax, kind, set] of c.lights) {   // (a light on a standing thing goes with it: by its root, at its foot's row)
         const lk = name + "|" + Math.round(lx + k * CW) + "|" + Math.round(ly); if (this.lightSeen.has(lk)) continue; this.lightSeen.add(lk);
         const lxs = !gnd ? x + lx : foot == null ? this.groundX(x + lx, ly) : this.groundX(x + (ax ?? lx), foot) + lx - (ax ?? lx);
-        const L0 = [lxs, ly, col, rad, alpha * (beam ? PX.beamFlash(this.t, beam, lx + k * CW) : 1)]; if (set) L0.set = set;   // (set: what it is set in, from its own picture - regions.js lampSources)
+        const L0 = [lxs, ly, col, rad, alpha * (beam ? PX.beamFlash(this.t, beam, lx + k * CW) : 1) * (kind === "lamp" ? this.lampOn : 1)]; if (set) L0.set = set;   // (a lamp's glass: lit by the hour)   // (set: what it is set in, from its own picture - regions.js lampSources)
         // who it is (its place in the world: the same lamp every frame, so light.js eases it as one and never takes it for a
         // new one - P2) and how deep it stands (on the ground, the ground's pace at its foot - where it is drawn - not a
         // read-back of last frame's picture, which can be the heather beside it)
         L0.id = lk; if (gnd) L0.z = this.zOf("ground", foot ?? ly);
         this.lights.push(L0);
-        // a volcano's vent in view (regions.js volcano): its glow lights the sky over it and the land from there (sky.js
-        // lightSources air.glow), by how much of it shows - next frame's light
-        if (kind === "vent" && lxs > -40 && lxs < W + 40) this.ventNow = (this.ventNow || 0) + alpha;
       }
+      // a volcano's vent in view (regions.js volcano): its glow lights the sky over it and the land from there (sky.js
+      // lightSources air.glow), by how much of it shows - next frame's light
+      if (c.vents && collectLights) for (const [vx] of c.vents) { const lxs = x + vx; if (lxs > -40 && lxs < W + 40) this.ventNow = (this.ventNow || 0) + alpha; }
       if (c.smoke && (gnd || name === "near") && this.env && this.env.air && !(PX.off && PX.off.has("smoke"))) {   // chimneys on the road: into the air there (air.js)
         if (!["rain", "storm"].includes(this.world.weather)) for (const [sx, sy, sz] of c.smoke) this.env.air.add("smoke", (gnd ? this.groundX(x + sx, sy) : x + sx) + (Math.random() - 0.5), sy - 1, 4 * (sz || 1) * (this.dtLast ?? 1 / 30));
       } else if (c.smoke && !(PX.off && PX.off.has("smoke"))) this.chimneySmoke(gnd ? c.smoke.map(([sx, sy, sz]) => [this.groundX(x + sx, sy) - x, sy, sz, sx]) : c.smoke, x, LS, alpha);   // (steam off the ground rises from its own row of the receding ground)
@@ -1006,12 +1007,52 @@ class Stage {
     // each block stood alone, a grid of dots in fog)
     if (l.ext) { const LS = this.lsLast, sc = LS && LS.air ? LS.air.scat : 0, r0 = l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), r = Math.hypot(r0, l.ext), k = sc * Math.max(0.3, LS ? LS.night : 1);
       if (k > 0.05) this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * k), "air"]); return; }
-    this.fx.glow.q.push([l[0], l[1], Math.max(1, l[3] * 0.5), l[2].map((v) => v * 255), Math.min(2, (l[4] ?? 1) * 0.6)]);
+    if (!l.noGlow) this.fx.glow.q.push([l[0], l[1], Math.max(1, l[3] * 0.5), l[2].map((v) => v * 255), Math.min(2, (l[4] ?? 1) * 0.6)]);   // (noGlow: pixels that glow already, E.emit)
+  }
+  /* The light of everything drawn live as its own light since record `from` (emit.js, the rule the land's pieces use): a
+   * sprite's glowing pixels (its emit; a standing thing's are listed with its piece), a fill in a glowing colour (glowCss) -
+   * fills lying within 2 px of each other one source, as a window's panes. Each at its own depth. Returns where it stopped. */
+  emitOf(from) {
+    const rec = this.gb.rec, C = PX.CAM, to = rec.length, fills = [];
+    const zAt = (layer, par, foot) => par ?? (layer !== "ground" && PAR[layer] != null ? PAR[layer] : this.groundPar(foot));
+    for (let i = from; i < to; i++) { const r = rec[i];
+      if (r[0] === REC.IMAGE) { const src = r[1]; if (!src || !src.emit || src.emitListed) continue;
+        const S = PX.emitters(src); if (!S || !S.length) continue;
+        const w = src.w ?? src.W, h = src.h ?? src.H, foot = r[3] + (src.gfootOff != null ? src.gfootOff + (src.y || 0) : h), z = zAt(r[7], r[12], foot), mpp = C.dist(z) / C.F;
+        for (const s of S) { if (s.y < r[5] || s.y > r[6] || s.x < r[8] || s.x > r[9]) continue;
+          const rad = PX.emitReach(s.n, mpp); if (rad < 1) continue;
+          const L = [r[2] + (r[4] ? w - s.x : s.x), r[3] + s.y, s.col, rad, s.lamp ? this.lampOn : 1]; L.z = z; if (s.set) L.set = s.set; this.lights.push(L); } }
+      else if (r[0] === REC.FILL && r[1] === 255) fills.push(r); }
+    if (fills.length) {                                   // (fills of one glowing thing joined: within 2 px, on one layer)
+      const up = fills.map((_, k) => k), root = (k) => { while (up[k] !== k) k = up[k] = up[up[k]]; return k; };
+      for (let a = 0; a < fills.length; a++) for (let b = a + 1; b < fills.length; b++) { const p = fills[a], q = fills[b];
+        if (p[6] === q[6] && p[2] <= q[4] + 2 && q[2] <= p[4] + 2 && p[3] <= q[5] + 2 && q[3] <= p[5] + 2) up[root(b)] = root(a); }
+      const src = new Map();
+      for (let k = 0; k < fills.length; k++) { const f = fills[k], key = root(k), wd = f[7], ar = (f[4] - f[2]) * (f[5] - f[3]);
+        const cr = (wd & 255) / 255, cg = ((wd >> 8) & 255) / 255, cb = ((wd >> 16) & 255) / 255, lv = ar * (0.3 * cr + 0.59 * cg + 0.11 * cb) * PX.emitK(f[12]);
+        let c = src.get(key); if (!c) src.set(key, c = { n: 0, x: 0, y: 0, r: 0, g: 0, b: 0, foot: -1, f });
+        c.n += lv; c.x += (f[2] + f[4]) * 0.5 * lv; c.y += (f[3] + f[5]) * 0.5 * lv; c.r += cr * lv; c.g += cg * lv; c.b += cb * lv; c.foot = Math.max(c.foot, f[5]); }
+      for (const c of src.values()) { if (c.n <= 0) continue;
+        const z = zAt(c.f[6], c.f[10], c.foot), rad = PX.emitReach(c.n, C.dist(z) / C.F); if (rad < 1) continue;
+        const m = Math.max(c.r, c.g, c.b) || 1, L = [c.x / c.n, c.y / c.n, [c.r / m, c.g / m, c.b / m], rad, 1]; L.z = z; this.lights.push(L); } }
+    return to;
   }
   /* Pixels that are their own light at a level (a star's trail, a spark, a moonbow's band: glow is a level):
    * art pixels (x, y, w, h), col 0..255, level 0..1 - their colour added to what is behind them (light, not paint),
    * through the same flush as the glows, so they keep the layer order. */
-  emit(x, y, w, h, col, level = 1, par = null) { level *= this.airKeeps(x + w / 2, y + h / 2, par); if (level > 0.02) this.fx.glow.px.push([Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), col, Math.min(1.5, level)]); }
+  emit(x, y, w, h, col, level = 1, par = null, mat = null) {   // (mat: what it is - a flame, an ember: how bright, emit.js)
+    this.emitLight(x, y, w, h, col, level, par, mat);
+    level *= this.airKeeps(x + w / 2, y + h / 2, par); if (level > 0.02) this.fx.glow.px.push([Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), col, Math.min(1.5, level)]); }
+  /* What pixels that are their own light give off (emit.js, the rule for all that glows): an area source of their size and
+   * light, at their own depth (par, else what is being drawn; in the open sky over the far land, light.js). */
+  emitLight(x, y, w, h, col, level = 1, par = null, mat = null, id = null) {   // id: who it is, if it moves (a spark, a firefly): its light followed from frame to frame (light.js)
+    if (!(level > 0.02) || !PX.emitReach || (PX.off && PX.off.has("emitlight"))) return;
+    // (its depth: what is being drawn - a layer's pace, a ground row's; drawn among the effects, what shows behind it: light.js)
+    const C = PX.CAM, cl = this.curLayer, sky = par == null && (cl === "sky" || cl === "air"), known = par ?? this.gbPar ?? (cl === "ground" ? this.groundPar(y + h) : PAR[cl]);
+    const z = sky ? PAR.far : known ?? this.zOf("air", y + h);
+    const m = Math.max(col[0], col[1], col[2]) || 1, rad = PX.fillReach(Math.max(1, w), Math.max(1, h), col, C.dist(z) / C.F, Math.min(1.5, level), mat);
+    if (rad < 1) return;
+    const L = [x + w / 2, y + h / 2, [col[0] / m, col[1] / m, col[2] / m], rad, 1]; if (sky) L.sky = true; else if (known != null) L.z = z; if (id != null) L.id = id; L.noGlow = true; this.light(L); }
   /* The air lying low this frame (LS.air: climate.js airState): the mist's density a metre (low: what of its extinction is
    * not a fog's, by how much of it lies low) and a fog's own extinction a metre - gpass air's numbers (FS_AIR). */
   airLow(LS) { const a = LS && LS.air, fp = a && a.parts ? a.parts.fog || 0 : 0;
@@ -1376,19 +1417,19 @@ class Stage {
         d[o + 3] = 255;
       }
     }
-    const nr = new Uint8Array(cv.width * cv.height * 4);   // into the G-buffer: facing out, its glowing pixels their own light
+    const nr = new Uint8Array(cv.width * cv.height * 4), em = new Uint8Array(cv.width * cv.height);   // into the G-buffer: facing out, its glowing pixels their own light (and what they give off: emit.js)
     for (const [a, ax, x0] of boxes) for (const p of a[3]) { const y = base + p[1]; if (y < 0 || y >= cv.height) continue; const o = (y * cv.width + ax + p[0] - x0) * 4;
       mid[o/4]=p[11] || 0;
       nr[o]=Math.round(127.5*(1+(p[9]?.[0] ?? p[6] ?? 0)));
       nr[o+1]=Math.round(127.5*(1+(p[9]?.[1] ?? 0)));
       nr[o+2]=Math.max(1,Math.min(255,Math.round(128+2*(p[10]||0))));
-      nr[o + 3] = p[5] >= 254 ? p[5] : p[5] > 0 ? PX.packGlow(p[5]) : 0; }
+      nr[o + 3] = p[5] >= 254 ? p[5] : p[5] > 0 ? PX.packGlow(p[5]) : 0; em[o / 4] = p[5] || 0; }
     if(raw){
       const lit=PX.lightBase(cv.width,cv.height,raw,nr,PX.lightParams(LS,P.h,true,true),false,rule,null,0,null,mid);
       for(let i=0;i<rule.length;i++) if(rule[i]) d.set(lit.subarray(i*4,i*4+4),i*4);
     }
     cg.putImageData(img,0,0);
-    cv.gsrc = { w: cv.width, h: cv.height, rgba: d, mid, nrmPacked: nr, atlas: true }; cv.gflip = false;   // (atlas: many things' moving parts, their feet the pieces' they belong to - tools/artifacts.js)
+    cv.gsrc = { w: cv.width, h: cv.height, rgba: d, mid, emit: em, nrmPacked: nr, atlas: true }; cv.gflip = false;   // (atlas: many things' moving parts, their feet the pieces' they belong to - tools/artifacts.js)
     return (list._atlas = { key, cv, base, box });
   }
 
@@ -1414,17 +1455,19 @@ class Stage {
         const at = atlas || (atlas = this.bendAtlas(list, P, LS)), b = at.box.get(a); if (!b) continue;
         const lf = this.env, s = air*air/(25+air*air), gl = lf ? gustB(px) : 0, ht = a[4], dir = Math.sign(airR), hang = a[0] === "hang";
         const wk = a.wk || (a.wk = windOf(a[5], hang, ht));   // (what it is made of: how far it leans and whether it flaps, against the reed and the lantern the motion was made for)
+        // what it is made of (the material of its pixels, gen.js Layer.bend's mat) and its length in metres at its depth
+        const mat = a.mat ?? (a.mat = (a[3].find((p) => p[11]) || [])[11] ?? (hang ? "lamp glass" : "reed")), lenM = Math.max(0.05, ht / PX.CAM.pxPerM(pace));
         let push;
-        if (hang) {                                      // a pendulum: its own slow period by its length, pushed by the air at its pivot (the gust
-          const sw = a.sw || (a.sw = { th: 0, w: 0, t: this.t }), dt = Math.min(0.1, this.t - sw.t); sw.t = this.t;   // passing, so a row of lanterns swings in turn) and damped
-          if (dt > 0) { const om2 = 9 / Math.max(3, ht), air = -airR, f = -Math.sign(air) * Math.min(1, (air / 11) ** 2) * 0.9 * wk.k;
-            for (let q = 0, n = Math.ceil(dt / 0.02); q < n; q++) { const h2 = dt / n; sw.w += (-om2 * Math.sin(sw.th) - 0.6 * sw.w + f * om2) * h2; sw.th += sw.w * h2; } }
-          push = Math.sin(sw.th) * ht * 0.9;
-        } else push = (s * (0.25 + 0.75 * gl * gl) * ht / 7 + s * gl * 0.35 * Math.sin(this.t * 1.3 + a[1] * 0.21)) * dir * wk.k;
+        if (hang) {                                      // hung from its pivot: the one law for what hangs in the wind (reactions.js windOn) -
+          const sw = a.sw || (a.sw = { t: this.t }), dt = Math.min(0.1, this.t - sw.t); sw.t = this.t;   // its pendulum's period by its length, pushed by the air at its
+          PX.windOn(sw, mat, lenM, airR, dt);           // pivot (the gust passing, so a row of lanterns swings in turn), damped by the air
+          push = (sw.lean || 0) * ht * 0.9;
+        } else push = s * (0.25 + 0.75 * gl * gl) * ht / 7 * dir * wk.k;   // (the gust is the solved air's own, passing: no clock of its own)
         if (lf?.shakeAt) push += lf.shakeAt(px) * Math.sin(20*this.t) * ht * .08;
         const [ax, bx0, bw, top, bot] = b, up = hang ? bot : -top, down = hang ? -top : bot, sg = hang ? 1 : -1;
         // (what cannot hold its own shape flaps: a ripple running along it, a pixel at most - a fast change kept small)
-        const flap = wk.fl > 0.05 ? wk.fl * Math.min(1, s * (0.4 + gl)) : 0, ph = this.t * 6.5 + a[1] * 0.37;
+        const fs = a.fs || (a.fs = { t: this.t }), fdt = Math.min(0.1, this.t - fs.t); fs.t = this.t; if (wk.fl > 0.05) PX.windOn(fs, mat, lenM, airR, fdt);   // (its flap's rate: the wind's, St ~ 0.2)
+        const flap = wk.fl > 0.05 ? wk.fl * Math.min(1, s * (0.4 + gl)) : 0, ph = (fs.ph || 0) + a[1] * 0.37;
         const offAt = (r) => { const f = flap ? flap * Math.sin(ph - r * 0.8) * (r / ht) : 0; return hang ? Math.round(push * r / ht + f) : Math.round(push * (r / ht) * (r / ht) + f); };
         const bx = flip ? -(bx0 + bw - 1) : bx0;
         let r0 = 0;                                      // rows away from the fixed point, grouped by shift
@@ -1468,25 +1511,6 @@ class Stage {
           g.fillStyle = r >= 6 ? fr : lit([210, 200, 180]); for (let j = 1; j <= r; j++) g.fillRect(this.snap(px + Math.cos(an) * j), Math.round(sy + Math.sin(an) * j), 1, 1); }
         g.fillStyle = lit([210, 200, 180]);
         g.fillStyle = lit([150, 140, 126]); g.fillRect(this.snap(px), sy, 1, 1);
-      } else if (a[0] === "banner") {
-        const [, , , bw, len, seed] = a, wave = 0.8 + Math.min(1.4, air / 6), bx = flip ? px - bw + 1 : px;
-        for (let r = 0; r < len; r++) {                 // fixed at the top, the ripple growing toward the free end
-          const off = Math.round(Math.sin(r / 3 + seed - this.t * 2.2) * wave * (r / len));
-          g.fillStyle = lit(r < len - 3 ? [190, 46, 50] : [232, 190, 80]);
-          g.fillRect(this.snap(bx + off), sy + r, bw, 1);
-        }
-      } else if (a[0] === "flag") {                     // [, x, y, length, depth, colour, pole x]
-        const [, , , fl, fd, col, pole] = a, polex = x + (flip ? w - 1 - pole : pole), dir = airR < 0 ? -1 : 1, c0 = lit(col), c1 = lit(col.map((v) => v * 0.75));
-        if (air < 1.2) {                                // a calm: it hangs down the pole
-          for (let r = 0; r < fl; r++) { g.fillStyle = r === fl - 1 ? c1 : c0; g.fillRect(this.snap(polex + (dir > 0 ? 1 : -2)), sy + r, 2, 1); }
-          continue;
-        }
-        const amp = Math.min(1.5, air / 6), ph = pole * 0.37;
-        for (let j = 0; j < fl; j++) {                  // streaming downwind, a wave running out along it, more at the free end
-          const dy = Math.round(Math.sin(j * 1.1 - this.t * (3 + air * 0.2) + ph) * amp * (j + 1) / fl), cx = polex + dir * (j + 1);
-          g.fillStyle = c0; g.fillRect(this.snap(cx), sy + dy, 1, fd - 1);
-          g.fillStyle = c1; g.fillRect(this.snap(cx), sy + dy + fd - 1, 1, 1);
-        }
       }
     }
     g.globalAlpha = 1;
@@ -1918,7 +1942,9 @@ class Stage {
     // each depth's lights and its own pixels are noted as it is drawn; all lighting is done once the layers are down
     // (light.js), so every layer is lit only where it shows and a nearer layer hides what is behind it
     const lightBatches = this.late.length ? [["air", this.late]] : [];   // (last frame's late lights, each by what shows where it is)
+    let rn = 0;
     const glows = (name) => {
+      rn = this.emitOf(rn);                              // what this layer drew glowing gives off its light (emit.js)
       if (this.lights.length > gn) lightBatches.push([name, this.lights.slice(gn)]);
       gn = this.lights.length; this.flushGlows();   // its glows lit now: what is nearer covers them
     };
@@ -1962,7 +1988,7 @@ class Stage {
     // a lamp's halo: its light scattered toward the eye by the air round it - in mist, rain or a damp night a soft round glow
     // (Van Gogh's lamps), in clear dry air almost none (climate.js airState scat)
     { const sc = LS.air ? LS.air.scat : 0, hk = sc * LS.night * glowK;
-      const halo = hk > 0.08 ? this.lights.filter((l) => (l[4] ?? 1) >= 0.3 && l[3] >= 8 && !l.sky).sort((a, b) => b[3] * (b[4] ?? 1) - a[3] * (a[4] ?? 1)).slice(0, 48) : [];   // (the strongest 48: the leader's lantern among them in a lit town)
+      const halo = hk > 0.08 ? this.lights.filter((l) => (l[4] ?? 1) >= 0.3 && l[3] >= 8 && !l.sky) : [];   // (every light's: each an additive quad, its cost its pixels)
       if (hk > 0.08 && !(PX.off && PX.off.has("glows"))) for (let i = 0; i < halo.length; i++) { const l = halo[i];
         // (as light added to the air, glow kind "air": a halo brightening what is behind it was nothing against the dark)
         if ((l[4] ?? 1) < 0.3 || l[3] < 8 || l.sky) continue; const r0 = l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), r = l.ext ? Math.hypot(r0, l.ext) : r0;   // (a light standing for a lit area - a block of a lava flow, l.ext its half-size, px - scatters from all of it: its halo the area's, so neighbouring blocks' halos join into one glow, not a grid of dots)

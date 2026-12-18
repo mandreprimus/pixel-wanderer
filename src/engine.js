@@ -33,11 +33,11 @@ const seasonal = (kind, w) => { const L = w.land, T = w.temp;
 // pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies
 // in its layer, at that layer's pace), its body's colour, how much of the sky it holds far and near, how the wind roughens it.
 const PLANES = PW.ENGINE_PLANES = {   // (exported: tools/r0lift.js reads a country's open water)
-  tidewatch: { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, body: (R) => (R.sea || [44, 130, 170]).map((v) => v * 0.82), ruffle: 1, fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
+  tidewatch: { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, body: () => PW.waterBody("seawater", [255, 255, 255]), ruffle: 1, fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
     rate: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y), depth: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y) },
   glimmerfen: { layer: "water", when: (R) => !R.frozen, top: () => Math.floor(H * 0.66), bot: () => G0 + 2, body: () => [28, 62, 68], ruffle: 0.35, fish: true,
     rate: () => PAR.water, depth: () => PAR.water },
-  saltglass: { layer: "water", when: (R) => !!R.mirror, top: () => Math.ceil(H * 0.70), bot: () => G0 + 2, body: () => [196, 210, 230], ruffle: 0.06,
+  saltglass: { layer: "water", when: (R) => !!R.mirror, top: () => Math.ceil(H * 0.70), bot: () => G0 + 2, body: () => PW.waterBody("water", [255, 255, 255], 0.03, PW.material("salt").colour), ruffle: 0.06,
     rate: () => PAR.water, depth: () => PAR.water },
 };
 
@@ -56,6 +56,9 @@ class Engine extends PW.Stage {
     this.life = new PW.Life(this, opts.analyser, opts.playing); this.env = this.life;   // the air near the ground (life.js): the stage's env
   }
   /* ---------------------------------------------------------------- the stage's hooks (stage.js), in the frame's order */
+  /* A carried lantern's reach: its lit glass (2 by 3 px, drawn with the party) as a lantern's flame behind glass, by the rule
+   * for all that glows (emit.js) - the leader's lantern its ~100 lm. */
+  lanternReach(feet) { const C = PW.CAM; return PW.fillReach(2, 3, [255, 214, 120], C.dist(this.zOf("ground", feet)) / C.F, 1, "lantern"); }
   beginFrame(dtReal, dtWorld) {
     const w = this.world;
     // what lies just ahead of the travelers, for the small moments that need a place (world.updatePiece)
@@ -504,7 +507,7 @@ class Engine extends PW.Stage {
       const cy = y - Math.round(7 * s), chalk = css([226, 222, 206], 1.0), cloth = PW.NPCS && PW.NPCS.stranger ? PW.NPCS.stranger.pal.h : [64, 56, 74];
       g.fillStyle = chalk; g.fillRect(px, cy, 1, 1);
       if (s >= 0.8) { g.fillRect(px - 1, cy - 1, 1, 1); g.fillRect(px - 1, cy + 1, 1, 1); }   // (near enough to read: an arrowhead, as chalk would be scratched)
-      const kx = px + aw - 1, ky = y - ph + 1 + Math.max(1, Math.round(1.6 * s)), sway = this.life && this.life.gustAt ? Math.round(this.life.gustAt(kx) * Math.min(1, this.life.strength || 0) * 1.4) : 0;
+      const kx = px + aw - 1, ky = y - ph + 1 + Math.max(1, Math.round(1.6 * s)), sway = Math.round(PW.inWind(this, this.kerchief || (this.kerchief = {}), kx, 1, 1.5, 3).lean * 1.4);   // (cloth in the wind there: motion.js inWind)
       g.fillStyle = css(cloth, 1.05); g.fillRect(kx, ky - 1, 1, 1);                               // the knot
       g.fillStyle = css(cloth, 0.9); for (let q = 0; q < Math.max(2, Math.round(3 * s)); q++) g.fillRect(kx + (q >= 2 ? sway : 0), ky + q, 1, 1);   // its tail, hanging and stirring
     }
@@ -619,6 +622,9 @@ class Engine extends PW.Stage {
     this.notePlane(pw);
     return { P, pw: pw.frame(this, { x0: 0, x1: W, yW: top, yB: bot, cam, rate: (y) => P.rate(this, y, top), ruffle: P.ruffle, swell: P.swell, fish: P.fish, current: P.tidal ? this.coast.current : 0 }), top, bot };
   }
+  /* How far the open water at (x, y) is displaced this frame (px down the screen, as lakes.js bobs its boats; 0 off the water): boats, buoys and floating
+   * lanterns ride it, so they rise and roll with the very swell and wakes the water shows. */
+  waterLift(x, y) { const pw = this.planeW && this.planeW[this.world.region]; return pw ? pw.heightAt(x, y) : 0; }
   drawSea(LS, gap, region = this.world.region, from = null) {   // from: the first row drawn (a beach's open shore: only below the far layer's own sea)
     const pl = this.plane(region); if (!pl) return;
     const { P, pw, bot } = pl, top0 = pl.top, top = from != null ? Math.max(top0, from) : top0, w = this.world, x0 = Math.max(0, Math.floor(gap[0] - 40)), x1 = Math.min(W, Math.ceil(gap[1] + 40)); if (x1 <= x0) return;
@@ -901,8 +907,7 @@ class Engine extends PW.Stage {
         c.ground = c.ground ?? c.y;
         const fly = this.flyFrames || (this.flyFrames = PW.birdFlyFrames()), fi = Math.trunc(c.t * 12) % 2, sx = c.x - w.camX, up = c.ground - c.y;
         items.push([c.y, `fly|${c.kind}|${fi}`, fly[fi], sx, Math.round(c.y), c.flip, null, true]);
-        if (up < 60 && this.shadow) { const r = Math.max(1, Math.round(3 - up / 25)), x0 = Math.max(0, this.snap(sx - r)), x1 = Math.min(W, x0 + r * 2), gy = Math.round(c.ground);   // its shadow through the one light (shadow.js), fainter as it climbs
-          if (gy > G0 && gy < H && x1 > x0) this.shadow.layRun(gy, x0, x1, Math.round(255 * (1 - up / 60)), false); }
+        const im = fly[fi]; if (this.shadow && c.ground > G0) this.shadow.addMoving(`fly|${c.kind}|${fi}`, im, this.snap(sx - im.w / 2), Math.round(c.y) - im.h + 1, Math.round(c.ground), c.flip, LS);   // its shadow cast by the sun from where it flies onto the ground under it, as a leaper's is (shadow.js)
         continue;
       }
       const frames = this.critterImgs[c.kind];
@@ -981,8 +986,8 @@ class Engine extends PW.Stage {
       const d = PW.CHARS[t.kind];
       if (d.alwaysLight) {
         const [ox, oy] = PW.carriedLight(list[fi]) || d.alwaysLight, s0 = img, hx = t.x - (t.state === "party" ? w.camXf : w.camX);
-        this.lights.push(this.held([hx + ((idleFlip ?? t.flip) ? -ox : ox), feet - lift + oy, [1.0, 0.78, 0.45], 30, 0.9], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
-      } else if (LS.night > 0.4 && (d.lantern || t === lead)) {
+        this.lights.push(this.held([hx + ((idleFlip ?? t.flip) ? -ox : ox), feet - lift + oy, PW.lightCol("lantern"), this.lanternReach(feet), 0.9], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
+      } else if (this.lampOn > 0 && (d.lantern || t === lead)) {   // (lit by the hour, as every lamp: E.lampOn)
         // the one who leads carries a lantern every night, whatever they are (held at their side, half way up): out in the dark
         // it is what one sees by - the road and the trunks within its pool, beyond it the silhouettes. At a stop
         // it is set down on the ground beside them, still lit (it went out at every stop: a night's sit by a vista had no light
@@ -994,14 +999,10 @@ class Engine extends PW.Stage {
         if ((t.lampKick = (t.lampKick || 0) - (this.dtLast ?? 1 / 30)) <= 0) { t.lampKick = 0.08 + Math.random() * 0.25; t.lampWant = 0.8 + Math.random() * 0.2; }
         t.lampHeat = (t.lampHeat ?? 0.9) + ((t.lampWant ?? 0.9) - (t.lampHeat ?? 0.9)) * Math.min(1, (this.dtLast ?? 1 / 30) * 6);
         const hx = t.x - (t.state === "party" ? w.camXf : w.camX);
-        this.lights.push(this.held([lx, feet + oy, [1.0, 0.75, 0.4], (t === lead ? 42 : 30) + 4 * t.lampHeat, t.lampHeat], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
+        this.lights.push(this.held([lx, feet + oy, PW.lightCol("lantern"), this.lanternReach(feet), t.lampHeat * this.lampOn], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
       }
     }
     // the fireflies' own light, as they flash (fx.js: they answer each other), on what is near them
-    if (LS.night > 0.3 && this.fx && this.fx.amb) for (const p of this.fx.amb) { if (p.look !== "firefly" || !(p.fl > 0)) continue;
-      // (a firefly lights a few pixels round itself, no more: at 9 px and 0.55 a swarm's flashes would sum into large green
-      // patches that came and went with each flash)
-      const a = Math.sin(Math.PI * Math.min(1, p.fl / 0.8)); if (a > 0.3) this.lights.push([p.x / 2, p.y / 2, [0.78, 1.0, 0.45], 4, 0.3 * a]); }
     items.sort((a, b) => a[0] - b[0]);
     for (const it of items) if (!it[7]) it[3] = this.groundX(it[3], it[0]);   // each stands on the receding ground at its feet's row (on the road: as it was)
     // shadows first, all of them, so none falls across someone standing in front
@@ -1084,12 +1085,15 @@ class Engine extends PW.Stage {
   /* Rain falling from a towering cloud's base to the far land: grey streaks slanting with the wind, broken, moving
    * with the cloud; it comes and goes with the cloud itself. Far off: a few pixels wide, faint. */
   showerUnder(c, LS) {
-    const g = this.g, base = Math.trunc(c.y + c.m.oy + c.m.h * 0.9), bot = Math.round(PW.HORIZON) + 6, x0 = c.x + c.m.ox + c.m.w * 0.3, x1 = c.x + c.m.ox + c.m.w * 0.7, lean = -(this.life ? this.life.airAt(W / 2) : 4) * 0.25;
+    const g = this.g, base = Math.trunc(c.y + c.m.oy + c.m.h * 0.9), bot = Math.round(PW.HORIZON) + 6, x0 = c.x + c.m.ox + c.m.w * 0.3, x1 = c.x + c.m.ox + c.m.w * 0.7;
+    // (drops falling some 7 m/s through the wind under the cloud, over the far land: each carried downwind as it falls, so the
+    // curtain slants by the wind there; its streaks run down at the drops' speed at that depth)
+    const z = PW.PAR.far, pm = PW.CAM.pxPerM(z), v = this.life ? this.life.velocityAt(Math.max(0, Math.min(W, (x0 + x1) / 2)), z, 300) : 4, lean = v * (bot - base) / 7, fall = 7 * pm;
     const col = LS.mid.map((v, i) => Math.round(Math.min(255, (v * 0.6 + 0.25) * 255 * (0.8 + 0.2 * LS.mult[i]))));
     g.fillStyle = `rgba(${col},${(0.22 * (c.vis ?? 1)).toFixed(2)})`;
     for (let x = Math.floor(x0); x < x1; x += 2) { if (PW.hash01(Math.floor(x - c.x), 1901) < 0.35) continue;
-      for (let y = base; y < bot; y += 3) { const f = (y - base) / Math.max(1, bot - base), xx = Math.round(x + lean * f * 10 + Math.sin(this.t * 0.3 + x) * 0.5);
-        if (PW.hash01(xx, Math.floor((y + this.t * 30) / 3)) < 0.25 + f * 0.4) continue; g.fillRect(xx, y, 1, 2); } }
+      for (let y = base; y < bot; y += 3) { const f = (y - base) / Math.max(1, bot - base), xx = Math.round(x + lean * f);
+        if (PW.hash01(xx, Math.floor((y - this.t * fall) / 3)) < 0.25 + f * 0.4) continue; g.fillRect(xx, y, 1, 2); } }
   }
   /* A footfall of something huge (the colossus, the moss turtle): k 0..1, how hard it lands here. The ponds in view ring
    * from their middles (the wave field), snow loosens on the near boughs (life.shake: clumps drop), and a heavy one now

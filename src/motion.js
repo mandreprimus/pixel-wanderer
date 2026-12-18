@@ -55,18 +55,10 @@ function task(t,seed,town) {
   const d=(u%period)*speed;
   return [Math.floor(u/period)*spacing+Math.min(d,spacing),d>=spacing?2:Math.floor(d)%2,false];
 }
-// A damped hinge. Signed drag follows the relative wind. Gravity returns
-// a panel to its pin in a lull. An attached array belongs to one instance.
-function deflect(a,wind,dt) {
-  const sw=a.cloth || (a.cloth={q:0,v:0});
-  const n=Math.ceil(Math.min(.1,dt)*60);
-  for(let j=0;j<n;j++){
-    const h=Math.min(.1,dt)/n, relative=wind-sw.v;
-    const pressure=relative*Math.abs(relative);
-    sw.v+=h*(22*(pressure/(36+Math.abs(pressure))-sw.q)-6*sw.v);
-    sw.q+=h*sw.v;
-  }
-  return Math.max(-1,Math.min(1,sw.q));
+// Cloth on its pin in the wind: the engine's one law for what hangs or flies in it (reactions.js windOn), by the cloth's
+// material and its length in metres. An attached array belongs to one instance.
+function deflect(a,wind,dt,len=.6) {
+  return PW.windOn(a.cloth || (a.cloth={}),"cloth",len,wind,dt);
 }
 function textile(a,vertical) {
   const w=a[3],h=a[4],c=vertical?[190,46,50]:a[5];
@@ -79,9 +71,10 @@ function textile(a,vertical) {
 function draw(E,a,x,y,LS,h,alpha,flip){
   const kind=a[0], workerHere=kind==="work";
   if(workerHere && (LS.night>.6 || E.world.weather==="storm")) return;
-  const air=E.life?.velocityAt(x,E.gbPar || PW.PAR[E.curLayer] || 1,workerHere?1:3) || 0;
+  const pace=E.gbPar || PW.PAR[E.curLayer] || 1, air=E.life?.velocityAt(x,pace,workerHere?1:3) || 0;
   if(a.windTime!==E.t){
-    a.push=deflect(a,air,E.dtLast??1/30);
+    const cl=deflect(a,air,E.dtLast??1/30,Math.max(.1,(kind==="banner"?a[4]:workerHere?3:a[3])/PW.CAM.pxPerM(pace)));
+    a.push=cl.lean; a.flap=cl.flap; a.ph=cl.ph;
     a.windTime=E.t;
   }
   const push=a.push || 0, g=E.g;
@@ -96,7 +89,8 @@ function draw(E,a,x,y,LS,h,alpha,flip){
   const img=textile(a,vertical);
   const s=E.sprite("fabric/"+w+"/"+ht+"/"+(vertical?"banner":a[5]),img,LS,h,!vertical && dir<0);
   // Group consecutive strips at the same offset into one source rectangle.
-  const n=vertical?ht:w, offset=i=>Math.round((vertical?push*ht*.23:(1-Math.abs(push))*w*.85)*(i/n)**2);
+  // (its flap: a ripple running out along it from the pin, a pixel at most, at the cloth's own rate in this wind)
+  const n=vertical?ht:w, offset=i=>Math.round((vertical?push*ht*.23:(1-Math.abs(push))*w*.85)*(i/n)**2+(a.flap||0)*Math.sin((a.ph||0)-i*.8)*(i/n));
   const bx=Math.round(x)-(vertical?flip?w-1:0:dir<0?w:-1);
   for(let i=0;i<n;){
     const d=offset(i);
@@ -110,5 +104,32 @@ function draw(E,a,x,y,LS,h,alpha,flip){
     i=j;
   }
 }
-PW.movingParts={jobs,task,worker,deflect,draw};
+/* Anything hung or flying in the wind where it is (a flag, a pennant, a line of bunting, a kite's tail, a kerchief, a
+ * lantern on a pole): the solved wind at its screen x, depth (pace) and height (hM metres), on the engine's one law
+ * (reactions.js windOn) for its material and its length (lenPx at its depth). st: its own state, kept with it.
+ * Returns st: lean (-1..1, +: blown toward screen right), flap (0..1), ph (rad). */
+function inWind(E,st,x,pace,hM,lenPx,mat="cloth"){
+  if(st.at===E.t) return st;
+  const dt=st.at==null?0:Math.min(.1,E.t-st.at); st.at=E.t;
+  const v=E.life?E.life.velocityAt(Math.max(0,Math.min(PW.W,x)),pace,hM):0;
+  return PW.windOn(st,mat,Math.max(.05,lenPx/PW.CAM.pxPerM(pace)),v,dt);
+}
+/* A kite on its string (L px) from a hand at (hx, hy): flown downwind of the hand, the higher the stronger the wind at its
+ * height - its line's elevation from ~20 degrees in a light air to ~70 in a fresh breeze (a kite's lift against its drag) -
+ * following the wind with the lag of its own inertia (a second or so), so each gust lifts and swings it; its tail a ribbon
+ * in that wind (inWind). Returns st with x, y (the kite), dir (downwind, +1 screen right) and tail(j) -> [dx, dy] of the
+ * j-th bow below it. */
+function kiteAt(E,st,hx,hy,L,pace=1){
+  const dt=st.kt==null?0:Math.min(.1,E.t-st.kt); st.kt=E.t;
+  const hM=Math.max(2,(L*.6)/PW.CAM.pxPerM(pace)), v=E.life?E.life.velocityAt(Math.max(0,Math.min(PW.W,hx)),pace,hM):0;
+  st.v=st.v==null?v:st.v+(v-st.v)*Math.min(1,dt/1.2);
+  const el=Math.min(1.2,.35+.1*Math.abs(st.v)), dir=st.v<0?-1:1;
+  st.x=hx+dir*L*Math.cos(el); st.y=hy-L*Math.sin(el); st.dir=dir;
+  const tl=inWind(E,st.tailSt||(st.tailSt={}),st.x,pace,hM,8);
+  st.tail=(j)=>[-dir*j*Math.abs(tl.lean)*1.2+tl.flap*1.5*Math.sin(tl.ph-j*.7),j*2*(1-.6*Math.abs(tl.lean))+.6*j];
+  return st;
+}
+PW.movingParts={jobs,task,worker,deflect,draw,inWind,kiteAt};
+PW.kiteAt=kiteAt;
+PW.inWind=inWind;
 })(self.PW);

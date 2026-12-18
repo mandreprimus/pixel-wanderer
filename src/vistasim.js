@@ -135,7 +135,7 @@ PW.vistaSim = {
     const alarmAt = m.at || E.fx?.pulseAt || null;   // (an eruption's crater, a lightning strike: what scatters the birds and sends the townsfolk running)
     for (const cr of S.crowds) { const c = cr.card; if (c.x == null) continue; const C = cr.C;
       if (alarmAt && !cr.alarmed) { C.alarm(alarmAt[0] - c.x, alarmAt[1] - c.y, 400, 25); cr.alarmed = true; } if (!alarmAt) cr.alarmed = false;
-      if (cr.lamper) { const half = LS.night > 0.04 && LS.night < 0.62, was = cr.lamping; cr.lamping = half;
+      if (cr.lamper) { const half = E.lampOn > 0 && E.lampOn < 0.85, was = cr.lamping; cr.lamping = half;   // (out lighting them as the lamps come on: E.lampOn)
         if (half !== was) { cr.lamper.schedule = [[0, 24, half ? { route: ["end", "market", "end"], stay: 3 } : "sleep"]]; cr.lamper.wait = 0; } }
       C.step(dt, { hour }); const hp = Math.max(1, Math.round(1.7 * cr.k)), NP = c.a.nrmPacked;
       for (const a of C.agents) { if (a.hidden) continue; const X = E.snap(c.x + a.x), Y = Math.round(c.y + a.y); if (X < -4 || X > W + 4) continue;
@@ -144,9 +144,9 @@ PW.vistaSim = {
         g.fillStyle = lit(a.col, c.p); g.fillRect(X, Y - hp, 1, hp);
         if (a.kind === "lamplighter") { const ph = Math.max(2, Math.round(hp * 1.6)); g.fillStyle = lit([90, 72, 54], c.p);   // his pole, held up and forward
           for (let q = 1; q <= ph; q++) g.fillRect(X + a.facing * Math.round(q * 0.35), Y - hp + 1 - q, 1, 1);
-          if (hour > 12) E.emit(X + a.facing * Math.round(ph * 0.35), Y - hp - ph, 1, 1, [255, 214, 140], 0.9, c.p); continue; }   // (its flame at dusk)
+          if (hour > 12) E.emit(X + a.facing * Math.round(ph * 0.35), Y - hp - ph, 1, 1, [255, 214, 140], 0.9, c.p, "flame"); continue; }   // (its flame at dusk)
         if (hp >= 3) { g.fillStyle = lit([214, 170, 140], c.p); g.fillRect(X, Y - hp, 1, 1); if (a.moving && Math.floor(S.t * 3 + a.x) % 2) { g.fillStyle = lit([60, 50, 46], c.p); g.fillRect(X + a.facing, Y - 1, 1, 1); } }
-        if (LS.night > 0.5) E.emit(X + a.facing, Y - Math.max(1, hp - 1), 1, 1, [255, 200, 120], 0.7, c.p); } E.gbPar = null; }   // (a lantern each after dark)
+        if (E.lampOn > 0) E.emit(X + a.facing, Y - Math.max(1, hp - 1), 1, 1, [255, 200, 120], 0.7 * E.lampOn, c.p, "lantern"); } E.gbPar = null; }   // (a lantern each after dark)
     // ---- birds
     const fk = S.flock; if (fk) { const b = fk.b, ax = b.x - m.d * b.p, ay = b.y;
       const rest = LS.night >= .5 || w.weather === "storm";

@@ -350,12 +350,13 @@ PX.litCss = (c, LS, a = 1, left = null) => { const v = c.map((x, i) => Math.roun
   if (a < 1) { const s = `rgba(${v},${Math.max(0, a).toFixed(2)})`; return PX.noteThinStyle ? PX.noteThinStyle(s) : s; }   // (a thin medium, lit: gbuffer.js)
   const hex = "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join("");   // (the form the canvas hands back)
   return left || !PX.noteLitStyle ? hex : PX.noteLitStyle(hex, v); };   // (in the sun's light only: a fill of it on the ground takes the shade where it stands, engine.shadeFill)   // a matte colour in the scene's light (a: a thin medium's share - mist, fog)
-/* A pale thing near the lamps at night (moths, a lamp's insects): lit by the warm lamplight it flies in, not the dark. */
-PX.lampLitCss = (c, LS) => { const m = LS.mult.map((v, i) => Math.max(v, [0.95, 0.8, 0.6][i] * Math.min(1, LS.night * 1.4))); return `rgb(${c.map((v, i) => Math.round(Math.min(255, v * m[i])))})`; };
+/* A lamp's glass as the hour has it (on: E.lampOn, the one answer to whether the lamps are lit - night, a canopy, a grey
+ * sky): unlit, the glass lit by the scene; lit, its own light (what it gives off: emit.js), in between both. */
+PX.lampCss = (lit, unlit, LS, on, mat = "lamp glass") => on < 0.02 ? PX.litCss(unlit, LS) : PX.glowCss(lit.map((v, i) => unlit[i] * Math.min(1, LS.mult[i]) * (1 - on) + v * on), LS, 1, mat);
 /* A colour that is its own light (a flame, a star, a spark, a glowing wisp): not lit (what glows is not lit),
  * only the weather's grade (fog and rain lowering the contrast) touches it. a: its share of the pixel, as a level. */
-PX.glowCss = (c, LS, a = 1) => { const k = LS.gradeK ?? 1, ad = LS.gradeAdd || [0, 0, 0], v = c.map((x, i) => Math.round(Math.min(255, x * k + ad[i] * 255)));
+PX.glowCss = (c, LS, a = 1, mat = null) => { const k = LS.gradeK ?? 1, ad = LS.gradeAdd || [0, 0, 0], v = c.map((x, i) => Math.round(Math.min(255, x * k + ad[i] * 255)));
   if (a < 1) return `rgba(${v},${Math.max(0, a).toFixed(2)})`;
   const hex = "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join("");   // (the form the canvas hands back: so the G-buffer knows it as light)
-  return PX.noteGlowStyle ? PX.noteGlowStyle(hex) : hex; };
+  return PX.noteGlowStyle ? PX.noteGlowStyle(hex, mat) : hex; };   // (mat: what it is, when not a window's light - a flame, a lantern: emit.js)
 })(typeof self !== "undefined" ? self : this);

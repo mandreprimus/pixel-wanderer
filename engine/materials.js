@@ -57,7 +57,7 @@
 (function (G) {
 "use strict";
 const PX = G.PX || (G.PX = {});
-const DEF = PX.MATERIAL_DEFAULTS = { colour: null, viscosity: null, absorb: null, opacity: 1, gloss: 0, glow: 0, glowColour: null, lamp: false,
+const DEF = PX.MATERIAL_DEFAULTS = { colour: null, viscosity: null, absorb: null, scatter: null, opacity: 1, gloss: 0, glow: 0, glowColour: null, lamp: false, luminance: null,
   wrap: 0, transmit: 0, transmitColour: null, porosity: 0.1, rough: 0.6, bands: 0, bandBias: 0, bandSpread: 2 / 3, shadow: null,
   snowHold: null,
   state: "solid", density: 1000, hardness: 2, friction: 0.6, bounce: 0.3, temperature: 288, melts: null, boils: null, ignites: null, conductivity: 1, heatCapacity: 1000,
@@ -76,6 +76,17 @@ PX.materialsVersion = () => version;
 
 /* the colour of a black body at T kelvin (Planck's law sampled at three wavelengths, normalised; Tanner Helland's fit is the
  * usual short cut) - dark red at 800 K, orange at 1300, yellow-white at 2500 */
+/* The colour a body of water (or any clear stuff) gives back of the light falling on it (0..255 each): what its volume
+ * scatters up against what it absorbs on the way (a medium's own colour, b / 2(a + b) a channel: pure water deep blue, red
+ * gone first), and over a bed `depth` metres down, that bed seen through it, dimmed both ways (Beer-Lambert at a steep
+ * look: a path of twice the depth) - a film over salt nearly the salt, a deep lake its own colour. */
+PX.waterBody = function (mat, light, depth = Infinity, bed = null) {
+  const m = PX.material(mat), A = m.absorb, B = m.scatter || [0, 0, 0];
+  return [0, 1, 2].map((i) => { const own = light[i] * B[i] / (2 * (A[i] + B[i])), T = bed && depth < Infinity ? Math.exp(-2 * (A[i] + B[i]) * depth) : 0;
+    return Math.round(Math.min(255, (bed ? bed[i] : 0) * T + own * (1 - T))); }); };
+/* The colour of light come through d metres of a clear material (0..255): what its absorb leaves of it, red first - thin
+ * ice white, a glacier's spire blue. */
+PX.through = (mat, d, light = [255, 255, 255]) => { const A = PX.material(mat).absorb || [0, 0, 0]; return light.map((v, i) => Math.round(v * Math.exp(-A[i] * d))); };
 PX.blackbody = function (T) {
   const t = T / 100; let r, g, b;
   r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
@@ -85,6 +96,13 @@ PX.blackbody = function (T) {
 /* how much a thing glows by its heat: none below the Draper point (798 K), full by ~1800 K */
 const heatGlow = (T) => Math.max(0, Math.min(1, (T - 798) / 1000));
 const glowOf = (m) => Math.max(m.glow, heatGlow(m.temperature));
+/* How bright what glows is, cd/m2 (what it gives off: emit.js, against a lit room seen through glass, 40): its own
+ * (luminance), else by its heat - Wien's law over the eye's band (555 nm), 3000 at a wood flame's 1300 K: an ember at
+ * 1000 K a few, lava at 1400 K four times the flame - else its glow's share of the room's 40. */
+PX.luminanceOf = function (k) { const m = typeof k === "object" ? k : PX.material(PX.matId(k));
+  if (m.luminance != null) return m.luminance;
+  const T = m.temperature, heat = T > 798 ? 3000 * Math.exp(26160 * (1 / 1300 - 1 / T)) : 0;
+  return Math.max(heat, m.glow * 40); };
 
 /* How readily lying snow covers it, 0..1 (snowHold, or worked out from the rest): none on what is not solid (water, a gas,
  * a flame) or too hot to keep it (above 373 K as it rests: lava, an ember); a material may give its own (salt
@@ -139,17 +157,17 @@ L("leaf", { colour: [86, 168, 64], wrap: 8, transmit: 0.5, bands: 3, bandBias: 0
 L("grass", { colour: [112, 184, 76], wrap: 1, transmit: 0.4, shadow: 0.9, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
 L("moss", { colour: [92, 130, 60], wrap: 0.8, transmit: 0.2, shadow: 0.9, bands: 3, bandBias: 0, density: 300, hardness: 0.2, friction: 0.9, bounce: 0.05 });
 L("snow", { colour: [236, 240, 248], gloss: 4 / 127, wrap: 0.6, transmit: 0.2, density: 300, hardness: 0.5, friction: 0.25, bounce: 0.05, state: "powder", temperature: 268, melts: 273, conductivity: 0.2, heatCapacity: 2100 });
-L("ice", { colour: [190, 220, 240], gloss: 96 / 127, opacity: 0.85, transmit: 0.3, density: 917, hardness: 1.5, friction: 0.05, bounce: 0.2, temperature: 268, melts: 273, conductivity: 2.2, heatCapacity: 2100 });
-L("water", { colour: [70, 120, 170], gloss: 104 / 127, opacity: 0.7, transmit: 0.5, absorb: [0.34, 0.056, 0.009], state: "liquid", density: 1000, hardness: 0, friction: 0.05, bounce: 0, melts: 273, boils: 373, conductivity: 0.6, heatCapacity: 4186 });
+L("ice", { colour: [190, 220, 240], absorb: [0.34, 0.056, 0.009], gloss: 96 / 127, opacity: 0.85, transmit: 0.3, density: 917, hardness: 1.5, friction: 0.05, bounce: 0.2, temperature: 268, melts: 273, conductivity: 2.2, heatCapacity: 2100 });
+L("water", { colour: [70, 120, 170], gloss: 104 / 127, opacity: 0.7, transmit: 0.5, absorb: [0.34, 0.056, 0.009], scatter: [0.03, 0.04, 0.06], state: "liquid", density: 1000, hardness: 0, friction: 0.05, bounce: 0, melts: 273, boils: 373, conductivity: 0.6, heatCapacity: 4186 });
 // how clear water is: absorb, what a metre of it takes out of light, red, green, blue (/m) - pure water (Pope and Fry 1997:
 // 650, 550, 450 nm); sea water near a coast holds plankton and dissolved matter, so takes more of each (Jerlov's coastal
 // types: about 0.45, 0.12, 0.08), and is a little denser. What is seen through it - a beach under the shallows, a pond's
 // bed - is its light times exp(-absorb x path).
-L("seawater", { absorb: [0.45, 0.12, 0.08], density: 1025 }, "water");
+L("seawater", { absorb: [0.45, 0.12, 0.08], scatter: [0.3, 0.35, 0.4], density: 1025 }, "water");   // (coastal water: its plankton and silt scatter ten times what pure water does)
 L("wet", { colour: [96, 96, 104], gloss: 64 / 127, friction: 0.4 }, "stone");
 L("wet edge", { colour: [110, 108, 112], gloss: 56 / 127, friction: 0.45 }, "stone");
 L("glass", { colour: [200, 225, 235], gloss: 110 / 127, opacity: 0.35, transmit: 0.8, density: 2500, hardness: 5.5, friction: 0.4, bounce: 0.2, melts: 1700, conductivity: 1, heatCapacity: 840 });
-L("lamp glass", { colour: [255, 214, 140], lamp: true, gloss: 110 / 127, density: 2500, hardness: 5.5, melts: 1700 });
+L("lamp glass", { colour: [255, 214, 140], lamp: true, luminance: 40, gloss: 110 / 127, density: 2500, hardness: 5.5, melts: 1700 });   // (a window: the room's light through it)
 L("light", { colour: [255, 236, 190], glow: 1 });
 L("metal", { colour: [150, 156, 170], gloss: 70 / 127, density: 7800, hardness: 4.5, friction: 0.5, bounce: 0.4, melts: 1800, conductivity: 50, heatCapacity: 450 });
 L("rust", { colour: [160, 82, 46], gloss: 16 / 127, density: 5200, hardness: 4, friction: 0.7, bounce: 0.3, melts: 1800, conductivity: 10, heatCapacity: 650 });
@@ -163,7 +181,7 @@ L("glowcap", { colour: [120, 220, 200], glow: 0.5, wrap: 0.4, transmit: 0.3, den
 L("ember", { colour: [80, 40, 30], temperature: 1000, density: 400, hardness: 1, state: "solid", conductivity: 0.1 }, "wood");
 L("flame", { colour: [255, 170, 60], temperature: 1300, state: "gas", density: 0.3, hardness: 0, friction: 0, bounce: 0, opacity: 0.8, conductivity: 0.05, heatCapacity: 1000 });
 L("lava", { colour: [90, 40, 30], temperature: 1400, state: "liquid", density: 2600, hardness: 0, friction: 0.3, bounce: 0, conductivity: 2, heatCapacity: 1200 }, "stone");
-L("cel", { colour: [220, 120, 80], bands: 2, bandBias: 0 });   // (a toon's two tones: lit and shade)
+L("lantern", { luminance: 1200 }, "lamp glass");   // (a flame behind glass: the leader's lantern's ~100 lm from its pane as drawn)
 L("cloud", { colour: [244, 246, 250], wrap: 0.6, transmit: 0.35, bands: 3, bandBias: 0.05, bandSpread: 1.1, state: "gas", density: 1.2, hardness: 0, friction: 0, bounce: 0, temperature: 278, conductivity: 0.03 });   // (gen.js genCloud's four tones toward the sun)
 L("cirrus", { opacity: 0.3, wrap: 2, transmit: 0.8, bands: 0, temperature: 230 }, "cloud");   // (thin ice high up: the light through it, the sky through it - sky.js renderSheet's veil)
 L("rubber", { colour: [60, 60, 64], density: 1100, hardness: 1, friction: 0.9, bounce: 0.8, melts: 450, ignites: 590, conductivity: 0.15, heatCapacity: 2000 });
@@ -213,13 +231,13 @@ L("salt", { colour: [240, 236, 230], snowHold: 0, gloss: 6 / 127, density: 2160,
 for (const [n, po, ro] of [["matte", 0.1, 0.6], ["stone", 0.06, 0], ["brick", 0.3, 0.7], ["earth", 0.4, 0.9], ["sand", 0.35, 0.8], ["wood", 0.25, 0.6],
   ["bark", 0.3, 0.8], ["leaf", 0, 0.3], ["grass", 0.05, 0.4], ["moss", 0.6, 0.9], ["snow", 0, 1], ["ice", 0, 0], ["wet", 0.06, 0], ["wet edge", 0.06, 0],
   ["glass", 0, 0], ["lamp glass", 0, 0], ["metal", 0, 0.1], ["rust", 0.15, 0.6], ["lacquer", 0, 0.1], ["cloth", 0.5, 0.95], ["paper", 0.6, 0.95],
-  ["skin", 0, 0.5], ["fur", 0.5, 0.95], ["crystal", 0, 0], ["glowcap", 0.1, 0.5], ["cel", 0, 1], ["rubber", 0, 0.3], ["ash", 0.5, 0.95],
+  ["skin", 0, 0.5], ["fur", 0.5, 0.95], ["crystal", 0, 0], ["glowcap", 0.1, 0.5], ["rubber", 0, 0.3], ["ash", 0.5, 0.95],
   ["glass shards", 0, 0.2], ["reed", 0.05, 0.4], ["plaster", 0.25, 0.7], ["tile", 0.08, 0.15], ["slate", 0.01, 0.02], ["fungus", 0.1, 0.5], ["salt", 0.2, 0.4]])
   L(n, { porosity: po, rough: ro }, n);
 // falling and broken water: full of air, white, scattering, not a mirror (a fall's curtain, a cataract's spray, surf)
 L("white water", { colour: [236, 242, 246], gloss: 6 / 127, opacity: 0.9, wrap: 0.6, transmit: 0.4, porosity: 0, rough: 1 }, "water");
 // the sand a sea wets twice a day: salt in it, never dry - snow does not lie on it (a beach's, down to the water)
-L("wet sand", { colour: [190, 172, 132], porosity: 0.35, rough: 0.5, snowHold: 0 }, "sand");
+L("wet sand", { colour: [190, 172, 132], gloss: 105 / 127, porosity: 0.35, rough: 0.5, snowHold: 0 }, "sand");   // (a film of water over it: shining as water does)
 L("shell", {colour:[236,210,196],gloss:.32,density:2700,hardness:3}, "stone");
 L("bone", {colour:[226,214,188],density:1900,wrap:.18,hardness:4}, "stone");
 // Optical thickness per intercepted relief sample in a porous crown.

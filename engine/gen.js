@@ -222,17 +222,17 @@ class Layer {
     this.rgb[j] = r; this.rgb[j + 1] = g; this.rgb[j + 2] = b;
     if (alpha > this.a[i]) this.a[i] = alpha;
     if (this.cyc && this.cyc[i] === 4) this.cyc[i] = 0;   // painted over: no longer open water
-    // material: what is painted while gloss is set (0 matte .. 254) shines under the light (lighting.js)
-    if (this.gloss) (this.mat || (this.mat = new Uint8Array(this.W * this.H)))[i] = this.gloss; else if (this.mat) this.mat[i] = 0;
     // shut in from the sky (an eave's strip, an arch's underside, a cap's gills): how much of the sky's light it does not
     // see, 0..255 - its sky visibility, V_sky (lighting.js: the sky's term only, so it holds under overcast and at night)
     if (this.occK) (this.occ || (this.occ = new Uint8Array(this.W * this.H)))[i] = this.occK; else if (this.occ) this.occ[i] = 0;
-    // what it is made of (materials.js: its id, 0 matte): the material drawn with (Layer.material), else the one its gloss
-    // or its leaves stand for - every pixel a material
-    // (and what the whole shape is made of, Layer.madeOf, where nothing nearer says: a trunk's bark under its leaves, a
-    // house's plaster under its glass)
-    const mid = this.matId ?? (this.leafMode ? MAT_LEAF() : (this.gloss && MAT_OF_GLOSS(this.gloss)) || this.matDef || 0);   // (a gloss no material stands for: what the shape is made of)
+    // what it is made of (materials.js: its id, 0 matte): the material drawn with (Layer.material), else leaves where
+    // drawn as leaves, else what the whole shape is made of (Layer.madeOf: a trunk's bark under its leaves, a house's
+    // plaster under its glass) - every pixel a material
+    const mid = this.matId ?? (this.leafMode ? MAT_LEAF() : this.matDef || 0);
     if (mid) (this.mid || (this.mid = new Uint8Array(this.W * this.H)))[i] = mid; else if (this.mid) this.mid[i] = 0;
+    // and its gloss, its material's (0 matte .. 127: lighting.js gives the shine)
+    const gl = mid ? GLOSS_OF_ID(mid) : 0;
+    if (gl) (this.mat || (this.mat = new Uint8Array(this.W * this.H)))[i] = gl; else if (this.mat) this.mat[i] = 0;
     if (this.leafMode) (this.leaf || (this.leaf = new Uint8Array(this.W * this.H)))[i] = 1;   // foliage: light comes through its shadow
     else if (this.leaf) this.leaf[i] = 0;
     // the land's own fill (fillRidge), known as what it is rather than guessed from its colour (regions.js paintLand): a
@@ -380,18 +380,17 @@ class Layer {
     this.cn = true; this.cf = null; this.cnx = Math.max(-0.95, Math.min(0.95, dx / 1.3)); this.cny = Math.max(-0.95, Math.min(0.95, dy / 1.3)); this.cr = 12 + set; this.cq = q;
     this.px(x, y, col); this.facing1(was);
   }
-  /* Everything draw() paints is of material g (PX.GLOSS: how glossy; stone matte until wet). Nests; back to what was. */
-  glossy(g, draw) { const g0 = this.gloss; this.gloss = g; try { return draw(); } finally { this.gloss = g0; } }
   /* Drawn with a material (materials.js, by name or id): what is painted in draw is made of it - its id kept a pixel
-   * (Layer.mid), its shine as glossy gives it (PX.materialByte), its light through as a leaf's when it lets light through
-   * in bands (a leaf, grass: lighting.js leafTone). As faced and glossy, it nests and is put back after. */
+   * (Layer.mid), its shine its material's gloss (Layer.mat), its light through as a leaf's when it lets light through
+   * in bands (a leaf, grass: lighting.js leafTone). As faced, it nests and is put back after. */
   /* What a whole shape is made of, the least said about its pixels: what draw()
    * paints takes this material unless a nearer word says otherwise - an explicit material (Layer.material, which an outer
-   * madeOf never overrides), its leaves (leafMode), its gloss. Nested, the inner one is nearer and wins. */
+   * madeOf never overrides), its leaves (leafMode). Nested, the inner one is nearer and wins. */
   madeOf(name, draw) { const o = this.matDef; this.matDef = PX.material(name).id; try { return draw(); } finally { this.matDef = o; } }
-  material(name, draw) { const m = PX.material(name), o = [this.matId, this.gloss, this.leafMode], b = PX.materialByte(m.id);
-    this.matId = m.id; this.gloss = b > 0 && b < 127 ? b : this.gloss; this.leafMode = m.transmit > 0 && m.bands >= 2 ? true : this.leafMode;
-    try { return draw(); } finally { [this.matId, this.gloss, this.leafMode] = o; } }
+  material(name, draw) { if (name == null) return draw();   // (none named: what is drawn keeps the material around it)
+    const m = PX.material(name), o = [this.matId, this.leafMode];
+    this.matId = m.id; this.leafMode = m.transmit > 0 && m.bands >= 2 ? true : this.leafMode;
+    try { return draw(); } finally { [this.matId, this.leafMode] = o; } }
   /* The two-tone case: litK facing the light (by more than thr), shadeK otherwise. */
   facetPx(x, y, col, nx, litK, shadeK, ny = -0.2, thr = 0) { this.facet3Px(x, y, col, nx, litK, shadeK, shadeK, thr, -1.28, ny); }
   facetRect(x0, y0, x1, y1, col, nx, litK, shadeK, ny = -0.2) { for (let y = Math.round(y0); y < Math.round(y1); y++) for (let x = Math.round(x0); x < Math.round(x1); x++) this.facetPx(x, y, col, nx, litK, shadeK, ny); }
@@ -757,7 +756,7 @@ function mushroom(L, x, gy, h, capw, col, stem = [226, 214, 200], spots = [250, 
 // Clip parallel viewing rays against a crystal's growth planes. Local axes
 // are across the prism, up the prism and toward us. A rotation about the
 // growth axis exposes different faces even in a parallel intergrowth.
-function mineral(L,x,y,h,w,col,seed,habit,angle,glow=0,gloss=100,glint=true,recovery=false,hits=null,originZ=0) {
+function mineral(L,x,y,h,w,col,seed,habit,angle,glow=0,mat="crystal",glint=true,recovery=false,hits=null,originZ=0) {
   const rand=k=>hash01(seed,1700+k), cube=habit==="cube", oct=habit==="octahedron";
   const tab=habit==="tablet", blade=habit==="blade", sides=cube || oct || blade?4:6;
   const tilt=.09+.41*rand(1), ct=Math.cos(tilt), st=Math.sin(tilt);
@@ -797,7 +796,7 @@ function mineral(L,x,y,h,w,col,seed,habit,angle,glow=0,gloss=100,glint=true,reco
   const lo=Math.max(0,Math.floor(x+Math.min(0,dx)-span)), hi=Math.min(L.W-1,x+Math.max(0,dx)+span);
   const top=Math.max(0,Math.floor(y+Math.min(0,dy)-span)), bottom=Math.min(L.H-1,y+Math.max(0,dy)+span);
   let peak=null;
-  L.material("crystal",()=>L.glossy(gloss,()=>L.faced([0,0],()=>{
+  L.material(mat,()=>L.material(null,()=>L.faced([0,0],()=>{
     for(let py=top;py<=bottom;py++) for(let px=lo;px<=hi;px++){
       const X=px-x,Y=py-y;
       let front=Infinity,back=-Infinity,face;
@@ -827,7 +826,7 @@ function mineral(L,x,y,h,w,col,seed,habit,angle,glow=0,gloss=100,glint=true,reco
     for(const side of [-1,1]) {
       const u=side*w*.36, v=cut*.88;
       mineral(L,x+u*ca+v*sa*ct,y+u*sa-v*ca*ct,(h-v)*(.68+.32*rand(8+side)),
-        w*.46,col,seed,habit,angle,glow,gloss,glint,true,hits,originZ+v*st);
+        w*.46,col,seed,habit,angle,glow,mat,glint,true,hits,originZ+v*st);
     }
   }
   if(glint && peak && L.glint && h>9) L.glint(...peak,palette[3]);
@@ -891,11 +890,11 @@ function vein(L,x,gy,h,col,seed,o={}) {
     if(s.len<1.6) continue;
     const tint=ramp(col,.83+.28*r(s.k+4));
     const root=cavity?.36*ry:(r(s.k+6)-.5)*radius*.48;
-    const draw=(a,l)=>mineral(L,s.bx,s.by,l,s.w,tint,seed+s.k,habit,a,o.glow,o.gloss,true,false,hits,root);
+    const draw=(a,l)=>mineral(L,s.bx,s.by,l,s.w,tint,seed+s.k,habit,a,o.glow,o.mat,true,false,hits,root);
     draw(s.angle,s.len);
     if(habit==="cube" && s===sites[0] && s.len>14) {
       const side=s.angle<0?1:-1;
-      mineral(L,s.bx+side*s.w*.72,s.by,s.len*.56,s.w*.51,tint,seed+41,habit,s.angle+side*.49,o.glow,o.gloss,true,false,hits,root+s.w*.56);
+      mineral(L,s.bx+side*s.w*.72,s.by,s.len*.56,s.w*.51,tint,seed+41,habit,s.angle+side*.49,o.glow,o.mat,true,false,hits,root+s.w*.56);
     }
     if((form==="twin" && s===sites[0]) || (!equant && r(s.k+5)<.08))
       draw(s.angle+(s.angle>0?-.74:.74),s.len*.89);
@@ -908,7 +907,7 @@ function vein(L,x,gy,h,col,seed,o={}) {
 
 function crystal(L, x, gy, h, w, col = [150, 226, 246], glint = true, o = {}) {
   const seed=o.seed ?? Math.round((x+(L.x0||0))*31+gy*7+(o.split||0)*257);
-  return mineral(L,x,gy,Math.max(3,h),w,col,seed,o.habit || "quartz",Math.atan((o.lean||0)/h),0,PX.GLOSS.ice,glint);
+  return mineral(L,x,gy,Math.max(3,h),w,col,seed,o.habit || "quartz",Math.atan((o.lean||0)/h),0,"ice",glint);
 }
 
 function willow(L, x, gy, h, col, seed, bare = false) {
@@ -940,7 +939,7 @@ function boulder(L,x,foot,w,h,col,seed,o={}) {
   // into the centre than its own offset, so this core is always solid.
   const buried=Math.min(.8,...cuts.map(f=>f.limit));
   const cap=[];
-  L.material("stone",()=>L.glossy(o.wet?GLOSS.wetEdge:GLOSS.stone,()=>L.faced([0,0],()=>{
+  L.material("stone",()=>L.material(o.wet?"wet edge":"stone",()=>L.faced([0,0],()=>{
     for(let i=Math.ceil(-w);i<=w;i++){
       let top=true;
       for(let j=Math.ceil(-1.8*h);j<=0;j++){
@@ -2239,18 +2238,20 @@ PX.glowLevel = (e) => e === true ? 255 : e === "lamp" ? 254 : !e ? 0 : Math.max(
  * A mound or a lying stone, centre cx, foot row gy, about r across: its sides turn away, its top faces up.
  * An upright cylinder (a post, a stem, a stalk), axis cx, half-width hw: round to each side, facing us in the middle.
  * A cap or lid on something, centre cx, top row y0, half-width hw: its top faces up, its rim us and to each side. */
-/* Materials by how glossy they are (Layer.gloss, 0 matte .. 127; lighting.js gives the shine): stone is matte until the
- * rain wets it (1: the lighting reads it as wet * GLOSS.wet); worn and polished metal shines, rust a little; glass and
- * ice most; the wet edge of water between. */
-const GLOSS = { stone: 1, brick: 2, wet: 64, metal: 70, rust: 16, glass: 110, ice: 96, water: 104, film: 105, wetEdge: 56, lacquer: 40 };
-// the material each gloss of the kit stands for (materials.js names), so a pixel drawn glossy or as leaves knows what it is
-// made of (0, matte, where materials.js is not loaded)
-var GLOSS_MAT_IDS = null, LEAF_ID = 0;
-function matIds() { if (GLOSS_MAT_IDS || !PX.matId) return; GLOSS_MAT_IDS = {};
-  for (const [g, n] of Object.entries({ 1: "stone", 2: "brick", 64: "wet", 70: "metal", 16: "rust", 110: "glass", 96: "ice", 104: "water", 105: "wet sand", 56: "wet edge", 40: "lacquer" })) GLOSS_MAT_IDS[g] = PX.matId(n);
-  LEAF_ID = PX.matId("leaf"); }
-function MAT_OF_GLOSS(g) { matIds(); return GLOSS_MAT_IDS ? GLOSS_MAT_IDS[g] || 0 : 0; }
-function MAT_LEAF() { matIds(); return LEAF_ID; }
+/* The gloss of some materials, by name, for the lighting's own sums (0 matte .. 127; lighting.js gives the shine): each
+ * its material's (materials.js, the one table - read when first asked, as materials.js loads after this). Stone is matte
+ * until the rain wets it (1: the lighting reads it as wet * GLOSS.wet); worn and polished metal shines, rust a little;
+ * glass and ice most; the wet edge of water between. A pixel's gloss is its material's (Layer.set): never what names it. */
+const GLOSS_OF = { stone: "stone", brick: "brick", wet: "wet", metal: "metal", rust: "rust", glass: "glass", ice: "ice", water: "water", film: "wet sand", wetEdge: "wet edge", lacquer: "lacquer" };
+const GLOSS = {};
+for (const [k, n] of Object.entries(GLOSS_OF)) Object.defineProperty(GLOSS, k, { enumerable: true, configurable: true,
+  get() { const v = Math.round(PX.material(n).gloss * 127); Object.defineProperty(GLOSS, k, { value: v, enumerable: true }); return v; } });
+// a material's gloss byte by its id, and the leaves' id (0 where materials.js is not loaded)
+var GLOSS_IDS = null, LEAF_ID = 0;
+function GLOSS_OF_ID(id) { if (!GLOSS_IDS) { if (!PX.material) return 0; GLOSS_IDS = new Uint8Array(256);
+  for (let k = 1; k < 256; k++) { let m = null; try { m = PX.material(k); } catch (e) { break; } GLOSS_IDS[k] = Math.min(127, Math.round((m.gloss || 0) * 127)); } }
+  return GLOSS_IDS[id]; }
+function MAT_LEAF() { if (!LEAF_ID && PX.matId) LEAF_ID = PX.matId("leaf"); return LEAF_ID; }
 /* What rain does to a material that is matte while dry (its gloss byte 1 or 2): how much darker wet (the water filling
  * its pores and surface takes light the dry grains scattered back), and how glossy wet, as a share of a full film of water
  * (GLOSS.wet). Smooth stone, slate, tile, flags and boards hold a film and shine; brick is porous and rough - it soaks the
@@ -2299,7 +2300,7 @@ crystal = madeOfK("crystal", crystal); genCloud = madeOfK("cloud", genCloud); ge
 
 /* The engine's own pass on a piece's toned base (px.js setup posts; lighting.js ruleBase): flat shapes given form. */
 PX.formPost = (L, post, side) => shadeForms(L, post.seed, post.form, post.near, side);
-Object.assign(PX, { specimen, lathe, fungus, shelfFungus, recordGenerator: kitRec, treeBare, treeBloom, detailAt, barkDetail, GLOSS, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, ramp01, beamFlash, limb, rgb2hsv, hsv2rgb,
+Object.assign(PX, { specimen, lathe, fungus, shelfFungus, recordGenerator: kitRec, treeBare, treeBloom, detailAt, barkDetail, GLOSS, glossOf: GLOSS_OF_ID, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, ramp01, beamFlash, limb, rgb2hsv, hsv2rgb,
   posmod, clamp, hash01, hash2, zoneAt, shadeForms, leafBundle, vnoise1, fbm1, vnoise2, fbm2, bayer, smooth1d, lerp, C, mul,
   Rng, strHash, Layer, Ctx, scatter, ridgeTops, fillRidge, leafyTree, farTree, mushroom, crystal, mineral, vein, mineralHabits, willow,
   boulder, floatingIsland, jitter, stampLine, blob, canopy, treeHabits:Object.keys(habits), genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire, genCloud,

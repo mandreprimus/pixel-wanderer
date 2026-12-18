@@ -38,18 +38,18 @@ class Light {
     // light, its area in square metres (regions.js lampSources). A light in the open sky (a firework's burst) is sized
     // where it hangs, over the far land.
     const dRef = C.dist(E.groundPar(E.feetY));
-    const add = (x, y, z, reach, col, own, sky, set, id = null, far = false) => {   // far: a great light sized where it stands (a lava flow, a burning town: l.far), not by the road
+    const add = (x, y, z, reach, col, own, sky, set, id = null, far = false, full = reach) => {   // full: its reach once eased in   // far: a great light sized where it stands (a lava flow, a burning town: l.far), not by the road
       if (reach < 0.5) return;
       // (R: the reach in metres, 1.8 of the px's size - its light falls to nothing 1.2 R out (gpass FS_PL's window): the
       // leader's lantern spreads its pool as far as it did, ~4.7 m)
       const d = C.dist(z), R = 1.8 * reach * (sky || far ? d : dRef) / C.F, box = boxOf(x, y, z, R);
-      if (box) out.push({ x, y, z, R, col, k: 1, own, box, set: set || null, id, wx: x + cam * z });
+      if (box) out.push({ x, y, z, R, R0: R * full / reach, px: reach, col, k: 1, own, box, set: set || null, id, wx: x + cam * z });
     };
     for (const [name, list] of batches) for (const l of list) { const [x, y, col, rad, a, beam] = l;
       // a light in the open sky (a firework's burst, a falling star; l.sky: noted while the sky was drawn, engine) hangs over
       // the far land and lights that, as far as it truly reaches: at the sky's own depth it lit nothing (no land is that far)
       const st = name === "air" && gb ? gb.s(Math.min(H - 1, Math.max(0, Math.round(y))) * W + Math.min(W - 1, Math.max(0, Math.round(x)))) : 1;
-      const sky = !!l.sky || (name === "air" && !st);
+      const sky = !!l.sky || (name === "air" && l.z == null && !st);   // (a light that knows its own depth - a speck in the air - is where it is, whatever lies behind it)
       // (a window on a far hillside lights its own sill, not a purple pool across the mountain round it: its reach in metres
       // is its own - add's dRef); and the air between swallows it (Koschmieder, as the land's haze: exp(-beta d), over the
       // light's own reach): in fog a lantern's pool shrinks while the air round it glows (the halo, engine): the lamp affected by the misty air
@@ -70,7 +70,7 @@ class Light {
       const camWas = this.camWas ?? cam, xWas = wx - camWas * z, inside = xWas > 8 && xWas < W - 8 && y > 8 && y < H - 8;
       const re = p == null ? (inside && this.camWas != null ? reach * ea : reach) : p.reach + (reach - p.reach) * ea, key = kx + "," + ky + "," + zk;
       if (!str.has(key)) str.set(key, []); str.get(key).push({ reach: re, wx, y, z, col, sky, set: l.set || null, id: l.id ?? null, far: !!l.far });
-      add(x, y, z, re, col, l.own || null, sky, l.set || null, l.id ?? null, !!l.far);
+      add(x, y, z, re, col, l.own || null, sky, l.set || null, l.id ?? null, !!l.far, reach);
     }
     for (const c of was.values()) for (const p of c) if (!p.used) {   // a light gone out (or passed off the screen): its light eased out too
       const re = p.reach * (1 - ea), x = p.wx - cam * p.z; if (re < 1 || x < -60 || x > W + 60) continue;

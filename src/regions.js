@@ -371,7 +371,7 @@ PW.seamForm = function (kind, from, to, season, seed) {
     } else if (pick === "cairn") {                      // a cairn of stacked stones, a ribbon tied to its top stick
       for (let k = 0; k < 7; k++) { const row = k < 3 ? 0 : k < 5 ? 1 : k < 6 ? 2 : 3, n = [3, 2, 1, 1][row], j = k - [0, 3, 5, 6][row];
         const cx = 65 + (j - (n - 1) / 2) * 9 + (hash01(k, seed) - 0.5) * 2, cy = Hh - 4 - row * 6;
-        L.glossy(PW.GLOSS.stone, () => blob(L, cx, cy, 5 - row * 0.7, 3.4 - row * 0.3, ramp(st, 0.9 + 0.08 * row), { seed: seed + k, rough: 0.2 })); }   // (stone: wet in rain)
+        L.material("stone", () => blob(L, cx, cy, 5 - row * 0.7, 3.4 - row * 0.3, ramp(st, 0.9 + 0.08 * row), { seed: seed + k, rough: 0.2 })); }   // (stone: wet in rain)
       L.line(66, 4, 66, 9, [110, 84, 60]); L.rect(67, 4, 72, 6, [200, 70, 70]); L.px(72, 6, [170, 50, 50]);
       if (snowy) for (let x = 58; x < 72; x++) L.px(x, 9 + Math.abs(x - 65) * 0.6, [236, 240, 248]);
     } else if (pick === "grid") {                       // a cattle grid between two wall ends, its bars lit
@@ -531,7 +531,7 @@ function saltRooms(L, x, gy, h, seed, lights) {
     if (!at(xx, y) || !at(xx, y + 2)) continue;
     L.occK = 200; L.faced(FRONT, () => L.rect(xx, y, xx + 2, y + 3, dark)); L.occK = 0;
     L.faced([0, -0.8], () => L.rect(xx - 1, y - 1, xx + 3, y, [252, 246, 246]));   // its sill of hard salt over it
-    if (lit.includes(k)) { L.faced(FRONT, () => L.rect(xx, y + 1, xx + 2, y + 3, [255, 184, 110], "lamp")); lights.push([xx + 1, y + 2, [1.0, 0.66, 0.34], 7, 0]); } }
+    if (lit.includes(k)) { L.faced(FRONT, () => L.rect(xx, y + 1, xx + 2, y + 3, [255, 184, 110], "lamp")); } }
 }
 /* A natural arch of salt between two pillars: a span of the same strata, its underside in shade. */
 function saltArch(L, xa, xb, y, seed, snowy) {
@@ -558,71 +558,13 @@ function buildLayer(region, season, layer, k, cw, seed = 7, stones = 0, vistas =
   const cl0 = PW.curLand; PW.curLand = land.ph;
   try { return buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas); } finally { PW.curLand = cl0; }
 }
-/* Every lamp the land draws is a light : a pixel drawn as a lamp (emit "lamp": lit after dusk - a window, a
- * street lamp) or as a warm point of its own light (a window drawn lit) with no light listed within a few pixels of it -
- * a far hut's window that shone as an orange dot and lit nothing , Saltglass's towers - gives one, by its
- * cluster (6 px cells): its place the cluster's middle, its colour the glass's, its reach by its size. Its own pixels and
- * a standing thing's (by its foot and root, as the builders' own lights on them are).
- * Its reach from its light: a lit opening or a glowing surface is an area source - the room's light through
- * the glass (about 40 cd/m2, a lit room seen through a window), so pi L A = some 125 lumens a square metre of it,
- * sent into the half-space before it (gpass VS_PL finds the wall it is set in). Its area in square metres at its own
- * depth (par: the layer's pace), its reach against the leader's lantern's (about 100 lm, rad 46: light.js) by the square
- * root of the light - a window of a third of a square metre throws its light about as far as the lantern, as a lit
- * window does on a street at night (references/photos/window-light--*). (At a fixed 9 px each, or capped at 10,
- * windows would light only the wall round them.) */
-const AREA_LM = 125, LANTERN = [100, 46];
+/* Every lamp the land draws is a light: what it draws as its own light gives it off (engine emit.js, the one rule for
+ * all that glows) - its own pixels and each standing thing's (by its foot and root). */
 PW.lampSourcesOf = (L, par) => { const out = []; lampSources(L, out, par); return out; };   // (check 40)
 function lampSources(L, lights, par = 0.55) {
   const mpp = PW.CAM.dist(par) / PW.CAM.F;             // (metres a pixel at its depth)
-  const scan = (A, ox, oy, foot, ax) => {
-    if (!A || !A.emit) return;
-    // each source whole: its glowing pixels joined where they lie within 2 px of each other (a window's panes across its
-    // glazing bars - not the wall between two windows), one light for each. (In 6 px cells a window was cut into several
-    // small lights, and as reach goes by the root of the light, each threw its light far shorter than the whole window.)
-    const w = A.w ?? A.W, h = A.h ?? A.H, em = A.emit, rgb = A.rgba || null, f = A.rgb || null, at = new Map(), px = [];
-    const dim = new Map();                               // what glows of itself (foxfire, glowing moss and caps, a crystal), by 8 px cells
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, e = em[i]; if (!e) continue;
-      const r = rgb ? rgb[i * 4] / 255 : f[i * 3], g = rgb ? rgb[i * 4 + 1] / 255 : f[i * 3 + 1], b = rgb ? rgb[i * 4 + 2] / 255 : f[i * 3 + 2];
-      if (rgb ? rgb[i * 4 + 3] < 128 : L.a[i] < 0.5) continue;
-      if (e < 254 || (e === 255 && !(r > 0.85 && g > 0.5 && g <= r && b < 0.72 * r))) {
-        // a glowing surface lights what is round it as a lit window does, in proportion to the light it gives: its share of
-        // its own light (e) times its colour's luminance.
-        const k = Math.floor(x / 8) + "," + Math.floor(y / 8), lv = (e >= 254 ? 1 : e / 255) * (0.3 * r + 0.59 * g + 0.11 * b);
-        let c = dim.get(k); if (!c) dim.set(k, c = { n: 0, x: 0, y: 0, r: 0, g: 0, b: 0 });
-        c.n += lv; c.x += (x + ox + 0.5) * lv; c.y += (y + oy + 0.5) * lv; c.r += r * lv; c.g += g * lv; c.b += b * lv; continue; }
-      at.set(i, px.length); px.push([x, y, r, g, b]); }
-    for (const c of dim.values()) { if (c.n <= 0) continue; const x = c.x / c.n, y = c.y / c.n;
-      if (lights.some((l) => (l[0] - x) ** 2 + (l[1] - y) ** 2 < Math.max(36, (l[3] * 0.5) ** 2))) continue;   // (it lists its own)
-      const m = Math.max(c.r, c.g, c.b) || 1, rad = LANTERN[1] * Math.sqrt(AREA_LM * c.n * mpp * mpp / LANTERN[0]);
-      if (rad >= 1) lights.push([x, y, [c.r / m, c.g / m, c.b / m], Math.round(rad * 10) / 10, 0, foot, ax]); }
-    const up = px.map((_, k) => k), root = (k) => { while (up[k] !== k) k = up[k] = up[up[k]]; return k; };
-    for (let k = 0; k < px.length; k++) { const [x, y] = px[k];
-      for (let dy = 0; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { if (dy === 0 && dx <= 0) continue; const xx = x + dx, yy = y + dy;
-        if (xx < 0 || xx >= w || yy >= h) continue; const j = at.get(yy * w + xx); if (j !== undefined) up[root(j)] = root(k); } }
-    const cells = new Map();
-    for (let k = 0; k < px.length; k++) { const [x, y, r, g, b] = px[k], key = root(k); let c = cells.get(key); if (!c) cells.set(key, c = { n: 0, x: 0, y: 0, r: 0, g: 0, b: 0, x0: x, x1: x, y0: y, y1: y });
-      c.n++; c.x += x + ox + 0.5; c.y += y + oy + 0.5; c.r += r; c.g += g; c.b += b; c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x); c.y0 = Math.min(c.y0, y); c.y1 = Math.max(c.y1, y); }
-    // what each is set in, from its own picture (whatever stands in front of it on the screen): the band round its glass -
-    // how much of it is opaque, not glowing (a wall round a window: an opening, its light out through it; open round a
-    // flame: every way), and that surface's recorded facing (gpass VS_PL: set, the facing across, up, toward the eye's
-    // depth and how far it is set in; lit through it, I = 2 cos theta)
-    const alphaAt = (i) => rgb ? rgb[i * 4 + 3] / 255 : L.a[i], nrec = A.nrec || null, nhas = A.nhas || null;
-    const setOf = (c) => { let wall = 0, all = 0, fx = 0, fy = 0, fn = 0;
-      for (let y = c.y0 - 2; y <= c.y1 + 2; y++) for (let x = c.x0 - 2; x <= c.x1 + 2; x++) {
-        if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) continue; if (x < 0 || y < 0 || x >= w || y >= h) continue;
-        const i = y * w + x; all++; if (alphaAt(i) < 0.5 || em[i] >= 254) continue; wall++;
-        // (its facing from the wall beside the glass, on its own rows: the band above an upper window takes in the roof, and
-        // its facing turned up sent the light climbing the gable)
-        if (nhas && nhas[i] && y >= c.y0 && y <= c.y1) { fx += nrec[i * 2]; fy += nrec[i * 2 + 1]; fn++; } }
-      const f = all ? wall / all : 0, nx = fn ? fx / fn : 0, ny = fn ? fy / fn : 0, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), t = Math.max(0, Math.min(1, (f - 0.45) / 0.45));
-      return [+nx.toFixed(3), +(-ny).toFixed(3), +(-nz).toFixed(3), +(t * t * (3 - 2 * t)).toFixed(3)]; };
-    for (const c of cells.values()) { const x = c.x / c.n, y = c.y / c.n;
-      if (lights.some((l) => (l[0] - x) ** 2 + (l[1] - y) ** 2 < Math.max(36, (l[3] * 0.5) ** 2))) continue;   // (already a light)
-      const m = Math.max(c.r, c.g, c.b) || 1;
-      lights.push([x, y, [c.r / m, c.g / m, c.b / m], Math.max(2, Math.round(LANTERN[1] * Math.sqrt(AREA_LM * c.n * mpp * mpp / LANTERN[0]))), 0, foot, ax, undefined, setOf(c)]); }   // (its reach from its light: an area source; what it is set in)
-  };
-  scan(L, 0, 0, undefined, undefined);
-  if (L.standers) for (const o of L.standers) scan(o, o.x, o.y, o.foot, o.ax);
+  PW.emitLights(L, 0, 0, mpp, lights);
+  if (L.standers) for (const o of L.standers) { o.emitListed = true; PW.emitLights(o, o.x, o.y, mpp, lights, o.foot, o.ax); }
 }
 function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   const ctx = new Ctx(cw, H, k * cw, seed, region, season);
@@ -690,6 +632,7 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   if (L.rocks) out.rocks = Int16Array.from(L.rocks);
   if (L.flowers) out.flowers = Int16Array.from(L.flowers);
   if (L.smoke) out.smoke = L.smoke;
+  if (L.vents) out.vents = L.vents;
   if (L.falls) out.falls = L.falls;                     // (water leaving a lip: it falls on the page, falls.js)
   if (L.glints) out.glints = L.glints;
   if (L.rigid) out.rigid = true;
@@ -795,7 +738,7 @@ function nest(L, x, y, R, k = 1) {                       // k: 1 near, smaller f
     L.rect(x + 1, y - 4 - h, x + 2, y - 2 - h, wh); L.px(x + 2, y - 4 - h, [226, 84, 56]); if (k >= 1) L.px(x + 3, y - 4 - h, [226, 84, 56]); });   // neck, head and the red bill
 }
 function gear(L, cx, gy, r, teeth, col, below) {
-  return L.glossy(PW.GLOSS.rust, () => {   // iron and copper, weathered: a little shine
+  return L.material("rust", () => {   // iron and copper, weathered: a little shine
   const R = r + 4;
   for (let y = Math.max(0, Math.floor(gy - R)); y < Math.min(L.H, gy + R); y++) {
     if (below !== undefined && !(y < below)) continue;
@@ -814,7 +757,7 @@ function gear(L, cx, gy, r, teeth, col, below) {
 
 /* Cinderveil, a geologist's dream (magical crystals growing from the lava, geological wonders,
  * sparkling). The stones (GEM) and how much each glows from within (GEM_GLOW); what is made of them:
- * shard: one crystal - a prism with two faces split by a pale ridge and a pointed end; its faces are glass (gloss:
+ * shard: one crystal - a prism with two faces split by a pale ridge and a pointed end; its faces crystal (gloss:
  *   they shine at a raking light), the ridge carries its inner light (a level of glow), and its tip glints now and then.
  * gemCluster: shards grown from one root, the tall ones in the middle, leaning outward, on a foot of rock.
  * geode: a boulder split open - a rind of stone, bands of agate, a hollow lined with crystal teeth.
@@ -824,16 +767,14 @@ const GEM = { amethyst: [150, 96, 214], opal: [255, 150, 92], obsidian: [62, 50,
 const GEM_GLOW = { amethyst: 0.3, opal: 0.55, obsidian: 0, aqua: 0.3, citrine: 0.25 };
 const BASALT = [74, 68, 92], TRAVERTINE = [226, 212, 196];
 const gemOf = (h) => h < 0.4 ? "amethyst" : h < 0.62 ? "opal" : h < 0.8 ? "obsidian" : h < 0.92 ? "aqua" : "citrine";
-function shard(L,x,y,h,w,lean,col,glow=0,gloss=100) {
-  PW.mineral(L,x,y,h,w,col,Math.round(x+(L.x0||0)),"quartz",Math.atan(lean),glow,gloss);
+function shard(L,x,y,h,w,lean,col,glow=0,mat="crystal") {
+  PW.mineral(L,x,y,h,w,col,Math.round(x+(L.x0||0)),"quartz",Math.atan(lean),glow,mat);
   return [Math.round(x+h*lean),Math.round(y-h)];
 }
 function gemCluster(L,x,gy,size,kind,seed,fixtures,o={}) {
   const col=o.col || GEM[kind], glow=o.glow ?? GEM_GLOW[kind];
   const form=o.form || PW.mineralHabits[Math.floor(hash01(seed,1401)*7)];
   const tip=PW.vein(L,x,gy,size,col,seed,{...o,form,glow});
-  if(fixtures && tip && size>=7) fixtures.push([...tip,col.map(v=>v/255),
-    Math.round(Math.min(44,size*(.3+glow*.5))),undefined,o.foot,o.ax]);
 }
 function geode(L,x,gy,r,kind,seed,lights,o={}) {
   gemCluster(L,x,gy,r*1.65,kind,seed,lights,{...o,form:"geode"});
@@ -842,7 +783,7 @@ function basaltColumn(L, x, w, top, bot, col, seed, cap) {
   // a prism of six sides turned its own way: the faces we see each their own width (one turned to the light, one away, the
   // one between), so columns side by side are not one stripe repeated (organ pipes, a barcode)
   const sl = w > 2 && hash01(seed, 7) > 0.5 ? 2 : 1, sr = w > 3 && hash01(seed, 8) > 0.6 ? 2 : 1;
-  return L.glossy(PW.GLOSS.stone, () => {   // stone: matte, shining when wet
+  return L.material("stone", () => {   // stone: matte, shining when wet
   for (let y = Math.round(top); y <= bot; y++) { const crack = y > top + 2 && hash01(y, seed) > 0.9;
     for (let dx = 0; dx < w; dx++) {
       const left=dx<sl, right=dx>=w-sr, end=y===Math.round(top);
@@ -855,7 +796,7 @@ function basaltColumn(L, x, w, top, bot, col, seed, cap) {
 /* Columns side by side from x0 to x1 standing on gy, each cw wide and placed by the world (so pieces join), hAt(x) high
  * and a little its own; stains on some: sulphur on a cap, a copper-green drip down a face; snow on the caps in winter. */
 function organPipes(L, x0, x1, gy, hAt, seed, o = {}) {
-  return L.glossy(PW.GLOSS.stone, () => {   // stone: matte, shining when wet
+  return L.material("stone", () => {   // stone: matte, shining when wet
   const cw = o.cw || 4, col = o.col || BASALT, base = L.x0 || 0, put = (x,y,c)=>{
     const i=y*L.W+x;
     L.material("metal",()=>L.hit(x,y,((L.modelZ?.[i]||128)-128)/2+.5,L.nrec?.[2*i]||0,L.nrec?.[2*i+1]||0,c));
@@ -875,15 +816,15 @@ function organPipes(L, x0, x1, gy, hAt, seed, o = {}) {
   });
 }
 function springTerraces(L, cx, gy, w, n, sh, seed, o = {}) {
-  return L.glossy(PW.GLOSS.wetEdge, () => {   // always wet: the water runs over it
+  return L.material("wet edge", () => {   // always wet: the water runs over it
   const rim = o.snow ? [244, 246, 252] : [250, 244, 232], face = TRAVERTINE, base = L.x0 || 0;
   for (let j = 0; j < n; j++) {                           // from the lowest basin up: each a little narrower and set a little to one side
     const wj = w * Math.pow(1 - j / (n + 0.4), 0.8) * (0.88 + 0.24 * hash01(seed + j, 1411)), off = (hash01(seed + j, 1412) - 0.5) * w * 0.3 * (j / n), top = Math.round(gy - (j + 1) * sh);
     const xa = Math.round(cx + off - wj), xb = Math.round(cx + off + wj);
     for (let x = xa; x <= xb; x++) {
       const wx = x + base, e = Math.min(x - xa, xb - x), hh = hash01(wx, seed + j * 7 + 1413), sag = e < 1 ? 1 : 0;          // rounded at its ends
-      if (e >= 1 + (sh > 2 ? 1 : 0)) { L.gloss = 110;
-        L.faced([0, -0.9], () => L.px(x, top, hh > 0.82 ? ramp(GEM.aqua, 1.25) : hh < 0.12 ? ramp(GEM.aqua, 0.86) : GEM.aqua)); L.gloss = 0; }   // the water it holds, lying flat
+      if (e >= 1 + (sh > 2 ? 1 : 0))
+        L.material("water", () => L.faced([0, -0.9], () => L.px(x, top, hh > 0.82 ? ramp(GEM.aqua, 1.25) : hh < 0.12 ? ramp(GEM.aqua, 0.86) : GEM.aqua)));   // the water it holds, lying flat
       else L.faced([0, -0.5], () => L.px(x, top + sag, rim));                                                               // its lip
       for (let y = top + 1 + sag; y <= top + sh - (j === 0 ? 0 : 0); y++) {
         // its front, round at the ends: the end toward the light lit, the other in shade - facets, so they follow the sun
@@ -907,7 +848,6 @@ function lavaThread(L, x, y0, len, seed, lights, slope = 0, wide = 0, on = null)
     for (let q = 0; q < wd; q++) { const xx = px + q - (wd >> 1); if (!landOK(L, xx, y)) continue;
       const edge = wd > 2 && (q === 0 || q === wd - 1) && hash01(r * 3 + q, seed + 1) > 0.4;
       L.px(xx, y, edge ? [150, 60, 46] : f < 0.35 ? [255, 190, 96] : f < 0.75 ? [255, 140, 60] : [226, 96, 50], edge ? 0.35 : f < 0.75 ? true : 0.7); if (!edge) L.cycle(xx, y, 3); } }
-  if (lights) lights.push([x, y0 + len * 0.3, [1.0, 0.5, 0.2], 18]);
 }
 
 /* ---------------------------------------------------------------- towns */
@@ -943,7 +883,7 @@ const TOWN_STYLE = {
   // Cinderveil: dressed basalt, flat roofs behind parapets, domes of copper gone green; the lamps are crystals
   // (amethyst light); at its heart a basalt tower crowned with a great crystal
   cinderveil: { kinds: ["slate", "tile"], styles: ["stone"], forms: ["domed", "domed", "flat", "windtower"], storeys: [1, 2], walls: [[132, 120, 156], [120, 110, 146], [146, 132, 164]],
-    roofs: [[92, 150, 140], [150, 86, 66], [84, 76, 104]], heart: "crystal", lamp: [[196, 156, 255], [0.78, 0.6, 1.0]] },
+    roofs: [[92, 150, 140], [150, 86, 66], [84, 76, 104]], heart: "crystal", lamp: [196, 156, 255] },
 };
 const TOWN_CELL = 16000, TOWN_LEN = 1100;
 function townSpan(rg, un, seed) {
@@ -1093,7 +1033,7 @@ function openCut(L, ctx, lights) {
   if (L.standers) L.standers = L.standers.filter((o) => keep(o.ax) && (op[clamp(Math.round(o.ax), 0, W - 1)] < 0.02 || under(o)));
   if (L.anim) L.anim = L.anim.filter((a) => keep(a[1]));
   if (L.casters) L.casters = L.casters.filter((a) => keep(a[0]));
-  for (const k of ["smoke", "glints", "shafts", "falls"]) if (L[k]) L[k] = L[k].filter((a) => keep(a[0]));
+  for (const k of ["smoke", "vents", "glints", "shafts", "falls"]) if (L[k]) L[k] = L[k].filter((a) => keep(a[0]));
 }
 /* One house of a town, its look from the region's materials and its own seed. */
 /* A person's height on the ground at row y (the travelers stand 16 px at their feet' row; nearer bigger, further smaller). */
@@ -1123,10 +1063,10 @@ function townHouse(L,x,gy,w,storeys,rg,seed,lights,waterfront=false,yaw){
   const side=new PW.Layer(Math.ceil(depth)+8,F.H), end=out.returnWall;
   if(end) PW.house(side,4,end.base,Math.ceil(depth),{...end.opts,seed:seed+701,door:false,chimney:false,form:"gable"});
   const project=a=>x+w/2+c*(a-pad-width/2)+s*depth/2;
-  const state=[L.matId,L.gloss,L.occK,L.leafMode];
+  const state=[L.matId,L.occK,L.leafMode];
   const tile=PW.matId("tile"), slate=PW.matId("slate"), thatch=PW.matId("thatch"), barrel=PW.matId("barrel tile"), glazed=PW.matId("glazed tile");
   const ink=(i,X,y,z,nx,ny,front,F0=F)=>{
-    L.matId=F0.mid[i]; L.gloss=F0.mat?.[i]||0; L.occK=F0.occ?.[i]||0;
+    L.matId=F0.mid[i]; L.occK=F0.occ?.[i]||0;
     L.leafMode=!!F0.leaf?.[i];
     L.hit(X,y,z,nx,ny,[255*F0.rgb[3*i],255*F0.rgb[3*i+1],255*F0.rgb[3*i+2]]);
     if(front) L.emit[y*L.W+X]=F0.emit[i];
@@ -1177,7 +1117,7 @@ function townHouse(L,x,gy,w,storeys,rg,seed,lights,waterfront=false,yaw){
       a=b;
     }
   }
-  [L.matId,L.gloss,L.occK,L.leafMode]=state;
+  [L.matId,L.occK,L.leafMode]=state;
   for(const lamp of lamps){ lamp[0]=project(lamp[0]); lamp[6]=x; lights?.push(lamp); }
   if(out.door){ out.door[0]=Math.round(project(out.door[0])); out.door[1]=Math.round(out.door[1]*c); }
   for(const p of out.windows) p[0]=Math.round(project(p[0]));
@@ -1474,8 +1414,7 @@ function houseDetail(L, x, gy, w, rg, seed, out, u, fixtures) {
     for (let r = 0; r < 3; r++) for (let c = 0; c < 3 - (r > 1 ? 1 : 0); c++) L.facetRect(x + w + c * 3 * s, gy - (r + 1) * 2 * s, x + w + (c * 3 + 2) * s, gy - r * 2 * s, [96, 70, 52], 0.5, 1.1, 0.85);
   } else if (rg === "emberwood" || rg === "jadestep") {    // a paper lantern hung at the door, lit at dusk
     const lx = dx + dw + 1, ly = gy - dh - 1;
-    L.faced(PW.cylAt(lx + 1, 1.5), () => L.rect(lx, ly, lx + 3, ly + 3 * s + 1, rg === "emberwood" ? [220, 70, 50] : [240, 230, 210], "lamp"));
-    if (fixtures) fixtures.push([lx + 1.5, ly + 2, [1.0, 0.6, 0.35], 7, 0, gy, x]);
+    L.material("lantern", () => L.faced(PW.cylAt(lx + 1, 1.5), () => L.rect(lx, ly, lx + 3, ly + 3 * s + 1, rg === "emberwood" ? [220, 70, 50] : [240, 230, 210], "lamp")));
   } else if (rg === "tidewatch") {                         // lobster pots stacked by the door, a cork float on the wall
     for (let p = 0; p < 2 + Math.floor(k(1) * 2); p++) { const px = dx - 4 * s - p * 3 * s, py = gy - (p % 2) * 3 * s;
       L.faced(PW.cylAt(px + 1.5 * s, 1.5 * s), () => L.rect(px, py - 3 * s, px + 3 * s, py, [140, 104, 70]));
@@ -1490,8 +1429,7 @@ function houseDetail(L, x, gy, w, rg, seed, out, u, fixtures) {
   } else if (rg === "rustfield") {                         // a drainpipe down the corner, its hopper at the top
     L.faced(PW.cylAt(x + w - 1, 0.5), () => L.rect(x + w - 2, gy - Math.round(1.7 * u * out.floors) + 2, x + w - 1, gy, [96, 100, 110]));
   } else if (rg === "cinderveil") {                        // a crystal sconce each side of the door, its own amethyst light
-    for (const sx of [dx - 2, dx + dw + 1]) { L.faced([0, 0], () => L.rect(sx, gy - dh + 1, sx + 1, gy - dh + 3, [200, 160, 255], "lamp"));
-      if (fixtures) fixtures.push([sx + 0.5, gy - dh + 2, [0.78, 0.6, 1.0], 6, 0, gy, x]); }
+    for (const sx of [dx - 2, dx + dw + 1]) L.faced([0, 0], () => L.rect(sx, gy - dh + 1, sx + 1, gy - dh + 3, [200, 160, 255], "lamp"));
   }
 }
 /* What stands at a town's heart, tallest in it: a church tower; in Rustfield the works' old chimney stack, brick,
@@ -1533,8 +1471,7 @@ function townHeart(L, cx, g, u, seed, R, fixtures, kind) {
   } else if (kind === "light") {                        // a lighthouse at the harbour's end (Tidewatch)
     for (let yy = 0; yy < h * 1.1; yy++) { const hw = u * (0.9 - 0.25 * yy / (h * 1.1)), band = Math.floor(yy / (u * 1.2)) % 2;
       L.faced(PW.cylAt(cx, hw), () => L.rect(cx - hw, g - yy - 1, cx + hw, g - yy, band ? [200, 64, 58] : [240, 238, 230])); }
-    const ty = Math.round(g - h * 1.1); L.faced(FRONT, () => L.rect(cx - 3, ty - 4, cx + 4, ty, [255, 226, 150], "lamp")); L.faced(ROOF_UP, () => L.rect(cx - 4, ty - 6, cx + 5, ty - 4, [60, 60, 66]));
-    if (fixtures) fixtures.push([cx + 0.5, ty - 2, [1.0, 0.85, 0.55], 18, 7]);
+    const ty = Math.round(g - h * 1.1); L.material("lantern", () => L.faced(FRONT, () => L.rect(cx - 3, ty - 4, cx + 4, ty, [255, 226, 150], "lamp"))); (L.beams || (L.beams = [])).push([cx, ty - 2, 7]); L.faced(ROOF_UP, () => L.rect(cx - 4, ty - 6, cx + 5, ty - 4, [60, 60, 66]));
   } else if (kind === "belfry") {                       // a tall brick tower, a stepped top and a clock (Reedwater)
     const w = Math.round(2 * u); PW.tower(L, cx, g, w, h, { seed, col: [150, 84, 64], roof: null });
     for (let k = 1; k <= 3; k++) PW.masonry(L, cx - w / 2 + k * 2, g - h - k * 3, cx + w / 2 - k * 2, g - h - (k - 1) * 3, [150, 84, 64], { seed: seed + k });
@@ -1924,11 +1861,10 @@ function townGround(L, ctx, R, lights) {
         // a street lamp, about four metres, at the kerb: in front of the house fronts, not in their plane (stood on their row,
         // its shadow would lie on the wall beside it as a dark pole up to the eaves)
         const lx = x + w + Math.round(gap / 2), lf = p0, ph = Math.round(2.3 * personAt(lf));
-        const lamp = TOWN_STYLE[rg].lamp || [[255, 214, 140], [1.0, 0.8, 0.5]];   // (Cinderveil's lamps are crystals)
-        L.stand(lf, (S) => { S.glossy(PW.GLOSS.metal, () => S.faced(cylAt(lx + 0.5, 0.5), () => S.rect(lx, lf - ph, lx + 1, lf + 1, [52, 48, 50])));
-          S.faced(cylAt(lx + 0.5, 1.5), () => S.rect(lx - 1, lf - ph - 3, lx + 2, lf - ph, lamp[0], "lamp"));
+        const lamp = TOWN_STYLE[rg].lamp || [255, 214, 140];   // (its glass: Cinderveil's lamps are crystals)
+        L.stand(lf, (S) => { S.material("metal", () => S.faced(cylAt(lx + 0.5, 0.5), () => S.rect(lx, lf - ph, lx + 1, lf + 1, [52, 48, 50])));
+          S.material("lantern", () => S.faced(cylAt(lx + 0.5, 1.5), () => S.rect(lx - 1, lf - ph - 3, lx + 2, lf - ph, lamp, "lamp")));
           S.faced(GROUND_UP, () => S.rect(lx - 1, lf - ph - 4, lx + 2, lf - ph - 3, [52, 48, 50])); }, lx);
-        lights.push([lx + 0.5, lf - ph - 2, lamp[1], 26, 0, lf]);
       }
       if (t.fest && prev !== null && x-prev<9*u) {                      // a festival: bunting from house to house, lanterns among it
         const y0 = foot - Math.round(1.9 * u), xa = prev, xb = x + Math.round(w / 2);   // along the fronts at the first floor, house to house
@@ -1937,8 +1873,7 @@ function townGround(L, ctx, R, lights) {
           if ((xx - xa) % 4 === 1) { const fc = [[220, 70, 60], [240, 200, 80], [80, 140, 200], [240, 240, 230]][((xx - xa) >> 2) % 4];
             S.hang(xx, y + 1, () => { S.px(xx, y + 1, fc); S.px(xx + 1, y + 1, fc); S.px(xx, y + 2, fc); }, "cloth");   // each pennant swings on the line
 }
-          if ((xx - xa) % 11 === 6) { S.rect(xx, y + 1, xx + 2, y + 4, [255, 170, 110], "lamp");
-            lights.push([xx + 1, y + 2, [1.0, 0.65, 0.4], 12, 0, foot, xa]); } } }), xa);   // (bunting hangs facing the street)
+          if ((xx - xa) % 11 === 6) S.material("lantern", () => S.rect(xx, y + 1, xx + 2, y + 4, [255, 170, 110], "lamp")); } }), xa);   // (bunting hangs facing the street)
       }
     }
     prev = built ? x + Math.round(w / 2) : null; wx += w + gap; n++;
@@ -1984,22 +1919,21 @@ function beachGround(L, ctx, R) {
  * the lamp case on its left with a lens lit after dusk; ivy up its foot. */
 function signalPost(L, x, g, seed, lights, snowy) {
   const h = 40, iron = [64, 60, 66], red = hash01(seed, 521) > 0.4, lens = red ? [255, 96, 70] : [130, 255, 170];
-  L.glossy(PW.GLOSS.rust, () => {
+  L.material("rust", () => {
     L.faced(cylAt(x + 1, 1), () => L.rect(x, g - h, x + 2, g, iron));
     L.faced(FRONT, () => { for (let y = g - h + 6; y < g - 2; y += 4) L.px(x + 2, y, ramp(iron, 1.2));   // the rungs
       L.rect(x + 2, g - h + 2, x + 11, g - h + 4, [186, 56, 48]); L.rect(x + 8, g - h + 2, x + 9, g - h + 4, [236, 230, 220]);   // the arm, banded
       L.rect(x - 3, g - h + 2, x, g - h + 7, [40, 38, 42]); });                                             // the lamp case
     L.faced(UPF, () => L.rect(x - 1, g - h - 1, x + 3, g - h, ramp(iron, 1.15)));                          // its cap
   });
-  L.faced(FRONT, () => L.rect(x - 2, g - h + 3, x, g - h + 5, lens, "lamp"));
-  if (lights) lights.push([x - 1, g - h + 4, lens.map((v) => v / 255), 9, 0]);
+  L.material("lantern", () => L.faced(FRONT, () => L.rect(x - 2, g - h + 3, x, g - h + 5, lens, "lamp")));
   if (!snowy) L.faced(FRONT, () => { for (let y = g - 12; y < g; y++) if (hash01(seed * 7 + y, 522) > 0.35) L.px(x + (y % 3 === 0 ? -1 : 2), y, [62, 108, 52]); });   // ivy up its foot
   else L.faced(UPF, () => L.rect(x + 2, g - h + 1, x + 11, g - h + 2, [232, 238, 248]));                   // snow along the arm
 }
 /* Ponds' banks by country: the kinds a stretch of shore can be, and the stone of the country. */
 function pondJetty(L, x, lt, lb, seed) {
   const wood = [124, 92, 64], len = Math.max(4, Math.round((lb - lt) * (0.55 + hash01(seed, 514) * 0.25)));
-  L.glossy(PW.GLOSS.stone, () => {
+  L.material("stone", () => {
     for (let k = 0; k < len; k++) { const y = lb - k, hw = Math.round(4 - 1.5 * k / len), c = k % 2 ? ramp(wood, 0.92) : wood;   // a board, nailed at both ends
       L.faced([0, -0.8], () => { for (let xx = x - hw; xx <= x + hw; xx++) L.px(xx, y, c); L.px(x - hw, y, ramp(wood, 0.8)); L.px(x + hw, y, ramp(wood, 1.12)); }); }
     const ye = lb - len + 1, hwe = Math.round(4 - 1.5 * (len - 1) / len);
@@ -2290,7 +2224,7 @@ function far(L, ctx, R, lights, stones) {
       // (matte, and nearer their own colour: glassy faces this far off mirrored the sky - the same colour as the sky behind
       // them, so only their edges showed, wireframes hung over the range)
       if (a > 0.62) { const n = 3 + Math.floor(b * 3), kind = gemOf(hash01(i, 918)), col = pale(GEM[kind === "obsidian" ? "amethyst" : kind], 0.26);
-        gemCluster(L,x,ty,12+b*16,kind,i+ctx.seed,null,{n,col,gloss:0,glow:0,bare:true,
+        gemCluster(L,x,ty,12+b*16,kind,i+ctx.seed,null,{n,col,mat:"stone",glow:0,bare:true,
           surface:sx=>Math.round(topAt(L,t,Math.round(sx)))+2}); }
     }
   } else if (rg === "jadestep") {
@@ -2395,7 +2329,7 @@ function far(L, ctx, R, lights, stones) {
       L.live(["mill", x, gy - 12, b * Math.PI, 7]);      // the sails turn with the wind (engine.chunkAnims)
       // Greenmere's own light after dark: the miller works by the wind, not the clock, so a lantern hangs lit at
       // most mills' doors all night and a window glows up in the cap - small warm points strung along the ridges
-      if (b > 0.3) { L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 190, 100], "lamp")); lights.push([x + 0.5, gy - 1, [1.0, 0.66, 0.3], 5, 0]); }
+      if (b > 0.3) { L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 190, 100], "lamp")); }
       if (b > 0.6) L.faced(FRONT, () => L.px(x, gy - 10, [255, 200, 120], "lamp"));
     }
   }
@@ -2477,7 +2411,7 @@ function hillTown(L, x, gy, R, seed, lights) {          // a walled town on a hi
   L.faced(FRONT, () => { L.rect(x - 22, gy - 16, x + 22, gy - 10, wall); for (let k = -22; k < 22; k += 4) L.rect(x + k, gy - 18, x + k + 2, gy - 16, wall); });   // the wall
   for (let k = 0; k < 7; k++) { const hx = x - 18 + k * 6, hh = 4 + trunc(hash01(seed + k, 900) * 5);
     L.faced(FRONT, () => L.rect(hx, gy - 16 - hh, hx + 5, gy - 16, lighter(R.far, 1.2))); L.faced(ROOF, () => L.rect(hx - 1, gy - 18 - hh, hx + 6, gy - 16 - hh, roof));
-    if (hash01(seed + k, 901) > 0.5) { L.px(hx + 2, gy - 16 - Math.floor(hh / 2), [255, 206, 120], true); lights.push([hx + 2.5, gy - 16 - hh / 2, [1.0, 0.8, 0.45], 4]); } }
+    if (hash01(seed + k, 901) > 0.5) { L.px(hx + 2, gy - 16 - Math.floor(hh / 2), [255, 206, 120], true); } }
   L.faced(FRONT, () => L.rect(x + 4, gy - 36, x + 8, gy - 16, lighter(R.far, 1.18)));
   for (let y = gy - 36; y < gy - 16; y++) L.facetPx(x + 8, y, R.far, 0.7, 1.3, 1.02, 0);   // the tower, its lit side
   L.faced((px) => [px + 0.5 < x + 6.5 ? -0.55 : 0.55, -0.6], () => { for (let r = 0; r < 6; r++) L.rect(x + 3 + Math.floor(r / 2), gy - 42 + r, x + 10 - Math.floor(r / 2), gy - 41 + r, roof); });   // its spire
@@ -2487,7 +2421,6 @@ function punt(L, x, gy, R, lights) {                   // a far punt on the rive
   L.faced([0, -0.3], () => { L.rect(x - 3, gy, x + 3, gy + 1, d); L.px(x - 4, gy - 1, d); });
   L.faced(FRONT, () => { L.rect(x - 1, gy - 3, x, gy, ramp(R.far, 0.7)); L.px(x + 3, gy - 3, d); L.px(x + 3, gy - 2, d); });
   L.faced(PW.cylAt(x + 4.5, 0.5), () => L.px(x + 4, gy - 3, [255, 214, 140], "lamp"));
-  if (lights) lights.push([x + 4.5, gy - 3, [1.0, 0.8, 0.5], 4, 0]);
 }
 /* A narrowboat moored on a mid-distance channel (Reedwater): a long low dark hull in the water, a painted cabin - green,
  * red or blue - under a darker roof, cream trim, a stovepipe; its windows lit after dusk. gy: the water's row. */
@@ -2526,7 +2459,6 @@ function narrowboat(L,x,gy,i,lights) {
   L.panel("metal",1.5,()=>L.faced([0,-.8],()=>L.rect(x-6,gy-6,x+6,gy-5,[222,208,172])));
   L.material("lamp glass",()=>{ for(const dx of [-3,0,3]) L.hit(x+dx,gy-4,.5,0,0,[255,214,140],"lamp"); });
   L.panel("metal",0,()=>L.rect(x+3,gy-8,x+4,gy-6,[52,50,54]));
-  if(lights) lights.push([x,gy-4,[1,.8,.5],5,0]);
 }
 function viaduct(L,x,gy,R,w) {
   const col=R.far, bays=Math.max(1,Math.round(w/10)), span=w/bays;
@@ -2576,7 +2508,7 @@ function tor(L, x, gy, w, seed, col, snowy) {
 /* A standing stone by the road: a tall slab set on end, tapering, leaning a little, its sunny face lit, lichen in
  * ochre and grey-green patches, grass come up round its foot. h: its height, w: half its width at the foot. */
 function menhir(L, x, gy, h, w, seed, R) {
-  return L.glossy(PW.GLOSS.stone, () => {   // stone: matte, shining when wet
+  return L.material("stone", () => {   // stone: matte, shining when wet
   const r = (k) => hash01(seed * 17 + k, 929), lean = (r(0) - 0.5) * 0.24, col = R.snow ? [150, 152, 164] : [142, 138, 136], notch = r(1) > 0.5 ? 1 : -1;
   for (let y = 0; y < h; y++) {
     const t = y / h, ww = Math.max(1, w * (1 - 0.45 * t * t) + (fbm1(y / 5 + seed, 930, 2) - 0.5) * 1.6), cx = x + lean * y + (t > 0.8 ? notch * (t - 0.8) * w * 1.6 : 0), yy = gy - y;
@@ -2621,7 +2553,7 @@ function volcano(L, x, gy, R, lights, h, seed = 0) {
   const top = gy - h, lip = Math.round(half(h - 1)) - 1;
   const on = (px, py) => mine.has(py * L.W + px);
   L.clear(Math.round(x - lip + 2), top, 2 * lip - 3, 1);   // (the crater: the middle of its top row a notch between its lips)
-  for (let d = -lip + 2; d <= lip - 2; d++) L.px(x + d, top + 1, Math.abs(d) < lip - 3 ? [255, 176, 86] : [236, 96, 48], true);   // the vent's glow in the notch
+  for (let d = -lip + 2; d <= lip - 2; d++) L.material("lava", () => L.px(x + d, top + 1, PW.blackbody(PW.material("lava").temperature - (Math.abs(d) < lip - 3 ? 0 : 250)), true));   // the vent's glow in the notch: the lava's own heat, cooler at its lips
   // the flows: from the lip down the flanks, wandering a little, cooling as they go
   const n = 1 + Math.floor(hash01(seed, 1611) * 2.99);
   for (let k = 0; k < n; k++) { const side = hash01(seed + k, 1612) > 0.5 ? 1 : -1, x0 = x + side * (lip - 1);
@@ -2629,13 +2561,13 @@ function volcano(L, x, gy, R, lights, h, seed = 0) {
   // its vent's light and its plume once, from the piece it stands in (its cone is drawn into its neighbours too: each pushed
   // them, three plumes and three lights at one crater)
   if (x >= 0 && x < L.W) {
-    lights.push([x, top + 1, [1.0, 0.45, 0.2], 90, 0, undefined, undefined, "vent"]);   // (its reach: up its own plume; the 8th field marks a vent: engine, the dome's glow)
+    (L.vents || (L.vents = [])).push([x, top + 1]);   // (where a vent glows: engine, the sky's glow over it; its light is its lava's, emit.js)
     (L.smoke || (L.smoke = [])).push([x, top - 1, 6]); }   // the column: live, rising, bent into a canopy downwind (engine.chimneySmoke)
 }
 function lighthouseIsle(L, x, gy, R, lights) {
   L.faced(dome(x - 1, 22), () => { for (let r = 0; r < 8; r++) L.rect(x - 22 + r * 2, gy - r, x + 20 - r * 2, gy - r + 1, ramp(R.far, 0.9)); });   // the isle
   L.faced((px) => [(px + 0.5 - x) * 0.3, 0], () => { for (let r = 0; r < 20; r++) L.rect(x - 2, gy - 8 - r, x + 2, gy - 7 - r, Math.floor(r / 4) % 2 ? lighter([200, 70, 60], 0.95) : lighter(R.far, 1.35)); });   // the tower: round
-  L.rect(x - 2, gy - 31, x + 3, gy - 28, [255, 236, 170], true); lights.push([x + 0.5, gy - 30, [1.0, 0.82, 0.5], 9, 7]);   // a small warm light, flashing as the beam sweeps past (PW.beamFlash)
+  L.material("lantern", () => L.rect(x - 2, gy - 31, x + 3, gy - 28, [255, 236, 170], true)); (L.beams || (L.beams = [])).push([x, gy - 30, 7]);   // a small warm light, flashing as the beam sweeps past (PW.beamFlash)
 }
 function sails(L,x,gy,R) {
   hullOf(L,x,gy,4.6,2,R.far);
@@ -2644,7 +2576,7 @@ function sails(L,x,gy,R) {
     (px,py,z,nx,ny)=>L.hit(px,py,z,nx,ny,cloth)));
 }
 // and its riding light at the masthead, lit after dusk (Tidewatch's night - boats' lights out on the dark sea)
-function ridingLight(L, x, gy, lights) { L.faced(PW.cylAt(x + 0.5, 0.5), () => L.px(x, gy - 8, [255, 222, 150], "lamp")); if (lights) lights.push([x + 0.5, gy - 8, [1.0, 0.85, 0.55], 4, 0]); }
+function ridingLight(L, x, gy, lights) { L.faced(PW.cylAt(x + 0.5, 0.5), () => L.material("lantern", () => L.px(x, gy - 8, [255, 222, 150], "lamp"))); }
 /* A shepherd's bothy on the far moor: a low stone hut under turf, one small window lit after dusk, a thread of peat smoke
  * (Bramblemoor by night - a few warm lights far apart on the dark hills under the big sky). */
 /* An oast house far off (Applewick): a round brick kiln, its cone of tiles, the white cowl at the top turned from the wind,
@@ -2660,7 +2592,7 @@ function oast(L, x, gy, R, snowy, lights, k = 0) {
   L.faced(PW.cylAt(x + 0.5, 1), () => { L.rect(x - 1, gy - 17, x + 2, gy - 14, white); L.px(x + 2, gy - 16, white); });   // the cowl, its vane out to one side
   // Applewick's own light after dark: the kilns are fired through the night while the hops dry, so the fire-hole at
   // a kiln's foot glows orange and the barn's loft door shows the lamp the drier sits up by
-  if (lights && k > 0.5) { L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 150, 70], "lamp")); lights.push([x + 0.5, gy - 1, [1.0, 0.5, 0.2], 6, 0]); }
+  if (lights && k > 0.5) { L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 150, 70], "lamp")); }
   if (lights && k > 0.7) L.faced(FRONT, () => L.px(x + 6, gy - 4, [255, 200, 120], "lamp"));
 }
 function bothy(L, x, gy, R, lights, snowy) {
@@ -2668,7 +2600,7 @@ function bothy(L, x, gy, R, lights, snowy) {
   L.faced(FRONT, () => L.rect(x - 4, gy - 4, x + 5, gy, c));
   L.faced(ROOF, () => { L.rect(x - 5, gy - 6, x + 6, gy - 4, ramp(turf, 0.9)); L.rect(x - 3, gy - 7, x + 4, gy - 6, ramp(turf, 1.0)); });
   for (let y = gy - 4; y < gy; y++) L.facetPx(x + 4, y, R.far, 0.7, 1.2, 1.0, 0);
-  L.faced(FRONT, () => L.rect(x - 2, gy - 3, x, gy - 2, [255, 176, 90], "lamp")); lights.push([x - 1, gy - 3, [1.0, 0.62, 0.28], 6, 0]);   // (warm: the far haze cools a light toward violet)
+  L.faced(FRONT, () => L.rect(x - 2, gy - 3, x, gy - 2, [255, 176, 90], "lamp"));   // (warm: the far haze cools a light toward violet)
   (L.smoke || (L.smoke = [])).push([x + 3, gy - 8, 1]);
 }
 /* A chalet on a far slope: a timber wall, a steep roof (snow on it in winter), its gable window lit at night. */
@@ -2679,7 +2611,7 @@ function chalet(L, x, gy, R, lights, snowy, i) {
   for (let k = 0; k <= w + 1; k++) { L.faced([-0.5, -0.7], () => L.rect(x - w - 1 + k, gy - 6 - k, x, gy - 5 - k, ramp(roof, 1.04)));   // its two slopes, the left lit by the sky
     L.faced([0.5, -0.7], () => L.rect(x, gy - 6 - k, x + w + 1 - k, gy - 5 - k, ramp(roof, 0.9))); }
   for (let y = gy - 5; y < gy; y++) L.facetPx(x + w - 1, y, wall, 0.7, 1.1, 0.95, 0);
-  if (hash01(i, 350) > 0.3) { L.faced(FRONT, () => L.rect(x - 2, gy - 4, x, gy - 2, [255, 184, 100], "lamp")); lights.push([x - 1, gy - 3, [1.0, 0.66, 0.32], 7, 0]); }
+  if (hash01(i, 350) > 0.3) { L.faced(FRONT, () => L.rect(x - 2, gy - 4, x, gy - 2, [255, 184, 100], "lamp")); }
   (L.smoke || (L.smoke = [])).push([x + Math.round(w / 2), gy - 8 - w, 1]);
 }
 /* Rooms cut in a cliff's face (Skyreach): two or three dark doorways in a row under the rim, one with a lamp in it. */
@@ -2689,7 +2621,7 @@ function cliffRooms(L, x, top, R, lights, i) {
     if (xx < 1 || xx >= L.W - 3 || y < 1 || y + 3 >= L.H || L.a[(y + 3) * L.W + xx] < 0.5 || L.a[(y - 2) * L.W + xx] < 0.5) continue;   // (only in rock)
     L.occK = 200; L.faced(FRONT, () => L.rect(xx, y, xx + 2, y + 4, dark)); L.occK = 0;
     L.faced([0, -0.8], () => L.rect(xx - 1, y - 1, xx + 3, y, ramp(R.mid, 1.12)));   // its lintel catches the sky
-    if (k === lit) { L.faced(FRONT, () => L.rect(xx, y + 2, xx + 2, y + 4, [255, 178, 96], "lamp")); lights.push([xx + 1, y + 3, [1.0, 0.64, 0.3], 7, 0]); } }
+    if (k === lit) { L.faced(FRONT, () => L.rect(xx, y + 2, xx + 2, y + 4, [255, 178, 96], "lamp")); } }
 }
 function pagoda(L, x, gy, R, lights) {
   // each its own: three to five tiers, its roofs green-glazed or dark tile or red, its width (two alike on two towers read
@@ -2701,7 +2633,7 @@ function pagoda(L, x, gy, R, lights) {
     L.faced(ROOF, () => L.rect(x - w - 1, y - 2, x + w + 2, y, roof));
     L.faced([-0.55, -0.6], () => L.px(x - w - 2, y - 3, roof)); L.faced([0.55, -0.6], () => L.px(x + w + 2, y - 3, roof)); }   // each tier: its wall, its roof, the eaves turned up
   L.faced(FRONT, () => L.rect(x, gy - 8 - nt * 7, x + 1, gy - 3 - nt * 7, roof));   // the finial
-  L.px(x, gy - 8, [255, 206, 120], true); lights.push([x + 0.5, gy - 8, [1.0, 0.8, 0.45], 6]);
+  L.px(x, gy - 8, [255, 206, 120], true);
 }
 function crystalSpires(L, x, gy, R) {
   for (let k = 0; k < 4; k++) { const sx = x - 14 + k * 9, h = 20 + hash01(Math.round(x + L.x0) + k, 903) * 30, c = lighter(R.far, 1.15 + k * 0.03);
@@ -2745,7 +2677,7 @@ function sunkenTower(L, x, gy, R, lights) {
       L.px(Math.round(x + dx + lean), gy - r, r < 5 && hash01(dx * 31 + r, 4412) > 0.35 ? moss : r % 6 === 0 && (dx + r) % 3 ? joint : c); }
     for (const r of [9, 17]) L.px(Math.round(x - 1 + r * 0.18), gy - r, slit);   // window slits, dark
   });
-  L.px(Math.round(x + 1 + 22 * 0.18), gy - 22, [190, 255, 200], true); lights.push([x + 1.5 + 22 * 0.18, gy - 22, [0.7, 1.0, 0.8], 8]);
+  L.px(Math.round(x + 1 + 22 * 0.18), gy - 22, [190, 255, 200], true);
 }
 function templeRoofs(L, x, ground, R, lights) {        // a mountain temple: halls stepping up the slope, eaves upturned, lanterns at night
   // at its true size for the far hills (not square houses glued to the side of
@@ -2756,7 +2688,7 @@ function templeRoofs(L, x, ground, R, lights) {        // a mountain temple: hal
     for (let r = 0; r < 2; r++) { const a0 = hx - 1 - r, a1 = hx + w + 1 + r, mid = Math.round((a0 + a1) / 2), y = hy - 5 + r;          // a roof widening down to its eaves
       L.facetRect(a0, y, mid, y + 1, roof, -0.55, 1.12, 0.86, -0.6); L.facetRect(mid, y, a1, y + 1, roof, 0.55, 1.12, 0.86, -0.6); }
     L.facetPx(hx - 2, hy - 5, roof, -0.55, 1.12, 1.0); L.facetPx(hx + w + 1, hy - 5, roof, 0.55, 1.12, 1.0);                                 // the eaves turn up
-    L.px(hx + Math.floor(w / 2), hy - 1, [255, 190, 110], "lamp"); lights.push([hx + w / 2, hy - 1, [1.0, 0.7, 0.4], 3]);
+    L.px(hx + Math.floor(w / 2), hy - 1, [255, 190, 110], "lamp");
   };
   for (let k = 0; k < 3; k++) {
     const w = k === 2 ? 3 : 4, hx = Math.round(x - 9 + k * 7), hy = Math.round(Math.min(ground(hx), ground(hx + w))) + 1;
@@ -2837,13 +2769,13 @@ function mid(L, ctx, R, lights) {
       PW.leafBundle(L, bx, by, r, r * 0.8, ramp(haze(mul(R.fol[k % R.fol.length], 0.85), 0.22), 0.85 + 0.25 * hash01(i + k, 488)), { seed: i * 9 + k }); }
   } else if (rg === "frostspire") {
     const tops = fillRidge(L, ctx, H * 0.72, H * 0.1, 30, sd, R.mid, mul(R.mid, 0.82));
-    const ICE = [[110, 200, 236], [132, 214, 240], [96, 180, 222], [150, 196, 236], [120, 214, 226]];   // blue, pale, deep, lilac, teal
+    const ice = PW.material("ice").colour;   // (each spire's ice as blue as it is thick: materials.js through)
     for (const [x, i, a, b] of scatter(ctx, 18, ctx.seed + regionSalt(ctx.region) + 340)) {
       if (a < 0.15 + 0.8 * fbm1((x + ctx.x0) / 170, ctx.seed + 349, 2)) continue;   // (in fields of them and bare stretches: one every 22 px read as a fence of crystal)
-      const hh = 14 + Math.pow(b, 1.5) * 56, col = ICE[Math.floor(hash01(i, 341) * ICE.length)], o = { lean: (hash01(i, 342) - 0.5) * hh * 0.22, split: (hash01(i, 343) - 0.5) * 1.2 };
+      const hh = 14 + Math.pow(b, 1.5) * 56, col = PW.through("ice", 1 + hh / 14 * (0.5 + hash01(i, 341)), ice), o = { lean: (hash01(i, 342) - 0.5) * hh * 0.22, split: (hash01(i, 343) - 0.5) * 1.2 };
       crystal(L, Math.floor(x), topAt(L, tops, x) + 3, hh, 3 + a * 5, col, true, o);
       if (hash01(i, 344) > 0.55) { const s2 = hash01(i, 345) > 0.5 ? 1 : -1;   // a smaller one grown beside it
-        crystal(L, Math.floor(x + s2 * (4 + a * 4)), topAt(L, tops, x + s2 * 6) + 3, hh * (0.35 + hash01(i, 346) * 0.3), 2 + a * 2, ICE[Math.floor(hash01(i, 347) * ICE.length)], true, { lean: s2 * hh * 0.12, split: -s2 * 0.4 }); }
+        crystal(L, Math.floor(x + s2 * (4 + a * 4)), topAt(L, tops, x + s2 * 6) + 3, hh * (0.35 + hash01(i, 346) * 0.3), 2 + a * 2, PW.through("ice", 0.5 + hh / 14 * hash01(i, 347), ice), true, { lean: s2 * hh * 0.12, split: -s2 * 0.4 }); }
     }
     // the people of the passes (land.js settled 0.4): a chalet now and then on the lower slopes, its window lit at night - the
     // one warm point in a cold valley (windows everywhere a place has them)
@@ -3021,8 +2953,7 @@ function mid(L, ctx, R, lights) {
         L.rect(x - 4, ty - 37, x + 4, ty - 36, [50, 50, 56]); L.rect(x - 2, ty - 44, x + 3, ty - 42, [40, 40, 46]); L.px(x, ty - 45, [40, 40, 46]);
         top = ty - 36;
       }
-      L.rect(x - 2, top - 4, x + 3, top, [255, 240, 180], true);
-      lights.push([x, top - 2, [1.0, 0.82, 0.5], 10, 8]);                  // flashing as the beam sweeps past (PW.beamFlash)
+      L.material("lantern", () => L.rect(x - 2, top - 4, x + 3, top, [255, 240, 180], true)); (L.beams || (L.beams = [])).push([x, top - 2, 8]);   // flashing as the beam sweeps past (PW.beamFlash)
     }
   } else if (rg === "cinderveil") {
     fillRidge(L, ctx, H * 0.72, H * 0.14, 36, sd, R.mid, mul(R.mid, 0.75), { soft: true, oct: 4 });   // (what stands on these hills: MID_FEATURE.cinderveil)
@@ -3040,10 +2971,10 @@ function mid(L, ctx, R, lights) {
       const gy = trunc(topAt(L, tops, x)) + 2;
       if (a > 0.55) {                                   // a brick stack, round and banded, ivy climbing it, no smoke; a stork's nest on some
         const top = gy - 24 - b * 16;
-        L.glossy(PW.GLOSS.brick, () => PW.limb(L, x, gy, x, top, 6, brick));   // a cylinder, lit by the light it stands in (brick: wet in rain)
+        L.material("brick", () => PW.limb(L, x, gy, x, top, 6, brick));   // a cylinder, lit by the light it stands in (brick: wet in rain)
         for (let y = top + 5; y < gy - 2; y += 7) for (let dx = -2; dx <= 2; dx++) if (L.alphaAt(x + dx, y)) { const j = (Math.round(y) * L.W + Math.round(x + dx)) * 3;
           L.rgb[j] *= 0.84; L.rgb[j + 1] *= 0.84; L.rgb[j + 2] *= 0.86; }   // its iron bands
-        L.glossy(PW.GLOSS.rust, () => { L.faced(cylAt(x, 4), () => L.rect(x - 4, top - 2, x + 4, top + 1, copper));
+        L.material("rust", () => { L.faced(cylAt(x, 4), () => L.rect(x - 4, top - 2, x + 4, top + 1, copper));
           L.facetRect(x, top - 2, x + 4, top - 1, copper, 0.6, 1.3, 1.0, -0.8); });   // its copper cap, lit on the light's side
         overgrow(L, x, Math.round(top + 4 + (1 - b) * 10), gy, 3, green, i * 17 + 411, { dens: 1.2, size: 0.9, fall: 0.9 });
         if (b > 0.72) nest(L, x, top - 2, R, 0.5);
@@ -3052,7 +2983,7 @@ function mid(L, ctx, R, lights) {
         for (let px = Math.floor(x - 30); px < x + 30; px++) {   // (the whole run, past the piece's edges too, so it is the same run in each)
           const py = Math.round(topAt(L, tops, px) - 5), y0 = prev === null ? py : Math.round(prev * 0.7 + py * 0.3); prev = y0;
           const rusty = fbm1((px + ctx.x0) / 6, ctx.seed + 412, 2) > 0.66;
-          L.glossy(PW.GLOSS.rust, () => PW.limb(L, px, y0 - 0.5, px + 1, y0 - 0.5, 3, rusty ? brick : copper));   // a cylinder lying along the land, weathered metal
+          L.material("rust", () => PW.limb(L, px, y0 - 0.5, px + 1, y0 - 0.5, 3, rusty ? brick : copper));   // a cylinder lying along the land, weathered metal
           if (posmod(px + ctx.x0, 12) === 0) L.faced([0.3, 0], () => { for (let yy = y0 + 1; yy < topAt(L, tops, px) + 2; yy++) L.px(px, yy, hz([104, 76, 64])); });   // a strut down to the ground
           const hv = hash01(px + ctx.x0, ctx.seed + 413), gc = green[Math.floor(hv * 7) % green.length];
           if (fbm1((px + ctx.x0) / 9, ctx.seed + 414, 2) > 0.52) { L.faced([0, -0.8], () => L.px(px, y0 - 2, ramp(gc, hv > 0.5 ? 1.12 : 0.92)));
@@ -3236,7 +3167,7 @@ const MID_FEATURE = {
     // hillside's contour - which water cannot do - endless pale bands across the hills that read as more river beyond the
     // river. The streams run down the slopes toward the river and out of sight behind its bank; the narrowboats
     // are moored on the river itself (lakes.js).
-    const sm = smoothCrest(crest), water = skyMix(R, [120, 160, 180], 0.45), bank = ramp(R.mid, 0.7);
+    const sm = smoothCrest(crest), bank = ramp(R.mid, 0.7), water = PW.waterBody("water", [255, 255, 255], 0.3, bank);   // (a hill stream's water over its bed; the sky in it is the mirror's: reflect.js)
     // from a spring under the crest, down the fall line (a little to and fro), out of sight
     for (const [x, i, a, b] of scatter(ctx, 140, sd + 40)) {
       if (a < 0.4) continue;
@@ -3249,7 +3180,7 @@ const MID_FEATURE = {
         if (!onLand(L, cx, y)) continue;
         const step = u > 2 && u < 22 && u % 6 < 2 && hash01(i * 13 + Math.floor(u / 6), sd + 42) < steep * 0.8;
         if (step) { L.faced([0, 0], () => { landPx(L, cx, y, white); if (u % 6 === 1) landPx(L, cx + 1, y, mixc(white, water, 0.4)); }); continue; }
-        L.faced([0, -0.6], () => landPx(L, cx, y, water));   // (no painted glint every fifth row: a sparkle that stood still)
+        L.material("water", () => L.faced([0, -0.6], () => landPx(L, cx, y, water)));   // (no painted glint every fifth row: a sparkle that stood still)
         if (u > 6) L.faced([0, -0.3], () => landPx(L, cx + 1, y, bank));   // (it cuts a little bank as it runs down)
       }
     }
@@ -3260,14 +3191,14 @@ const MID_FEATURE = {
     }
   },
   glimmerfen(L, ctx, R, crest, sd) {                     // open pools holding the sky, reed beds round them, mist lying low
-    const sm = smoothCrest(crest), pool = skyMix(R, [150, 190, 196], 0.5), rim = ramp(R.mid, 0.6), reed = ramp(R.fol[0], 0.7), tip = [120, 96, 70];
+    const sm = smoothCrest(crest), rim = ramp(R.mid, 0.6), pool = PW.waterBody("water", [255, 255, 255], 0.6, ramp(R.mid, 0.5)), reed = ramp(R.fol[0], 0.7), tip = [120, 96, 70];
     for (const [x, i, a, b] of scatter(ctx, 48, sd + 1)) {
       if (a < 0.3) continue;
       const cx = Math.round(x), cy = Math.round(topAt(L, sm, cx) + 6 + b * 14), rx = 7 + a * 12, ry = 1.6 + b;
       for (let y = Math.floor(cy - ry); y <= cy + ry + 1; y++) for (let xx = Math.floor(cx - rx); xx <= cx + rx; xx++) {
         const e = ((xx - cx) / rx) ** 2 + ((y - cy) / ry) ** 2; if (e > 1.15) continue;
         const lip = e > 0.8 && y > cy;
-        L.faced(lip ? [0, -0.3] : [0, -0.92], () => landPx(L, xx, y, lip ? rim : pool));   // (its glints on the world, not the piece)   // a pool flat to the sky, its near lip
+        L.material(lip ? null : "water", () => L.faced(lip ? [0, -0.3] : [0, -0.92], () => landPx(L, xx, y, lip ? rim : pool)));   // (its glints on the world, not the piece)   // a pool flat to the sky, its near lip
       }
       L.faced([0.3, -0.2], () => { for (let k = 0; k < 6 + a * 8; k++) { const rx2 = Math.round(cx + (hash01(i * 9 + k, sd) - 0.5) * rx * 2.4), h = 2 + Math.floor(hash01(i * 7 + k, sd + 1) * 3), by = cy + Math.round(ry);
           for (let j = 0; j < h; j++) landPx(L, rx2, by - j, j === h - 1 ? tip : reed); } });   // reeds, round
@@ -3297,14 +3228,14 @@ const MID_FEATURE = {
     }
   },
   saltglass(L, ctx, R, crest, sd) {                      // the salt crust cracked into plates, mirror pools between
-    const line = [246, 238, 240], pool = skyMix(R, [200, 214, 230], 0.5);
+    const line = [246, 238, 240], pool = PW.waterBody("water", [255, 255, 255], 0.03, PW.material("salt").colour);   // (a film over the salt: the sky in it the mirror's)
     for (let x = 0; x < L.W; x++) for (let y = Math.ceil(crest[x]) + 2; y < L.H; y++) {
       if (!onLand(L, x, y)) continue; const wx = x + ctx.x0, d = y - crest[x], cw = 10 + d * 0.8, ch = 3 + d * 0.15;   // plates widen toward us
       const gx = Math.floor((wx + hash01(Math.floor(y / ch), sd) * cw) / cw), gy = Math.floor(y / ch);
       const ex = posmod(wx + hash01(gy, sd) * cw, cw), ey = posmod(y, ch);
       // (a rim only round some plates, so they group into larger shapes: every plate's rim was a field of 1-px speckle)
       if ((ex < 1 || ey < 0.6) && hash2(gx, gy, sd + 3) > 0.4) L.faced([0, -0.85], () => L.px(x, y, hash2(gx, gy, sd + 1) > 0.8 ? ramp(line, 0.9) : line));   // the plates' raised rims, the brine between: flat to the sky
-      else if (hash2(gx, gy, sd + 2) > 0.9) L.faced([0, -0.92], () => L.px(x, y, ey > ch - 1.2 ? ramp(pool, 0.9) : pool));
+      else if (hash2(gx, gy, sd + 2) > 0.9) L.material("water", () => L.faced([0, -0.92], () => L.px(x, y, ey > ch - 1.2 ? ramp(pool, 0.9) : pool)));
     }
   },
   frostspire(L, ctx, R, crest, sd) {                     // snow lingering in the high hollows, grey scree below the crags
@@ -3352,7 +3283,7 @@ function midDetail(L, ctx, R, lights) {
         if (px >= 0 && px < W && Math.abs(dx) < 4 - (dx & 1)) L.occlude(j, 0.45 - Math.abs(dx) * 0.06); }
       const sz = TREE.mid[0] + hash01(i * 3 + k, sd + 5) * TREE.mid[1], sd3 = i * 131 + k * 17 + ctx.seed;
       (L.casters || (L.casters = [])).push([tx, Math.round(gy), sz * (T.stone ? 1.25 : 1)]);   // its shadow on the grass is cast by the light (engine.landShade)
-      if (T.stone) T.draw(L, tx, gy, sz * 1.25, T.kinds[Math.floor(hash01(i * 11 + k, sd + 6) * T.kinds.length)], sd3, { ctx, R, lights, toward: R.mid, gloss: 70, snow: !!R.snow, a: 0, i });
+      if (T.stone) T.draw(L, tx, gy, sz * 1.25, T.kinds[Math.floor(hash01(i * 11 + k, sd + 6) * T.kinds.length)], sd3, { ctx, R, lights, toward: R.mid, snow: !!R.snow, a: 0, i });
       else if (T.grown) T.draw(L, tx, gy, sz, T.kinds[Math.floor(hash01(i * 11 + k, sd + 6) * T.kinds.length)], sd3, { ctx, R, lights, fol: fol.map((f) => f.map((v, q) => v * 0.85 + R.mid[q] * 0.15)), a: 0, i });
       else genTree(L, tx, gy, sd3, fol.map((f) => f.map((v, q) => v * 0.85 + R.mid[q] * 0.15)), 1, ctx.season,
         { size: sz, kind: ["oak", "oak", "birch", "bushy", "poplar"][Math.floor(hash01(i * 11 + k, sd + 6) * 5)] });
@@ -3409,7 +3340,7 @@ function village(L, ctx, R, tops, lights) {
       if (hash01(i * 23 + k, 709) > 0.55) { L.faced(FRONT, () => { L.px(hx + w - 2, gy - h - 4, ramp(wallD, 0.7));
           L.px(hx + w - 2, gy - h - 5, ramp(wallD, 0.7)); });   // a chimney, and its smoke (engine.js)
         if (hash01(i * 29 + k, 710) > 0.4) (L.smoke || (L.smoke = [])).push([hx + w - 2, gy - h - 6]); }
-      if (hash01(i * 3 + k, 705) > 0.4) { const wx = hx + 1 + Math.floor(hash01(i + k, 706) * (w - 2)); L.px(wx, gy - 2, [255, 206, 120], true); lights.push([wx + 0.5, gy - 2, [1.0, 0.8, 0.45], 4]); }
+      if (hash01(i * 3 + k, 705) > 0.4) { const wx = hx + 1 + Math.floor(hash01(i + k, 706) * (w - 2)); L.px(wx, gy - 2, [255, 206, 120], true); }
     };
     const groundAt = (hx) => Math.round(topAt(L, tops, hx)) + 2;
     // four ways a settlement sits on the hills (seen ~135 times a watched day, so in shapes that differ):
@@ -3578,13 +3509,13 @@ function landmarks(L, ctx, R) {
  * whole far off) is the mirror's, by Fresnel at the look's angle (gpass mirrorCol: ice is a level mirror, still). It was
  * painted as water seen across (far light, near dark, ripples): Fresnel twice, and ripples on ice. */
 function iceSheet(L, ctx, y0, y1, o) {
-  const Wd = L.W, gl0 = L.gloss; L.gloss = PW.GLOSS.ice; L.cn = true; L.cnx = 0; L.cny = -0.92;
+  const Wd = L.W, id0 = L.matId; L.matId = PW.matId("ice"); L.cn = true; L.cnx = 0; L.cny = -0.92;
   for (let y = y0; y < y1; y++) for (let x = 0; x < Wd; x++) {
     const wx = x + ctx.x0, m = fbm2(wx / 70.0, y / 6.0, ctx.seed + 52, 3), q = Math.floor(m * 3 + (bayer(y, wx) - 0.5) * 0.6);
     const c = y === y0 ? o.shore : q >= 2 ? o.milky : q <= 0 ? o.clear : o.body;
     L.set(y * Wd + x, c[0] / 255, c[1] / 255, c[2] / 255);
   }
-  L.cn = false; L.gloss = gl0;
+  L.cn = false; L.matId = id0;
 }
 
 function water(L, ctx, R) {
@@ -3800,7 +3731,7 @@ function kitRuns(L, ctx, R) {
       if(mat==="fern" && h2>.9) fern(L,x,top+2,4,fol,wx+rs);
       if (mat === "moss" && h2 > 0.96) mushroom(L, x, g - hgt + 2, 3 + Math.floor(hash01(wx, rs + 10) * 4), 3, (R.fol || [fol])[Math.floor(hash01(wx, rs + 11) * (R.fol || [fol]).length)], undefined, undefined, true, wx);
       if (mat === "salt" && h2 > 0.99) crystal(L, x, g - hgt + 1, 4 + hash01(wx, rs + 12) * 8, 2, [246, 236, 244], false);
-      if (mat === "snow" && h2 > 0.985 && ctx.region === "frostspire") crystal(L, x, g - hgt + 1, 5 + hash01(wx, rs + 12) * 8, 2, [150, 210, 240], false);
+      if (mat === "snow" && h2 > 0.985 && ctx.region === "frostspire") crystal(L, x, g - hgt + 1, 5 + hash01(wx, rs + 12) * 8, 2, PW.through("ice", 1.5, PW.material("ice").colour), false);
       if(mat==="rubble" && h2>.975) PW.boulder(L,x,top+1,2.8,2.3,[226,212,182],wx+rs);
       if(mat==="rubble" && h2>.993) rail(L,x,x+9,top-4,5,[236,224,196],"stone");
     }
@@ -4044,7 +3975,6 @@ function near(L, ctx, R, lights) {
   const main = (x, draw) => { if (taken.some((t) => Math.abs(t - x) < 12) || openAt(ctx, x) > 0.02) return; taken.push(x); L.treeN = (L.treeN || 0) + 1; L.inMain = true;
     try { if (L.stepOut && L.stepOut(x, g, (S, foot, r) => draw(S, foot, r, { foot, ax: x }))) return;
       draw(L, g, 1, {}); } finally { L.inMain = false; } };
-  const lamp = (q, x, y, col, rad) => lights.push([x, y, col, rad, undefined, q.foot, q.ax]);
   if (rg === "deepwood") {                              // the old trees right at the path: trunks wider than a traveler is tall
     const bark = snowy ? [86, 76, 70] : [78, 62, 50], moss = snowy ? [222, 228, 234] : [86, 128, 60];
     // a wood stands in thickets and gaps, old trunks among young ones: some fork as they rise, a young tree now and then
@@ -4088,8 +4018,7 @@ function near(L, ctx, R, lights) {
       genTree(S,x,g,i*11+3,R.fol,1,ctx.season,{kind:"orchard",h,bark,snow:snowy,blossom:R.blossom});
       if (hash01(i, 21) > 0.55) {                       // a paper lantern
         const lx = Math.round(x + 7 * k), ly = Math.round(g - h + 24 * k);
-        S.hang(lx, ly - 5, () => { S.faced([0.3, 0], () => S.line(lx, ly - 5, lx, ly - 1, [60, 40, 30])); S.rect(lx - 1, ly - 1, lx + 2, ly + 3, [255, 196, 110], true); }, "lamp glass");
-        lamp(q, lx, ly + 1, [1.0, 0.65, 0.35], 18);
+        S.hang(lx, ly - 5, () => { S.faced([0.3, 0], () => S.line(lx, ly - 5, lx, ly - 1, [60, 40, 30])); S.material("lantern", () => S.rect(lx - 1, ly - 1, lx + 2, ly + 3, [255, 196, 110], "lamp")); }, "lamp glass");
       }
       });
     }
@@ -4102,7 +4031,6 @@ function near(L, ctx, R, lights) {
           const glow = hash01(i * 7 + kk, 9) > 0.55;
           S.bend(rx, g, () => { blade2(S, rx, g, rx + 1, g - hh, R.reed || [40, 92, 72]); S.faced([0.2, -0.6], () => S.px(rx + 1, g - 1 - hh, glow ? [150, 255, 230] : [60, 110, 80], glow)); }, "bend", "reed");
         }
-        if (a > 0.85) lamp(q, x, g - 14 * k, [0.4, 1.0, 0.85], 14);
       });
     }
     for (const [x, i, a, b] of scatter(ctx, 220, ctx.seed + 415)) {     // stilt huts: built with the same kit as the Stilt village, each its own
@@ -4129,14 +4057,13 @@ function near(L, ctx, R, lights) {
       if (hash01(i, 419) > 0.55) L.faced([0.3, 0], () => { for (let k = 0; k < 4; k++) L.px(x0 - 2 + k * 2, deck - 3, [150, 120, 90]); });   // a railing
       if (hash01(i, 420) > 0.6) { const c0 = side > 0 ? lx - 2 : lx - 10, c1 = c0 + 13; L.rect(c0, g - 1, c1, g + 1, [96, 70, 50]);
         L.rect(c0 + 1, g - 2, c1 - 1, g - 1, [124, 94, 66]); }   // a canoe moored below
-      lights.push([x, deck - 6, [1.0, 0.85, 0.5], 16]);
+      L.material("lantern", () => L.rect(x - 1, deck - 7, x + 1, deck - 5, [255, 206, 130], "lamp"));   // a lantern by the door, lit at dusk
     }
   } else if (rg === "mycelium") {
     for (const [x, i, a, b] of scatter(ctx, 46, ctx.seed + 420)) {
       if (a < 0.2) continue;
       main(x, (S, g, k, q) => {
         genMushroom(S, x, g + 1, i * 7919 + ctx.seed, R.fol, { size: (1.3 + b * 0.9) * k, glow: true, frost: !!R.frost });
-        if (b > 0.5) lamp(q, x, g - (20 + b * 18) * k, C(R.fol[posmod(i + 1, R.fol.length)]), 22);
       });
     }
   } else if (rg === "frostspire") {
@@ -4194,7 +4121,7 @@ function near(L, ctx, R, lights) {
   } else if (rg === "tidewatch") {
     for (const [x, i, a, b] of scatter(ctx, 30, ctx.seed + 470)) {
       if (a < 0.35 || openAt(ctx, x) > 0.02) continue;   // (nothing set on the land that has fallen away to a beach: openingsOf)
-      if (a > 0.8) main(x, (S, g, k) => S.glossy(PW.GLOSS.stone, () => blob(S, x, g - 4 * k, (8 + b * 6) * k, (5 + b * 3) * k, [150, 146, 140], { seed: i, rough: 0.3 })));   // rocks (wet in rain)
+      if (a > 0.8) main(x, (S, g, k) => S.material("stone", () => blob(S, x, g - 4 * k, (8 + b * 6) * k, (5 + b * 3) * k, [150, 146, 140], { seed: i, rough: 0.3 })));   // rocks (wet in rain)
       else if (a > 0.6) {                               // rope fence posts
         for (let p = 0; p < 4; p++) {
           L.faced([0.3, 0], () => L.rect(x + p * 9, g - 9, x + p * 9 + 1, g, [130, 104, 80]));   // a post, round; the rope slung between, round too
@@ -4230,8 +4157,7 @@ function near(L, ctx, R, lights) {
         S.facetRect(x - 4, g - 4, x + 0.5, g, [150, 150, 146], -0.6, 1.08, 0.9, 0); S.facetRect(x + 0.5, g - 4, x + 5, g, [150, 150, 146], 0.6, 1.08, 0.9, 0);   // a stone lantern: square, a face to the light
         S.faced(cylAt(x, 2.5), () => S.rect(x - 2, g - 12, x + 3, g - 4, [170, 168, 160]));
         S.faced((xx, yy) => [clamp((xx + 0.5 - x) / 5.5, -1, 1) * 0.6, yy < g - 14 ? -0.8 : -0.3], () => S.rect(x - 5, g - 15, x + 6, g - 12, [140, 140, 136]));
-        S.rect(x - 1, g - 10, x + 2, g - 7, [255, 230, 150], true);
-        lamp(q, x, g - 9, [1.0, 0.85, 0.5], 14); });
+        S.material("lantern", () => S.rect(x - 1, g - 10, x + 2, g - 7, [255, 230, 150], "lamp")); });
         continue;
       }
       main(x, (S, g0, k) => {
@@ -4302,7 +4228,7 @@ function near(L, ctx, R, lights) {
         // (some broken off: the lattice ends ragged part way up, no arm - the top long since cut down for scrap)
         const broke = hash01(i, 513) < 0.3, H0 = Math.round((24 + Math.pow(b, 1.3) * 42) * k), h = broke ? Math.round(H0 * (0.35 + hash01(i, 514) * 0.3)) : H0;
         const lit = ramp(iron, 1.3), dk = ramp(iron, 0.74), hw = (y) => 1 + 6 * (1 - (g - y) / H0);
-        S.gloss = PW.GLOSS.rust;                          // rusted iron: a little shine
+        const id0 = S.matId; S.matId = PW.matId("rust");   // rusted iron: a little shine
         for (let k = 0; k < 5; k++) { const y0 = g - h * k / 5, y1 = g - h * (k + 1) / 5, w0 = hw(y0), w1 = hw(y1);
           S.faced(PW.segFacing(x - w0, y0, x + w1, y1, 0.5), () => S.line(x - w0, y0, x + w1, y1, dk));
           S.faced(PW.segFacing(x + w0, y0, x - w1, y1, 0.5), () => S.line(x + w0, y0, x - w1, y1, dk));   // the braces, set back in the lattice
@@ -4315,9 +4241,9 @@ function near(L, ctx, R, lights) {
         arms.forEach((f, ai) => { const ay = g - Math.round(h * f), sp = Math.round((9 - ai * 2) * (0.8 + 0.4 * hash01(i + ai, 510))), droop = fallen && ai === 0 ? 1 : 0;
           for (let dx = -sp; dx <= sp; dx++) { const yy = ay + (droop && dx > 2 ? Math.round((dx - 2) * 0.6) : 0);
             S.faced([0, -0.8], () => S.px(x + dx, yy, lit)); S.faced([0, 0.7], () => S.px(x + dx, yy + 1, dk)); }   // the crossarm: its top, its underside
-          for (const dx of [-sp + 1, sp - 1]) { if (droop && dx > 0) continue; S.glossy(PW.GLOSS.glass, () => S.faced(cylAt(x + dx, 0.5), () => { S.px(x + dx, ay + 2, [214, 222, 226]);
+          for (const dx of [-sp + 1, sp - 1]) { if (droop && dx > 0) continue; S.material("glass", () => S.faced(cylAt(x + dx, 0.5), () => { S.px(x + dx, ay + 2, [214, 222, 226]);
             S.px(x + dx, ay + 3, [150, 166, 176]); })); } });   // the insulators, glass
-        S.gloss = 0; overgrow(S, x, Math.round(g - h * (0.45 + 0.4 * hash01(i, 505))), g, hw, green, i * 23 + 506, { dens: 1.1, fall: 1.0, dress });
+        S.matId = id0; overgrow(S, x, Math.round(g - h * (0.45 + 0.4 * hash01(i, 505))), g, hw, green, i * 23 + 506, { dens: 1.1, fall: 1.0, dress });
         if (broke) S.faced([0, -0.8], () => { const w = Math.round(hw(g - h)); S.px(x - w, g - h - 1, lit); S.px(x + w, g - h - 2, lit); });   // its legs' ragged ends
         else if (hash01(i, 507) > 0.8) nest(S, x, g - h - 1, R); else S.faced([0, -0.8], () => S.rect(x - 1, g - h - 2, x + 1, g - h, lit));
       }
@@ -4330,7 +4256,6 @@ function near(L, ctx, R, lights) {
       L.faced([0, 0], () => { L.rect(x + 42, g - 12, x + 52, g + 1, [70, 40, 34]); L.line(x + 42, g - 12, x + 52, g, [210, 196, 170]);
         L.line(x + 52, g - 12, x + 42, g, [210, 196, 170]); });   // the door, flat in the wall
       PW.house(L, x - 6, g + 1, 30, { seed: i + 400, kind: "thatch", style: b > 0.5 ? "timber" : "plaster" });
-      lights.push([x + 2, g - 9, [1.0, 0.8, 0.45], 10]);
     }
     for (const [x, i, a, b] of scatter(ctx, 26, ctx.seed + 453)) {
       if (a < 0.3) continue;
@@ -4453,7 +4378,7 @@ function ground(L, ctx, R) {
     for (let y = Math.max(0, Math.ceil(edge)); y < H; y++) {
       if (lb && y >= lt && y < lb) { inLake[y * Wd + x] = 1; continue; }          // open water
       if (ford[x * 2 + 1] && y >= ford[x * 2] - 1 && y <= ford[x * 2 + 1]) { inLake[y * Wd + x] = 1; fordPx(L, ctx, R, x, y, ford[x * 2], ford[x * 2 + 1], fords, snowy); continue; }
-      if (lb && (y === lt - 1 || y === lb)) { L.glossy(snowy ? 0 : PW.GLOSS.wetEdge, () => L.set(y * Wd + x, ...shoreDark)); onGround[y * Wd + x] = 1;
+      if (lb && (y === lt - 1 || y === lb)) { L.material(snowy ? "snow" : "wet edge", () => L.set(y * Wd + x, ...shoreDark)); onGround[y * Wd + x] = 1;
         inLake[y * Wd + x] = 1; continue; }   // the shore line
       const i = y * Wd + x;
       onGround[i] = 1;
@@ -4501,7 +4426,7 @@ function ground(L, ctx, R) {
     for (let y = Math.max(0, Math.ceil(p0)); y < p1 && y < H; y++) {
       const i = y * Wd + x;
       inPath[i] = 1;
-      let pk = 1, pc = null, pg = path === "flag" || path === "steps" || path === "boardwalk" ? PW.GLOSS.stone : 0;   // (stone and boards shine when wet)
+      let pk = 1, pc = null, pg = path === "flag" || path === "steps" ? "stone" : path === "boardwalk" ? "wood" : null;   // (what its top is: stone and boards shine when wet)
       if (path === "boardwalk") {                    // boards across the way, each its own shade and grain, nailed at both ends,
         const bi = Math.floor(wx / 5), bx = posmod(wx, 5), yy = y - Math.ceil(p0), depth = Math.ceil(p1) - Math.ceil(p0);   // the far edge lit, the near one in shade
         pk = 0.9 + hash01(bi, ctx.seed + 95) * 0.18;
@@ -4521,7 +4446,7 @@ function ground(L, ctx, R) {
         const f = (y - p0) / (p1 - p0), sl = posmod(wx, 11), slp = sl < 4 && f > 0.1 && f < 0.9, id = Math.floor(wx / 11);   // red with rust, bright where they still catch the light; grass come up between
         const rail = (r0) => { const d = y - Math.round(p0 + (p1 - p0) * r0); return d === 0 ? 1 : d === 1 ? 2 : 0; }, rl = rail(0.26) || rail(0.72);
         if (rl) { const bright = rl === 1 && hash01(Math.floor(wx / 9), ctx.seed + 96) > 0.3;
-          pc = C(rl === 1 ? (bright ? [214, 132, 92] : [186, 104, 72]) : [104, 62, 50]); pg = bright ? PW.GLOSS.metal : PW.GLOSS.rust; }   // the rails' tops worn bright, metal still
+          pc = C(rl === 1 ? (bright ? [214, 132, 92] : [186, 104, 72]) : [104, 62, 50]); pg = bright ? "metal" : "rust"; }   // the rails' tops worn bright, metal still
         else if (!snowy && fbm2(wx / 17.0, y / 5.0, ctx.seed + 99, 2) > 0.5) pc = hash2(Math.floor(wx / 2), Math.floor(y / 2), ctx.seed + 95) > 0.7 ? gHi : fbm2(wx / 5.0, y / 2.0, ctx.seed + 94, 2) > 0.5 ? gcol : gLo;
         else if (slp && hash01(id, ctx.seed + 92) > 0.12) pk = (sl === 0 ? 0.98 : sl === 3 ? 0.72 : 0.8 + hash01(id, ctx.seed + 97) * 0.08) * (fbm2(wx / 3, y / 9, ctx.seed + 98, 2) > 0.66 ? 0.94 : 1);
         else { pk = 0.96 + Math.round(fbm2(wx / 9.0, y / 3.0, ctx.seed + 93, 2) * 3) * 0.04; if (f < 0.08) pk = 0.86; }
@@ -4547,8 +4472,8 @@ function ground(L, ctx, R) {
       // under snow the road is trodden snow: packed, a clear step darker and bluer than the drifts beside it, the ruts and the
       // shaded far edge darker again where the earth shows through (mixed toward the drifts' own near-white it was lost in
       // them: eight countries' roads vanished in winter, and the travelers walked on a blank band)
-      if (snowy && path !== "snow" && path !== "salt") { const k = pk < 0.93 && !pc ? 0.36 : 0.5; c = [lerp(c[0], PACKED[0], k), lerp(c[1], PACKED[1], k), lerp(c[2], PACKED[2], k)]; pg = 0; }
-      L.gloss = pg; L.madeOf(snowy ? "snow" : PATH_MAT[path] || "earth", () => L.set(i, Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]))); L.gloss = 0;   // (the road: what it is laid with)
+      if (snowy && path !== "snow" && path !== "salt") { const k = pk < 0.93 && !pc ? 0.36 : 0.5; c = [lerp(c[0], PACKED[0], k), lerp(c[1], PACKED[1], k), lerp(c[2], PACKED[2], k)]; pg = null; }
+      L.madeOf(snowy ? "snow" : PATH_MAT[path] || "earth", () => L.material(pg, () => L.set(i, Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]))));   // (the road: what it is laid with)
     }
     if (path !== "boardwalk" && !snowy) {   // grass spilling over the road's edges
       const t0 = hash2(wx, 1, ctx.seed + 82), t1 = hash2(wx, 2, ctx.seed + 82);
@@ -4592,7 +4517,7 @@ function ground(L, ctx, R) {
           const cell = Math.floor(wx / 8), run = fbm1(wx / 13, ctx.seed + 507 + sd, 2), sw = 3 + Math.floor(hash01(cell, ctx.seed + 508 + sd) * 4), u = posmod(wx, 8);
           if (run < 0.45 || u >= sw) continue;
           const st = snowy ? [214, 220, 232] : ramp(stone, 0.9 + 0.2 * hash01(cell, ctx.seed + 509)), ht = 2 + Math.round(Math.sin(Math.PI * (u + 0.5) / sw) * (1 + hash01(cell, ctx.seed + 515)));   // a rounded stone, 3-6 wide
-          L.glossy(snowy ? 0 : PW.GLOSS.wetEdge, () => L.faced(moundAt(cell * 8 - ctx.x0 + sw / 2, yy + 1, sw / 2 + 1), () => { L.px(x, yy + 1, ramp(st, 0.72));
+          L.material(snowy ? "snow" : "wet edge", () => L.faced(moundAt(cell * 8 - ctx.x0 + sw / 2, yy + 1, sw / 2 + 1), () => { L.px(x, yy + 1, ramp(st, 0.72));
             for (let k = 0; k < ht; k++) L.px(x, yy - k, k === ht - 1 ? ramp(st, 1.15) : st); }));
         } else if (kind === "sand") {                   // a little shore of sand, wider on the near side, wet at the water
           const wdt = far ? 1 : 2 + Math.floor(fbm1(wx / 23, ctx.seed + 510, 2) * 3);
@@ -4705,7 +4630,7 @@ function ground(L, ctx, R) {
  * pointing arms, a carved stone pillar with a cap, a painted stone (white with a coloured band), a little cairn
  * of three stones, a squat iron post. Lit from the right like the rest of the roadside. */
 function milestone(L, x, py, i, stone, snowy) {
-  return L.glossy(PW.GLOSS.stone, () => {   // stone: matte, shining when wet
+  return L.material("stone", () => {   // stone: matte, shining when wet
   const kind = Math.floor(hash01(i, 612) * 6), lit = (c) => ramp(c, 1.18), dk = (c) => mul(c, 0.72), wood = [126, 92, 64];
   if (kind === 0) {                                      // the rounded stone, carved
     L.rect(x - 2, py - 8, x + 3, py, stone); L.rect(x - 1, py - 9, x + 2, py - 8, stone); L.facetRect(x + 1, py - 8, x + 3, py, stone, -0.7, 1.18, 0.72);
@@ -4789,32 +4714,34 @@ function wayside(L, x, py, i, rg, snowy, stone) {
  * different streams). Each region has its kind of water and of crossing; each stream its own width, course and
  * slant, now and then a pool, a little fall or riffles, its own rocks and bank plants, and its own way over the
  * road: plank bridge, stone arch, clapper slabs, stepping stones, a ford, a log, a culvert, a lacquered bridge. */
+// (each kind's bed - its stones, or its bank's peat or sand - seen through the water at its depths: materials.js waterBody;
+// the glowing kind's water is its own light)
 const STREAM_LOOK = {
-  meadow: { water: [[52, 96, 128], [78, 134, 166], [126, 176, 196]], stone: [128, 124, 120], plant: "reed", cross: ["plank", "plank", "arch", "stones", "ford", "log", "culvert"] },
-  moor: { water: [[40, 34, 32], [86, 84, 86], [150, 160, 172]], /* (peat-dark in the deep, the sky's grey on its shallows: all brown it read as a rut) */ stone: [150, 146, 140], bank: [92, 78, 64], plant: "fern", cross: ["clapper", "clapper", "stones", "arch", "ford"] },
-  fen: { water: [[30, 50, 46], [64, 92, 90], [130, 158, 160]], stone: [96, 100, 92], bank: [58, 62, 44], plant: "reed", cross: ["boards", "boards", "log"] },
-  ember: { water: [[56, 54, 84], [94, 88, 120], [168, 148, 150]], stone: [120, 100, 96], bank: [120, 70, 52], plant: "fern", cross: ["redbridge", "redbridge", "stones", "plank"] },
-  terrace: { water: [[44, 104, 104], [76, 148, 138], [150, 204, 190]], stone: [150, 156, 140], plant: "fern", cross: ["slab", "slab", "stones", "arch"] },
+  meadow: { stone: [128, 124, 120], plant: "reed", cross: ["plank", "plank", "arch", "stones", "ford", "log", "culvert"] },
+  moor: { bed: "bank", stone: [150, 146, 140], bank: [92, 78, 64], plant: "fern", cross: ["clapper", "clapper", "stones", "arch", "ford"] },
+  fen: { bed: "bank", stone: [96, 100, 92], bank: [58, 62, 44], plant: "reed", cross: ["boards", "boards", "log"] },
+  ember: { stone: [120, 100, 96], bank: [120, 70, 52], plant: "fern", cross: ["redbridge", "redbridge", "stones", "plank"] },
+  terrace: { stone: [150, 156, 140], plant: "fern", cross: ["slab", "slab", "stones", "arch"] },
   glow: { water: [[30, 56, 90], [56, 140, 166], [140, 236, 228]], stone: [110, 96, 120], plant: "cap", glow: true, cross: ["log", "stones", "slab"] },
-  sand: { water: [[48, 118, 140], [88, 168, 178], [160, 214, 208]], stone: [176, 164, 140], bank: [214, 196, 150], plant: "reed", cross: ["ford", "plank", "stones"] },
+  sand: { bed: "bank", stone: [176, 164, 140], bank: [214, 196, 150], plant: "reed", cross: ["ford", "plank", "stones"] },
 };
 /* A ford's pixel: thin water running over gravel, lighter than the river's deep, a line of stepping stones across it
  * (staggered, one every other row), and its shores. lt, lb: the river's rows there. */
 function fordPx(L, ctx, R, x, y, lt, lb, fords, snowy) {
   const Wd = L.W, wx = x + ctx.x0, fx = fords.reduce((m, f) => Math.abs(f - wx) < Math.abs(m - wx) ? f : m, 1e9), i = y * Wd + x;
   const gravel = PW.stoneOf(ctx.region);
-  if (y === lt - 1 || y === lb) { L.glossy(snowy ? 0 : PW.GLOSS.wetEdge, () => L.set(i, ...C(ramp(R.grass, 0.62)))); return; }   // its shores
+  if (y === lt - 1 || y === lb) { L.material(snowy ? "snow" : "wet edge", () => L.set(i, ...C(ramp(R.grass, 0.62)))); return; }   // its shores
   // stepping stones: a line across, staggered, one every third row, each three wide with its top lit, standing clear
   const row = y - lt, line = Math.floor(row / 3), sx = fx + (line % 2 ? 3 : -3) + Math.round((hash01(fx + line, ctx.seed + 664) - 0.5) * 3);
   if (row % 3 < 2 && Math.abs(wx - sx) <= 1) { const st = snowy ? [214, 220, 232] : ramp(gravel, 0.95);
-    L.glossy(snowy ? 0 : PW.GLOSS.wetEdge, () => L.faced([0, row % 3 ? -0.2 : -0.9], () => L.px(x, y, row % 3 ? ramp(st, 0.78) : ramp(st, 1.2)))); return; }
+    L.material(snowy ? "snow" : "wet edge", () => L.faced([0, row % 3 ? -0.2 : -0.9], () => L.px(x, y, row % 3 ? ramp(st, 0.78) : ramp(st, 1.2)))); return; }
   // thin water over gravel: the river's own water (lakes.js: its depths the sky's colour overhead, darkened) as a skin over
   // the gravel, the gravel's warmth through it - the same water as the river either side, only shallower, and mirroring as
   // it does (not the streams' bright palette and a wet edge's gloss: that is a pale cyan slab across the river)
   const riv = ((R.sky && R.sky[0]) || [110, 140, 180]).map((v) => v * 0.6);
   const w = snowy ? [200, 220, 236] : gravel.map((v, k) => v * 0.55 + riv[k] * 0.45);
   const c = hash2(wx, y, ctx.seed + 662) > 0.88 ? ramp(w, 1.12) : hash2(wx >> 1, y, ctx.seed + 663) > 0.6 ? ramp(w, 1.05) : w;
-  L.glossy(snowy ? PW.GLOSS.ice : PW.GLOSS.water, () => L.faced([0, -0.92], () => L.px(x, y, c)));
+  L.material(snowy ? "ice" : "water", () => L.faced([0, -0.92], () => L.px(x, y, c)));
   if (!snowy) L.cycle(x, y, 1);
 }
 /* (what a stream's own building stands up - its bridge, its posts and rails, the reeds at its edge - belongs to the water:
@@ -4832,7 +4759,8 @@ function stream(L, ctx, R, sx0, lake = null, river = false) { const w0 = L.stand
 function streamOf(L, ctx, R, sx0, lake = null, river = false) {
   const Wd = L.W, frozen = !!R.snow, sw = Math.round(sx0 + ctx.x0), seed = ctx.seed + sw, hv = (k) => hash01(sw * 7 + k * 131, ctx.seed + 700 + k);   // this stream's own dice, by where it is
   const look = STREAM_LOOK[PW.streamKind(ctx.region) || "meadow"], glow = !!look.glow && !frozen;
-  const [deep, mid, shallow] = frozen ? [[176, 200, 222], [200, 220, 236], [226, 238, 248]] : look.water;
+  const bed = look[look.bed || "stone"], ice = PW.material("ice").colour;
+  const [deep, mid, shallow] = frozen ? [0.9, 1, 1.06].map((k) => ramp(ice, k)) : look.water || [1.2, 0.4, 0.08].map((d) => PW.waterBody("water", [255, 255, 255], d, bed));   // (a metre down, a hand's depth, a film over its stones)
   const dirt = look.bank || R.dirt || [120, 96, 70], bankDark = mul(dirt, 0.55), bank = mul(dirt, 0.8), lip = ramp(R.grass, 1.18);
   const top = G0 + 1, p0 = Math.round(H * 0.835), p1 = Math.round(H * 0.925), pm = Math.round((p0 + p1) / 2);
   // this stream's own course, laid out on the ground by distance (the ground recedes: engine.groundPar), so a bend of
@@ -4889,13 +4817,13 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
         const t = Math.abs(d) / hw;
         // (where it runs over the road it is a skin of water on stones and ruts: wet, it shines, but too shallow and broken to
         // mirror the sky - a mirror there laid a pale sky-coloured slab across the path)
-        L.glossy(frozen ? PW.GLOSS.ice : isFall(y) ? 0 : onRoad ? PW.GLOSS.wetEdge : PW.GLOSS.water, () => { const gc = wGlow(t, x, y); L.put(i, gc || wcol(t, x, y), !!gc); });   // water: it mirrors what stands over it as every water does (reflect.js); frozen, ice; the fall's foam, matte
+        L.material(frozen ? "ice" : isFall(y) ? "white water" : onRoad ? "wet edge" : "water", () => { const gc = wGlow(t, x, y); L.put(i, gc || wcol(t, x, y), !!gc); });   // water: it mirrors what stands over it as every water does (reflect.js); frozen, ice; the fall's foam, matte
         if (!frozen && !isFall(y)) (L.water || (L.water = [])).push(x, y);   // open water, for the wave field (water.js)
         if (!frozen && (y % 2 === 0 && t < 0.8 || (isFall(y) && !lipOf(y)) || rapids(y))) L.cycle(x, y, (isFall(y) && !lipOf(y)) || rapids(y) ? 2 : 1);   // (falls and rapids churn)
       } else if (onRoad) continue;                    // the road keeps its own edges
       else {                                          // its banks, both alike (seen in depth, both are side banks): a wet
         const out = Math.abs(d) - hw, hb = hash2(x + ctx.x0, y, seed + 13);   // earth edge and a grass lip, each broken
-        if (out < 1) { if (hb > 0.35) L.glossy(frozen ? 0 : PW.GLOSS.wetEdge, () => L.faced([d < 0 ? 0.6 : -0.6, -0.45], () => L.put(i, hb > 0.8 ? bankDark : bank))); }   // (the wet earth slopes down into the water, and shines)
+        if (out < 1) { if (hb > 0.35) L.material(frozen ? null : "wet edge", () => L.faced([d < 0 ? 0.6 : -0.6, -0.45], () => L.put(i, hb > 0.8 ? bankDark : bank))); }   // (the wet earth slopes down into the water, and shines)
         else if (out < 2 && hb > 0.62) L.put(i, lip);
       }
     }
@@ -4905,7 +4833,7 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
   for (let k = 0; k < nRocks; k++) {
     const y = Math.round(top + 4 + hash01(k, seed + 3) * (p0 - top - 8)), x = Math.round(cxAt(y) + (hash01(k, seed + 4) - 0.5) * hwAt(y) * 1.6), sz = 1 + Math.floor(hash01(k, seed + 5) * 3);
     PW.boulder(L,x,y,sz+.3,1.15,look.stone,seed+k,{wet:!frozen,wear:1});
-    L.gloss = 0; if (!frozen) { L.px(x - sz, y + 1, [210, 230, 240]); (L.rocks || (L.rocks = [])).push(x, y + 1); }   // the water breaking white around it (the stone above wet, glossy); the current stirs the water round it (lakes.js)
+    if (!frozen) { L.material("white water", () => L.px(x - sz, y + 1, [210, 230, 240])); (L.rocks || (L.rocks = [])).push(x, y + 1); }   // the water breaking white around it (the stone above wet, glossy); the current stirs the water round it (lakes.js)
   }
   if (!frozen) for (let k = 0; k < 6 + Math.floor(hv(11) * 10); k++) {
     const y = Math.round(top + 2 + hash01(k, seed + 21) * (H - top - 4)), side = hash01(k, seed + 22) > 0.5 ? 1 : -1;
@@ -5161,11 +5089,11 @@ function fgAccent(L, ctx, R, kind, x, i, b) {
     for (let k = 0; k < 6; k++) { const lx = x + (h(k) - 0.5) * 16, ly = g - 1 - h(k + 9) * 3, c = (R.fol || [fgc])[k % (R.fol || [fgc]).length];
       L.faced([0, -0.75], () => { L.rect(lx, ly, lx + 3, ly + 2, mul(c, 0.8)); L.px(lx + 1, ly, ramp(c, 1.1)); }); }   // leaves lying flat
   } else if (kind === "crystal") {
-    crystal(L, Math.floor(x), g, 10 + b * 12, 2 + (i % 2), ctx.region === "frostspire" ? [120, 170, 210] : [240, 224, 238], false);
+    crystal(L, Math.floor(x), g, 10 + b * 12, 2 + (i % 2), ctx.region === "frostspire" ? PW.through("ice", 3, PW.material("ice").colour) : PW.material("crystal").colour, false);
   } else if (kind === "gem") {                         // crystals right at the front, small and crisp
     gemCluster(L, x, g, 9 + b * 12, gemOf(h(1)), i * 53 + 7, null, { n: 2 + Math.floor(h(2) * 3) });
   } else if (kind === "stone") {
-    L.glossy(R.snow ? 0 : PW.GLOSS.stone, () => blob(L, x, g - 3, 5 + b * 4, 3.5 + b * 2, R.snow ? [214, 222, 236] : ctx.region === "cinderveil" ? ramp(BASALT, 0.9) : [128, 124, 128], { seed: i, rough: 0.25 }));
+    L.material(R.snow ? "snow" : "stone", () => blob(L, x, g - 3, 5 + b * 4, 3.5 + b * 2, R.snow ? [214, 222, 236] : ctx.region === "cinderveil" ? ramp(BASALT, 0.9) : [128, 124, 128], { seed: i, rough: 0.25 }));
   } else if (kind === "heather") {
     grow("heather",10,fgc,0,0,[196,119,185]);
   } else if (kind === "bramble") {

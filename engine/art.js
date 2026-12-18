@@ -8,7 +8,7 @@
  *       pivot }] }], palette }                         Aseprite's .ase/.aseprite (aseprite/docs/ase-file-specs.md):
  *                                                       RGBA, grey and indexed; raw, linked and compressed cels
  *   PX.frameOf(ase, i, layers?) -> { w, h, rgba }       a frame's visible layers laid one over another (normal blend)
- *   PX.artAsset({ w, h, rgba, normal?, height?, emit?, gloss?, material? }, { green: "up", material?, materialKey? })
+ *   PX.artAsset({ w, h, rgba, normal?, height?, emit?, material? }, { green: "up", material?, materialKey? })
  *     -> asset   the light's contract (and the world's: a.mid each pixel's material, a.relief its height, a.materialFrom;
  *     PX.artComplete(a) -> { ok, why }: every opaque pixel made of something and faced from more than its shape):
  *     { w, h, rgba, nrmPacked (normals.js's packing: what stage.sprite lights), facingsFrom: "painted" | "height" |
@@ -18,7 +18,7 @@
  *       decision 5: colour alone invents false shapes, so it is said). The convention check: a painted map is held
  *       against the shape's own - a green channel the wrong way round reads as greenFlipped (a sprite lit upside down).
  *   PX.aseAssets(ase, o) -> [{ asset, dur }] a frame an asset: its "colour" layers (all but those named normal, height,
- *       emit, glow, gloss) laid together, its facings from its "normal" or "height" layer
+ *       emit, glow, material) laid together, its facings from its "normal" or "height" layer
  *   new PX.Atlas(w = 512, h = 512) .add(key, asset) -> { page, x, y, w, h }   shelves on pages, a pixel apart; the page's
  *       rgba and nrmPacked laid as the assets'
  *   new PX.ArtLibrary(base) .load(name) -> asset(s); .on(name, fn); .watch(ms)   hot reload: each file fetched again every
@@ -101,16 +101,16 @@ PX.frameOf = function (ase, i, layers = null) {
       for (let k = 0; k < 3; k++) out[d + k] = (c.rgba[s + k] * a + out[d + k] * da * (1 - a)) / oa; out[d + 3] = oa * 255; } }
   return { w, h, rgba: out };
 };
-const AUX = /^(normals?|height|emit|glow|gloss|materials?)$/i;
+const AUX = /^(normals?|height|emit|glow|materials?)$/i;
 PX.aseAssets = function (ase, o = {}) {
   const has = (re) => ase.layers.some((L) => re.test(L.name));
   return ase.frames.map((fr, i) => { const col = PX.frameOf(ase, i, (n) => !AUX.test(n) && ase.layers.find((L) => L.name === n).visible);
     const one = (re) => has(re) ? PX.frameOf(ase, i, (n) => re.test(n)).rgba : null;
-    return { asset: PX.artAsset({ w: ase.w, h: ase.h, rgba: col.rgba, normal: one(/^normals?$/i), height: one(/^height$/i), emit: one(/^(emit|glow)$/i), gloss: one(/^gloss$/i), material: one(/^materials?$/i) }, o), dur: fr.dur }; });
+    return { asset: PX.artAsset({ w: ase.w, h: ase.h, rgba: col.rgba, normal: one(/^normals?$/i), height: one(/^height$/i), emit: one(/^(emit|glow)$/i), material: one(/^materials?$/i) }, o), dur: fr.dur }; });
 };
 /* the light's contract (decision 5): colour, facings (painted, from a height, or from the shape - said which), own light,
- * gloss, packed as normals.js packs them (x, y as (n * 0.5 + 0.5) * 255 in image axes - y down - the relief byte, alpha
- * its own light 128-255 or its gloss) */
+ * material, packed as normals.js packs them (x, y as (n * 0.5 + 0.5) * 255 in image axes - y down - the relief byte, alpha
+ * its own light 128-255 or its material's gloss) */
 PX.artAsset = function (L, o = {}) {
   const { w, h, rgba } = L, N = w * h, out = new Uint8Array(N * 4), a = { w, h, rgba: rgba instanceof Uint8ClampedArray ? rgba : new Uint8ClampedArray(rgba), v: 1 };
   const shape = PX.normals({ w, h, rgba: a.rgba });   // (the shape's own facings: the fallback, and what a painted map is held to)
@@ -123,7 +123,7 @@ PX.artAsset = function (L, o = {}) {
       nx = -gx / l; ny = -gy / l; }
     else { nx = shape[i * 3]; ny = shape[i * 3 + 1]; }
     out[i * 4] = Math.round((nx * 0.5 + 0.5) * 255); out[i * 4 + 1] = Math.round((ny * 0.5 + 0.5) * 255); out[i * 4 + 2] = 128;
-    out[i * 4 + 3] = L.emit && L.emit[i * 4 + 3] ? Math.max(128, Math.round(128 + L.emit[i * 4] / 255 * 127)) : L.gloss ? Math.min(127, L.gloss[i * 4] >> 1) : 0; }
+    out[i * 4 + 3] = L.emit && L.emit[i * 4 + 3] ? Math.max(128, Math.round(128 + L.emit[i * 4] / 255 * 127)) : 0; }
   a.nrmPacked = out; a.facingsFrom = from; if (from === "painted" && nSeen > 8) a.greenFlipped = flipCorr / nSeen < -0.02;
   // what each pixel is made of and how far it stands out (every pixel a material and a place) - a
   // material layer (ids, Uint8Array; or a painted layer whose colours o.materialKey names, "#rrggbb": "stone"), else one
@@ -137,6 +137,7 @@ PX.artAsset = function (L, o = {}) {
     for (let i = 0; i < N; i++) if (L.material[i * 4 + 3] >= 128) mid[i] = key[(L.material[i * 4] << 16) | (L.material[i * 4 + 1] << 8) | L.material[i * 4 + 2]] || 0; }
   else if (o.material) { mFrom = "whole"; const id = PX.matId(o.material); for (let i = 0; i < N; i++) if (a.rgba[i * 4 + 3] >= 128) mid[i] = id; }
   a.mid = mid; a.materialFrom = mFrom;
+  for (let i = 0; i < N; i++) if (out[i * 4 + 3] < 128 && mid[i]) out[i * 4 + 3] = PX.glossOf(mid[i]);   // (its shine: its material's)
   if (L.height) { a.relief = new Float32Array(N); for (let i = 0; i < N; i++) a.relief[i] = L.height[i * 4] / 255; }
   return a;
 };

@@ -136,7 +136,7 @@ function kit(L,X,Y){
     });
   }
   const line=(a,b,c,d,col=dark)=>L.line(X+a,Y+b,X+c,Y+d,col);
-  const lamp=(x,y)=>L.rect(X+x-1,Y+y-2,X+x+2,Y+y+1,[255,187,79],true);
+  const lamp=(x,y)=>L.material("lantern",()=>L.rect(X+x-1,Y+y-2,X+x+2,Y+y+1,[255,187,79],"lamp"));
   function garland(a,b,y,sag=3){
     for(let i=a;i<=b;i++){
       const j=y+round(sag*sin(PI*(i-a)/(b-a)));
@@ -349,10 +349,8 @@ function play(id,r,x,e,E,LS){
       }
     });
   }
-  const light=(a,b,size=14,col=[1,.58,.24])=>E.light([x+a,gy+b,col,size,1]);
   function lantern(a,b){
     cast("lantern",6,6,a,b,({beam,lamp})=>{beam(-2,-5,5,6,red);lamp(0,-1);});
-    light(a,b-2);
   }
   function flecks(a,b,n,width,height,c,rate,fall=false){
     const vapour=c===white||c===iron,bee=id==="gantry-bees";
@@ -382,7 +380,7 @@ function play(id,r,x,e,E,LS){
         for(let j=0;j<h;j++)L.hit(X,Y-j,2,0,-j/h,j<h*.42?[255,237,145]:i%2?gold:[251,98,30],true);
       }));
     }
-    light(a,-4,37+2*sin(t*4));flecks(a,-5,16,6,26,gold,.42);
+    flecks(a,-5,16,6,26,gold,.42);
   }
   function birds(){
     for(let i=0;i<9;i++){
@@ -450,9 +448,9 @@ function play(id,r,x,e,E,LS){
     }
     case "salt-raking":group(4,-48,27,0,"work");break;
     case "mirror-day":group(5,-42+22*sin(t*.15),17,-5,"walk");break;
-    case "glass-growers":person(-17,-42,0,"work");person(13,-24,1,"work");light(0,-37,25,[.4,.8,1]);break;
+    case "glass-growers":person(-17,-42,0,"work");person(13,-24,1,"work");break;
     case "vent-eggs":group(2,-16,27,-6,"work");flecks(0,-9,55,34,33,white,.25);break;
-    case "lava-night":for(let i=-1;i<=1;i++){group(3,i*43-10,7,-43+abs(i)*18);light(i*43,-42+abs(i)*18,42,[1,.28,.09]);}break;
+    case "lava-night":for(let i=-1;i<=1;i++){group(3,i*43-10,7,-43+abs(i)*18);}break;
     case "basalt-cutters":group(3,-15,10,0,"work");break;
     case "apple-harvest":person(-40,-16,1,"work");person(54,-21,0,"work");person(23,0,2,"work");break;
     case "apple-fair":group(7,-19,6,0);person(-32,0,0,"play");if(dusk(E.world))for(let i=0;i<6;i++)lantern(i*16-43,-27-(t*3+i*13)%48);break;
@@ -495,7 +493,7 @@ function play(id,r,x,e,E,LS){
       if(id==="tower-race")group(5,35,7,-66);break;
     case "spore-night":
       for(let j=-2;j<=2;j++)person(j*18,-33-j*j,j+2);
-      for(const a of [-55,57]){flecks(a,-50,48,41,36,[146,250,230],.1);light(a,-55,36,[.4,1,.8]);}break;
+      for(const a of [-55,57]){flecks(a,-50,48,41,36,[146,250,230],.1);}break;
     case "new-flags":
       for(let j=0;j<14;j++){
         const f=(t*.15+j*.31)%1;

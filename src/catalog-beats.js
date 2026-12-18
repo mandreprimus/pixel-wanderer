@@ -84,7 +84,7 @@ const BRIDGE = (L, stage) => {                         // a footbridge going up 
   const bank = [118, 98, 70], lip = [104, 146, 70], lipD = [78, 112, 56];
   for (let x = 0; x < 64; x++) { const t0 = 19 + Math.round(Math.sin(x / 6.5) * 0.8 + (((x * 7) % 5) === 0 ? 0.5 : 0)), t1 = t0 + 3 + ((x * 3) % 7 === 0 ? 1 : 0);
     L.faced([0, -0.8], () => { L.px(x, t0 - 2, lip); L.px(x, t0 - 1, bank); L.px(x, t1 + 1, lipD); if ((x * 5) % 9 < 4) L.px(x, t1 + 2, lipD); });   // the banks
-    L.glossy(PW.GLOSS.water, () => L.faced([0, -1], () => { for (let y = t0; y <= t1; y++) L.px(x, y, y === t0 ? [70, 104, 126] : (x * 13 + y * 7) % 23 === 0 ? [150, 186, 204] : [52, 84, 104]); })); }
+    L.material("water", () => L.faced([0, -1], () => { for (let y = t0; y <= t1; y++) L.px(x, y, y === t0 ? [70, 104, 126] : (x * 13 + y * 7) % 23 === 0 ? [150, 186, 204] : [52, 84, 104]); })); }
   for (const [a, b2, dir] of [[2, 12, 1], [52, 62, -1]]) for (let y = 14; y < 25; y++) {   // the abutments: dressed stone sloping into the banks
     const inset = Math.round((24 - y) / 4), x0 = dir > 0 ? a + inset : a, x1 = dir > 0 ? b2 : b2 - inset;
     L.faced([dir * -0.4, y === 14 ? -0.8 : 0], () => L.rect(x0, y, x1, y + 1, y === 14 ? ramp(stone, 1.15) : (y + x0) % 4 === 0 ? mul(stone, 0.85) : stone)); }
@@ -161,7 +161,9 @@ PW.CATALOG.push(
     draw(e, E, LS) {   // skimming the meadow in long arcs, in from the right, out over the left: a fork-tailed dark V, two art px wide
       const g = E.g, k = fade(e, 6), col = PW.litCss([34, 36, 56], LS);
       for (const b of e.b) {
-        const u = (e.t * b.sp * 0.08 + b.ph / 6.3) % 1.4 - 0.2, x = W - u * W * 1.2 + Math.sin(e.t * 1.3 + b.ph) * 30, y = b.y + Math.sin(e.t * 2 + b.ph) * 4;
+        const u = (e.t * b.sp * 0.08 + b.ph / 6.3) % 1.4 - 0.2, x0 = W - u * W * 1.2 + Math.sin(e.t * 1.3 + b.ph) * 30 + (b.wx || 0), y = b.y + Math.sin(e.t * 2 + b.ph) * 4;
+        b.wx = (b.wx || 0) + (E.life ? E.life.driftAt(Math.max(0, Math.min(W, x0)), 1, 2) : 0) * (E.dtLast ?? 1 / 30);   // (its own arcs through the air, carried by the air as it moves: the wind where it flies)
+        const x = x0;
         if (k <= 0 || x < -4 || x > W + 4) continue;
         const X = Math.round(x), Y = Math.round(y), up = Math.sin(e.t * 9 + b.ph) > 0 ? 1 : 0;
         g.fillStyle = col; g.fillRect(X, Y, 2, 1); g.fillRect(X - 2, Y - up, 2, 1); g.fillRect(X + 2, Y - up, 2, 1); g.fillRect(X + 2, Y + 1, 1, 1);   // body, wings, forked tail
@@ -199,7 +201,8 @@ PW.CATALOG.push(
       for (const s of e.s) {
         // (carried by the wind where it is, gust by gust - life.js airAt - each seed's own drag; lifted and dropped by the air's eddies)
         const near = (s.y - HORIZON_Y) / (FEET_Y - HORIZON_Y), dt = Math.min(0.1, E.dtLast ?? 1 / 30), sx0 = (((s.x ?? s.x0) % (W * 1.6)) + W * 1.6) % (W * 1.6) - W * 0.3;
-        const u = E.life && E.life.airAt ? E.life.airAt(Math.max(0, Math.min(W, sx0))) : air; s.x = (s.x ?? s.x0) - u * 0.5 * s.sp * (0.4 + near) * dt; s.vy = (s.vy || 0) * 0.98 + (PW.hash01(Math.floor(e.t * 2 + s.ph * 10), 77) - 0.5) * 6 * dt; s.yy = (s.yy ?? s.y) + s.vy * dt;
+        const z = E.groundPar(s.yy ?? s.y), L = E.life, ax = Math.max(0, Math.min(W, sx0));   // (a seed rides the air where it is: along and up, at its depth - life.driftAt, airV3)
+        s.x = (s.x ?? s.x0) + (L ? L.driftAt(ax, z, 1.5) : air) * dt; s.vy = (s.vy || 0) + ((L ? -L.airV3(ax, z, 1.5) * PW.CAM.pxPerM(z) : 0) - (s.vy || 0)) * Math.min(1, dt * 2); s.yy = (s.yy ?? s.y) + s.vy * dt;
         const x = s.x, y = Math.max(HORIZON_Y + 2, Math.min(FEET_Y, s.yy));
         const X = Math.round(((x % (W * 1.6)) + W * 1.6) % (W * 1.6) - W * 0.3), Y = Math.round(y);
         if (X < 0 || X >= W || PW.hash01(s.ph * 100 | 0, 3) > k) continue;
@@ -247,7 +250,7 @@ PW.CATALOG.push(
       const x = EV.farX(E, e), y = (E.topOf("far", x) ?? Math.round(HORIZON_Y) - 5) + 1, k = fade(e, 120);
       if (x < -30 || x > W + 30) return true;
       E.chimneySmoke([[x, y - 2, 2, e.seed % 97]], 0, LS, k);
-      if (LS.night > 0.3) E.emit(Math.round(x), y - 1, 2, 1, [255, 140, 60], 0.6 * k * LS.night);   // the clamp's glow through the turf
+      E.emit(Math.round(x), y - 1, 2, 1, [255, 140, 60], 0.6 * k);   // the clamp's glow through the turf (seen as the day darkens round it)
       return true;
     } },
   /* Far church bells, birds rising: on the hour by day a far town's bell rings the hour (the clock is the cause), and the
@@ -307,7 +310,6 @@ PW.CATALOG.push(
     draw(e, E, LS) {
       const y = VERGE_Y - 8 + Math.sin(e.t * 0.7) * 2, sx = E.groundX(e.x + e.t * 2 - E.world.camX, VERGE_Y) , k = Math.min(1, e.t / 3) * (e.t > e.dur - 1 ? 1.6 * (e.dur - e.t) : 1);
       E.emit(Math.round(sx) - 1, Math.round(y) - 1, 3, 3, [220, 200, 255], 0.7 * k); E.emit(Math.round(sx), Math.round(y), 1, 1, [255, 250, 255], k);
-      E.light([sx, y, [0.8, 0.7, 1.0], 18, 0.8 * k]);
       return true;
     } },
   /* A procession on the far side of the road: a wedding (a fiddler first, the couple, the guests in their best, ribbons)
@@ -388,7 +390,7 @@ PW.CATALOG.push(
       }
       const p = Math.min(e.path.length - 1, e.t * 0.12 * e.path.length / 10), i = Math.floor(p), [wx, r] = e.path[i];
       const sx = E.groundX(wx - E.world.camX, r);
-      blitProp(E, "paperboat", sx + Math.sin(e.t * 1.3) * 0.6, r, LS, { shadow: false });
+      blitProp(E, "paperboat", sx, r, LS, { shadow: false });   // (carried down the stream's own line by its current)
       return sx > -10 && i < e.path.length - 1;
     } },
   /* ---- Stories (each moves its own state on: w.arcs) */
@@ -480,7 +482,7 @@ PW.CATALOG.push(
     init(e, E) { e.x = ahead(E, 30, VERGE_Y); },
     draw(e, E, LS) {
       const ok = fixed(E, e, "night-crystal", VERGE_Y, LS), sx = E.groundX(e.x - E.world.camX, VERGE_Y), k = Math.sin(Math.PI * Math.min(1, e.t / e.dur));
-      E.emit(Math.round(sx) - 1, VERGE_Y - 12, 3, 8, [200, 160, 255], 0.8 * k); E.light([sx, VERGE_Y - 8, [0.78, 0.6, 1.0], 20, k]);
+      E.emit(Math.round(sx) - 1, VERGE_Y - 12, 3, 8, [200, 160, 255], 0.8 * k);
       return ok;
     } },
 

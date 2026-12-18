@@ -441,6 +441,8 @@ class PlaneWater {
       dx*PX.CAM.F/Math.max(1,row-PX.CAM.GV));
   }
   poke(x, y, amt) { if (this.base === null || y < this.yW || y >= this.yW + this.rows) return false; return this.F.poke(this.colOf(x, y), y - this.yW, amt); }
+  /* The surface's height at screen (x, y), in the field's units (a px lift at that row): what floats there rides it. */
+  heightAt(x, y) { if (this.base === null || y < this.yW || y >= this.yW + this.rows) return 0; return this.F.at(this.colOf(x, y), Math.floor(y - this.yW)); }
 }
 PX.WaveField = WaveField; PX.PlaneWater = PlaneWater; PX.WAVE_ROWS = RW;
 })(typeof self !== "undefined" ? self : globalThis);

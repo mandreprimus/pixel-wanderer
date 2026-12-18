@@ -20,8 +20,8 @@ class Lakes {
     if (this.calmT === E.t) return this.calm;
     // the one wind on the water (life.strength, from climate.js windAt) and its lulls (the gust pattern carried with the
     // air: a lull over the water lets it go still); by the world's own time, so a pinned or sped-up world's water keeps it
-    const lull = 1 - E.life.gustAt(W / 2), tw = w.now / 1000, spell = 0.5 + 0.3 * Math.sin(tw / 1310 + w.seed % 5) + 0.2 * Math.sin(tw / 487 + 1.7);
-    let c = Math.min(1, Math.max(0, (0.36 - E.life.strength) / 0.2)) * Math.min(1, Math.max(0, (spell * 0.6 + lull * 0.4) * 1.7 - 0.35));
+    const lull = 1 - E.life.gustAt(W / 2);
+    let c = Math.min(1, Math.max(0, (0.36 - E.life.strength) / 0.2)) * Math.min(1, Math.max(0, lull * 1.7 - 0.35));   // (calm in the wind's own lulls)
     if (["rain", "storm"].includes(w.weather) || (E.events.mods && E.events.mods.forceRain)) c = 0;   // (the drops break it)
     else if (w.weather === "snow") c *= 0.4;
     if (PW.REG[w.region] && PW.REG[w.region].mirror) c = Math.max(c, 0.8);   // a film of water on a flat (the salt): too shallow for the wind to raise a wave
@@ -106,12 +106,14 @@ class Lakes {
     // the water's own body: what it mirrors is laid over it at the frame's end (reflect.js: the one way for every mirror,
     // with the ripples' bend and the rows a ruffle tips toward the sky), so here only its depth and the light on it
     lo.setTransform(S, 0, 0, S, 0, -axis * S);                // from here on, screen art coordinates
-    // a sheet of water on salt is a near-perfect mirror: barely darkened at all
-    const mirror = w.region === "saltglass", deep = LS.top.map((v) => Math.round(v * 255 * (mirror ? 0.8 : 0.6)));
+    // its own colour from its material under the sky's light (materials.js waterBody); a film over a flat (REG mirror: a few
+    // centimetres on the salt) shows its bed through it, so it is barely darkened at all
+    const film = PW.REG[w.region] && PW.REG[w.region].mirror, so = PW.soilOf ? PW.soilOf(w.region) : null;
+    const deep = PW.waterBody("water", LS.top.map((v) => v * 255), film ? 0.03 : Infinity, film ? PW.material(so === "salt" ? "salt" : "sand").colour.map((v, i) => v * LS.mult[i]) : null);
     this.deepWord = ((255 << 24) | (deep[2] << 16) | (deep[1] << 8) | deep[0]) >>> 0;   // (the G-buffer's record of the water's own colour: engine.buildDepth, gbChip - what a mirror tints by)
     lo.fillStyle = `rgb(${deep})`; lo.fillRect(0, axis, W, D);   // its depths (the mirror over them: reflect.js)
     if (hot) { lo.fillStyle = `rgba(${hot.map((v, q) => Math.round(v * Math.min(1, LS.mult[q] + 0.15)))},0.45)`; lo.fillRect(0, axis, W, D); }   // as bright as the light on it
-    if (icy) { lo.fillStyle = "rgba(220,232,246,0.42)"; lo.fillRect(0, axis, W, D); }
+    if (icy) { const ice = PW.material("ice"); lo.fillStyle = PW.litCss(ice.colour, LS, ice.opacity); lo.fillRect(0, axis, W, D); }   // (the ice as its material is, lit as all else is)
     // (the light on it - the sun's or moon's glitter, the lamps' paths - is the mirrors': gpass mirrorCol, by the facets
     // the wave field gives. Hashed dashes drifting downwind stood in for it here, a second glitter blind to the sun.)
     // cut to the shore: the water masks of the chunks in view, laid side by side
@@ -194,7 +196,7 @@ class Lakes {
       if (d.pause <= 0) { if (wetAt(nwx + d.face * 3, d.r) && wetAt(nwx - d.face * 2, d.r)) d.wx = nwx;
         else if (wetAt(d.wx - d.face * 3, d.r)) d.face = -d.face; else d.pause = 3; }   // the shore turns it; hemmed in both ways (the water drawn back), it rests, never turning on the spot
       const y = axis + d.r, x = E.groundX(d.wx - sx, y); if (!onWater(x, y)) continue;
-      const bob = Math.sin(E.t * 2 + i) > 0.7 ? 1 : 0, face = d.face;
+      const bob = Math.round(F.at(Math.round(d.wx), d.r)), face = d.face;   // (riding the water's own ripples and swell, as the boats do)
       const drake = PW.hash01(i, 824) > 0.5, body = drake ? [236, 232, 220] : [150, 116, 84], head = drake ? [40, 110, 70] : [120, 92, 66];
       const fwx = d.wx, moving = d.pause <= 0;   // where it is on the water itself
       const put = (rx, ry, rw, rh) => { for (let yy = ry; yy < ry + rh; yy++) for (let xx = rx; xx < rx + rw; xx++) if (onWater(xx, Math.max(y - 4, Math.min(yy, y + 1)))) g.fillRect(xx, yy, 1, 1); };   // (only over its water: the bank in front hides it. Never by putting a function on g: binding the context's own fillRect and setting it back left a bound copy each duck, every frame, a layer deeper - every fill in the picture slowed for as long as ducks swam, Reedwater to 5 fps)
@@ -219,7 +221,7 @@ class Lakes {
     // how far the water has carried it (lane k: k * 260 + its offset + the drift) - it never wraps back (a wrap makes a boat jump
     // back to where it had been); drawn where its spot is open water
     const drift = this.riverDrift || 0;
-    if (E.world.region === "reedwater") for (let i = Math.floor((sx - drift) / 260) - 1; i < Math.floor((sx - drift) / 260) + W / 260 + 2; i++) {
+    if (PW.hasRiver(E.world.region)) for (let i = Math.floor((sx - drift) / 260) - 1; i < Math.floor((sx - drift) / 260) + W / 260 + 2; i++) {
       if (PW.hash01(i, 831) > 0.55) continue;
       const wx = i * 260 + PW.hash01(i, 832) * 120 + drift, x0 = E.groundX(wx - sx, axis + 8, 1), c = at.get(x0) || at.get(x0 - 1);
       if (!c || c[2] - c[1] < 10) continue;
@@ -231,11 +233,11 @@ class Lakes {
       if (sail) { g.fillStyle = col([238, 232, 216]); for (let r = 0; r < 7; r++) g.fillRect(x - 1, y - 9 + r + bob, Math.max(1, Math.floor(r * 0.8)), 1);
         g.fillStyle = col([110, 90, 70]); g.fillRect(x - 2, y - 10 + bob, 1, 9); }
       else { g.fillStyle = col([120, 96, 70]); g.fillRect(x - 3, y - 7 + bob, 1, 7); }
-      if (LS.night > 0.4) { g.fillStyle = "rgb(255,214,140)"; g.fillRect(x + 4, y - 4 + bob, 1, 2); E.light([x + 4.5, y - 3, [1.0, 0.8, 0.45], 10, 0.9]); }
+      g.fillStyle = PW.lampCss([255, 214, 140], [120, 100, 80], LS, E.lampOn || 0, "lantern"); g.fillRect(x + 4, y - 4 + bob, 1, 2);   // its lantern, lit at dusk (its light its own: emit.js)
     }
     // narrowboats moored along the far bank, people living on the river: a long low dark hull, a painted cabin (green, red
     // or blue) with cream trim, a stovepipe, windows lit after dusk. Fixed by where they are (moored, not drifting)
-    if (E.world.region === "reedwater") for (let i = Math.floor(sx / 230) - 1; i < Math.floor(sx / 230) + W / 230 + 2; i++) {
+    if (PW.hasRiver(E.world.region)) for (let i = Math.floor(sx / 230) - 1; i < Math.floor(sx / 230) + W / 230 + 2; i++) {
       if (PW.hash01(i, 871) < 0.72) continue;
       const wx = i * 230 + PW.hash01(i, 872) * 150, x = E.groundX(wx - sx, axis + 2, 1), c = at.get(x) || at.get(x - 1);
       if (!c || c[2] - c[1] < 8) continue;
@@ -247,12 +249,11 @@ class Lakes {
         boats[paint]=L.arrays();
       }
       g.drawImage(E.sprite("riverBoat|"+paint,boats[paint],LS,E.hazeOfRow(LS,y),false,true),x-9,y-9);
-      if(LS.night>.35) E.light([x+.5,y-3.5,[1,.8,.45],8,.7]);
     }
     // a rope ferry (uncommon: one crossing place in a long stretch of the river): a rope across the water from
     // bank to bank - across the river is toward and away from us, so it runs back over the receding rows - and a flat
     // ferry hauled along it, a ferryman at the rope, resting a while at each bank
-    if (E.world.region === "reedwater") for (let i = Math.floor(sx / 1400) - 1; i < Math.floor(sx / 1400) + 2; i++) {
+    if (PW.hasRiver(E.world.region)) for (let i = Math.floor(sx / 1400) - 1; i < Math.floor(sx / 1400) + 2; i++) {
       if (PW.hash01(i, 861) > 0.4) continue;
       const wx = i * 1400 + 300 + PW.hash01(i, 862) * 600, x0 = E.groundX(wx - sx, axis + 8, 1), c = at.get(x0) || at.get(x0 - 1);
       if (!c || c[2] - c[1] < 12) continue;
@@ -365,7 +366,7 @@ class Lakes {
     const env = gr && gr.envNow, shore = gr && env && !env.cold ? gr.shore(env) : 256, R0 = PW.GROUND_Y0 - axis, RH = PW.GROUND_ROWS;
     if (gr) for (let wx = wa; wx <= wb; wx++)            // the puddles: what stands in the road's hollows now (cells that stay wet keep their waves)
       if (shore < 256) F.setKind(wx, 2, (r) => r >= R0 && r < R0 + RH && gr.puddleAt(wx, r - R0, shore)); else F.unmark(wx, 2);
-    F.current = w.region === "reedwater" ? 1 + 2 * E.life.wet : 0;
+    F.current = PW.hasRiver(w.region) ? 1 + 2 * E.life.wet : 0;   // (a river runs, more after rain: land.js hasRiver)
     this.riverDrift = (this.riverDrift || 0) + F.current * (E.dtLast ?? 0);
     F.stream = (1 + 4 * PW.streamDrop(w.region,w.camX,w.seed)) * (.5 + E.life.wet);
     F.advance(E.dtLast ?? 0, wa, wb, tick => {
