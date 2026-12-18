@@ -141,7 +141,7 @@ function hamlet(L, cx, gy, n, seed, roofs, spread = 26, s = 1) {
     const wall = hash01(k, seed + 45) < 0.7 ? [226, 216, 196] : [200, 190, 172], roof = roofs[Math.floor(hash01(k, seed + 46) * roofs.length)];
     L.rect(x, y - h, x + w, y, wall); L.rect(x, y - h, x + 1, y, PW.ramp(wall, 0.84));
     for (let r = 0; r < Math.max(2, Math.round(w / 2)); r++) L.rect(x - 1 + r, y - h - 1 - r, x + w + 1 - r, y - h - r, r === 0 ? PW.ramp(roof, 0.82) : roof);
-    if (w >= 4) L.rect(x + w - 2, y - h + 1, x + w - 1, y - h + 2, [255, 206, 120], "lamp");
+    if (w >= 4) L.material("lamp glass", () => L.rect(x + w - 2, y - h + 1, x + w - 1, y - h + 2, [255, 206, 120], true));
     if (hash01(k, seed + 47) < 0.45) out.push([x + 1, y - h - Math.max(2, Math.round(w / 2)) - 1]);   // a chimney that smokes
   }
   return out;
@@ -395,7 +395,7 @@ function pagodaFungus(L, cx, gy, h, col, seed, o = {}) {
       for (let y = yt; y <= yb; y++) { const X = Math.round(x0 + dx);
         if (y < yt + th) { L.facet3Px(X, y, y === yt ? PW.ramp(col, 1.14) : col, dx / wi, 1.12, 1, 0.8, 0.2, -0.3, -0.7); continue; }   // its rim and top edge
         const gill = Math.round((Math.atan2(y - y0 + 1, dx) * 9)) % 2 === 0;                         // the gills, fanning in to the stem
-        L.faced([0, 0.8], () => L.px(X, y, PW.ramp(col, gill ? 0.46 : 0.58), 0.25)); } } }
+        L.faced([0, 0.8], () => L.material("glowcap", () => L.px(X, y, PW.ramp(col, gill ? 0.46 : 0.58), true))); } } }
   const tx = sxAt(1), ty = gy - h, cw = h * 0.07;                                                   // the cone on top
   for (let r2 = 0; r2 < Math.round(cw * 1.5); r2++) { const hw = Math.round(cw * (r2 + 1) / (cw * 1.5)); for (let dx = -hw; dx <= hw; dx++) L.facet3Px(Math.round(tx + dx), Math.round(ty - cw * 1.5 + r2), col, dx / Math.max(1, hw), 1.14, 1, 0.78, 0.3, -0.3, -0.6); }
 }
@@ -419,7 +419,7 @@ function greatShroom(L, cx, gy, capW, h, col, seed, o = {}) {
     const a = (hash01(k, seed + 82) - 0.5) * 2.6, ev = hash01(k, seed + 83) * 0.9, r = Math.floor((1 - Math.cos(ev * 1.5)) * ch * 0.95), f = (r + 1) / ch, w = capW * Math.sqrt(f * (2 - f));
     const x = Math.round(tx + Math.sin(a) * w * 0.92), y = ty - ch + r, big = hash01(k, seed + 84) > 0.5 && Math.abs(Math.sin(a)) < 0.7;
     if (r >= ch - 2) continue;
-    L.px(x, y, pale, 0.55); if (big) { L.px(x + 1, y, pale, 0.55); if (capW > 30) L.px(x, y + 1, PW.ramp(pale, 0.9), 0.55); }
+    L.material("glowcap", () => L.px(x, y, pale, true)); if (big) { L.material("glowcap", () => L.px(x + 1, y, pale, true)); if (capW > 30) L.material("glowcap", () => L.px(x, y + 1, PW.ramp(pale, 0.9), true)); }
   }
 }
 /* The foot of something standing in a sea of cloud: billows of it lapping round the base. */
@@ -530,7 +530,7 @@ const CURTAINS = [[222, 210, 190], [176, 70, 60], [96, 120, 90], [210, 190, 120]
 function glassWindow(L, x, y, w, h, sd, lit) {
   const d = (n) => hash01(sd, 5300 + n);
   L.faced([0, 0], () => {
-    L.rect(x, y, x + w, y + h, [255, 214, 140], "lamp");                                       // the room behind: lit after dusk (some), dark glass by day
+    L.material("lamp glass", () => L.rect(x, y, x + w, y + h, [255, 214, 140], true));                                       // the room behind: lit after dusk (some), dark glass by day
     if (!lit && d(9) < 0.5) L.rect(x, y, x + w, y + h, [52, 58, 70]);                          // (not every room lit at night)
     L.material("glass", () => { L.rect(x, y, x + w, y + 1, [176, 196, 214]); if (h >= 5) L.rect(x, y + 1, x + Math.ceil(w / 2), y + 2, [150, 172, 194]);   // the sky in the upper panes
       if (d(1) < 0.4) L.px(x, y, [240, 246, 250]); });                                         // a glint
@@ -549,7 +549,7 @@ function shopFront(L, x, gy, w, sh, k, seed, wall) {
   const d = (n) => hash01(seed, 5400 + n), top = Math.round(gy - sh * 0.92), aw = AWNINGS[Math.floor(d(1) * AWNINGS.length)], x0 = x + 1, x1 = x + w - 1;
   L.faced([0, 0], () => { L.rect(x0, top, x1, gy, PW.ramp(wall, 0.62));                    // the shopfront's frame (painted wood)
     const gx0 = x0 + 1, gx1 = Math.round(x0 + (x1 - x0) * 0.66), gy0 = top + Math.round(sh * 0.3), gy1 = gy - 1;
-    L.rect(gx0, gy0, gx1, gy1, [255, 214, 140], "lamp");                                   // its window: lit at dusk
+    L.material("lamp glass", () => L.rect(gx0, gy0, gx1, gy1, [255, 214, 140], true));                                   // its window: lit at dusk
     L.material("glass", () => L.rect(gx0, gy0, gx1, gy0 + 1, [176, 196, 214]));
     for (let i = gx0 + 1; i < gx1; i += 2) L.px(i, gy1 - 1, [[200, 120, 80], [230, 200, 120], [150, 170, 90], [210, 90, 80]][Math.floor(hash01(i, seed) * 4)]);   // the goods in it
     L.rect(gx1 + 1, gy0 - 1, x1 - 1, gy, [86, 60, 46]);                                    // the door
@@ -566,7 +566,7 @@ function windmill(L, x, gy, k, seed, o = {}) {
   for (let yy = 0; yy < mh; yy++) { const f = yy / mh, hw = t + (b - t) * f, x0 = Math.round(x - hw), x1 = Math.round(x + hw);
     for (let xx = x0; xx <= x1; xx++) L.facetPx(xx, gy - mh + yy, wall, (xx - x) / Math.max(1, hw), 1.1, 1, 0.8, 0.2, -0.2, 0); }
   const ch = Math.max(2, Math.round(3 * k)); for (let yy = 0; yy < ch; yy++) { const hw = Math.round(t + 1 - (ch - yy) * 0.4); for (let xx = -hw; xx <= hw; xx++) L.facetPx(x + xx, gy - mh - ch + yy, cap, xx / Math.max(1, hw), 1.1, 1, 0.78, 0.4, -0.4, -0.5); }
-  if (k >= 0.8) L.faced([0, 0], () => { L.rect(x - Math.max(1, Math.round(0.7 * k)), gy - Math.max(2, Math.round(2.2 * k)), x + Math.max(1, Math.round(0.7 * k)), gy, [86, 60, 46]); L.rect(x, gy - Math.round(mh * 0.6), x + 1, gy - Math.round(mh * 0.6) + Math.max(1, Math.round(k)), [255, 206, 120], "lamp"); });
+  if (k >= 0.8) L.faced([0, 0], () => { L.rect(x - Math.max(1, Math.round(0.7 * k)), gy - Math.max(2, Math.round(2.2 * k)), x + Math.max(1, Math.round(0.7 * k)), gy, [86, 60, 46]); L.material("lamp glass", () => L.rect(x, gy - Math.round(mh * 0.6), x + 1, gy - Math.round(mh * 0.6) + Math.max(1, Math.round(k)), [255, 206, 120], true)); });
   const hub = [x, gy - mh - Math.round(ch / 2)]; L.live(["mill", hub[0], hub[1], hash01(seed, 7) * Math.PI, Math.max(4, Math.round(11 * k))]);
   return hub;
 }
@@ -898,7 +898,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       for (let q = 0; q < 16; q++) { const x = Math.round(30 + r(631 + q) * (w - 60)); if (Math.abs(x - w / 2) < 14) continue;   // ordinary caps, a person high and less
         const cw = Math.max(1, Math.round((0.5 + r(640 + q) * 1.2) * k)); greatShroom(L, x, Math.round(mound(x)) + 2 + Math.round(r(650 + q) * 4), cw, Math.round(cw * 1.6) + 1, cols[(q + 1) % cols.length], seed + 650 + q); }
       for (let q = 0; q < 8; q++) { const x = Math.round(w / 2 + (r(700 + q) - 0.5) * 140), y = Math.round(mound(x)) + 1;   // lanterns on posts along the path
-        L.rect(x, y - Math.round(2 * k), x + 1, y, [70, 54, 44]); L.px(x, y - Math.round(2 * k) - 1, [255, 206, 120], "lamp"); }
+        L.rect(x, y - Math.round(2 * k), x + 1, y, [70, 54, 44]); L.material("lamp glass", () => L.px(x, y - Math.round(2 * k) - 1, [255, 206, 120], true)); }
       const py = Math.round(mound(w / 2)) + 6;
       return { topY: gy - H0 - 6, paths: [{ pts: [[w / 2 - 160, py + 2], [w / 2 - 40, py], [w / 2 + 40, py], [w / 2 + 160, py + 2]], n: 3, k }] };
     });
@@ -997,7 +997,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
         L.faced([0, 0], () => L.rect(x, bh - 5, x + 1, bh, PW.ramp(stone, bl ? 0.78 : 0.9))); L.faced([0, -0.85], () => L.rect(x, bh - 6, x + 1, bh - 5, PW.ramp(stone, 1.12))); }
       L.faced(PW.cylAt ? PW.cylAt(tip + 0.5, 3.5) : [0, 0], () => { for (let y = bh - 34; y < bh - 6; y++) L.rect(tip - 3, y, tip + 4, y + 1, Math.floor((y - (bh - 34)) / 6) % 2 ? [192, 58, 48] : [242, 238, 230]); });   // the light: a round tower, banded
       L.faced([0, -0.8], () => L.rect(tip - 4, bh - 35, tip + 5, bh - 34, [56, 54, 60]));
-      L.rect(tip - 2, bh - 39, tip + 3, bh - 35, [255, 236, 170], "lamp");                      // its lamp, lit after dusk
+      L.material("lantern", () => L.rect(tip - 2, bh - 39, tip + 3, bh - 35, [255, 236, 170], true));                      // its lamp, lit after dusk
       L.faced([0, -0.8], () => { L.rect(tip - 2, bh - 40, tip + 3, bh - 39, [56, 54, 60]); L.px(tip, bh - 41, [56, 54, 60]); });
     });
     const mw = 230, mh = 26;                             // the moorings: boats along the quay, sails stowed; two houseboats among them
@@ -1093,8 +1093,8 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       L.rect(kx - 13, ky - 11, kx + 12, ky + 1, stone); for (let x = kx - 13; x < kx + 12; x += 4) L.rect(x, ky - 13, x + 2, ky - 11, stone);
       L.rect(kx - 13, ky - 11, kx + 12, ky - 10, PW.ramp(stone, 0.8));   // the curtain wall
       PW.tower(L, kx, ky, 14, 36, { col: stone, seed: seed % 73, slits: 2 });
-      L.rect(kx - 2, ky - 24, kx + 1, ky - 19, [58, 50, 46]); L.rect(kx - 1, ky - 23, kx + 1, ky - 20, [255, 206, 120], "lamp");   // someone keeps a light (a window you can see)
-      L.rect(kx - 15, ky - 14, kx - 13, ky - 11, [255, 200, 110], "lamp");
+      L.rect(kx - 2, ky - 24, kx + 1, ky - 19, [58, 50, 46]); L.material("lamp glass", () => L.rect(kx - 1, ky - 23, kx + 1, ky - 20, [255, 206, 120], true));   // someone keeps a light (a window you can see)
+      L.material("lamp glass", () => L.rect(kx - 15, ky - 14, kx - 13, ky - 11, [255, 200, 110], true));
       for (const [x0, x1, y] of [[kx - 8, kx + 8, ky - 41], [kx - 13, kx + 12, ky - 14], [kx + 11, kx + 20, ky - 20]]) for (let x = x0; x < x1; x++) { L.px(x, y, snow);
         if (hash01(x, seed + 1105) > 0.6) L.px(x, y + 1, PW.ramp(ice, 1.1)); if (hash01(x, seed + 1106) > 0.82) L.px(x, y + 2, ice); }   // snow on the wall heads, ice hanging from them
       ns.filter((q) => q[1] <= 60).forEach(needle);                                                       // the lesser ones round its foot
@@ -1254,7 +1254,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
         if (k % 2 === 0) for (let x = x0 + 2; x < x1 - 1; x += 3) L.rect(x, y0 - 5, x + 1, y0 - 1, PW.ramp(wood, 0.7));
         L.rect(x0 - 4, y0 - 8, x1 + 4, y0 - 6, tile); L.rect(x0 - 2, y0 - 9, x1 + 2, y0 - 8, PW.ramp(tile, 1.18)); L.rect(x0 - 4, y0 - 6, x1 + 4, y0 - 5, PW.ramp(tile, 0.7));
         L.px(x0 - 5, y0 - 9, tile); L.px(x1 + 4, y0 - 9, tile); L.px(x0 - 6, y0 - 10, PW.ramp(tile, 1.18)); L.px(x1 + 5, y0 - 10, PW.ramp(tile, 1.18));
-        if (k < 4 && k % 2) L.rect(px - 1, y0 - 4, px + 1, y0 - 2, [255, 206, 120], "lamp"); }
+        if (k < 4 && k % 2) L.material("lamp glass", () => L.rect(px - 1, y0 - 4, px + 1, y0 - 2, [255, 206, 120], true)); }
       L.rect(px, gy - 54, px + 1, gy - 47, [206, 176, 84]); L.px(px, gy - 55, [240, 214, 120]);
       trees(L, top, R, season, seed + 1530, 3, px - 60, px - 22, 0.3, 0.42); trees(L, top, R, season, seed + 1540, 3, px + 20, px + 50, 0.28, 0.4);
       return { gullyTop: [fx, Math.ceil(top(fx)) + 8] };
@@ -1305,7 +1305,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       for (let y = hy - 12; y < hy; y += 3) L.rect(hx2 - 9, y, hx2 + 11, y + 1, [128, 76, 64]); }));
       for (let q = 0; q < 6; q++) L.madeOf("slate", () => L.faced([0, -0.7], () => L.rect(hx2 - 13 + q * 2, hy - 15 - q, hx2 + 13 - q * 2, hy - 14 - q, q === 5 ? PW.ramp(moss, 1.15) : q % 2 ? moss : [96, 94, 108])));   // moss over the slates
       PW.overgrow(L, hx2 - 6, hy - 13, hy, 6, leafs, seed + 1640, { dens: 0.8, fall: 0.8 });
-      L.rect(hx2 - 2, hy - 9, hx2 + 2, hy - 3, [255, 206, 120], "lamp"); L.px(hx2 - 2, hy - 9, [142, 84, 70]); L.px(hx2 + 1, hy - 9, [142, 84, 70]);
+      L.material("lamp glass", () => L.rect(hx2 - 2, hy - 9, hx2 + 2, hy - 3, [255, 206, 120], true)); L.px(hx2 - 2, hy - 9, [142, 84, 70]); L.px(hx2 + 1, hy - 9, [142, 84, 70]);
       const sx = cx - side * 46, sy = Math.round(top(sx)) + 2;                                               // the sheds, saw-roofed
       for (let k = 0; k < 3; k++) { const x0 = sx - 18 + k * 12; L.rect(x0, sy - 9, x0 + 12, sy, [124, 108, 104]); L.rect(x0, sy - 9, x0 + 1, sy, [96, 84, 84]);
         for (let q = 0; q < 6; q++) L.rect(x0 + q * 2, sy - 10 - Math.floor(q / 2) - (q > 3 ? 1 : 0), x0 + 12, sy - 9 - Math.floor(q / 2), k === 1 ? (q % 2 ? moss : PW.ramp(moss, 0.84)) : q % 2 ? rust : PW.ramp(rust, 0.82)); }
@@ -1566,7 +1566,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
           if (kind2 === "flat") for (let gx2 = x + 1; gx2 < x + Math.round(wM * kq) - 1; gx2++) if (hash01(gx2, id) < 0.6) L.faced([0, -0.6], () => L.px(gx2, t2 - 1, R.fol ? R.fol[0] : [120, 170, 110]));   // a roof garden
           x += Math.round(wM * kq) + (r(id + 7) < 0.3 ? 2 : 0); }
         for (let q2 = 0; q2 < 6; q2++) { const sx = Math.round((q2 + 0.5) * wq / 6); for (let st = 0; st < 3; st++) L.faced([0, -0.85], () => L.rect(sx - 2 + st, gy + 1 + st, sx + 3 + st, gy + 2 + st, [228, 222, 216])); }   // steps down to the flood
-        for (let x = 4; x < wq; x += Math.round(9 * kq)) { L.rect(x, gy - Math.round(3 * kq), x + 1, gy, [70, 66, 72]); L.px(x, gy - Math.round(3 * kq) - 1, [255, 214, 140], "lamp"); }   // its lamps
+        for (let x = 4; x < wq; x += Math.round(9 * kq)) { L.rect(x, gy - Math.round(3 * kq), x + 1, gy, [70, 66, 72]); L.material("lamp glass", () => L.px(x, gy - Math.round(3 * kq) - 1, [255, 214, 140], true)); }   // its lamps
         return { paths: [{ pts: [[20, gy - 1], [wq - 20, gy - 1]], n: 8, k: kq }] }; }); }
     life.boats.push({ x0: W / 2 + side * 60, p: 0.28, ph: r(2190) * 6, sail: [236, 214, 226] }, { x0: W / 2 - side * 120, p: 0.24, ph: r(2191) * 6, sail: [214, 226, 236] });
     life.birds = { x: hx, y: cr.y + 20, p, n: 4, rx: 70, ry: 10 };
@@ -1713,13 +1713,13 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
         L.faced([0, 0], () => L.px(xx, y, PW.ramp(stone, (seam ? 0.84 : 0.96 + 0.08 * hash01(bx * 31 + crs, seed + 5650))))); }
       for (let xx = ba + 2; xx < bb - 2; xx++) { const ay = archY(xx); if (ay >= L.H) continue;
         for (let y = ay - 2; y < ay; y++) L.faced([0, 0], () => L.px(xx, y, PW.ramp(stone, (xx + y) % 3 ? 1.06 : 0.86)));   // the voussoirs, a ring of lighter stones round it
-        if ((xx - ba) % 3 === 1) L.rect(xx, ay - 1, xx + 1, ay, [255, 220, 150], "lamp");   // (bulbs along the arch, as Amsterdam's bridges are lit: by night the arch and its reflection an eye of lights)
+        if ((xx - ba) % 3 === 1) L.material("lamp glass", () => L.rect(xx, ay - 1, xx + 1, ay, [255, 220, 150], true));   // (bulbs along the arch, as Amsterdam's bridges are lit: by night the arch and its reflection an eye of lights)
         for (let y = ay; y < L.H; y++) { const d = (y - ay) / Math.max(1, L.H - ay);   // the canal going in: dark under the vault, its water at the foot
-          if (y >= L.H - 3 && hash01(xx * 7 + y, seed + 5660) < 0.35) L.rect(xx, y, xx + 1, y + 1, [255, 200, 120], "lamp");   // (its lit windows' reflections, far in)
+          if (y >= L.H - 3 && hash01(xx * 7 + y, seed + 5660) < 0.35) L.material("lamp glass", () => L.rect(xx, y, xx + 1, y + 1, [255, 200, 120], true));   // (its lit windows' reflections, far in)
           else L.px(xx, y, y >= L.H - 3 ? [40, 52, 66] : mixc([30, 32, 40], [46, 50, 58], d)); } }
       L.faced([0, -0.85], () => L.rect(ba - 1, deck - 2, bb + 1, deck, [200, 184, 164]));
       for (const lx of [ba, bb - 1]) { const ph = Math.max(3, Math.round(3 * kf)); L.faced([0, 0], () => L.rect(lx, deck - 2 - ph, lx + 1, deck - 2, [52, 50, 54]));   // a lamp on its post at each end
-        L.rect(lx - (lx === ba ? 0 : 1), deck - 4 - ph, lx + (lx === ba ? 2 : 1), deck - 2 - ph, [255, 214, 140], "lamp"); }
+        L.material("lamp glass", () => L.rect(lx - (lx === ba ? 0 : 1), deck - 4 - ph, lx + (lx === ba ? 2 : 1), deck - 2 - ph, [255, 214, 140], true)); }
       for (let t = 0; t < 14; t++) { const ex = Math.round(10 + t * (wv - 20) / 13 + (r(5600 + t) - 0.5) * 14); if (Math.abs(ex - bridgeAt) < 14 * kf) continue;   // the elms along the quay
         PW.genTree(L, ex, gy, seed + 5700 + t, R.fol || [[90, 120, 80]], 1, season, { size: 0.55 + r(5800 + t) * 0.2, kind: "bushy" }); }
       return { smokeAt: smoke, paths: [{ pts: [[0, gy], [ba - 2, gy]], n: 8, k: kf, carts: 0.2 }, { pts: [[bb + 2, gy], [wv, gy]], n: 8, k: kf, carts: 0.2 }, { pts: [[ba, deck - 1], [bb, deck - 1]], n: 2, k: kf }] };
@@ -1754,10 +1754,10 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
         for (let x = xs; x < xe; x++) for (let y = eave - rh; y <= eave; y++) L.faced([0, -0.5], () => L.px(x, y, y === eave - rh ? PW.ramp(slate, 1.2) : (y - eave) % 2 ? slate : PW.ramp(slate, 0.92))); }
       const wx = Math.round(cx), ww2 = Math.max(2, m(1.6)), wt = gy - m(7.2), wb = gy - m(3.4);   // the great west window, pointed
       L.faced([0, 0], () => { for (let y = wt; y < wb; y++) { const t = y - wt, hw = t < ww2 ? Math.round(ww2 / 2 * Math.sqrt(t / ww2)) : Math.round(ww2 / 2);
-        L.rect(wx - hw - 1, y, wx + hw + 2, y + 1, PW.ramp(st, 0.8)); if (hw > 0) L.rect(wx - hw, y, wx + hw + 1, y + 1, [255, 214, 140], "lamp"); }
+        L.rect(wx - hw - 1, y, wx + hw + 2, y + 1, PW.ramp(st, 0.8)); if (hw > 0) L.material("lamp glass", () => L.rect(wx - hw, y, wx + hw + 1, y + 1, [255, 214, 140], true)); }
         L.rect(wx, wt + 2, wx + 1, wb, PW.ramp(st, 0.8)); });                                                   // its mullion
       const ry = gy - m(9.4), rr = Math.max(1, m(0.8)); L.faced([0, 0], () => { for (let y = -rr - 1; y <= rr + 1; y++) for (let x = -rr - 1; x <= rr + 1; x++) { const d = Math.hypot(x, y);
-        if (d <= rr + 0.6) L.px(wx + x, ry + y, d > rr - 0.4 ? PW.ramp(st, 0.8) : [255, 214, 140], d > rr - 0.4 ? false : "lamp"); } });   // the rose
+        if (d <= rr + 0.6) { if (d > rr - 0.4) L.px(wx + x, ry + y, PW.ramp(st, 0.8)); else L.material("lamp glass", () => L.px(wx + x, ry + y, [255, 214, 140], true)); } } });   // the rose
       const dw = Math.max(2, m(1.6)), dh = m(2.8); L.faced([0, 0], () => { for (let y = gy - dh; y < gy; y++) { const t = y - (gy - dh), hw = t < dw / 2 ? Math.round(dw / 2 * Math.sqrt(t / (dw / 2))) : Math.round(dw / 2);
         L.rect(wx - hw - 1, y, wx + hw + 2, y + 1, PW.ramp(st, 0.78)); L.rect(wx - hw, y, wx + hw + 1, y + 1, [96, 66, 48]); } });   // the door, arched
       for (const d of [-1, 1]) L.faced([d * 0.7, 0], () => L.rect(fx + (d < 0 ? -1 : m(fw)), gy - m(6), fx + (d < 0 ? 0 : m(fw) + 1), gy, PW.ramp(st, 0.92)));   // its corner buttresses
@@ -1798,7 +1798,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       L.faced(PW.cylAt ? PW.cylAt(lx + 0.5, tw / 2 + 1) : [0, 0], () => { for (let y = ly - th; y < ly; y++) { const t = (y - (ly - th)) / th, hw = Math.round(tw / 2 * (0.8 + 0.2 * t)); L.rect(lx - hw, y, lx + hw + 1, y + 1, Math.floor((ly - y) / m(5)) % 2 ? [182, 64, 58] : [240, 238, 230]); } });
       L.faced([0, -0.8], () => L.rect(lx - tw / 2 - 2, ly - th - 2, lx + tw / 2 + 3, ly - th, [56, 54, 60]));   // the gallery
       for (let x = lx - Math.round(tw / 2) - 2; x <= lx + Math.round(tw / 2) + 2; x += 2) L.px(x, ly - th - 3, [56, 54, 60]);   // its rail
-      L.rect(lx - m(1.4), ly - th - m(3), lx + m(1.4) + 1, ly - th - 2, [255, 236, 170], "lamp");   // the lantern
+      L.material("lantern", () => L.rect(lx - m(1.4), ly - th - m(3), lx + m(1.4) + 1, ly - th - 2, [255, 236, 170], true));   // the lantern
       for (let rr = 0; rr < m(1.6); rr++) L.faced([0, -0.6], () => L.rect(lx - m(1.6) + rr, ly - th - m(3) - rr, lx + m(1.6) + 1 - rr, ly - th - m(3) - rr + 1, [56, 54, 60]));
       const cx = Math.round(lx + side * m(9)), cyy = Math.round(isl(cx)) + 2;   // the keeper's cottage
       building(L, cx - m(3.5), cyy, 7, 1, k, { wall: [236, 232, 222], roof: [62, 74, 100], kind: "gable", lit: 0.6, seed: seed + 1923, side: -side, deep: 4 });

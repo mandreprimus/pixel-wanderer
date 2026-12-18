@@ -47,7 +47,7 @@ PW.CATALOG.push(
           for (let y = Math.round(20 - th * 0.8); y < 20 + th; y++) L.put(y * 120 + x, y > 20 + th * 0.4 ? [90, 96, 110] : [70, 76, 90]);
         }
         for (let k = 0; k < 9; k++) L.line(100 + k, 20, 112 + k * 0.8, 6 + (k % 3) * 3, [70, 76, 90]);     // the tail flukes
-        L.px(18, 16, [200, 220, 240], true);
+        L.material("glowcap", () => L.px(18, 16, [200, 220, 240], true));
       }, false);
       PW.blitProp(E, "leviathan", W + 70 - e.t * 3.8, e.y + Math.sin(E.t * 0.2) * 3, LS, { flip: true, par: PW.PAR.skyfar, alpha: 0.32 * fade(e, 15) });
     } },

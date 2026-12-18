@@ -176,7 +176,7 @@ L("cloth", { colour: [120, 90, 150], wrap: 0.5, transmit: 0.15, density: 300, ha
 L("paper", { colour: [236, 228, 206], wrap: 0.6, transmit: 0.5, density: 800, hardness: 0.5, friction: 0.4, bounce: 0.1, ignites: 506, conductivity: 0.05, heatCapacity: 1400 });
 L("skin", { colour: [232, 186, 150], wrap: 0.3, transmit: 0.15, transmitColour: [200, 60, 40], density: 1050, hardness: 0.5, friction: 0.8, bounce: 0.2, temperature: 310, conductivity: 0.4, heatCapacity: 3500 });
 L("fur", { colour: [150, 110, 80], wrap: 0.6, transmit: 0.05, bands: 3, density: 200, hardness: 0.3, friction: 0.8, bounce: 0.2, temperature: 310, ignites: 600, conductivity: 0.04 });
-L("crystal", { colour: [170, 140, 230], gloss: 100 / 127, opacity: 0.6, transmit: 0.7, density: 2650, hardness: 7, friction: 0.4, bounce: 0.3, melts: 1980, conductivity: 1.4, heatCapacity: 730 });
+L("crystal", { colour: [170, 140, 230], gloss: 100 / 127, glow: 0.3, opacity: 0.6, transmit: 0.7, density: 2650, hardness: 7, friction: 0.4, bounce: 0.3, melts: 1980, conductivity: 1.4, heatCapacity: 730 });
 L("glowcap", { colour: [120, 220, 200], glow: 0.5, wrap: 0.4, transmit: 0.3, density: 400, hardness: 0.3, friction: 0.6, bounce: 0.3 });   // (a fungus that gives its own light)
 L("ember", { colour: [80, 40, 30], temperature: 1000, density: 400, hardness: 1, state: "solid", conductivity: 0.1 }, "wood");
 L("flame", { colour: [255, 170, 60], temperature: 1300, state: "gas", density: 0.3, hardness: 0, friction: 0, bounce: 0, opacity: 0.8, conductivity: 0.05, heatCapacity: 1000 });
@@ -224,7 +224,7 @@ L("plaster", { colour: [226, 216, 196], density: 1700, hardness: 2, friction: 0.
 L("tile", { colour: [176, 86, 60], gloss: 2 / 127, density: 1900, hardness: 5, friction: 0.6, bounce: 0.2, melts: 1800, conductivity: 0.8, heatCapacity: 840, stiffness: 1.5e10, thickness: 0.015 });
 L("slate", { colour: [84, 86, 98], gloss: 8 / 127, density: 2800, hardness: 4, friction: 0.5, bounce: 0.25, melts: 1300, conductivity: 2, heatCapacity: 760, stiffness: 3e10, thickness: 0.008 });
 L("fungus", { colour: [200, 170, 150], wrap: 0.6, transmit: 0.15, density: 500, hardness: 0.4, friction: 0.7, bounce: 0.2, ignites: 560, burnt: "ash", burnTime: 3, stiffness: 3e6, thickness: 0.02 });
-L("salt", { colour: [240, 236, 230], snowHold: 0, gloss: 6 / 127, density: 2160, hardness: 2.5, friction: 0.6, bounce: 0.1, melts: 1074, conductivity: 6, heatCapacity: 880, stiffness: 3e10, thickness: 0.05 });
+L("salt", { colour: [240, 236, 230], snowHold: 0, gloss: 6 / 127, glow: 0.62, density: 2160, hardness: 2.5, friction: 0.6, bounce: 0.1, melts: 1074, conductivity: 6, heatCapacity: 880, stiffness: 3e10, thickness: 0.05 });
 // what rain does to each (porosity, roughness of the surface under the film): stone dense and smooth, brick and plaster
 // porous, earth and moss soak it up, slate and tile hold a film (a slate roof shines wet), metal and glass are glossy
 // already, a leaf's cuticle sheds it and shines, cloth and paper soak and go dark (gen.js WET_MATS: stone 0.06/0, brick 0.3/0.7)

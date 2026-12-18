@@ -417,21 +417,21 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
       prop("lighthouse2", 20, 50, (L) => {
         for (let r = 0; r < 34; r++) { L.rect(4, 49 - r, 16, 50 - r, r % 5 ? [150, 150, 146] : [126, 126, 124]); L.px(15, 49 - r, [176, 176, 170]); L.px(4, 49 - r, [110, 110, 108]); }
         L.rect(2, 15, 18, 16, [70, 70, 76]); for (let x = 2; x <= 18; x += 2) L.px(x, 14, [70, 70, 76]);
-        L.rect(6, 8, 14, 15, [255, 240, 180], true); L.rect(5, 7, 15, 8, [60, 56, 60]); L.px(10, 6, [60, 56, 60]);
+        L.material("lantern", () => L.rect(6, 8, 14, 15, [255, 240, 180], true)); L.rect(5, 7, 15, 8, [60, 56, 60]); L.px(10, 6, [60, 56, 60]);
       });
       prop("lighthouse3", 40, 50, (L) => {
         for (let x = 0; x < 40; x++) { const top = 42 + Math.round(Math.abs(x - 16) * 0.35 + Math.sin(x) * 1);
           for (let y = top; y < 50; y++) L.px(x, y, (x * 3 + y) % 7 === 0 ? [96, 96, 100] : x > 18 ? [140, 140, 140] : [116, 116, 120]); }   // the islet
         for (let r = 0; r < 34; r++) { const hw = 2.6 - r * 0.03; L.rect(16 - hw, 42 - r, 16 + hw, 43 - r, [236, 236, 232]); L.px(16 + hw - 1, 42 - r, [252, 252, 248]); }
-        L.rect(12, 7, 21, 8, [50, 50, 56]); L.rect(13, 2, 20, 7, [255, 240, 180], true); L.rect(13, 1, 20, 2, [40, 40, 46]);
+        L.rect(12, 7, 21, 8, [50, 50, 56]); L.material("lantern", () => L.rect(13, 2, 20, 7, [255, 240, 180], true)); L.rect(13, 1, 20, 2, [40, 40, 46]);
         L.rect(25, 36, 36, 43, [214, 200, 176]); L.rect(25, 36, 26, 43, [180, 166, 146]); for (let r = 0; r < 4; r++) L.rect(24 + r, 33 + r, 37 - r, 34 + r, [150, 64, 52]);   // the keeper's cottage
-        L.px(31, 39, [255, 214, 130], true);
+        L.material("lantern", () => L.px(31, 39, [255, 214, 130], true));
       });
       prop("lighthouse", 16, 50, (L) => {
       for (let r = 0; r < 44; r++) { const hw = 5 - r * 0.06;
         for (let dx = -Math.round(hw); dx <= Math.round(hw); dx++) { const f = dx / hw, c = Math.floor(r / 7) % 2 ? [200, 60, 60] : [240, 240, 236];
           L.px(8 + dx, 49 - r, mul(c, f > 0.4 ? 1.1 : f < -0.4 ? 0.78 : 1)); } }
-      L.rect(3, 6, 13, 7, [60, 56, 60]); L.rect(5, 0, 11, 6, [255, 240, 180], true); L.rect(4, -1, 12, 1, [60, 56, 60]); L.px(8, -2, [60, 56, 60]);   // the lantern room
+      L.rect(3, 6, 13, 7, [60, 56, 60]); L.material("lantern", () => L.rect(5, 0, 11, 6, [255, 240, 180], true)); L.rect(4, -1, 12, 1, [60, 56, 60]); L.px(8, -2, [60, 56, 60]);   // the lantern room
       L.rect(2, 7, 14, 8, [90, 86, 90]);                                                                              // the gallery
     }); },
     draw(e, E, LS) {

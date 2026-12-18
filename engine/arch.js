@@ -459,7 +459,7 @@ function roofForm(L, form, p) {
     const n = Math.max(2, Math.round(w / (1.3 * U))), tw = w / n, th = Math.max(4, Math.round(U * 0.8));
     for (let i = 0; i < n; i++) { const xa = Math.round(x + i * tw), xb = Math.round(x + (i + 1) * tw);
       for (let xx = xa; xx < xb; xx++) { const hh = Math.round(th * (xx - xa + 1) / (xb - xa)); for (let yy = top - hh; yy < top; yy++) {
-        if (xx >= xb - 2) L.faced(FRONT, () => L.px(xx, yy, xx === xb - 1 ? mul(rc, 0.7) : GLASS, xx === xb - 1 ? undefined : "lamp"));   // the north light's glazing
+        if (xx >= xb - 2) L.faced(FRONT, () => { if (xx === xb - 1) L.px(xx, yy, mul(rc, 0.7)); else L.material("lamp glass", () => L.px(xx, yy, GLASS, true)); });   // the north light's glazing
         else {
           const slope=th/(xb-xa), d=Math.hypot(slope,1,1);
           L.material("slate",()=>L.hit(xx,yy,yy-top+slope*(xx-xb),-slope/d,-1/d,rc));

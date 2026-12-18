@@ -241,7 +241,10 @@ class Layer {
     if (this.landMode) (this.land || (this.land = new Uint8Array(this.W * this.H)))[i] = 1;
     else if (this.land && (this.cn || this.shaping)) this.land[i] = 0;
     if (this.stroke) this.stroke[i] = 0;                 // painted over after the land's brush strokes were recorded: not stroked (paintLand)
-    if (emit !== undefined) this.emit[i] = PX.glowLevel(emit);   // how much of its own light it gives: 255 all (a flame), less for a dim glow
+    // its own light: drawn glowing (emit true; "lamp" the same), as much as its material gives (materials.js glow, lamp:
+    // PX.materialByte) - a glow with no glowing material gives none, and is counted (PX.bareGlows: tests/checks)
+    if (emit !== undefined) { const b = emit && mid ? GLOW_OF_ID(mid) : 0; if (emit && !b) { PX.bareGlows = (PX.bareGlows || 0) + 1; if (PX.bareSites) { const k = (new Error().stack.split("\n").slice(2).find((l) => !/gen\.js/.test(l)) || "?").trim(); PX.bareSites[k] = (PX.bareSites[k] || 0) + 1; } }
+      this.emit[i] = b; }   // (PX.bareSites, tools only: where each bare glow was drawn)
     // the pixel's facing, when whoever paints it knows it (blob, leafBundle, limb set cn/cnx/cny while they
     // draw); painted over by something that does not, it forgets it and the normal map falls back to its guess
     // painted without one, it keeps the facing of what it is painted on: things with a shape of their own record it (trees,
@@ -402,7 +405,7 @@ class Layer {
   bend(rx, ry, draw, kind = "bend", mat = null) {   // mat: what it is made of, for how the wind moves it (reactions.js windResponse; else the material it is drawn in)
     if (!this.liveOK) return draw();
     const pix = [], set0 = this.set, W = this.W;
-    this.set = (i, r, g, b, emit) => { pix.push([i % W - rx, Math.floor(i / W) - ry, Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), PX.glowLevel(emit),
+    this.set = (i, r, g, b, emit) => { pix.push([i % W - rx, Math.floor(i / W) - ry, Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), emit ? GLOW_OF_ID(this.matId ?? (this.leafMode ? MAT_LEAF() : this.matDef || 0)) : 0,
       this.cr === 16 ? this.cnx : 0, this.cr === 16 ? this.cq : 0, this.cr === 16 ? this.cq2 : 0,   // and a facet's facing and tones, for the live light,
       this.cn && this.cr !== 16 ? (this.cf ? this.cf(i % W, Math.floor(i / W)) : [this.cnx, this.cny]) : null,this.hitDepth,this.matId || this.matDef || 0]); };   // or the facing it was painted with (Layer.faced)
     try { draw(); } finally { this.set = set0; }
@@ -1728,7 +1731,7 @@ function fungus(L,x,gy,h,w,shape,col,stem,mark,seed,glow,frost) {
       const patch=spots.some(([a,b,r])=>((px-tx)/w-a)**2+((f-b)*rows/w)**2<r*r);
 
       if(frost && ny<-.6) L.material("snow",()=>L.hit(px,py,z,nx,ny,[236,240,250]));
-      else L.hit(px,py,z,nx,ny,patch?mark:col,glow && patch);
+      else if (glow && patch) L.material("glowcap",()=>L.hit(px,py,z,nx,ny,mark,true)); else L.hit(px,py,z,nx,ny,patch?mark:col);
     });
     // The rolled edge hides the outer ends of the radial folds.
     // The skirt retreats toward the stipe, closing off the sky.
@@ -2229,11 +2232,9 @@ const beamFlash = (t, period, phase = 0, a = null) => {
   return 0.35 + 0.9 * Math.max(0, c) ** 12;
 };
 
-/* Luminosity (what glows is not lit): a pixel's own light as a level, 0 none .. 255 all its own light (a
- * flame). true is 255; a number up to 1 is a fraction (0.4: an ember's dull crust, lit partly by the scene). */
-PX.glowLevel = (e) => e === true ? 255 : e === "lamp" ? 254 : !e ? 0 : Math.max(1, Math.min(253, Math.round(e <= 1 ? e * 255 : e)));
-/* "lamp" (254): a light that is lit after dusk - a window, a street lamp: its own light by night, plain glass or iron
- * lit by the scene by day (lighting.js; windows glowed at noon). */
+/* Luminosity (what glows is not lit): a pixel drawn glowing gives its material's own light (Layer.set: materials.js
+ * glow, as PX.materialByte packs it) - 255 all its own light (a flame), less for a dim glow (an ember's crust, a glowcap),
+ * 254 a lamp (lamp glass, a lantern: lit after dusk, plain glass or iron lit by the scene by day - lighting.js). */
 /* Facings of common shapes, for Layer.faced (record the true shape as it is drawn). [nx, ny], ny < 0 up.
  * A mound or a lying stone, centre cx, foot row gy, about r across: its sides turn away, its top faces up.
  * An upright cylinder (a post, a stem, a stalk), axis cx, half-width hw: round to each side, facing us in the middle.
@@ -2251,6 +2252,10 @@ var GLOSS_IDS = null, LEAF_ID = 0;
 function GLOSS_OF_ID(id) { if (!GLOSS_IDS) { if (!PX.material) return 0; GLOSS_IDS = new Uint8Array(256);
   for (let k = 1; k < 256; k++) { let m = null; try { m = PX.material(k); } catch (e) { break; } GLOSS_IDS[k] = Math.min(127, Math.round((m.gloss || 0) * 127)); } }
   return GLOSS_IDS[id]; }
+function GLOW_OF_ID(id) { if (!GLOW_IDS) { GLOW_IDS = new Uint8Array(256); for (let k = 1; k < 256; k++) { let b = 0; try { b = PX.materialByte(k); } catch (e) { break; } GLOW_IDS[k] = b >= 254 ? b : b >= 128 ? Math.max(1, Math.min(253, Math.round((b - 128) / 125 * 255))) : 0; } }   // (as a level 1..255 - 254 a lamp - from the packed byte)
+  return GLOW_IDS[id]; }
+var GLOW_IDS = null;
+PX.bareGlows = 0; PX.bareSites = null;   // (glows drawn with no glowing material: how many, and - when a tool sets bareSites to {} - where)
 function MAT_LEAF() { if (!LEAF_ID && PX.matId) LEAF_ID = PX.matId("leaf"); return LEAF_ID; }
 /* What rain does to a material that is matte while dry (its gloss byte 1 or 2): how much darker wet (the water filling
  * its pores and surface takes light the dry grains scattered back), and how glossy wet, as a share of a full film of water

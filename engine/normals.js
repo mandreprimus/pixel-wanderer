@@ -59,7 +59,7 @@ PX.normals = function (src, tile = false) {
   }
   return (src.nrm = out);
 };
-/* A glow level (0-255, gen.js glowLevel) in the facing map's alpha: 255 all its own light, 254 a lamp lit after dusk,
+/* A glow level (0-255, its material's: gen.js Layer.set) in the facing map's alpha: 255 all its own light, 254 a lamp lit after dusk,
  * 128-253 part its own light; and back. */
 PX.packGlow = (e) => e >= 254 ? e : 127 + Math.max(1, Math.min(126, Math.round(e / 255 * 126)));
 PX.unpackGlow = (a) => a >= 254 ? a : a >= 128 ? Math.round((a - 127) / 126 * 255) : 0;

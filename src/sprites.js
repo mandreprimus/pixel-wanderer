@@ -1122,7 +1122,7 @@ function drawDragon(L, x, y, s = 1.0, wing = "up", col = [120, 40, 46], belly = 
   for (const [lx, ly] of [[-4, 5], [5, 4]]) { const lg = P(lx, ly); stampLine(L, lg[0], lg[1], lg[0] - 4 * s, lg[1] + 5 * s, 2, dark);
     L.px(lg[0] - 5 * s, lg[1] + 6 * s, ramp([230, 220, 200], 0.8)); }   // legs, tucked, claws
   if (up) drawWing();
-  L.px(x + 28 * s, y - 9 * s, [255, 230, 120], true);   // eye
+  L.material("flame", () => L.px(x + 28 * s, y - 9 * s, [255, 230, 120], true));   // eye
 }
 
 /* A towering moss-backed giant striding through the far layer. */
@@ -1159,7 +1159,7 @@ function drawColossus(L, x, gy, h = 70, col = [70, 80, 96], eye = [170, 250, 230
   const glow = eye.map((v) => v * 0.7);                  // faint light in the cracks of its chest
   for (const [cx, cy, len] of [[-0.18, 0.5, 7], [0.22, 0.62, 5], [0.02, 0.7, 4]]) {
     let px = x + cx * w, py = ty0 + (ty1 - ty0) * cy - 6;
-    for (let k = 0; k < len; k++) { L.px(px, py, glow, 0.5); py += 1; px += (k % 3 === 1 ? 1 : k % 3 === 2 ? -1 : 0); }
+    for (let k = 0; k < len; k++) { L.material("glowcap", () => L.px(px, py, glow, true)); py += 1; px += (k % 3 === 1 ? 1 : k % 3 === 2 ? -1 : 0); }
   }
   // shoulders, with stones broken off their tops
   block(x - w * 0.7, top - h * 0.84, x - w * 0.26, top - h * 0.68, 3); block(x + w * 0.26, top - h * 0.84, x + w * 0.7, top - h * 0.68, 4);
@@ -1176,7 +1176,7 @@ function drawColossus(L, x, gy, h = 70, col = [70, 80, 96], eye = [170, 250, 230
   const hx = x + w * 0.16;                               // the head, forward and low, under a heavy brow
   block(hx - w * 0.22, top - h * 0.9, hx + w * 0.24, top - h * 0.74, 9);
   L.rect(hx - w * 0.24, top - h * 0.85, hx + w * 0.26, top - h * 0.82, ramp(col, 0.55));
-  L.px(hx + w * 0.04, top - h * 0.81, eye, true); L.px(hx + w * 0.15, top - h * 0.81, eye, true);
+  L.material("glowcap", () => L.px(hx + w * 0.04, top - h * 0.81, eye, true)); L.material("glowcap", () => L.px(hx + w * 0.15, top - h * 0.81, eye, true));
   for (let k = 0; k < 5; k++) {                          // trees on its shoulders
     if (k === 2) continue;
     const tx = x - w * 0.62 + k * w * 0.31, ty = top - h * 0.84;

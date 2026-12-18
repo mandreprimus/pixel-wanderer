@@ -531,7 +531,7 @@ function saltRooms(L, x, gy, h, seed, lights) {
     if (!at(xx, y) || !at(xx, y + 2)) continue;
     L.occK = 200; L.faced(FRONT, () => L.rect(xx, y, xx + 2, y + 3, dark)); L.occK = 0;
     L.faced([0, -0.8], () => L.rect(xx - 1, y - 1, xx + 3, y, [252, 246, 246]));   // its sill of hard salt over it
-    if (lit.includes(k)) { L.faced(FRONT, () => L.rect(xx, y + 1, xx + 2, y + 3, [255, 184, 110], "lamp")); } }
+    if (lit.includes(k)) { L.material("lamp glass", () => L.faced(FRONT, () => L.rect(xx, y + 1, xx + 2, y + 3, [255, 184, 110], true))); } }
 }
 /* A natural arch of salt between two pillars: a span of the same strata, its underside in shade. */
 function saltArch(L, xa, xb, y, seed, snowy) {
@@ -670,9 +670,10 @@ function dots(L, ctx, mask, cols, seed, emitFirst = false, thresh = 0.975) {
     const wx = x + ctx.x0, drift = fbm2(wx / 20.0, y / 6.0, seed + 2, 2);
     if (hash2(wx, y, seed) <= (drift > 0.62 ? thresh - 0.01 : 0.999)) continue;
     const idx = trunc(hash2(wx, y, seed + 1) * cols.length) % cols.length;
-    L.set(i, cc[idx][0], cc[idx][1], cc[idx][2], emitFirst && idx === 0 ? true : undefined);
+    const lit = emitFirst && idx === 0;
+    L.material(lit ? "glowcap" : null, () => L.set(i, cc[idx][0], cc[idx][1], cc[idx][2], lit || undefined));
     if (!(emitFirst && idx === 0)) (L.flowers || (L.flowers = [])).push(x, y);   // a flower head: it closes at night (engine.flowersClose)
-    if (x + 1 < L.W && mask[i + 1] && hash2(wx, y, seed + 3) > 0.35) { L.set(i + 1, cc[idx][0], cc[idx][1], cc[idx][2], emitFirst && idx === 0 ? true : undefined);
+    if (x + 1 < L.W && mask[i + 1] && hash2(wx, y, seed + 3) > 0.35) { L.material(lit ? "glowcap" : null, () => L.set(i + 1, cc[idx][0], cc[idx][1], cc[idx][2], lit || undefined));
       if (!(emitFirst && idx === 0)) L.flowers.push(x + 1, y); }   // most heads two wide: a cluster, not a lone pixel
     const j = i + L.W;
     if (mask[j]) { const st = ramp([L.rgb[j * 3] * 255, L.rgb[j * 3 + 1] * 255, L.rgb[j * 3 + 2] * 255], 0.72); L.put(j, st, false); }
@@ -1429,7 +1430,7 @@ function houseDetail(L, x, gy, w, rg, seed, out, u, fixtures) {
   } else if (rg === "rustfield") {                         // a drainpipe down the corner, its hopper at the top
     L.faced(PW.cylAt(x + w - 1, 0.5), () => L.rect(x + w - 2, gy - Math.round(1.7 * u * out.floors) + 2, x + w - 1, gy, [96, 100, 110]));
   } else if (rg === "cinderveil") {                        // a crystal sconce each side of the door, its own amethyst light
-    for (const sx of [dx - 2, dx + dw + 1]) L.faced([0, 0], () => L.rect(sx, gy - dh + 1, sx + 1, gy - dh + 3, [200, 160, 255], "lamp"));
+    for (const sx of [dx - 2, dx + dw + 1]) L.material("lamp glass", () => L.faced([0, 0], () => L.rect(sx, gy - dh + 1, sx + 1, gy - dh + 3, [200, 160, 255], true)));
   }
 }
 /* What stands at a town's heart, tallest in it: a church tower; in Rustfield the works' old chimney stack, brick,
@@ -1458,7 +1459,7 @@ function townHeart(L, cx, g, u, seed, R, fixtures, kind) {
     const tiers = 4 + (hash01(seed, 1360) > 0.5 ? 1 : 0), th = Math.round(h * 0.95 / tiers), roofC = R.region === "jadestep" ? [60, 62, 70] : [120, 46, 40], wallC = R.region === "jadestep" ? [236, 232, 222] : [150, 70, 50];
     for (let t = 0; t < tiers; t++) { const y = g - t * th, hw = Math.round(u * (1.1 - t * 0.14)), wy = y - th + 3;
       L.faced(FRONT, () => L.rect(cx - hw, wy, cx + hw, y, wallC)); for (let yy = wy; yy < y; yy++) L.facetPx(cx + hw - 1, yy, wallC, 0.7, 1.1, 0.8, 0);
-      L.faced([0, 0], () => L.rect(cx - 1, wy + 1, cx + 1, y - 1, [255, 206, 120], "lamp"));
+      L.material("lamp glass", () => L.faced([0, 0], () => L.rect(cx - 1, wy + 1, cx + 1, y - 1, [255, 206, 120], true)));
       for (let r = 0; r < 3; r++) for (let dx = -hw - 4 + r; dx <= hw + 4 - r; dx++) L.facetPx(cx + dx, wy - r, roofC, dx > 0 ? 0.55 : -0.55, 1.16, 0.74, -0.6);
       for (const d of [-1, 1]) { L.facetPx(cx + d * (hw + 5), wy - 1, roofC, d * 0.55, 1.32, 0.74, -0.6); L.facetPx(cx + d * (hw + 6), wy - 2, roofC, d * 0.55, 1.32, 0.74, -0.6); } }
     L.faced(PW.cylAt(cx, 0.5), () => L.rect(cx, g - tiers * th - 6, cx + 1, g - tiers * th + 1, [190, 160, 90]));
@@ -2018,7 +2019,7 @@ function forestTrunk(L, x, gy, top, w, bark, i, o = {}) {
   }
   if (o.glow) for (let k = 0; k < w; k++) if (hash01(i * 37 + k, 59) > 0.55) {            // moss that glows faintly (a third its own light)
     const yy = Math.round(gy - hash01(i * 41 + k, 60) * (gy - top) * 0.25), xx = Math.round(x + (hash01(i * 43 + k, 61) - 0.5) * w * 0.9);
-    L.px(xx, yy, [140, 232, 176], 0.35);
+    L.material("glowcap", () => L.px(xx, yy, [140, 232, 176], true));
   }
   });
   // a glowing vine (foxfire: the fungus in an old vine's bark) climbing some trunks, round them as they rise - a dark stem,
@@ -2034,7 +2035,7 @@ function forestTrunk(L, x, gy, top, w, bark, i, o = {}) {
       if (n % 3 === 0 && hash01(i * 7 + n, 66) > 0.35) { const lit = 0.45 + hash01(i * 5 + n, 67) * 0.4;
         // (seen by their own glow only: foxfire is far too faint to light the bark round it - with a light every few nodes
         // the trunks and the canopy go green to the top, and the Deepwood is no longer dark)
-        L.faced([u * 0.9, 0], () => L.px(xx + (hash01(i + n, 68) > 0.5 ? 1 : -1), yy, [120, 236, 214], lit)); }
+        L.faced([u * 0.9, 0], () => L.material("glowcap", () => L.px(xx + (hash01(i + n, 68) > 0.5 ? 1 : -1), yy, [120, 236, 214], true))); }
     }
   }
   if (o.fungi && hash01(i, 46) > 0.5) {
@@ -2329,8 +2330,8 @@ function far(L, ctx, R, lights, stones) {
       L.live(["mill", x, gy - 12, b * Math.PI, 7]);      // the sails turn with the wind (engine.chunkAnims)
       // Greenmere's own light after dark: the miller works by the wind, not the clock, so a lantern hangs lit at
       // most mills' doors all night and a window glows up in the cap - small warm points strung along the ridges
-      if (b > 0.3) { L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 190, 100], "lamp")); }
-      if (b > 0.6) L.faced(FRONT, () => L.px(x, gy - 10, [255, 200, 120], "lamp"));
+      if (b > 0.3) { L.material("lamp glass", () => L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 190, 100], true))); }
+      if (b > 0.6) L.material("lamp glass", () => L.faced(FRONT, () => L.px(x, gy - 10, [255, 200, 120], true)));
     }
   }
   if (rg === "frostspire" || rg === "skyreach") {                // calm sleeping faces carved in the cliffs
@@ -2420,7 +2421,7 @@ function punt(L, x, gy, R, lights) {                   // a far punt on the rive
   const d = ramp(R.far, 0.62);
   L.faced([0, -0.3], () => { L.rect(x - 3, gy, x + 3, gy + 1, d); L.px(x - 4, gy - 1, d); });
   L.faced(FRONT, () => { L.rect(x - 1, gy - 3, x, gy, ramp(R.far, 0.7)); L.px(x + 3, gy - 3, d); L.px(x + 3, gy - 2, d); });
-  L.faced(PW.cylAt(x + 4.5, 0.5), () => L.px(x + 4, gy - 3, [255, 214, 140], "lamp"));
+  L.material("lamp glass", () => L.faced(PW.cylAt(x + 4.5, 0.5), () => L.px(x + 4, gy - 3, [255, 214, 140], true)));
 }
 /* A narrowboat moored on a mid-distance channel (Reedwater): a long low dark hull in the water, a painted cabin - green,
  * red or blue - under a darker roof, cream trim, a stovepipe; its windows lit after dusk. gy: the water's row. */
@@ -2567,7 +2568,7 @@ function volcano(L, x, gy, R, lights, h, seed = 0) {
 function lighthouseIsle(L, x, gy, R, lights) {
   L.faced(dome(x - 1, 22), () => { for (let r = 0; r < 8; r++) L.rect(x - 22 + r * 2, gy - r, x + 20 - r * 2, gy - r + 1, ramp(R.far, 0.9)); });   // the isle
   L.faced((px) => [(px + 0.5 - x) * 0.3, 0], () => { for (let r = 0; r < 20; r++) L.rect(x - 2, gy - 8 - r, x + 2, gy - 7 - r, Math.floor(r / 4) % 2 ? lighter([200, 70, 60], 0.95) : lighter(R.far, 1.35)); });   // the tower: round
-  L.material("lantern", () => L.rect(x - 2, gy - 31, x + 3, gy - 28, [255, 236, 170], true)); (L.beams || (L.beams = [])).push([x, gy - 30, 7]);   // a small warm light, flashing as the beam sweeps past (PW.beamFlash)
+  L.material("lantern", () => L.faced(PW.cylAt(x + 0.5, 2.5), () => L.rect(x - 2, gy - 31, x + 3, gy - 28, [255, 236, 170], true))); (L.beams || (L.beams = [])).push([x, gy - 30, 7]);   // a small warm light, flashing as the beam sweeps past (PW.beamFlash)
 }
 function sails(L,x,gy,R) {
   hullOf(L,x,gy,4.6,2,R.far);
@@ -2592,15 +2593,15 @@ function oast(L, x, gy, R, snowy, lights, k = 0) {
   L.faced(PW.cylAt(x + 0.5, 1), () => { L.rect(x - 1, gy - 17, x + 2, gy - 14, white); L.px(x + 2, gy - 16, white); });   // the cowl, its vane out to one side
   // Applewick's own light after dark: the kilns are fired through the night while the hops dry, so the fire-hole at
   // a kiln's foot glows orange and the barn's loft door shows the lamp the drier sits up by
-  if (lights && k > 0.5) { L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 150, 70], "lamp")); }
-  if (lights && k > 0.7) L.faced(FRONT, () => L.px(x + 6, gy - 4, [255, 200, 120], "lamp"));
+  if (lights && k > 0.5) { L.material("lamp glass", () => L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 150, 70], true))); }
+  if (lights && k > 0.7) L.material("lamp glass", () => L.faced(FRONT, () => L.px(x + 6, gy - 4, [255, 200, 120], true)));
 }
 function bothy(L, x, gy, R, lights, snowy) {
   const c = lighter(R.far, 1.1), turf = snowy ? [226, 232, 242] : [96, 110, 70].map((v, i) => v * 0.5 + R.far[i] * 0.5);   // (in winter the snow on its roof)
   L.faced(FRONT, () => L.rect(x - 4, gy - 4, x + 5, gy, c));
   L.faced(ROOF, () => { L.rect(x - 5, gy - 6, x + 6, gy - 4, ramp(turf, 0.9)); L.rect(x - 3, gy - 7, x + 4, gy - 6, ramp(turf, 1.0)); });
   for (let y = gy - 4; y < gy; y++) L.facetPx(x + 4, y, R.far, 0.7, 1.2, 1.0, 0);
-  L.faced(FRONT, () => L.rect(x - 2, gy - 3, x, gy - 2, [255, 176, 90], "lamp"));   // (warm: the far haze cools a light toward violet)
+  L.material("lamp glass", () => L.faced(FRONT, () => L.rect(x - 2, gy - 3, x, gy - 2, [255, 176, 90], true)));   // (warm: the far haze cools a light toward violet)
   (L.smoke || (L.smoke = [])).push([x + 3, gy - 8, 1]);
 }
 /* A chalet on a far slope: a timber wall, a steep roof (snow on it in winter), its gable window lit at night. */
@@ -2611,7 +2612,7 @@ function chalet(L, x, gy, R, lights, snowy, i) {
   for (let k = 0; k <= w + 1; k++) { L.faced([-0.5, -0.7], () => L.rect(x - w - 1 + k, gy - 6 - k, x, gy - 5 - k, ramp(roof, 1.04)));   // its two slopes, the left lit by the sky
     L.faced([0.5, -0.7], () => L.rect(x, gy - 6 - k, x + w + 1 - k, gy - 5 - k, ramp(roof, 0.9))); }
   for (let y = gy - 5; y < gy; y++) L.facetPx(x + w - 1, y, wall, 0.7, 1.1, 0.95, 0);
-  if (hash01(i, 350) > 0.3) { L.faced(FRONT, () => L.rect(x - 2, gy - 4, x, gy - 2, [255, 184, 100], "lamp")); }
+  if (hash01(i, 350) > 0.3) { L.faced(FRONT, () => L.material("lamp glass", () => L.rect(x - 2, gy - 4, x, gy - 2, [255, 184, 100], true))); }
   (L.smoke || (L.smoke = [])).push([x + Math.round(w / 2), gy - 8 - w, 1]);
 }
 /* Rooms cut in a cliff's face (Skyreach): two or three dark doorways in a row under the rim, one with a lamp in it. */
@@ -2621,7 +2622,7 @@ function cliffRooms(L, x, top, R, lights, i) {
     if (xx < 1 || xx >= L.W - 3 || y < 1 || y + 3 >= L.H || L.a[(y + 3) * L.W + xx] < 0.5 || L.a[(y - 2) * L.W + xx] < 0.5) continue;   // (only in rock)
     L.occK = 200; L.faced(FRONT, () => L.rect(xx, y, xx + 2, y + 4, dark)); L.occK = 0;
     L.faced([0, -0.8], () => L.rect(xx - 1, y - 1, xx + 3, y, ramp(R.mid, 1.12)));   // its lintel catches the sky
-    if (k === lit) { L.faced(FRONT, () => L.rect(xx, y + 2, xx + 2, y + 4, [255, 178, 96], "lamp")); } }
+    if (k === lit) { L.faced(FRONT, () => L.material("lamp glass", () => L.rect(xx, y + 2, xx + 2, y + 4, [255, 178, 96], true))); } }
 }
 function pagoda(L, x, gy, R, lights) {
   // each its own: three to five tiers, its roofs green-glazed or dark tile or red, its width (two alike on two towers read
@@ -2633,7 +2634,7 @@ function pagoda(L, x, gy, R, lights) {
     L.faced(ROOF, () => L.rect(x - w - 1, y - 2, x + w + 2, y, roof));
     L.faced([-0.55, -0.6], () => L.px(x - w - 2, y - 3, roof)); L.faced([0.55, -0.6], () => L.px(x + w + 2, y - 3, roof)); }   // each tier: its wall, its roof, the eaves turned up
   L.faced(FRONT, () => L.rect(x, gy - 8 - nt * 7, x + 1, gy - 3 - nt * 7, roof));   // the finial
-  L.px(x, gy - 8, [255, 206, 120], true);
+  L.material("lamp glass", () => L.px(x, gy - 8, [255, 206, 120], true));
 }
 function crystalSpires(L, x, gy, R) {
   for (let k = 0; k < 4; k++) { const sx = x - 14 + k * 9, h = 20 + hash01(Math.round(x + L.x0) + k, 903) * 30, c = lighter(R.far, 1.15 + k * 0.03);
@@ -2677,7 +2678,7 @@ function sunkenTower(L, x, gy, R, lights) {
       L.px(Math.round(x + dx + lean), gy - r, r < 5 && hash01(dx * 31 + r, 4412) > 0.35 ? moss : r % 6 === 0 && (dx + r) % 3 ? joint : c); }
     for (const r of [9, 17]) L.px(Math.round(x - 1 + r * 0.18), gy - r, slit);   // window slits, dark
   });
-  L.px(Math.round(x + 1 + 22 * 0.18), gy - 22, [190, 255, 200], true);
+  L.material("glowcap", () => L.px(Math.round(x + 1 + 22 * 0.18), gy - 22, [190, 255, 200], true));
 }
 function templeRoofs(L, x, ground, R, lights) {        // a mountain temple: halls stepping up the slope, eaves upturned, lanterns at night
   // at its true size for the far hills (not square houses glued to the side of
@@ -2688,7 +2689,7 @@ function templeRoofs(L, x, ground, R, lights) {        // a mountain temple: hal
     for (let r = 0; r < 2; r++) { const a0 = hx - 1 - r, a1 = hx + w + 1 + r, mid = Math.round((a0 + a1) / 2), y = hy - 5 + r;          // a roof widening down to its eaves
       L.facetRect(a0, y, mid, y + 1, roof, -0.55, 1.12, 0.86, -0.6); L.facetRect(mid, y, a1, y + 1, roof, 0.55, 1.12, 0.86, -0.6); }
     L.facetPx(hx - 2, hy - 5, roof, -0.55, 1.12, 1.0); L.facetPx(hx + w + 1, hy - 5, roof, 0.55, 1.12, 1.0);                                 // the eaves turn up
-    L.px(hx + Math.floor(w / 2), hy - 1, [255, 190, 110], "lamp");
+    L.material("lamp glass", () => L.px(hx + Math.floor(w / 2), hy - 1, [255, 190, 110], true));
   };
   for (let k = 0; k < 3; k++) {
     const w = k === 2 ? 3 : 4, hx = Math.round(x - 9 + k * 7), hy = Math.round(Math.min(ground(hx), ground(hx + w))) + 1;
@@ -3253,7 +3254,7 @@ const MID_FEATURE = {
     const sm = smoothCrest(crest), glow = R.fol[0].map((v) => Math.min(255, v * 0.6 + 110));
     for (const [x, i, a] of scatter(ctx, 40, sd + 1)) {
       if (a < 0.5) continue; let px = Math.round(x), py = topAt(L, sm, px) + 6 + a * 14;
-      for (let k = 0; k < 30; k++) { px += 1; py += (hash01(i * 31 + k, sd) - 0.5) * 1.6; if (hash01(i * 7 + k, sd + 2) > 0.25) landPx(L, px, py, glow, 0.5); }   // faint: half its own light
+      for (let k = 0; k < 30; k++) { px += 1; py += (hash01(i * 31 + k, sd) - 0.5) * 1.6; if (hash01(i * 7 + k, sd + 2) > 0.25) L.material("glowcap", () => landPx(L, px, py, glow, true)); }   // faint: glowcap's own light
     }
     for (const [x, i, a, b] of scatter(ctx, 30, sd + 3)) {
       if (a < 0.45) continue; const cx = Math.round(x), gy = Math.round(topAt(L, sm, cx) + 5 + b * 14);
@@ -3340,7 +3341,7 @@ function village(L, ctx, R, tops, lights) {
       if (hash01(i * 23 + k, 709) > 0.55) { L.faced(FRONT, () => { L.px(hx + w - 2, gy - h - 4, ramp(wallD, 0.7));
           L.px(hx + w - 2, gy - h - 5, ramp(wallD, 0.7)); });   // a chimney, and its smoke (engine.js)
         if (hash01(i * 29 + k, 710) > 0.4) (L.smoke || (L.smoke = [])).push([hx + w - 2, gy - h - 6]); }
-      if (hash01(i * 3 + k, 705) > 0.4) { const wx = hx + 1 + Math.floor(hash01(i + k, 706) * (w - 2)); L.px(wx, gy - 2, [255, 206, 120], true); }
+      if (hash01(i * 3 + k, 705) > 0.4) { const wx = hx + 1 + Math.floor(hash01(i + k, 706) * (w - 2)); L.material("lamp glass", () => L.px(wx, gy - 2, [255, 206, 120], true)); }
     };
     const groundAt = (hx) => Math.round(topAt(L, tops, hx)) + 2;
     // four ways a settlement sits on the hills (seen ~135 times a watched day, so in shapes that differ):
@@ -3793,7 +3794,7 @@ function shaft(L, x, top, bot, hw, col, seed, rag) {     // a round stone shaft,
 }
 // The Builders' glyphs keep a faint light of their own (as the ruins' behind: 0.5), so by night Skyreach's pillars carry
 // rows of dim gold along the road (otherwise its night is dark and plain); by day they read as gold let into the stone.
-const GLYPH_GLOW = 0.45;
+const glyphPx = (L, x, y, c) => L.material("crystal", () => L.px(x, y, c, true));   // a glyph: inlaid crystal, its own light
 // One module sets drum height, spring line, arch radius and the thickness
 // of the ring. A breach cuts courses down toward its centre. Only pairs
 // of complete piers can still carry the arch between them.
@@ -3821,7 +3822,7 @@ function arcade(L,x,gy,h,seed,o={}) {
         if(u>2) L.faced([0,-.7],()=>L.rect(cx-u-2,spring-1,cx+u+3,spring,light));
       }
       if(whole && gy-spring>9) L.material("metal",()=>L.faced([0,0],()=>{
-        for(let k=0;k<5;k++) L.px(cx+(k<3?0:k===3?-1:1),spring+u+2+(k<3?k:1),GOLD,GLYPH_GLOW);
+        for(let k=0;k<5;k++) glyphPx(L, cx+(k<3?0:k===3?-1:1),spring+u+2+(k<3?k:1),GOLD);
       }));
       if(o.green && r(j+17)>.28) L.material("leaf",()=>PW.ivy(L,cx-u-1,top,cx+u+1,gy,{seed:seed+j}));
     }
@@ -3874,7 +3875,7 @@ function pillarTree(L, x, gy, size, form, seed, o = {}) {
     shaft(L, cx, top, base, hw, col, seed + k, !whole);
     if (fine) slab(cx, base, hw + 2, 2);
     if (whole) { slab(cx, top, hw + (fine ? 2 : 1), fine ? 3 : 1); if (snow) L.faced([0, -0.8], () => L.rect(cx - hw - 2, top - (fine ? 3 : 1), cx + hw + 3, top - (fine ? 2 : 0), snow)); }
-    if (fine) L.faced(PW.cylAt(cx, hw + 0.5), () => { for (let yy = top + 9; yy < base - 5; yy += 11) for (let bit = 0; bit < 9; bit++) if (hash01(seed * 37 + k + yy + bit, 11) > 0.55) L.px(cx - 1 + bit % 3, yy - Math.floor(bit / 3), gold, GLYPH_GLOW); });   // gold glyphs, let in: on the shaft's round
+    if (fine) L.faced(PW.cylAt(cx, hw + 0.5), () => { for (let yy = top + 9; yy < base - 5; yy += 11) for (let bit = 0; bit < 9; bit++) if (hash01(seed * 37 + k + yy + bit, 11) > 0.55) L.material("crystal", () => L.px(cx - 1 + bit % 3, yy - Math.floor(bit / 3), gold, true)); });   // gold glyphs, let in: on the shaft's round
     return top;
   };
   const drum = (cx, w, sd) => { if (!fine) return; const y0 = base - hw * 2 + 1;   // a drum lying on its side: round across its length, its cut end to one side
@@ -3888,7 +3889,7 @@ function pillarTree(L, x, gy, size, form, seed, o = {}) {
   } else if (form === "gate") {
     const span = Math.round(h * 0.2) + hw, top = column(x - span, h * 0.82, true, 1); column(x + span, h * 0.82, true, 2);
     const rows = Math.max(2, Math.round(h * 0.07)); slab(x, top - (fine ? 3 : 1), span + hw + (fine ? 4 : 2), rows);
-    if (fine) L.faced([0, 0], () => { for (let bit = -2; bit <= 2; bit++) L.px(x + bit * 3, top - 3 - Math.floor(rows / 2), gold, GLYPH_GLOW); });   // let into the lintel's face
+    if (fine) L.faced([0, 0], () => { for (let bit = -2; bit <= 2; bit++) glyphPx(L, x + bit * 3, top - 3 - Math.floor(rows / 2), gold); });   // let into the lintel's face
     if (snow) L.faced([0, -0.8], () => L.rect(x - span - hw - 3, top - (fine ? 3 : 1) - rows, x + span + hw + 4, top - (fine ? 2 : 0) - rows, snow));
   } else if (form === "obelisk") {
     const steps = fine ? 3 : 1, sb = base - steps * 2, ht = Math.round(h * (1.2 + 0.15 * r(1))) - steps * 2, top = sb - ht + 1, w0 = Math.max(1, hw - 1), tip = Math.max(2, Math.round(hw * 1.4));
@@ -3913,8 +3914,8 @@ function pillarTree(L, x, gy, size, form, seed, o = {}) {
     }
     if (fine) { slab(x, base, hwS + 2, 2);
       L.faced([0, 0], () => {                           // cut in its flat face
-      for (let yy = top + hwS + 3; yy < base - 4; yy += 4) for (let dx = -hwS + 2; dx <= hwS - 2; dx++) if (hash01(seed * 13 + yy * 7 + dx, 1444) > 0.5) L.px(x + dx, yy, dx % 3 ? ramp(col, 0.72) : gold, dx % 3 ? undefined : GLYPH_GLOW);
-      const rr = Math.max(2, hwS * 0.45); for (let a2 = 0; a2 < 12; a2++) L.px(x + Math.cos(a2 * Math.PI / 6) * rr, top + hwS * 0.9 + Math.sin(a2 * Math.PI / 6) * rr, gold, GLYPH_GLOW); }); }
+      for (let yy = top + hwS + 3; yy < base - 4; yy += 4) for (let dx = -hwS + 2; dx <= hwS - 2; dx++) if (hash01(seed * 13 + yy * 7 + dx, 1444) > 0.5) glyphPx(L, x + dx, yy, dx % 3 ? ramp(col, 0.72) : gold);
+      const rr = Math.max(2, hwS * 0.45); for (let a2 = 0; a2 < 12; a2++) glyphPx(L, x + Math.cos(a2 * Math.PI / 6) * rr, top + hwS * 0.9 + Math.sin(a2 * Math.PI / 6) * rr, gold); }); }
     if (snow) L.faced([0, -0.8], () => L.rect(x - hwS + 2, top - 1, x + hwS - 1, top, snow));
   } else if (form === "arch") {
     arcade(L,x,gy,h,seed,{bays:1,stone:col,snow:o.snow,sand:o.R?.dirt});
@@ -4003,7 +4004,7 @@ function near(L, ctx, R, lights) {
     for (const [x, i, w] of threads) for (let k = 0; k < 3 + Math.floor(hash01(i, 56) * 4); k++) {
       const tx = Math.round(x + (hash01(i * 3 + k, 57) - 0.5) * (w + 26)), uy = under(tx + ctx.x0); if (uy === null) continue;
       const ty = Math.round(uy) + Math.round(hash01(i * 5 + k, 58) * 4), len = 6 + Math.round(hash01(i * 7 + k, 59) * 16);
-      L.faced([0, 0], () => { for (let r = 0; r < len; r++) if (r % 2 === 1 || r === len - 1) L.px(tx, ty + r, r === len - 1 ? [170, 236, 255] : [96, 176, 210], r === len - 1 ? 0.9 : 0.35 + 0.35 * r / len); });
+      L.material("glowcap", () => L.faced([0, 0], () => { for (let r = 0; r < len; r++) if (r % 2 === 1 || r === len - 1) L.px(tx, ty + r, r === len - 1 ? [170, 236, 255] : [96, 176, 210], true); }));
     }
     for (const [x, i, a] of scatter(ctx, 22, ctx.seed + 473)) {                 // vines hanging from it, swaying a little
       const uy = under(x + ctx.x0); if (a < 0.45 || openAt(ctx, x) > 0.3 || uy === null) continue;   // (hung from the leaves over it: none under a gap)
@@ -4411,16 +4412,16 @@ function ground(L, ctx, R) {
           else if (st < 0.32 && e.v > 0.4) c = C(ramp(R.grass, 1).map((v, q) => v * 0.84 + [104, 184, 160][q] * 0.16));    // copper-green
         }
         if (sx && !snowy && e.edge >= 0.9 && hash2(wx >> 1, y, ctx.seed + 86) > 0.986 && fbm2(wx / 40.0, y / 8.0, ctx.seed + 87, 2) > 0.42) { c = C([255, 240, 248]);
-          emit = 0.62; }   // Saltglass by night
+          emit = "salt"; }   // Saltglass by night
         //: salt crystals in the crust holding the starlight, two pixels each, in drifts; by day lost in the white
         if (e.edge < 0.9) {
           c = C(ramp(R.grass, sx ? 0.82 : 0.55));
           if (!sx) { const hot = fbm2(wx / 30.0, y / 8.0, ctx.seed + 73, 2), vein = fbm2(wx / 44.0, y / 9.0, ctx.seed + 74, 2);
-            if (hot > 0.71) { emit = hot > 0.75 ? true : 0.6; c = C(hot > 0.75 ? [255, 140, 60] : [214, 96, 60]); L.cycle(x, y, 3); }   // the fire still under it, seen in a few cracks: brightest in the middle of the patch
-            else if (vein > 0.7) { emit = 0.3; c = C(vein > 0.75 ? [150, 110, 230] : [110, 84, 176]); } }                       // veins of crystal filling the others
+            if (hot > 0.71) { emit = hot > 0.75 ? "lava" : "ember"; c = C(hot > 0.75 ? [255, 140, 60] : [214, 96, 60]); L.cycle(x, y, 3); }   // the fire still under it, seen in a few cracks: brightest in the middle of the patch
+            else if (vein > 0.7) { emit = "crystal"; c = C(vein > 0.75 ? [150, 110, 230] : [110, 84, 176]); } }                       // veins of crystal filling the others
         } else if (e.edge < 1.9 && e.above) c = sx ? C(ramp(R.grass, 1.08)) : gHi;   // the raised lip of each plate catches the light
       }
-      L.set(i, Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]), emit);
+      if (emit) L.material(emit, () => L.set(i, Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]), true)); else L.set(i, Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]), emit);
     }
     // the path
     for (let y = Math.max(0, Math.ceil(p0)); y < p1 && y < H; y++) {
@@ -4546,7 +4547,7 @@ function ground(L, ctx, R) {
   if (dress) dots(L, ctx, verge, dress, ctx.seed + 76, rg === "glimmerfen" || rg === "mycelium" || rg === "cinderveil");
   if (rg === "bramblemoor" && landHighSummer(ctx) && !snowy)   // glow-worms in the heather on a summer night, lit after dusk, few, in drifts
     for (let y = G0 + 4; y < H; y++) for (let x = 0; x < Wd; x++) { const i = y * Wd + x, wx = x + ctx.x0;
-      if (verge[i] && hash2(wx, y, ctx.seed + 88) > 0.9982 && fbm2(wx / 70.0, y / 10.0, ctx.seed + 89, 2) > 0.5) L.set(i, ...C([196, 255, 120]), "lamp"); }
+      if (verge[i] && hash2(wx, y, ctx.seed + 88) > 0.9982 && fbm2(wx / 70.0, y / 10.0, ctx.seed + 89, 2) > 0.5) L.material("glowcap", () => L.set(i, ...C([196, 255, 120]), true)); }
   // props in the band behind the path
   const ROCK = { saltglass: [236, 232, 240], cinderveil: ramp(BASALT, 0.8), rustfield: [150, 86, 62] };
   for (const [x, i, a, b] of scatter(ctx, 24, ctx.seed + 80)) {
@@ -4601,7 +4602,7 @@ function ground(L, ctx, R) {
       L.stand(gy, (S) => fern(S, x, gy, 3 + a * 4, ramp(R.fol[1], 1.05), i), x);
     }
     if (!snowy) for (const [x, i, a] of scatter(ctx, 7, ctx.seed + 488)) if (a > 0.6) {   // glowing moss in the verge, a third its own light
-      const y = trunc(G0 + 3 + hash01(i, 489) * (H * 0.835 - G0 - 6)); L.px(x, y, [140, 232, 176], 0.35); if (hash01(i, 487) > 0.5) L.px(x + 1, y, [110, 200, 150], 0.35);
+      const y = trunc(G0 + 3 + hash01(i, 489) * (H * 0.835 - G0 - 6)); L.material("glowcap", () => { L.px(x, y, [140, 232, 176], true); if (hash01(i, 487) > 0.5) L.px(x + 1, y, [110, 200, 150], true); });
     }
     // and the trees come right up to the path: trunks standing on the verge itself, at every depth
     // between the near trees and the road's edge, each moving with the row its foot is on and sized by its nearness
@@ -4817,7 +4818,7 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
         const t = Math.abs(d) / hw;
         // (where it runs over the road it is a skin of water on stones and ruts: wet, it shines, but too shallow and broken to
         // mirror the sky - a mirror there laid a pale sky-coloured slab across the path)
-        L.material(frozen ? "ice" : isFall(y) ? "white water" : onRoad ? "wet edge" : "water", () => { const gc = wGlow(t, x, y); L.put(i, gc || wcol(t, x, y), !!gc); });   // water: it mirrors what stands over it as every water does (reflect.js); frozen, ice; the fall's foam, matte
+        L.material(frozen ? "ice" : isFall(y) ? "white water" : onRoad ? "wet edge" : "water", () => { const gc = wGlow(t, x, y); if (gc) L.material("glowcap", () => L.put(i, gc, true)); else L.put(i, wcol(t, x, y), false); });   // water: it mirrors what stands over it as every water does (reflect.js); frozen, ice; the fall's foam, matte
         if (!frozen && !isFall(y)) (L.water || (L.water = [])).push(x, y);   // open water, for the wave field (water.js)
         if (!frozen && (y % 2 === 0 && t < 0.8 || (isFall(y) && !lipOf(y)) || rapids(y))) L.cycle(x, y, (isFall(y) && !lipOf(y)) || rapids(y) ? 2 : 1);   // (falls and rapids churn)
       } else if (onRoad) continue;                    // the road keeps its own edges
@@ -4846,7 +4847,7 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
       for (let r = 1; r < hgt; r++) { S.faced([-0.5, -0.5], () => S.px(x - Math.floor(r / 2), y - r, g1));
         S.faced([0.5, -0.5], () => S.px(x + Math.floor(r / 2), y - r, g0)); } });   // two fronds rising each way
     else L.stand(y, (S) => { S.faced(cylAt(x + 0.5, 0.5), () => S.rect(x, y - hgt + 2, x + 1, y + 1, [200, 190, 210]));
-      S.faced(capAt(x + 1, y - hgt, 2, 2), () => S.rect(x - 1, y - hgt, x + 3, y - hgt + 2, [120, 230, 220], 0.5)); });   // a glowing cap, faint: half its own light
+      S.material("glowcap", () => S.faced(capAt(x + 1, y - hgt, 2, 2), () => S.rect(x - 1, y - hgt, x + 3, y - hgt + 2, [120, 230, 220], true))); });   // a glowing cap: glowcap's own light
   }
   // the crossing
   const wood = [150, 112, 78], fill = (x0, x1, y0, y1, f, face = (y) => y === y1 ? [0, 0] : GROUND_UP) => { for (let y = y0; y <= y1; y++) L.faced(face(y), () => { for (let x = x0; x <= x1; x++) if (x >= 0 && x < Wd) L.put(y * Wd + x, R.snow && y < y1 ? deckSnow(f(x, y), x, y) : f(x, y)); }); };   // (a deck lies flat; its near edge faces us)
@@ -5108,8 +5109,8 @@ function fgAccent(L, ctx, R, kind, x, i, b) {
     if(h(4)<.23) grow("coral",10+h(2)*8,[199,122,109]);
     else grow("shell",7+h(2)*5,[236,210,196]);
   } else if (kind === "ember") {
-    for (let k = 0; k < 3; k++) { const ht = 6 + h(k) * 12, tx = stem(x + k * 4 - 4, ht, [86, 74, 104], 0.5); L.faced([-0.5, -0.3], () => L.px(tx, g - ht - 1, [255, 150, 80], true));
-      L.faced([0.5, -0.3], () => L.px(tx + 1, g - ht - 1, [255, 200, 120], true)); }   // (a glowing head, round: its two sides)
+    for (let k = 0; k < 3; k++) { const ht = 6 + h(k) * 12, tx = stem(x + k * 4 - 4, ht, [86, 74, 104], 0.5); L.material("ember", () => L.faced([-0.5, -0.3], () => L.px(tx, g - ht - 1, [255, 150, 80], true)));
+      L.material("ember", () => L.faced([0.5, -0.3], () => L.px(tx + 1, g - ht - 1, [255, 200, 120], true))); }   // (a glowing head, round: its two sides)
   } else if (kind === "bamboo") {
     grow("bamboo",30+b*30,[120,170,80]);
   } else if (kind === "pipe") {
