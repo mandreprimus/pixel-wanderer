@@ -44,9 +44,9 @@ const seaRow = (E, sx, f) => { const s = PLANE ? (ebbing(E) ? null : planeCol())
 /* Where on screen the sea was open water in the last frame (the G-buffer: water, in the far or water stage, not covered
  * by a dune or a cliff in front): a whale comes up there, not behind the land. */
 function openSeaX(E, f, r) {
-  const q = E.gbAsk(), SI = PW.GB_STAGE_ID, WATER = PW.GLOSS.water;
+  const q = E.gbAsk(), SI = PW.GB_STAGE_ID;
   for (let k = 0; k < 24; k++) { const x = Math.round(W * (0.15 + 0.7 * r.random())), s = seaCol(E, x), y = s ? Math.round(s[0] + 2 + (Math.min(s[1], Math.round(H * 0.60) + 40) - s[0] - 2) * f) : Math.round(H * 0.60) + 6 + Math.round(30 * f);
-    if (!q) return x; const j = y * W + x, st = q.s(j); if ((st === SI.far || st === SI.water) && q.m(j) === WATER) return x; }
+    if (!q) return x; const j = y * W + x, st = q.s(j); if ((st === SI.far || st === SI.water) && PW.isWater(q.m(j))) return x; }
   return Math.round(W * (0.3 + 0.4 * r.random()));
 }
 

@@ -224,7 +224,7 @@ PW.vistaSim = {
           g.fillStyle = crustC; g.fillRect(X, Y, 1, 1); if (lv > 0.06) E.emit(X, Y, 1, 1, PX.blackbody(T), lv); continue; }
         if (F.ice[i]) { if (d < 0.004) continue; g.fillStyle = ice; g.fillRect(X, Y, 1, 1); continue; }   // (a paddy as drawn is the water standing in it; frozen, it is ice)
         if (steep) { if (d < 0.01) continue; const ph = (t - ag) * 1.4 + hash01(pu, 31) * 0.6; g.fillStyle = (ph - Math.floor(ph)) < 0.3 ? wb : wa; g.fillRect(X, Y, 1, 1); continue; }   // (falling: streaks carried down at its own speed - a parcel's phase is when it left the lip)
-        if (d < 0.03 || F.S.still[i]) continue; E.gbFace = E.gb ? E.gb.WATER : null; g.fillStyle = pool; g.fillRect(X, Y, 1, 1); E.gbFace = null; } }   // (standing: level, its mirror the G-buffer's)
+        if (d < 0.03 || F.S.still[i]) continue; E.gbFace = "water"; g.fillStyle = pool; g.fillRect(X, Y, 1, 1); E.gbFace = null; } }   // (standing: level, its mirror the G-buffer's)
     E.gbPar = null;
   },
 };

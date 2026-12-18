@@ -10,6 +10,7 @@
  *   N  Uint8x4  facing and material, the normal maps' packing (normals.js): x, y, z as (n * 0.5 + 0.5) * 255; the fourth
  *               byte the material - 0..127 its gloss (gen.js GLOSS), 128..253 part its own light, 254 a lamp (lit after
  *               dusk), 255 all its own light (a flame, a lit window: an emitter, never lit)
+ *   M  Uint8    what it is made of (materials.js id, 0 unknown): the sources' mid, a surface's own
  *   S  Uint8    the stage it was drawn in (STAGES), 0 for the sky
  *   C  Uint32   its colour as lit this frame (RGBA bytes; alpha 0 where it is not known) - what a reflection or a moving
  *               shadow starts from, without reading the screen back. The ponds and rivers hold their water's own colour as
@@ -35,34 +36,34 @@ const FACE_OUT = (0 << 24) | (128 << 16) | (128 << 8) | 128;   // (facing out: x
 class GBuffer {
   constructor(W, H) {
     this.W = W; this.H = H; this.GW = W; this.GH = H; this.CS = 1;   // (GW, GH, CS: the names the depth map's readers use)
-    this.Z = new Float32Array(W * H); this.N = new Uint8Array(W * H * 4); this.N32 = new Uint32Array(this.N.buffer); this.S = new Uint8Array(W * H);
+    this.Z = new Float32Array(W * H); this.N = new Uint8Array(W * H * 4); this.N32 = new Uint32Array(this.N.buffer); this.S = new Uint8Array(W * H); this.M = new Uint8Array(W * H);
     this.C = new Uint32Array(W * H); this.SH = new Uint8Array(W * H); this.FT = new Int16Array(W * H);
     this.rec = []; this.skyRec = [];                   // what was drawn this frame, in order (engine.drawLayer, installGB); the sky's pictures
-    this.WATER = ((PX.GLOSS ? PX.GLOSS.water : 104) << 24) | (128 << 16) | 128;   // flat water facing the sky: a fill's facing when the drawing says it is water
-    this.ICE = ((PX.GLOSS ? PX.GLOSS.ice : 96) << 24) | (128 << 16) | 128;       // and flat ice
   }
   z(j) { return this.Z[j]; }                         // what the processor asks of cell j (engine.gbAsk; gbgl.js LateGB the same):
   s(j) { return this.S[j]; }                         //   its depth, its stage,
-  m(j) { return this.N[j * 4 + 3]; }                 //   its material
+  m(j) { const n = this.N[j * 4 + 3]; return n >= 128 ? n : this.M[j]; }   //   its material (id), or its own light (128+)
   clear(x0, x1, y0, y1) {                            // all of it, or a box [x0, x1) x [y0, y1)
-    if (x0 === undefined) { this.Z.fill(0); this.N32.fill(FACE_OUT); this.S.fill(0); this.C.fill(0); this.SH.fill(0); this.FT.fill(-1); return; }
+    if (x0 === undefined) { this.Z.fill(0); this.N32.fill(FACE_OUT); this.S.fill(0); this.M.fill(0); this.C.fill(0); this.SH.fill(0); this.FT.fill(-1); return; }
     for (let y = Math.max(0, y0); y < Math.min(this.H, y1); y++) { const a = y * this.W + Math.max(0, x0), b = y * this.W + Math.min(this.W, x1);
-      this.Z.fill(0, a, b); this.N32.fill(FACE_OUT, a, b); this.S.fill(0, a, b); this.C.fill(0, a, b); this.SH.fill(0, a, b); this.FT.fill(-1, a, b); }
+      this.Z.fill(0, a, b); this.N32.fill(FACE_OUT, a, b); this.S.fill(0, a, b); this.M.fill(0, a, b); this.C.fill(0, a, b); this.SH.fill(0, a, b); this.FT.fill(-1, a, b); }
   }
-  /* One run of a row [a, b) at depth z, its facings copied from a word array src (from offset sb + x), or facing out. */
-  run(o, a, b, z, st, src, sb, col, cb = sb, ft = -1) {   // col: the lit colours as words (from cb + x), or null; ft: its foot's row
+  /* One run of a row [a, b) at depth z, its facings copied from a word array src (from offset sb + x), or facing out;
+   * its materials from mid (from sb + x), or none. */
+  run(o, a, b, z, st, src, sb, col, cb = sb, ft = -1, mid = null) {   // col: the lit colours as words (from cb + x), or null; ft: its foot's row
     const Z = this.Z, S = this.S, N32 = this.N32, C = this.C;
     this.FT.fill(ft, o + a, o + b);
     if (b - a > 24) {                                  // a long run: block copies (a far hill's row is hundreds of pixels)
       Z.fill(z, o + a, o + b); S.fill(st, o + a, o + b); this.SH.fill(0, o + a, o + b);
       if (src) N32.set(src.subarray(sb + a, sb + b), o + a); else N32.fill(FACE_OUT, o + a, o + b);
+      if (mid) this.M.set(mid.subarray(sb + a, sb + b), o + a); else this.M.fill(0, o + a, o + b);
       if (col) C.set(col.subarray(cb + a, cb + b), o + a); else C.fill(0, o + a, o + b);
       if (src) this.relief(o + a, o + b, z);
       return;
     }
     // a short one: one loop, not several fills (most runs are a few pixels, where a call costs more than the writes)
-    const SH = this.SH;
-    for (let p = a; p < b; p++) { const j = o + p; Z[j] = z; S[j] = st; SH[j] = 0; N32[j] = src ? src[sb + p] : FACE_OUT; C[j] = col ? col[cb + p] : 0; }
+    const SH = this.SH, M = this.M;
+    for (let p = a; p < b; p++) { const j = o + p; Z[j] = z; S[j] = st; SH[j] = 0; N32[j] = src ? src[sb + p] : FACE_OUT; C[j] = col ? col[cb + p] : 0; M[j] = mid ? mid[sb + p] : 0; }
     if (src) this.relief(o + a, o + b, z);
   }
   /* each pixel at its own depth: brought nearer by its relief (the facing's z byte, 128 + 2 h px of its picture; gbgl.js the same) */
@@ -104,5 +105,9 @@ PX.styleAlpha = (s) => {
   let a = ALPHA.get(s); if (a === undefined) { const m = /,\s*([\d.]+)\s*\)$/.exec(s); a = m ? +m[1] : 1; if (ALPHA.size > 4000) ALPHA.clear(); ALPHA.set(s, a); }
   return a;
 };
-Object.assign(PX, { GBuffer, GB_FACE_OUT: FACE_OUT });
+/* flat, facing the sky, with material id's gloss: a surface's facing word (the sea, a pond, a puddle) */
+const skyFace = (id) => ((PX.glossOf ? PX.glossOf(id) : 0) << 24) | (128 << 16) | 128;
+/* whether a material id is water a thing may stand in, swim or mirror in: fresh or salt */
+let WIDS = null; const isWater = (id) => { if (!WIDS) WIDS = [PX.matId("water"), PX.matId("seawater")]; return id === WIDS[0] || id === WIDS[1]; };
+Object.assign(PX, { GBuffer, GB_FACE_OUT: FACE_OUT, skyFace, isWater });
 })(typeof self !== "undefined" ? self : this);

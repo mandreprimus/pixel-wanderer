@@ -177,7 +177,7 @@ class Ground {
       const frozen=this.ice/this.level;
       const body=col(sky.map(v=>v+frozen*(.42-.5*v)),.85-.05*frozen);
       const edge=col(hi.map(v=>v+frozen*(.55-.6*v)),.75+.1*frozen);
-      E.gbFace = frozen>=.5 ? null : E.gb && E.gb.WATER;
+      E.gbFace = frozen>=.5 ? null : "water";
       for (let r = 0; r < RH; r++) {
         const y = PATH0 + r, k = E.groundScale(y), a = Math.floor(cx + W / 2 - W / (2 * k)) - 1, b = Math.ceil(cx + W / 2 + W / (2 * k)) + 1;
         let run = null, top = false;

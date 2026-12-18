@@ -2233,7 +2233,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     const R = PW.seasonReg(w.region, w.scene[1]), body = sc.water && (sc.water.ice ? [214, 228, 244] : sc.water.tint ? mixc(sc.water.tint, R.far, 0.25) : sc.water.still ? mixc(R.far, [150, 190, 210], 0.6) : R.sea || mixc(R.far, [60, 110, 150], 0.6)).map((v, i) => v * P.m[i] + P.z[i]);
     const waterAt = () => body.map((v) => Math.round(clamp(v, 0, 255)));
     if (open && sc.water && !(PW.off && PW.off.has("vistawater"))) {
-      E.gbFace = E.gb ? (sc.water.ice ? E.gb.ICE : E.gb.WATER) : null;   // (water or ice to the G-buffer: it mirrors what stands in and beyond it by its gloss, reflect.js)
+      E.gbFace = sc.water.ice ? "ice" : "water";   // (water or ice to the G-buffer: it mirrors what stands in and beyond it by its gloss, reflect.js)
       for (let y = yW; y < A; y++) { g.fillStyle = `rgb(${waterAt(y)})`; E.gbPar = rowPar(y); g.fillRect(x0, y, x1 - x0, 1); }   // (each row at its own depth, as the floor's)
       E.gbFace = null; E.gbPar = null;
       if (sc.water.ice) {                                // snow lying on the ice in long windblown drifts, fixed where they lie (each row at its own depth's pace)

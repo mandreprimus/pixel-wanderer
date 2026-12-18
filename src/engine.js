@@ -33,7 +33,7 @@ const seasonal = (kind, w) => { const L = w.land, T = w.temp;
 // pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies
 // in its layer, at that layer's pace), its body's colour, how much of the sky it holds far and near, how the wind roughens it.
 const PLANES = PW.ENGINE_PLANES = {   // (exported: tools/r0lift.js reads a country's open water)
-  tidewatch: { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, body: () => PW.waterBody("seawater", [255, 255, 255]), ruffle: 1, fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
+  tidewatch: { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, mat: "seawater", body: () => PW.waterBody("seawater", [255, 255, 255]), ruffle: 1, fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
     rate: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y), depth: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y) },
   glimmerfen: { layer: "water", when: (R) => !R.frozen, top: () => Math.floor(H * 0.66), bot: () => G0 + 2, body: () => [28, 62, 68], ruffle: 0.35, fish: true,
     rate: () => PAR.water, depth: () => PAR.water },
@@ -531,7 +531,7 @@ class Engine extends PW.Stage {
         const ww = Math.max(2, Math.round(4 * s));
         if (road) { g.fillStyle = css([150, 112, 76], (y & 1) ? 0.92 : 1.05); g.fillRect(x - ww, y, ww * 2 + 1, 1); continue; }
         g.fillStyle = css([110, 96, 70], 0.8); g.fillRect(x - ww - 1, y, 1, 1); g.fillRect(x + ww, y, 1, 1);
-        this.gbFace = this.gb.WATER; g.fillStyle = css(snowy ? [200, 214, 228] : [80, 128, 156], 1 + 0.06 * ((y >> 1) & 1)); g.fillRect(x - ww, y, ww * 2, 1); this.gbFace = null;
+        this.gbFace = "water"; g.fillStyle = css(snowy ? [200, 214, 228] : [80, 128, 156], 1 + 0.06 * ((y >> 1) & 1)); g.fillRect(x - ww, y, ww * 2, 1); this.gbFace = null;
         continue;
       }
       const post = (y === PATH0 - 1 || y === PATH1), hh = Math.max(1, Math.round((kind === "hedge" ? 8 : kind === "drystone" ? 5 : 6) * s * (post ? 1.6 : 1)));
@@ -661,8 +661,8 @@ class Engine extends PW.Stage {
     this.low(); const g = this.g, sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = false;
     Buf.cv.gnote = 1; g.drawImage(Buf.cv, x0, 0, x1 - x0, HH, x0, top, x1 - x0, HH); g.imageSmoothingEnabled = sm;
     // into the G-buffer: open water, facing the sky, glossy; each row at its depth (the sand the ebb leaves: wet, not water)
-    if (yW > 0) this.gb.rec.push([REC.SURFACE, x0, top, x1, top + yW, (gy) => P.depth(this, gy, top), (PW.GLOSS.water << 24) | (128 << 16) | 128, this.curLayer, Buf.d32, Buf.cv]);
-    if (yW < HH) this.gb.rec.push([REC.SURFACE, x0, top + yW, x1, bot, (gy) => P.depth(this, gy, top), (PW.GLOSS.film << 24) | (128 << 16) | 128, this.curLayer, Buf.d32, Buf.cv]);
+    if (yW > 0) this.gb.rec.push([REC.SURFACE, x0, top, x1, top + yW, (gy) => P.depth(this, gy, top), P.mat || "water", this.curLayer, Buf.d32, Buf.cv]);
+    if (yW < HH) this.gb.rec.push([REC.SURFACE, x0, top + yW, x1, bot, (gy) => P.depth(this, gy, top), "wet sand", this.curLayer, Buf.d32, Buf.cv]);
     // (its waves are seen through the mirrors: the field's facets - gpass mirrorCol; no painted crests over it)
   }
   /* The moving shore and the wet film left by the last crest. */
@@ -685,7 +685,6 @@ class Engine extends PW.Stage {
   drawSurf(LS) {
     const plane = this.planeW?.[this.world.region];
     if (!plane) return;
-    const film = (PW.GLOSS.film << 24) | (128 << 16) | 128;
     const w = this.world, g = this.g, Lp = PW.lightParams(LS, 0, false), lit = (c) => c.map((v, i) => Math.min(255, Math.round(v * Lp.m[i] + Lp.z[i])));
     const R = PW.seasonReg(w.region, w.scene[1]), sea = R.sea || [44, 130, 170], sand = R.snow ? [214, 214, 222] : [226, 206, 160];
     // (the great ebb: the sea gone out past its low water, no swash on the beach - the sand beyond it the plane's, drawSea)
@@ -719,7 +718,7 @@ class Engine extends PW.Stage {
       const {lo,yT,yH}=c, wx=c.x;
       // (each band one fill down the column, not a fill a pixel)
       const band = (a, b, c) => { if (b > a) { g.fillStyle = c; g.fillRect(x, a, 1, b - a); } };
-      this.gbFace=this.gb.WATER;
+      this.gbFace="water";
       // the water over the beach is the sea's own (drawSea: its body over the sand by how deep it lies), and the surf is its
       // waves breaking: each crest of the one wave field shoals as the water shallows (Green's law, height as depth^-1/4 from
       // deep water at half a wavelength) and breaks where its height passes 0.78 of the depth - white on the crest there.
@@ -740,7 +739,7 @@ class Engine extends PW.Stage {
         if(b<=a || c.wet[j]<.12) continue;
         const flowing=c.h[j]>.002;
         const bubbles=flowing && c.air[j]>.35*c.h[j];
-        this.gbFace=bubbles?(6<<24)|(128<<16)|128:flowing?this.gb.WATER:film;
+        this.gbFace=bubbles?"white water":flowing?"water":"wet sand";
         // (the water running up the sand: centimetres of the sea over wet sand, coloured by its depth as the shallows are)
         const run = flowing && !bubbles && look ? `rgb(${look.base.map((v, i) => { const T = Math.exp(-look.KA[i] * 2 * c.h[j]); return Math.round(look.bed[i] * T + v * (1 - T)); })})` : seaE;
         band(a,b,bubbles?froth:flowing?run:wetC);

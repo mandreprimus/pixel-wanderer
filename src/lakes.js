@@ -141,7 +141,7 @@ class Lakes {
         for (let y = t0; y < b0; y++) { if (!cells[y - t0]) continue; const x = E.groundX(wx - sx, y); if (x < 0 || x >= W) continue;
           const edge = (y > t0 && !cells[y - t0 - 1]) || (y + 1 < b0 && !cells[y - t0 + 1]) || !iceOf.get(wx - 1)?.[y - iceTop.get(wx - 1)] || !iceOf.get(wx + 1)?.[y - iceTop.get(wx + 1)];
           let r = rows.get(y); if (!r) rows.set(y, r = []); r.push(x, edge ? rim : body); } }
-      E.gbFace = E.gb && E.gb.ICE;                      // (ice to the G-buffer: flat and dull, not open water - nothing walks on water, frost may lie on it)
+      E.gbFace = "ice";                      // (ice to the G-buffer: flat and dull, not open water - nothing walks on water, frost may lie on it)
       for (const [y, r] of rows) { let x0 = r[0], x1 = r[0] + 1, c = r[1];
         for (let k = 2; k <= r.length; k += 2) { const x = r[k], ck = r[k + 1];
           if (k < r.length && ck === c && x >= x0 && x <= x1) { x1 = Math.max(x1, x + 1); continue; }

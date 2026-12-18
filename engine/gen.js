@@ -282,7 +282,7 @@ class Layer {
     // nothing stands on open water but what belongs to it: a foot on this layer's water (its glossy water, a pond's rows)
     // is not put up at all (a stone, a bush, a flower on Glimmerfen's pools: pw artifacts "on water")
     if (!this.standWet && !stone) { const fx = Math.round(o.ax), fy = o.foot, inL = fx >= 0 && fx < this.W && fy >= 0 && fy < this.H, lk = this.lake;
-      if (inL && ((this.mat && this.mat[fy * this.W + fx] === PX.GLOSS.water) || (lk && lk[fx * 2 + 1] && fy >= lk[fx * 2] - 1 && fy <= lk[fx * 2 + 1] + 1))) {
+      if (inL && ((this.mid && this.mid[fy * this.W + fx] === PX.matId("water")) || (lk && lk[fx * 2 + 1] && fy >= lk[fx * 2] - 1 && fy <= lk[fx * 2 + 1] + 1))) {
         T.glints = null; T.anim = null; T.clear(x0, y0, w, h); return; } }
     if (T.glints) { o.glints = T.glints.map(([gx, gy, c]) => [gx - x0, gy - y0, c]); T.glints = null; }   // its glints go with it
     if (T.anim) { o.anim = T.anim.map((a) => { const b = a.slice(); b[1] -= x0; b[2] -= y0; return b; }); T.anim = null; }   // and what moves on it, drawn live (engine.drawStanders)
@@ -293,11 +293,11 @@ class Layer {
    * the water nor is a stone, with half or more of its foot row over this layer's water, is taken away - the same rule as
    * stand's, for water stand could not see yet (pw artifacts "on water": bushes in Glimmerfen's and Jadestep's streams). */
   settleStanders() {
-    if (!this.standers || !this.mat) return;
-    const WATER = PX.GLOSS.water;
+    if (!this.standers || !this.mid) return;
+    const WATER = PX.matId("water");
     this.standers = this.standers.filter((o) => { if (o.wet || o.stone) return true;
       const fy = o.foot, r = fy - o.y; if (fy < 0 || fy >= this.H || r < 0 || r >= o.h) return true;
-      let n = 0, wet = 0; for (let u = 0; u < o.w; u++) { if (!o.rgba[(r * o.w + u) * 4 + 3]) continue; const x = o.x + u; if (x < 0 || x >= this.W) continue; n++; if (this.mat[fy * this.W + x] === WATER) wet++; }
+      let n = 0, wet = 0; for (let u = 0; u < o.w; u++) { if (!o.rgba[(r * o.w + u) * 4 + 3]) continue; const x = o.x + u; if (x < 0 || x >= this.W) continue; n++; if (this.mid[fy * this.W + x] === WATER) wet++; }
       return !(n && wet * 2 >= n); });
   }
   /* A picture cut out by crop (or Layer.stand) laid back into this layer at (dx, dy), everything recorded about its pixels

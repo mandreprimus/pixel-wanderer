@@ -26,7 +26,7 @@
  * and let go with it; the terrain's depths are uploaded each frame it is drawn. Reading back (read) is for tools only.
  * What the processor still asks of the G-buffer (where a light or a spark is, what stands up on the ground, where the
  * sea is open: engine.gbAsk) it asks of the last frame's, packed by the chip into four bytes a cell at the frame's end
- * (PACK: depth 21 bits, stage 3, material 8) and read back without waiting (into a buffer the chip fills while the
+ * (PACK: depth 21 bits, stage 3, material 8 - its id, or 128+ its own light) and read back without waiting (into a buffer the chip fills while the
  * processor goes on; taken at the next frame's start, if it is there by then): a frame late, under a pixel at walking
  * pace (13 px a second, the nearest layer twice that, at 30 frames). */
 (function (G) {
@@ -115,15 +115,15 @@ void main() {
 // the cells the processor asks of, four bytes each: depth (x 2^19, 21 bits), stage (3 bits), material (a byte)
 const FS_PACK = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D gN, gZ;
+uniform highp sampler2D gN, gZ, gA;
 uniform ivec2 GS;
 out vec4 o;
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy) * GS; vec4 z = texelFetch(gZ, c, 0);   // (an art pixel's first cell)
-  uint w = uint(clamp(z.x, 0.0, 3.999) * 524288.0 + 0.5) | ((uint(z.y + 0.5) & 7u) << 21u), m = uint(texelFetch(gN, c, 0).a * 255.0 + 0.5);
+  uint w = uint(clamp(z.x, 0.0, 3.999) * 524288.0 + 0.5) | ((uint(z.y + 0.5) & 7u) << 21u), n = uint(texelFetch(gN, c, 0).a * 255.0 + 0.5), m = n >= 128u ? n : uint(texelFetch(gA, c, 0).a * 255.0 + 0.5);   // (its own light, or what it is made of)
   o = vec4(float(w & 255u), float((w >> 8u) & 255u), float((w >> 16u) & 255u), float(m)) / 255.0;
 }`;
-const PACK_UNITS = [10, 12];   // (gN, gZ: the units gpass.js reads them from too)
+const PACK_UNITS = [10, 12, 13];   // (gN, gZ, gA: the units gpass.js reads them from too)
 /* The last frame's G-buffer as read back (PACK): the questions the processor asks of a cell j, as gbuffer.js's GBuffer
  * answers them (z, s, m) - for this frame: each cell asked where what is there now stood when it was made (cam: the
  * camera then, the path's px; dx: the camera's move since, set by engine.gbAsk). Everything moves across the screen by
@@ -183,7 +183,7 @@ class GBufGL {
 void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0); gl_Position = vec4(q, 0.0, 1.0); }`);
     const pp = this.packProg = gl.createProgram(); gl.attachShader(pp, vs); gl.attachShader(pp, fs); gl.linkProgram(pp);
     if (!gl.getProgramParameter(pp, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pp));
-    gl.useProgram(pp); gl.uniform1i(gl.getUniformLocation(pp, "gN"), PACK_UNITS[0]); gl.uniform1i(gl.getUniformLocation(pp, "gZ"), PACK_UNITS[1]); gl.uniform2i(gl.getUniformLocation(pp, "GS"), GX, GY); gl.useProgram(g2d.prog);
+    gl.useProgram(pp); gl.uniform1i(gl.getUniformLocation(pp, "gN"), PACK_UNITS[0]); gl.uniform1i(gl.getUniformLocation(pp, "gZ"), PACK_UNITS[1]); gl.uniform1i(gl.getUniformLocation(pp, "gA"), PACK_UNITS[2]); gl.uniform2i(gl.getUniformLocation(pp, "GS"), GX, GY); gl.useProgram(g2d.prog);
     this.tP = target(gl.RGBA8, true); this.fbP = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbP);   // (the processor's copy at the art's size)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tP, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     // the read-backs in a ring of three buffers: one is never read while another the chip may still be writing shares its
@@ -210,7 +210,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     const free = this.ring.find((r) => !r.fence);
     if (pack && free && !(PX.off && PX.off.has("gbread"))) {   // (all three still out: this frame's is not asked for; PX.off "gbread": none, to measure it)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbP); gl.viewport(0, 0, this.W, this.H); gl.useProgram(this.packProg); gl.bindVertexArray(this.noVao);
-      gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[0]); gl.bindTexture(gl.TEXTURE_2D, this.tN); gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[1]); gl.bindTexture(gl.TEXTURE_2D, this.tZ);
+      gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[0]); gl.bindTexture(gl.TEXTURE_2D, this.tN); gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[1]); gl.bindTexture(gl.TEXTURE_2D, this.tZ); gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[2]); gl.bindTexture(gl.TEXTURE_2D, this.tA);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, free.b); gl.readPixels(0, 0, this.W, this.H, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       free.cam = this.cam ?? null; free.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.flying.push(free); gl.flush();   // (sent to the chip now, not with the frame's end)

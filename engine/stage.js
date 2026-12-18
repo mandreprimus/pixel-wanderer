@@ -48,9 +48,9 @@ const { FEET_Y } = PX;   // (gen.js: the shared rows)
  *   [REC.PIECE, piece, x, layerName, clip]                         a layer's piece (its own runs, facings and depth)
  *   [REC.IMAGE, src, x0, y0, flip, sy0, sy1, layerName, sx0, sx1, graw, img, par, xs, ys]   (par: its own pace when the drawing gave one, E.gbPar; xs, ys: x0, y0 on the screen's grid)   a lit image (a sprite, a prop): the rows
  *                                                                  sy0..sy1 and columns sx0..sx1 of src drawn at x0, y0
- *   [REC.FILL, glow, x0, y0, x1, y1, layerName, styleWord, face, shade, par, box]   (box: [x0, y0, x1, y1] on the screen's grid)   a rectangle filled (glow 255: a light's own fill;
+ *   [REC.FILL, glow, x0, y0, x1, y1, layerName, styleWord, face, shade, par, box, material]   (box: [x0, y0, x1, y1] on the screen's grid)   a rectangle filled (glow 255: a light's own fill;
  *                                                                  shade: the sun kept from it already in its colour, 0..255)
- *   [REC.SURFACE, x0, y0, x1, y1, zRow(gy), word, layerName, d32, canvas]   a surface given whole (the sea)
+ *   [REC.SURFACE, x0, y0, x1, y1, zRow(gy), material, layerName, d32, canvas]   a surface given whole (the sea): flat, facing the sky, made of material
  * A light is an array too, of two shapes: a piece's own lights (c.lights, made with the land) are
  *   [x, y, col 0..1, radius, beam, footRow, rootX]  (beam: a lighthouse's period, or 0; foot and root: a light on a
  *   standing thing goes with it), and the frame's lights (this.lights, what light.js lights by) are
@@ -387,7 +387,7 @@ class Stage {
     const S = this.S, sx0 = Math.round(x * m.a + m.e - this.ox) / S, sx1 = Math.round((x + w) * m.a + m.e - this.ox) / S, sy0 = Math.round(y * m.d + m.f) / S, sy1 = Math.round((y + h) * m.d + m.f) / S;
     const x0 = Math.round(sx0), x1 = Math.round(sx1), y0 = Math.round(sy0), y1 = Math.round(sy1);
     if (sx1 <= sx0 || sy1 <= sy0) return;
-    const glow = PX.isGlowStyle(st); this.gb.rec.push([REC.FILL, glow ? 255 : 0, x0, y0, x1, y1, this.curLayer, PX.styleWord(st), this.gbFace, this.gbShK, this.gbPar ?? null, [sx0, sy0, sx1, sy1], glow ? PX.glowMatOf(st) : null]);   // gbFace: what the fills now are, when the drawing says (a puddle: water); gbShK: the shade already in its colour (shadeFill)
+    const glow = PX.isGlowStyle(st); this.gb.rec.push([REC.FILL, glow ? 255 : 0, x0, y0, x1, y1, this.curLayer, PX.styleWord(st), this.gbFace != null ? PX.skyFace(PX.matId(this.gbFace)) : null, this.gbShK, this.gbPar ?? null, [sx0, sy0, sx1, sy1], glow ? PX.glowMatOf(st) : this.gbFace != null ? PX.matId(this.gbFace) : null]);   // gbFace: the material the fills now are, flat to the sky, when the drawing says (a puddle: "water"); gbShK: the shade already in its colour (shadeFill)
   }
 
   // part: "leaf" or "still" - the rim on what sways (src.leaf) or on what stands, apart, so each moves as what it lies on
@@ -790,7 +790,7 @@ class Stage {
    * (stopHidden, from the last frame's records); made on the chip too when the picture is (gbChip). */
   buildDepth(from = 0, win = null) {                   // from: carry on from that record (the frame is built in two parts: see frame)
     // win { x0, x1, y0, y1, gb, rec }: only that box, into gb, from those records (stopHidden asks the last frame's records so)
-    const gb = win ? win.gb : this.gb, rec = win ? win.rec : gb.rec, Z = gb.Z, N32 = gb.N32, SI = PX.GB_STAGE_ID, GW = W, GH = H;
+    const gb = win ? win.gb : this.gb, rec = win ? win.rec : gb.rec, Z = gb.Z, N32 = gb.N32, MM = gb.M, SI = PX.GB_STAGE_ID, GW = W, GH = H;
     const X0 = win ? win.x0 : 0, X1 = win ? win.x1 : GW, Y0 = win ? win.y0 : 0, Y1 = win ? win.y1 : GH;
     const td = !from && this.depthFirst();               // (depths the project lays first: Pixel Wanderer's terrain)
     const rawOf = (p) => !win && p && p.raw && p.chip && p.chip.t ? p.raw() : null;   // a lit picture's colours, read back from the chip - only for the tools' whole copy (stopHidden's box asks depth alone)
@@ -801,14 +801,14 @@ class Stage {
     for (let ri = from; ri < rec.length; ri++) { const r = rec[ri];
       if (r[0] === REC.PIECE) {                                  // a piece of a layer
         const [, c, x, name, clip] = r, st = SI[name] || 0, L0 = clip ? Math.max(X0, clip[0]) : X0, L1 = clip ? Math.min(X1, clip[1]) : X1; if (!c.rgba) continue;
-        const rows = this.chunkSpans(c), nrm = c.nrmPacked, s32 = nrm ? (c.n32 || (c.n32 = new Uint32Array(nrm.buffer, nrm.byteOffset, nrm.length >> 2))) : null, col = w32(rawOf(c.tinted)), shu = c.trawShade || null;   // (lit on the chip: read back, for the tools that ask for this copy)
+        const rows = this.chunkSpans(c), nrm = c.nrmPacked, s32 = nrm ? (c.n32 || (c.n32 = new Uint32Array(nrm.buffer, nrm.byteOffset, nrm.length >> 2))) : null, col = w32(rawOf(c.tinted)), shu = c.trawShade || null, cm = c.mid || null;   // (lit on the chip: read back, for the tools that ask for this copy)
         if (name === "ground") {                         // the receding ground: each row's spans at that row's scale (blitGround)
           if (c.lake) {                                  // its ponds first (lakes.js draws them under the ground): flat water, facing the sky, glossy
-            const wd = ((this.water && this.water.icy ? PX.GLOSS.ice : PX.GLOSS.water) << 24) | (128 << 16) | 128;   // (frozen across: ice, lakes.icy)
+            const wid = PX.matId(this.water && this.water.icy ? "ice" : "water"), wd = PX.skyFace(wid);   // (frozen across: ice, lakes.icy)
             for (let u = 0; u < c.w; u++) { const lb = c.lake[u * 2 + 1]; if (!lb) continue;
               for (let v = Math.max(Y0, c.lake[u * 2] - 1); v <= Math.min(Y1 - 1, lb); v++) { const cr = clip && clip[2] ? clip[2](v) : null, a0 = Math.max(cr ? Math.max(L0, cr[0]) : L0, this.groundX(x + u, v, 1)), a1 = Math.min(cr ? Math.min(L1, cr[1]) : L1, this.groundX(x + u + 1, v, 1));
                 if (a1 > a0) { const o = v * GW; Z.fill(this.zOf("ground", v + 0.5), o + a0, o + a1); gb.S.fill(st, o + a0, o + a1);
-                  N32.fill(wd, o + a0, o + a1); gb.C.fill(this.water.deepWord || 0, o + a0, o + a1); gb.SH.fill(0, o + a0, o + a1); gb.FT.fill(-1, o + a0, o + a1); } } }
+                  N32.fill(wd, o + a0, o + a1); MM.fill(wid, o + a0, o + a1); gb.C.fill(this.water.deepWord || 0, o + a0, o + a1); gb.SH.fill(0, o + a0, o + a1); gb.FT.fill(-1, o + a0, o + a1); } } }
           }
           for (let v = Y0; v < Math.min(rows.length, Y1); v++) { const rr = rows[v]; if (!rr.length) continue;
             const zr = this.zOf("ground", v + 0.5), o = v * GW, sc = this.groundScale(v), cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;   // (a border's cut, row by row: groundSeam)
@@ -816,7 +816,7 @@ class Stage {
               if (a1 <= a0) continue;
               const u0 = W / 2 + (a0 + 0.5 - W / 2) / sc - x, du = 1 / sc, rb = v * c.w, SS = gb.S;   // the source column steps 1/scale a pixel
               for (let gx = a0, u = u0; gx < a1; gx++, u += du) { const j = o + gx, q = rb + Math.min(c.w - 1, Math.max(0, Math.floor(u))); Z[j] = zr;
-                SS[j] = st; N32[j] = s32 ? s32[q] : PX.GB_FACE_OUT; gb.C[j] = col ? col[q] : 0; gb.SH[j] = shu ? shu[q] : 0; gb.FT[j] = v; } } }
+                SS[j] = st; N32[j] = s32 ? s32[q] : PX.GB_FACE_OUT; MM[j] = cm ? cm[q] : 0; gb.C[j] = col ? col[q] : 0; gb.SH[j] = shu ? shu[q] : 0; gb.FT[j] = v; } } }
           continue;
         }
         // (inlined, not gb.run per run: a dense layer - the Deepwood's - is thousands of runs of a few pixels a frame, and
@@ -831,7 +831,7 @@ class Stage {
                 const k=v*c.w+u, j=v*GW+origin+u;
                 if(c.rgba[4*k+3]<128) continue;
                 Z[j]=zc; S8[j]=st; SH[j]=sha?sha[k]:0; FT[j]=-1;
-                N32[j]=s32?s32[k]:FO; CC[j]=col?col[k]:0;
+                N32[j]=s32?s32[k]:FO; MM[j]=cm?cm[k]:0; CC[j]=col?col[k]:0;
                 if(s32) gb.relief(j,j+1,zc);
               }
           }
@@ -839,8 +839,8 @@ class Stage {
         }
         for (let v = Y0; v < Math.min(rows.length, Y1); v++) { const rr = rows[v]; if (!rr.length) continue; const o = v * GW, sb = v * c.w - cx0;
           for (let q = 0; q < rr.length; q += 2) { const a0 = Math.max(L0, cx0 + rr[q]), a1 = Math.min(L1, cx0 + rr[q + 1]); if (a1 <= a0) continue;
-            if (a1 - a0 > 24) { gb.run(o, a0, a1, zc, st, s32, sb, col); if (sha) SH.set(sha.subarray(sb + a0, sb + a1), o + a0); continue; }
-            for (let p = a0; p < a1; p++) { const j = o + p, k = sb + p; Z[j] = zc; S8[j] = st; SH[j] = sha ? sha[k] : 0; FT[j] = -1; N32[j] = s32 ? s32[k] : FO; CC[j] = col ? col[k] : 0; }
+            if (a1 - a0 > 24) { gb.run(o, a0, a1, zc, st, s32, sb, col, sb, -1, cm); if (sha) SH.set(sha.subarray(sb + a0, sb + a1), o + a0); continue; }
+            for (let p = a0; p < a1; p++) { const j = o + p, k = sb + p; Z[j] = zc; S8[j] = st; SH[j] = sha ? sha[k] : 0; FT[j] = -1; N32[j] = s32 ? s32[k] : FO; MM[j] = cm ? cm[k] : 0; CC[j] = col ? col[k] : 0; }
             if (s32) gb.relief(o + a0, o + a1, zc); } }   // (each pixel at its relief's depth, as the chip's: gbuffer.js)
         continue;
       }
@@ -851,18 +851,18 @@ class Stage {
         const nrm = src.nrmPacked || PX.normalsPacked(src), s32 = src.n32 || (src.n32 = new Uint32Array(nrm.buffer, nrm.byteOffset, nrm.length >> 2)), rows = this.chunkSpans(src);
         for (let y = Math.max(0, sy0); y < Math.min(h, sy1); y++) { const gy = y0 + y; if (gy < Y0 || gy >= Y1) continue; const rr = rows[y], o = gy * GW;
           for (let q = 0; q < rr.length; q += 2) {
-            if (!flip) { const a0 = Math.max(C0, x0 + rr[q]), a1 = Math.min(C1, x0 + rr[q + 1]); if (a1 > a0) gb.run(o, a0, a1, z, st, s32, y * w - x0, col, y * w - x0, foot); continue; }
+            if (!flip) { const a0 = Math.max(C0, x0 + rr[q]), a1 = Math.min(C1, x0 + rr[q + 1]); if (a1 > a0) gb.run(o, a0, a1, z, st, s32, y * w - x0, col, y * w - x0, foot, src.mid || null); continue; }
             const a0 = Math.max(C0, x0 + w - rr[q + 1]), a1 = Math.min(C1, x0 + w - rr[q]); if (a1 <= a0) continue;   // the run as it lands, mirrored
-            for (let p = a0; p < a1; p++) { const wd = s32[y * w + (w - 1 - (p - x0))], j = o + p; Z[j] = z; gb.S[j] = st; gb.SH[j] = 0; gb.FT[j] = foot;
+            for (let p = a0; p < a1; p++) { const k = y * w + (w - 1 - (p - x0)), wd = s32[k], j = o + p; MM[j] = src.mid ? src.mid[k] : 0; Z[j] = z; gb.S[j] = st; gb.SH[j] = 0; gb.FT[j] = foot;
               N32[j] = (wd & 0xffffff00) | (255 - (wd & 255)); gb.C[j] = col ? col[y * w + p - x0] : 0; }   // its facing's x turned over too
             gb.relief(o + a0, o + a1, z); }
         }
         continue;
       }
       if (r[0] === REC.SURFACE) {                                  // a surface given whole (the sea): its box, its depth row by row, one facing
-        const [, x0, y0, x1, y1, zRow, word, name, col] = r, st = SI[name] || 0, a0 = Math.max(X0, x0), a1 = Math.min(X1, x1); if (a1 <= a0) continue;
+        const [, x0, y0, x1, y1, zRow, mat, name, col] = r, st = SI[name] || 0, a0 = Math.max(X0, x0), a1 = Math.min(X1, x1), mid = PX.matId(mat), word = PX.skyFace(mid); if (a1 <= a0) continue;
         for (let gy = Math.max(Y0, y0); gy < Math.min(Y1, y1); gy++) { const o = gy * GW; Z.fill(zRow(gy), o + a0, o + a1); gb.S.fill(st, o + a0, o + a1);
-          N32.fill(word, o + a0, o + a1); gb.SH.fill(0, o + a0, o + a1); gb.FT.fill(-1, o + a0, o + a1);
+          N32.fill(word, o + a0, o + a1); MM.fill(mid, o + a0, o + a1); gb.SH.fill(0, o + a0, o + a1); gb.FT.fill(-1, o + a0, o + a1);
           if (col) gb.C.set(col.subarray((gy - y0) * W + a0, (gy - y0) * W + a1), o + a0); else gb.C.fill(0, o + a0, o + a1); }
         continue;
       }
@@ -870,7 +870,7 @@ class Stage {
       const z = par != null ? par : name === "ground" ? this.zOf("ground", y1 - 1) + 0.01 : this.zOf(name), a0 = Math.max(X0, x0), a1 = Math.min(X1, x1);
       if (a1 <= a0) continue;
       for (let gy = Math.max(Y0, y0); gy < Math.min(Y1, y1); gy++) { const o = gy * GW; Z.fill(z, o + a0, o + a1); gb.S.fill(st, o + a0, o + a1);
-        N32.fill(face, o + a0, o + a1); gb.C.fill(word, o + a0, o + a1); gb.SH.fill(shK || 0, o + a0, o + a1);
+        N32.fill(face, o + a0, o + a1); MM.fill(r[12] || 0, o + a0, o + a1); gb.C.fill(word, o + a0, o + a1); gb.SH.fill(shK || 0, o + a0, o + a1);
         gb.FT.fill(given != null ? -1 : y1 - 1, o + a0, o + a1); }   // (a fill stands on its lowest row; one the drawing calls a surface, on none)
     }
     if (!win) this.depthMade(from, td);
@@ -912,7 +912,7 @@ class Stage {
           if (c.lake) { const lr = this.lakeRows(c);       // its ponds first: water, facing the sky (as buildDepth)
             for (let v = 0; v < Math.min(lr.length, GH); v++) { const rr = lr[v]; if (!rr.length) continue;
               const cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;
-              set(K.FILL, this.zOf("ground", v + 0.5), st, -1); o.face = ((this.water && this.water.icy ? PX.GLOSS.ice : PX.GLOSS.water) << 24) | (128 << 16) | 128; o.word = this.water.deepWord || 0; o.mid = PX.matId(this.water && this.water.icy ? "ice" : "water");   // (its own colour, as lakes.js painted it: what its mirror is tinted by)
+              set(K.FILL, this.zOf("ground", v + 0.5), st, -1); o.mid = PX.matId(this.water && this.water.icy ? "ice" : "water"); o.face = PX.skyFace(o.mid); o.word = this.water.deepWord || 0;   // (its own colour, as lakes.js painted it: what its mirror is tinted by)
               for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, this.groundX(x + rr[q], v, gq)), v, Math.min(R1, this.groundX(x + rr[q + 1], v, gq)), v + 1, o); } }
           const rows = this.chunkSpans(c), sh = c.trawShade ? C.array(c.trawShade, c.w, c.h) : null;
           for (let v = 0; v < Math.min(rows.length, GH); v++) { const rr = rows[v]; if (!rr.length) continue;
@@ -945,15 +945,15 @@ class Stage {
         continue;
       }
       if (r[0] === REC.SURFACE) {                                  // a surface given whole (the sea): row by row at its depth
-        const [, x0, y0, x1, y1, zRow, word, name, col, cv] = r, st = SI[name] || 0, pic = col && cv ? C.picture(cv) : null, [cox, coy] = pic ? C.picOff : [0, 0];
-        for (let gy = Math.max(0, y0); gy < Math.min(GH, y1); gy++) { set(K.SEA, zRow(gy), st, -1); o.face = word; o.c = pic; o.cox = cox; o.coy = coy;
+        const [, x0, y0, x1, y1, zRow, mat, name, col, cv] = r, mid = PX.matId(mat), word = PX.skyFace(mid), st = SI[name] || 0, pic = col && cv ? C.picture(cv) : null, [cox, coy] = pic ? C.picOff : [0, 0];
+        for (let gy = Math.max(0, y0); gy < Math.min(GH, y1); gy++) { set(K.SEA, zRow(gy), st, -1); o.face = word; o.mid = mid; o.c = pic; o.cox = cox; o.coy = coy;
           o.col = !!pic; o.ox = 0; o.oy = y0; C.quad(Math.max(0, x0), gy, Math.min(GW, x1), gy + 1, o); }
         continue;
       }
       const [, mat, xa0, ya0, xa1, ya1, name, word, given, shK, par, fb] = r, st = SI[name] || 0;   // an opaque fill
       const x0 = fx && fb ? onGrid(fb[0]) : xa0, x1 = fx && fb ? onGrid(fb[2]) : xa1, y0 = fy && fb ? Math.round(fb[1] * C.GY) / C.GY : ya0, y1 = fy && fb ? Math.round(fb[3] * C.GY) / C.GY : ya1;
       set(K.FILL, par != null ? par : name === "ground" ? this.zOf("ground", ya1 - 1) + 0.01 : this.zOf(name), st, given != null ? -1 : ya1 - 1);
-      o.face = given != null ? given : mat ? (PX.GB_FACE_OUT & 0x00ffffff) | (mat << 24) : PX.GB_FACE_OUT; o.word = word; o.shK = shK || 0;
+      o.face = given != null ? given : mat ? (PX.GB_FACE_OUT & 0x00ffffff) | (mat << 24) : PX.GB_FACE_OUT; o.word = word; o.shK = shK || 0; o.mid = r[12] || undefined;
       C.quad(Math.max(0, x0), Math.max(0, y0), Math.min(GW, x1), Math.min(GH, y1), o);
     }
     C.cam = this.world.camXf || 0; C.end(last);   // (the camera it is made under: gbAsk reprojects by the move since)
@@ -1087,7 +1087,7 @@ class Stage {
   notePlane(pw) { if (!this.planesNow) this.planesNow = new Set(); if (!this.planesNow.has(pw)) { this.planesNow.add(pw); pw.spans = []; } }
   /* Whether screen (x, y) shows open water of a plane in the finished G-buffer (water, in the far or water stage: not an
    * island, a dune or a boat in front of it, nor a pond on the ground) - where its surface may be drawn. */
-  openWaterAt(x, y) { const q = this.gbAsk(), j = y * W + x, SI = PX.GB_STAGE_ID; if (!q) return false; const s = q.s(j); return q.m(j) === PX.GLOSS.water && (s === SI.far || s === SI.water); }
+  openWaterAt(x, y) { const q = this.gbAsk(), j = y * W + x, SI = PX.GB_STAGE_ID; if (!q) return false; const s = q.s(j); return PX.isWater(q.m(j)) && (s === SI.far || s === SI.water); }
   /* How the water slopes at screen (x, y) (what bends a reflection, reflect.js): the ponds' field on the ground's rows, else a
    * plane of water's that lies there this frame. */
   waterSlope(x, y, field, axis) {
@@ -1781,7 +1781,7 @@ class Stage {
     const hitX=x, hitY=y;
     const q = this.gbAsk(); x = Math.round(x); y = Math.round(y); if (!q || x < 0 || y < 0 || x >= W || y >= H) return null;
     const j = y * W + x, zq = q.z(j); if (zq <= 0 || zq > z * 1.08 + 0.02) return null;
-    if (q.m(j) === PX.GLOSS.water || q.m(j) === PX.GLOSS.wet) {
+    if (PX.isWater(q.m(j)) || q.m(j) === PX.matId("wet")) {
       // With quadratic drag, terminal speed squared scales with diameter.
       // Wave amplitude scales as sqrt(impact energy) ~ d^1.5 v ~ v^4.
       // Cap the parcel at a large raindrop. Small rings fade below resolution.

@@ -535,7 +535,7 @@ class Life {
     // earth, wood - takes it)
     const ROAD_TAKE = { dirt: 0.45, leaves: 0.9, moss: 0.8, peat: 0.5, sand: 0.35, ash: 0.3, boardwalk: 1, rails: 0.3, flag: 0, steps: 0, salt: 0, snow: 0 };
     const roadTake = ROAD_TAKE[(PW.REG[w.region] || {}).path] ?? 0.45;
-    const take = (sx, y) => { if (y >= P0 && y < P0 + PW.GROUND_ROWS) return roadTake; if (!gb) return 1; const m = gb.m(y * W + sx); return m === 0 ? 1 : 0; };
+    const take = (sx, y) => { if (y >= P0 && y < P0 + PW.GROUND_ROWS) return roadTake; if (!gb) return 1; const m = gb.m(y * W + sx); return m < 128 && !PW.glossOf(m) ? 1 : 0; };
     // Each world cell's lie and shade kept in a ring per row indexed by its world column, as wetGround's are (a Map keyed
     // by world cell grew by every cell ever walked past: hundreds of thousands after a morning, and the TV fell to 5 fps).
     // At most 160 new and 48 stale cells asked a frame, so no frame waits on the shade.
