@@ -23,7 +23,7 @@ const WOODED = ["deepwood", "greenmere", "emberwood", "bramblemoor", "applewick"
 /* ---- the fallen tree, in three states, drawn in the region's own bark and leaves */
 function fallenProp(stage, region, season) {
   const id = `fallen${stage}|${region}|${season}`, R = PW.seasonReg(region, season);
-  const bark = region === "emberwood" ? [86, 52, 44] : region === "frostspire" ? [70, 60, 58] : [104, 78, 58];
+  const bark = PW.LAND[region]?.woods === "ember" ? [86, 52, 44] : PW.coldLand(region) ? [70, 60, 58] : [104, 78, 58];
   const lk = PW.parseLand ? PW.parseLand(season).ph : null, fol = R.fol || [R.mid], bare = (lk ? lk.fall > 0.5 : season === "winter") || !!R.snow, earth = mul(R.dirt || [120, 96, 70], 0.75);
   const wood = [214, 182, 132], ring = [176, 140, 96];
   prop(id, 76, 26, (L) => {
@@ -165,7 +165,7 @@ const BUNTING = { spring: [[250, 170, 190], [250, 250, 240], [140, 210, 120]], s
   autumn: [[240, 140, 50], [200, 70, 50], [230, 190, 80]], winter: [[245, 248, 255], [120, 170, 230], [190, 200, 220]] };
 const NEXT = { spring: "summer", summer: "autumn", autumn: "winter", winter: "spring" };
 const bunting = { id: "bunting", name: "Bunting up for the new season", tier: "calendar", regions: any, dur: 3600, layer: "back",
-  when: (w) => w.seasonLeft > 0 && w.seasonLeft < 2 && w.hour() > 7 && w.hour() < 20 && !["storm"].includes(w.weather) && !["saltglass", "cinderveil"].includes(w.region),
+  when: (w) => w.seasonLeft > 0 && w.seasonLeft < 2 && w.hour() > 7 && w.hour() < 20 && !["storm"].includes(w.weather) && !PW.bareGround(w.region),
   draw(e, E, LS) {
     const w = E.world, g = E.g, sp = 72, off = -w.camX * 0.55, i0 = Math.floor(-off / sp) - 1, cols = BUNTING[NEXT[w.season]] || BUNTING.summer;
     // put up over its first minutes, a pennant at a time along each string, and taken down at the end (nothing appears or

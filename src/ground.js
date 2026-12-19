@@ -48,7 +48,7 @@ class Ground {
   /* What the weather and the place are doing to the ground just now. */
   env(life) {
     const w = this.E.world, R = PW.seasonReg(w.region, w.scene[1]), path = (PW.REG[w.region] || {}).path || "dirt";
-    const white = !!R.snow || path === "snow" || (life.snow > 0.35 && !["saltglass", "cinderveil"].includes(w.region)), [kind, soak] = SURFACE[white ? "snow" : path] || SURFACE.dirt;   // (falling snow does not lie on salt or the warm lava field: life.road)
+    const white = !!R.snow || path === "snow" || (life.snow > 0.35 && !PW.bareGround(w.region)), [kind, soak] = SURFACE[white ? "snow" : path] || SURFACE.dirt;   // (falling snow does not lie on salt or the warm lava field: life.road)
     const flux = w.precipitation(this.E.events.mods?.forceRain, R.canopy);
     const cold = w.temp <= 1 || !!R.snow;   // (melt only when warm enough: climate.js)
     return { kind, soak, white, cold, temp:w.temp, wet: life.wet, wind: life.strength, sun: Math.max(0, Math.min(1, w.sun()[0] / 30)) * (w.weather === "clear" ? 1 : 0.3),

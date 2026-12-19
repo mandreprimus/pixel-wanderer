@@ -264,7 +264,7 @@ class FX {
     if (this.beat) for (const q of ff) if (q.fp > 0.75) q.fp = 1; else if (q.fp > 0.4) q.fp += 0.04 + 0.04 * q.fp;   // (one nearly due flashes with it)
     for (const p of this.amb) {
       if (p.ground === 1 && p.settled) { p.ground = 2; if (mods.settle && mods.settle(p.x / K, p.y / K, p.col)) p.life = 0; }   // a leaf on the ground: kept by the ground where it fell (or on a pack: engine.settleAt)
-      if (p.settled && mods.gustAt && (mods.strength || 0) * mods.gustAt(p.x / K) > 0.4 && r.random() < dt * 0.6) { p.settled = false; p.vy = -0.8 * metre(p.z || 1);
+      if (p.settled && mods.gustAt && (mods.strength || 0) * mods.gustAt(p.x / K, p.z || 1, 0.1) > 0.4 && r.random() < dt * 0.6) { p.settled = false; p.vy = -0.8 * metre(p.z || 1);
         p.life = 8; }   // and a gust takes it on
     }
     this.amb = move(this.amb, 14);

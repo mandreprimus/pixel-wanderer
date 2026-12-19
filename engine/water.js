@@ -384,7 +384,7 @@ class PlaneWater {
       const gust = E.water?.calmNow ? 1 - E.water.calmNow() : E.windStrength ? Math.min(1.2, E.windStrength()) : 0.3, ruffle = (o.ruffle ?? 0.3) * gust;   // the wind: catspaws, more of them nearer (a row's cells are wider there)
       // (each where a gust touches the water - the game's gust pattern, E.life.gustAt, when it has one: a lull leaves the
       // water still, so a gust's patch runs across it)
-      const gustAt = E.life && E.life.gustAt ? (x) => E.life.gustAt(x) : () => 0.5;
+      const gustAt = E.life && E.life.gustAt ? (x) => E.life.gustAt(x, 1, 0.3) : () => 0.5;
       for (let n = Math.floor(ruffle * 4 * (this.x1 - this.x0) / 200 + rnd(7)); n > 0; n--) { const x = this.x0 + rnd(40 + n) * (this.x1 - this.x0), gu = gustAt(x);
         if (rnd(90 + n) <= gu * gu) this.poke(x, this.yW + Math.floor(Math.sqrt(rnd(60 + n)) * this.rows), 0.45 + 0.4 * rnd(80 + n)); }
       if (o.fish && rnd(3) < 1 - 0.996 ** 3 && E.lsLast && E.lsLast.night < 0.8) this.poke(rx(), this.yW + 3 + Math.floor(rnd(5) * (this.rows - 3)), 1.6);   // a fish rising

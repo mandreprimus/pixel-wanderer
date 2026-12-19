@@ -118,7 +118,7 @@ function here(w, E) {
     snowy: !!(gr && gr.envNow && gr.envNow.white) || !!sr.snow || !!(E && E.life && E.life.snow > 0.3), winter: w.temp <= 0,   // (the cold: a paper boat not sailed, the water near freezing)   // (the road's own answer: ground.js env)
     beach: !!(E && E.beachGap), town: inTown,   // (on the sand itself: not the clifftop above it)
     windy: w.wind > 10, warm: w.temp > 16 || (el > 25 && w.temp > 10 && w.weather === "clear"),   // (warm in the sun: a high sun on a mild clear day - a sunny summer afternoon never was)   // (the one wind: the same that bends the grass and streams the sky, climate.js)
-    blooming: (w.land.bloom > 0 || (w.land.leaf >= 0.9 && w.land.turn < 0.5)) && !sr.snow && !["cinderveil", "saltglass", "rustfield"].includes(w.region),
+    blooming: (w.land.bloom > 0 || (w.land.leaf >= 0.9 && w.land.turn < 0.5)) && !sr.snow && !PW.bareGround(w.region) && !PW.LAND[w.region]?.ore,
     boards: ((REG[w.region] || {}).path === "boardwalk"),
     // (a coast's sand track: sand by the sea underfoot, if not the open beach - Tidewatch's pale sand read "on the road" and
     // no sandcastle was offered there)
@@ -323,7 +323,7 @@ const game = PW.game = {
   /* A bough shaken: what it holds comes down over them - leaves, blossom, snow, or a few green leaves and the birds in it. */
   shake(w, E, sx) {
     const K = 2, s = w.season, sr = PW.seasonReg(w.region, w.scene[1]) || {};
-    const cols = w.region === "mycelium" ? [[255, 120, 220], [110, 240, 255]] : sr.snow || s === "winter" ? [[240, 244, 252], [220, 228, 244]] : s === "autumn" ? [[230, 90, 40], [250, 160, 60], [200, 50, 40]]
+    const cols = (PW.LAND[w.region] || {}).woods === "fungal" ? sr.dress : sr.snow || s === "winter" ? [[240, 244, 252], [220, 228, 244]] : s === "autumn" ? [[230, 90, 40], [250, 160, 60], [200, 50, 40]]
       : s === "spring" ? [[255, 214, 230], [255, 255, 240], [250, 180, 200]] : (sr.fol || [[110, 160, 80]]).slice(0, 2);
     const fx = E.fx; if (!fx) return;
     for (let i = 0; i < 18; i++) fx.amb.push({ col: cols[i % cols.length], look: "flake", ph: Math.random() * 6.28, cam: 1,

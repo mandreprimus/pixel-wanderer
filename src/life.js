@@ -32,7 +32,7 @@ class Life {
     this.t = 0; this.gust = 0; this.U = 0; this.airX = 0; this.strength = 0;
     this.wet = 0; this.snow = 0; this.ground = new PW.Ground(E);   // the road's memory: standing water, footprints (ground.js)
     this.air = PW.Air ? new PW.Air(W, H) : null;
-    this.wind3 = PW.Wind3D ? new PW.Wind3D({ seed: 7 }) : null;   // the air itself, solved: a coarse 3D grid round the road (wind.js) - every wind below is read from it      // smoke and steam on the one wind (air.js)
+    this.wind3 = new PW.Wind3D({ seed: 7 });   // the air itself, solved: a coarse 3D grid round the road (wind.js) - every wind below is read from it      // smoke and steam on the one wind (air.js)
     this.art = null;
     this.stars = null;
   }
@@ -56,7 +56,10 @@ class Life {
     this.airX += this.U * PW.CAM.pxPerM(1) * dt;
     // the solved air: the day's wind in at its upwind face, turning slowly off the road's line (a quarter-hour's swing,
     // toward and away from the eye), eddies shed off the land; the grid scrolls with the camera
-    if (this.wind3) this.wind3.step(dt, { U: this.U, dirZ: 0.35 * Math.sin(this.t * 0.0045 + 1.3) + 0.15 * Math.sin(this.t * 0.011), camM: w.camX * PW.CAM.D0 / PW.CAM.F, t: this.t });
+    // (the direction's swing is the wind's own turbulence over its speed: the spread of direction falls as 1/U, so a light
+    // air wanders widely and a gale holds its line; 0.5 at a breeze of 5.5 m/s, softened below a few m/s so it stays smooth)
+    const swing = Math.hypot(5.5, 3) / Math.hypot(this.U, 3);
+    this.wind3.step(dt, { U: this.U, dirZ: swing * (0.35 * Math.sin(this.t * 0.0045 + 1.3) + 0.15 * Math.sin(this.t * 0.011)), camM: w.camX * PW.CAM.D0 / PW.CAM.F, t: this.t });
     if (this.shake) this.shake = Math.max(0, this.shake - dt * 1.5);   // a footfall's tremor dying away (E.quake)
     this.strength = clamp(Math.abs(this.U) / 20, 0, 1);
     this.gust = this.strength * (0.35 + 0.65 * this.gustAt(w.lead ? w.lead.x - w.camXf : W * 0.4));
@@ -122,32 +125,21 @@ class Life {
       if (F.wet(wx, r)) air.add("steam", E.groundX(wx - cam, y), y - 1, 0.8 * misty);
     }
   }
-  /* How gusty the air is at screen x (art px), 0..1: the solved wind's speed two metres up at the road against the day's
-   * mean there (0.5 the mean, 1 half again as strong, 0 a lull). (Without the grid: a pattern carried with the air.) */
-  gustAt(sx) {
-    if (this.wind3) { const v = this.velocity3At(sx, 1, 2), m = this.wind3.mean(2); return m < 0.05 ? 0 : clamp(0.5 + (Math.hypot(v[0], v[2]) / m - 1) * 1.2, 0, 1); }
-    const u = sx + this.E.world.camX + this.airX, t = this.t;
-    const v = 0.5 + 0.5 * (0.55 * Math.sin(u * 0.009 + t * 0.05) + 0.3 * Math.sin(u * 0.023 + 1.7 - t * 0.03) + 0.15 * Math.sin(u * 0.051 + 4.1));
-    return v * v * (3 - 2 * v);
+  /* How gusty the air is at screen x (art px), 0..1, for a thing at pace z and h metres up (the ground's, z 1 and 2 m,
+   * unless told): the solved wind's speed there against the day's mean at that height (0.5 the mean, 1 half again as
+   * strong, 0 a lull). */
+  gustAt(sx, z = 1, h = 2) {
+    const v = this.velocity3At(sx, z, h), m = this.wind3.mean(h);
+    return m < 0.05 ? 0 : clamp(0.5 + (Math.hypot(v[0], v[2]) / m - 1) * 1.2, 0, 1);
   }
   /* The wind where a thing is: screen x sx (art px), at pace z, h metres above the land - [along the road (+: toward
-   * screen right), up, away from the eye], m/s. From the solved grid (wind.js); without it, the old profile. */
+   * screen right), up, away from the eye], m/s. From the solved grid (wind.js). */
   velocity3At(sx, z = 1, h = 2, out = this._v3 || (this._v3 = [0, 0, 0])) {
     const C = PW.CAM, d = C.D0 / Math.max(0.02, z), X = this.E.world.camX * C.D0 / C.F + (sx - W / 2) * d / C.F;
-    if (this.wind3) return this.wind3.at(X, h, d, out);
-    out[0] = this.velocityAt(sx, z, h); out[1] = 0; out[2] = 0; return out;
+    return this.wind3.at(X, h, d, out);
   }
   // Signed m/s, positive toward screen right: the solved wind along the road where the thing is.
-  velocityAt(sx, z = 1, h = 2) {
-    if (this.wind3) return this.velocity3At(sx, z, h)[0];
-    const ground = -this.U;
-    const free = ground * 1.52 * (1 + h / 8000);
-    if (h >= 100) return free;
-    const prof = Math.max(.3, Math.min(1.6, Math.log(Math.max(.15,h)/.1)/Math.log(100)));
-    const gust = this.gustAt(W/2+(sx-W/2)/Math.max(.05,z));
-    const local = ground * prof * (.6 + .8*gust);
-    return local + (free-local)*Math.max(0,(h-20)/80);
-  }
+  velocityAt(sx, z = 1, h = 2) { return this.velocity3At(sx, z, h)[0]; }
   airV3(sx, z = 1, h = 2) { return this.velocity3At(sx, z, h)[1]; }   // (the air's rise, m/s: fx.js)
   driftAt(sx, z = 1, h = 2) { return this.velocityAt(sx,z,h)*PW.CAM.pxPerM(z); }
   // Local headwind for articulated props (m/s). FX needs road px/s
@@ -285,7 +277,7 @@ class Life {
         // (the even sets) and away from it where it is upwind (the odd); the stronger the air at this tree, the more of
         // its leaves are turned at once (0-3 of the three sets), and which of them changes as they flutter.
         const fl=this.flicker(c), v=this.velocityAt(x+c.w/2,PW.PAR.near,6), sl=this.E.lsLast&&this.E.lsLast.sunL;
-        const n=Math.min(3,Math.round(Math.max(0,Math.abs(v)-3)/4*(0.4+0.8*this.gustAt(x+c.w/2))));
+        const n=Math.min(3,Math.round(Math.max(0,Math.abs(v)-3)/4*(0.4+0.8*this.gustAt(x+c.w/2,PW.PAR.near,6))));
         const par=sl&&Math.sign(sl.x)===Math.sign(v)?0:1, start=Math.floor(this.t*(1+4*this.strength))%3;
         for(let j=0;j<n;j++){const f=fl[((start+j)%3)*2+par]; if(f) paint(f);}
       }
@@ -728,7 +720,7 @@ class Life {
     if (c.windRects) this.drawBoughs(cv,x,0,c.windRects); else this.E.blitRuns(cv,c.runs,x);   // (on the near trees it sways with them)
     g.globalAlpha = ga;
     const sh = this.shakeAt(x + c.w/2);                       // (a gust, or the ground shaken by a giant's footfall: E.quake)
-    if (name === "near" && (this.strength * this.gustAt(Math.max(0, Math.min(W, x + c.w / 2))) > 0.4 || sh > 0.3) && Math.random() < (this.dt ?? 1 / 30) * (0.15 * this.snow + 2.5 * sh)) this.snowDrop(c, x);
+    if (name === "near" && (this.strength * this.gustAt(Math.max(0, Math.min(W, x + c.w / 2)), PW.PAR.near, 6) > 0.4 || sh > 0.3) && Math.random() < (this.dt ?? 1 / 30) * (0.15 * this.snow + 2.5 * sh)) this.snowDrop(c, x);
   }
   /* A clump of snow slipping off a bough in a gust: a few pixels falling, and the bough bare there again. */
   snowDrop(c, x) {

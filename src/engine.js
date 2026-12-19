@@ -21,13 +21,12 @@ const { REC, CW, mkCanvas, css, q, w32, grade, lightKey, dirKey } = PW.STAGE_KIT
 // out of it a fen keeps its own light after dark, the marsh lights (wisps), and elsewhere nothing
 // (from the air and the plants, climate.js: fireflies on a warm evening, petals while the blossom is out, leaves as they
 // fall, pollen and seed in the summer's full leaf; out of it a fen keeps its own light after dark)
-const MEADOW = new Set(["greenmere", "applewick"]);
 const seasonal = (kind, w) => { const L = w.land, T = w.temp;
-  if (kind === "fireflies") return T >= 14 && !["rain", "storm", "snow"].includes(w.weather) ? kind : w.region === "glimmerfen" ? "wisps" : null;
+  if (kind === "fireflies") return T >= 14 && !["rain", "storm", "snow"].includes(w.weather) ? kind : PW.soilOf(w.region) === "fen" ? "wisps" : null;
   if (kind !== "petals") return kind;
   // (a warm summer night in the meadows and orchards: their fireflies, as over every June field - each country's own light
   // after dark)
-  const hr = w.hour ? w.hour() : 12; if (MEADOW.has(w.region) && (hr >= 21.5 || hr < 3.5) && L.leaf >= 0.9 && T >= 15 && !["rain", "storm", "snow"].includes(w.weather)) return "fireflies";
+  const hr = w.hour ? w.hour() : 12; if (PW.isMeadow(w.region) && (hr >= 21.5 || hr < 3.5) && L.leaf >= 0.9 && T >= 15 && !["rain", "storm", "snow"].includes(w.weather)) return "fireflies";
   return L.bloom > 0 ? "petals" : L.turn > 0.3 && L.fall < 0.95 ? "leaves" : L.leaf >= 0.9 && T >= 12 ? "dust" : null; };
 // The countries with open water lying on a plane (engine.drawSea): in which layer it lies (drawn behind that layer's own
 // pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies
@@ -202,7 +201,7 @@ class Engine extends PW.Stage {
     const w = this.world, [sel] = w.sun(), flux = w.precipitation(this.events.mods?.forceRain, LS.canopy);
     PX.motionSteps(dtWorld, dt => this.fx.update(dt, w.weather, 1, w.wind, seasonal(REG[w.region].particles, w), LS.night, new Set(Object.keys(w.events)), w.speed,
       Object.assign({}, this.events.mods, { flux, fauna: { fly: sel > 6 && w.temp >= 12 && !w.night && !PW.seasonReg(w.region, w.scene[1]).snow && ["clear", "overcast"].includes(w.weather) && this.life.strength < 0.6 && !["saltglass", "cinderveil", "frostspire"].includes(w.region),
-        bats: sel < -1 && sel > -12 && w.weather !== "rain" && w.weather !== "storm" && w.date().getHours() > 12 }, gust: this.life.gust, airAt: (x) => this.life.airAt(x), airAt3: (x, z, h) => this.life.airAt3(x, z, h), airV3: (x, z, h) => this.life.airV3(x, z, h), landed: (x, y, z, speed) => this.dropLands(x, y, z, speed), gustAt: (x) => this.life.gustAt(x), strength: this.life.strength, settle: (x, y, col) => this.settleAt(x, y, col), canopy: !!LS.canopy, pulse: this.life.listen.active ? this.life.listen.pulse : 0, beat: this.life.listen.active && this.life.listen.beat })));
+        bats: sel < -1 && sel > -12 && w.weather !== "rain" && w.weather !== "storm" && w.date().getHours() > 12 }, gust: this.life.gust, airAt: (x) => this.life.airAt(x), airAt3: (x, z, h) => this.life.airAt3(x, z, h), airV3: (x, z, h) => this.life.airV3(x, z, h), landed: (x, y, z, speed) => this.dropLands(x, y, z, speed), gustAt: (x, z, h) => this.life.gustAt(x, z, h), strength: this.life.strength, settle: (x, y, col) => this.settleAt(x, y, col), canopy: !!LS.canopy, pulse: this.life.listen.active ? this.life.listen.pulse : 0, beat: this.life.listen.active && this.life.listen.beat })));
   }
   effectsAfter(LS, dtWorld) { this.events.draw("fx", LS, dtWorld); }
   /* inside drawLayer (stage.js) */

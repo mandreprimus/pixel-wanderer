@@ -62,10 +62,16 @@ function soilOf(rg) { return once("soil" + rg, () => { const L = landIn(rg), C =
   if (C.damp >= 0.9 && L.relief <= 0.2) return "fen";
   if (L.relief >= 0.6 && C.damp >= 0.8 && L.farmed >= 0.5) return "terrace";
   if (L.woods === "ember") return "litter";
-  if ((C.damp >= 0.7 && L.relief >= 0.45) || (C.warm <= -8 && L.relief >= 0.6)) return "peat";
+  if ((C.damp >= 0.7 && L.relief >= 0.45) || (coldLand(rg) && L.relief >= 0.6)) return "peat";
   return "loam"; }); }
+/* Land so cold the year round that its stone and its bark are ice-dark and its crystals are ice (the peat rule's cold). */
+const coldLand = (rg) => climateIn(rg).warm <= -8;
+/* Ground that holds no life and no snow: a salt crust, the warm ash of a lava field. */
+const bareGround = (rg) => { const s = soilOf(rg); return s === "salt" || s === "ash"; };
+/* Open farmed grassland between broadleaf trees: meadows and orchards. */
+const isMeadow = (rg) => { const L = landIn(rg); return L.woods === "broadleaf" && L.farmed >= 0.6; };
 /* Streams cross the road where rain falls on ground that holds it: none on salt or ash, none in a dry land. */
-const hasStreams = (rg) => { const s = soilOf(rg); return s !== "salt" && s !== "ash" && climateIn(rg).damp >= 0.4; };
+const hasStreams = (rg) => !bareGround(rg) && climateIn(rg).damp >= 0.4;
 /* The kind of stream, by its soil (regions.js STREAM_LOOK: its bed, its stones, its plants and crossings). */
 const STREAM_BY_SOIL = { loam: "meadow", peat: "moor", fen: "fen", litter: "ember", terrace: "terrace", mould: "glow", sand: "sand" };
 const streamKind = (rg) => hasStreams(rg) ? STREAM_BY_SOIL[soilOf(rg)] || "meadow" : null;
@@ -182,5 +188,5 @@ function streamsAlong(rg, seed, x0, x1) {
 function streamDrop(rg, x, seed) { const L = landIn(rg), h = heightAt(rg, x, seed);
   let rim = h; for (const d of [-500, -300, 300, 500]) rim = Math.max(rim, heightAt(rg, x + d, seed));
   return clamp01((rim - h) * 1.6 * 1.4 * Math.pow(L.relief, 1.3)); }
-Object.assign(PW, { streamDrop, materialsOf, ofLand, heightAt, lowness, streamsAlong, LAND, ROCK, soilOf, hasStreams, streamKind, hasRiver, hotSpring, lakeThreshold, pondBanks, stoneOf, beachOf, roofsOf, subjectOf, subjectsOf, waterRows, VISTA_PAINTED: PAINTED });
+Object.assign(PW, { streamDrop, materialsOf, ofLand, heightAt, lowness, streamsAlong, LAND, ROCK, soilOf, bareGround, isMeadow, coldLand, hasStreams, streamKind, hasRiver, hotSpring, lakeThreshold, pondBanks, stoneOf, beachOf, roofsOf, subjectOf, subjectsOf, waterRows, VISTA_PAINTED: PAINTED });
 })(typeof self !== "undefined" ? self : this);

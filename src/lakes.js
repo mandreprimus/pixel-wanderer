@@ -9,6 +9,14 @@ const { W, H, G0 } = PW;
 const CW = 256;                                         // chunk width, as engine.js
 const mkCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 
+/* The colour of the ground lying under a film of water: level and soaked, in the light the ground round it has (one
+ * pixel of it, lit as every surface is: lighting.js lightBase), so a flooded flat is the same ground, wet. */
+function bedLit(col, mat, LS) {
+  const P = PW.lightParams(LS, PW.CAM.lens.hazeOf(LS, PW.PAR.ground)); P.wet = 1;
+  const d = PW.lightBase(1, 1, new Uint8ClampedArray([col[0], col[1], col[2], 255]), new Uint8Array([128, 0, 128, 0]), P, false, null, null, 0, null, new Uint8Array([PW.matId(mat)]));
+  return [d[0], d[1], d[2]];
+}
+
 class Lakes {
   constructor(E) { this.E = E; this.field = new PW.WaveField(); this.dabbed = {}; this.struck = {}; this.calm = -1; this.calmT = -1; }   // field: the surface's waves (water.js)
   /* How still the water is, 0 ruffled to 1 glass. Water goes still when the wind drops (and the wind
@@ -24,7 +32,7 @@ class Lakes {
     let c = Math.min(1, Math.max(0, (0.36 - E.life.strength) / 0.2)) * Math.min(1, Math.max(0, lull * 1.7 - 0.35));   // (calm in the wind's own lulls)
     if (["rain", "storm"].includes(w.weather) || (E.events.mods && E.events.mods.forceRain)) c = 0;   // (the drops break it)
     else if (w.weather === "snow") c *= 0.4;
-    if (PW.REG[w.region] && PW.REG[w.region].mirror) c = Math.max(c, 0.8);   // a film of water on a flat (the salt): too shallow for the wind to raise a wave
+    if (PW.seasonReg(w.region, w.scene[1]).mirror) c = Math.max(c, 0.8);   // a film of water on a flat (the salt): too shallow for the wind to raise a wave
     if (PW.calmOverride != null) c = PW.calmOverride;        // tests
     this.calm = this.calm < 0 || PW.calmOverride != null ? c : this.calm + (c - this.calm) * Math.min(1, (E.dtLast ?? 0.016) / 30);
     this.calmT = E.t;
@@ -106,10 +114,11 @@ class Lakes {
     // the water's own body: what it mirrors is laid over it at the frame's end (reflect.js: the one way for every mirror,
     // with the ripples' bend and the rows a ruffle tips toward the sky), so here only its depth and the light on it
     lo.setTransform(S, 0, 0, S, 0, -axis * S);                // from here on, screen art coordinates
-    // its own colour from its material under the sky's light (materials.js waterBody); a film over a flat (REG mirror: a few
-    // centimetres on the salt) shows its bed through it, so it is barely darkened at all
-    const film = PW.REG[w.region] && PW.REG[w.region].mirror, so = PW.soilOf ? PW.soilOf(w.region) : null;
-    const deep = PW.waterBody("water", LS.top.map((v) => v * 255), film ? 0.03 : Infinity, film ? PW.material(so === "salt" ? "salt" : "sand").colour.map((v, i) => v * LS.mult[i]) : null);
+    // its own colour from its material under the sky's light (materials.js waterBody); a film over a flat (the season's mirror flag: a few
+    // centimetres on the salt) shows its bed through it: the ground it lies on, in the season's colour
+    // and it is lit as that ground is round it, level and soaked (bedLit)
+    const R = PW.seasonReg(w.region, w.scene[1]), so = PW.soilOf ? PW.soilOf(w.region) : null;
+    const deep = PW.waterBody("water", LS.top.map((v) => v * 255), R.mirror ? 0.03 : Infinity, R.mirror ? bedLit(R.grass, so === "salt" ? "salt" : "sand", LS) : null);
     this.deepWord = ((255 << 24) | (deep[2] << 16) | (deep[1] << 8) | deep[0]) >>> 0;   // (the G-buffer's record of the water's own colour: engine.buildDepth, gbChip - what a mirror tints by)
     lo.fillStyle = `rgb(${deep})`; lo.fillRect(0, axis, W, D);   // its depths (the mirror over them: reflect.js)
     if (hot) { lo.fillStyle = `rgba(${hot.map((v, q) => Math.round(v * Math.min(1, LS.mult[q] + 0.15)))},0.45)`; lo.fillRect(0, axis, W, D); }   // as bright as the light on it
@@ -383,7 +392,7 @@ class Lakes {
       // water.js PlaneWater.frame.) Where each push lands within the gust is the one throw of chance: wind is turbulent.
       const ruffle = 1 - this.calmNow(), dtW = 0.1, fr = tick * 131, L = E.life;
       for (let n = Math.floor(ruffle * 18 * dtW * (wb - wa) / 30 + PW.hash01(fr, 871)); n > 0; n--) {
-        const wx = wa + PW.hash01(fr + n, 872) * (wb - wa), gu = L ? L.gustAt(wx - sx) : 0.5;
+        const wx = wa + PW.hash01(fr + n, 872) * (wb - wa), gu = L ? L.gustAt(wx - sx, 1, 0.3) : 0.5;
         if (PW.hash01(fr + n, 875) > gu * gu) continue;      // (in a lull, no push)
         F.poke(wx, Math.floor(PW.hash01(fr + n, 873) * PW.WAVE_ROWS), 0.15 + 0.25 * PW.hash01(fr + n, 874));   // (most land on dry cells and do nothing: poke asks wet)
       }

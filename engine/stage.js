@@ -10,7 +10,7 @@
  *           each layer and each row of the ground puts its own scroll on the screen's grid once), scene ([place, land key]: which pieces), region (the place now: px.js places), seed, weather,
  *           now (ms), sun() -> [elevation, azimuth], date(), hour(), temp (C, optional), sky (optional: moon(now)).
  *   env     the air near the ground, the project's (Pixel Wanderer's life.js): U (the ten-metre wind in m/s), airX
- *           (how far the air has drifted), air (an air.js grid of smoke and steam, or null), airAt(x), gustAt(x),
+ *           (how far the air has drifted), air (an air.js grid of smoke and steam, or null), airAt(x), gustAt(x, z, h),
  *           glowBoost() (lights brightened by music: 1). PX.STILL until it gives one: still air, no smoke.
  *   water   the ponds' state, optional (Pixel Wanderer's lakes.js): icy, deepWord (open water's colour word), field (the
  *           wave field: poke(x, y, amt)), calmNow().
@@ -1437,15 +1437,15 @@ class Stage {
     const g = this.g, P = PX.lightParams(LS, h, false);
     const lit = (c) => `rgb(${c.map((v, i) => Math.round(Math.min(255, Math.max(0, v * P.m[i] + P.z[i]))))})`;
     let atlas = null;
-    const gb = new Map(), gustB = (sx) => { const k = Math.round(Math.max(0, Math.min(W, sx)) / 6); let v = gb.get(k);
-      if (v === undefined) gb.set(k, (v = this.env.gustAt(k * 6))); return v; };   // the gust, looked up once per 6 px
+    const gb = new Map(), gustB = (sx, z, h) => { const x6 = Math.round(Math.max(0, Math.min(W, sx)) / 6) * 6, h2 = Math.round(h * 2) / 2, k = x6 + "/" + z + "/" + h2; let v = gb.get(k);
+      if (v === undefined) gb.set(k, (v = this.env.gustAt(x6, z, h2))); return v; };   // the gust, looked up once per 6 px
     g.globalAlpha = alpha;
     for (const a of list) {
       let px = x + (flip ? w - 1 - a[1] : a[1]); const sy = y0 + a[2];
       if (gnd) px = this.groundX(px, sy);                // on the receding ground, with the row its root is on
       if (px < -30 || px > W + 30) continue;
       const pace=this.gbPar || PAR[this.curLayer] || 1;
-      const airR=this.env?.velocityAt?.(px,pace,a[0]==="mill"?12:a[0]==="bend"?Math.max(.6,a[4]/PX.CAM.pxPerM(pace)):3) ?? -(this.env?.airAt(px)||0);
+      const hw=a[0]==="mill"?12:a[0]==="bend"?Math.max(.6,a[4]/PX.CAM.pxPerM(pace)):3, airR=this.env?.velocityAt?.(px,pace,hw) ?? -(this.env?.airAt(px)||0);
       const air=Math.abs(airR);
       if (a[0] === "bend" || a[0] === "hang") {        // [, root/pivot x, y, pixels [dx, dy, r, g, b, glow], height]
         // still in a calm. A reed leans downwind from its root as a gust passes over, the tip a pixel or two at most,
@@ -1453,7 +1453,7 @@ class Stage {
         // it hangs, at a pendulum's slow pace (peaceful, not busy). Drawn from a lit atlas of the picture's
         // moving things (bendAtlas), in slices of rows that share one shift.
         const at = atlas || (atlas = this.bendAtlas(list, P, LS)), b = at.box.get(a); if (!b) continue;
-        const lf = this.env, s = air*air/(25+air*air), gl = lf ? gustB(px) : 0, ht = a[4], dir = Math.sign(airR), hang = a[0] === "hang";
+        const lf = this.env, s = air*air/(25+air*air), gl = lf ? gustB(px, pace, hw) : 0, ht = a[4], dir = Math.sign(airR), hang = a[0] === "hang";
         const wk = a.wk || (a.wk = windOf(a[5], hang, ht));   // (what it is made of: how far it leans and whether it flaps, against the reed and the lantern the motion was made for)
         // what it is made of (the material of its pixels, gen.js Layer.bend's mat) and its length in metres at its depth
         const mat = a.mat ?? (a.mat = (a[3].find((p) => p[11]) || [])[11] ?? (hang ? "lamp glass" : "reed")), lenM = Math.max(0.05, ht / PX.CAM.pxPerM(pace));

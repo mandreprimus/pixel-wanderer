@@ -1455,7 +1455,7 @@ function townHeart(L, cx, g, u, seed, R, fixtures, kind) {
     PW.tower(L, cx, g, w, h, { seed, col: [118, 108, 140] });
     gemCluster(L, Math.round(cx), g - h - 4, Math.round(u * 2.6), "amethyst", seed, fixtures, { n: 3, bare: true });
   } else if (kind === "pagoda") {                       // tiers, each roof's eaves turned up, a finial (Emberwood, Jadestep)
-    const tiers = 4 + (hash01(seed, 1360) > 0.5 ? 1 : 0), th = Math.round(h * 0.95 / tiers), roofC = R.region === "jadestep" ? [60, 62, 70] : [120, 46, 40], wallC = R.region === "jadestep" ? [236, 232, 222] : [150, 70, 50];
+    const tiers = 4 + (hash01(seed, 1360) > 0.5 ? 1 : 0), th = Math.round(h * 0.95 / tiers), plaster = !!TOWN_STYLE[R.region]?.styles.every((s) => s === "plaster"), roofC = plaster ? [60, 62, 70] : [120, 46, 40], wallC = plaster ? [236, 232, 222] : [150, 70, 50];   // (a whitewashed town's pagoda in dark tile, a timbered town's in red lacquer)
     for (let t = 0; t < tiers; t++) { const y = g - t * th, hw = Math.round(u * (1.1 - t * 0.14)), wy = y - th + 3;
       L.faced(FRONT, () => L.rect(cx - hw, wy, cx + hw, y, wallC)); for (let yy = wy; yy < y; yy++) L.facetPx(cx + hw - 1, yy, wallC, 0.7, 1.1, 0.8, 0);
       L.material("lamp glass", () => L.faced([0, 0], () => L.rect(cx - 1, wy + 1, cx + 1, y - 1, [255, 206, 120], true)));
@@ -1597,7 +1597,7 @@ PW.settlement=settlement;
 function townNear(L, ctx, R, lights) {
   if(TOWN_STYLE[ctx.region]?.isolated){
     const u=personAt(G0+2);
-    for(const [x,i,a,b] of scatter(ctx,ctx.region==="saltglass"?1100:570,ctx.seed+1521,128)){
+    for(const [x,i,a,b] of scatter(ctx,PW.soilOf(ctx.region)==="salt"?1100:570,ctx.seed+1521,128)){
       if(a<.4 || openAt(ctx,x)>.02 || townSpan(ctx.region,ctx.x0+x,ctx.seed)) continue;
       const w=Math.round(u*(2.9+1.5*b));
       // A compound shares a landing or yard. The orientation of the
@@ -1607,13 +1607,13 @@ function townNear(L, ctx, R, lights) {
       const gap=Math.round(u*(1.3+2*b)), right=l+w+gap;
       if(a<.68 || openAt(ctx,right)>.02) continue;
       const next=townHouse(L,right,g,Math.round(w*.84),1,ctx.region,seed+139,lights,false,-first.yaw*.82);
-      if(ctx.region==="saltglass"){
+      if(PW.soilOf(ctx.region)==="salt"){            // (no stream on the crust to bridge: a low wall joins the yards)
         PW.masonry(L,l+w-3,g-Math.round(.82*u),right+2,g,[193,152,108],{seed});
         continue;
       }
       if(!first.landing || !next.landing) continue;
       const [sx,sy]=first.landing, [ex,ey]=next.landing;
-      const flags=ctx.region==="skyreach", deck=ctx.region==="glimmerfen";
+      const flags=PW.LAND[ctx.region].relief>=0.95, deck=PW.soilOf(ctx.region)==="fen";   // (a rope bridge hung with prayer flags on the heights; a boardwalk on the fen)
       const arch=deck?0:Math.min(6,(ex-sx)*.12);
       for(let px=sx;px<=ex;px++){
         const t=(px-sx)/(ex-sx), sag=4*arch*t*(1-t), row=sy+(ey-sy)*t+sag;
@@ -3731,7 +3731,7 @@ function kitRuns(L, ctx, R) {
       if(mat==="fern" && h2>.9) fern(L,x,top+2,4,fol,wx+rs);
       if (mat === "moss" && h2 > 0.96) mushroom(L, x, g - hgt + 2, 3 + Math.floor(hash01(wx, rs + 10) * 4), 3, (R.fol || [fol])[Math.floor(hash01(wx, rs + 11) * (R.fol || [fol]).length)], undefined, undefined, true, wx);
       if (mat === "salt" && h2 > 0.99) crystal(L, x, g - hgt + 1, 4 + hash01(wx, rs + 12) * 8, 2, [246, 236, 244], false);
-      if (mat === "snow" && h2 > 0.985 && ctx.region === "frostspire") crystal(L, x, g - hgt + 1, 5 + hash01(wx, rs + 12) * 8, 2, PW.through("ice", 1.5, PW.material("ice").colour), false);
+      if (mat === "snow" && h2 > 0.985 && PW.coldLand(ctx.region)) crystal(L, x, g - hgt + 1, 5 + hash01(wx, rs + 12) * 8, 2, PW.through("ice", 1.5, PW.material("ice").colour), false);
       if(mat==="rubble" && h2>.975) PW.boulder(L,x,top+1,2.8,2.3,[226,212,182],wx+rs);
       if(mat==="rubble" && h2>.993) rail(L,x,x+9,top-4,5,[236,224,196],"stone");
     }
@@ -5089,11 +5089,11 @@ function fgAccent(L, ctx, R, kind, x, i, b) {
     for (let k = 0; k < 6; k++) { const lx = x + (h(k) - 0.5) * 16, ly = g - 1 - h(k + 9) * 3, c = (R.fol || [fgc])[k % (R.fol || [fgc]).length];
       L.faced([0, -0.75], () => { L.rect(lx, ly, lx + 3, ly + 2, mul(c, 0.8)); L.px(lx + 1, ly, ramp(c, 1.1)); }); }   // leaves lying flat
   } else if (kind === "crystal") {
-    crystal(L, Math.floor(x), g, 10 + b * 12, 2 + (i % 2), ctx.region === "frostspire" ? PW.through("ice", 3, PW.material("ice").colour) : PW.material("crystal").colour, false);
+    crystal(L, Math.floor(x), g, 10 + b * 12, 2 + (i % 2), PW.coldLand(ctx.region) ? PW.through("ice", 3, PW.material("ice").colour) : PW.material("crystal").colour, false);
   } else if (kind === "gem") {                         // crystals right at the front, small and crisp
     gemCluster(L, x, g, 9 + b * 12, gemOf(h(1)), i * 53 + 7, null, { n: 2 + Math.floor(h(2) * 3) });
   } else if (kind === "stone") {
-    L.material(R.snow ? "snow" : "stone", () => blob(L, x, g - 3, 5 + b * 4, 3.5 + b * 2, R.snow ? [214, 222, 236] : ctx.region === "cinderveil" ? ramp(BASALT, 0.9) : [128, 124, 128], { seed: i, rough: 0.25 }));
+    L.material(R.snow ? "snow" : "stone", () => blob(L, x, g - 3, 5 + b * 4, 3.5 + b * 2, R.snow ? [214, 222, 236] : PW.LAND[ctx.region]?.rock === "basalt" ? ramp(BASALT, 0.9) : [128, 124, 128], { seed: i, rough: 0.25 }));
   } else if (kind === "heather") {
     grow("heather",10,fgc,0,0,[196,119,185]);
   } else if (kind === "bramble") {
