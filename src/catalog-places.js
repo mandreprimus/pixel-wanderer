@@ -508,7 +508,7 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
         prop(name, 10, 40, (L) => { const up = Math.abs(sw) < 1 ? 1 : 0, c = [20, 18, 28];
           L.rect(4, 6 - up, 6, 30 - up, c); L.rect(3, 2 - up, 7, 7 - up, c);                    // body, head
           L.rect(4 + sw, 30 - up, 5 + sw, 40, c); L.rect(5 - sw, 30 - up, 6 - sw, 40, c); }, false);   // the two legs, swinging
-        blitProp(E, name, x + 1, HORIZON + 1, LS, { par: PW.PAR.mid, shadow: false }); }
+        blitProp(E, name, x + 1, HORIZON + 1, LS, { par: PW.PAR.mid, shadow: false }); }   // (shadow: false - they are shadows already, cast by nothing that stands)
       return -30 + e.t * 6 - 80 < W;
     } },
   { id: "waterfall-up", name: "Waterfall falling up", tier: "rare", regions: ["skyreach"], when: () => true, dur: 900, layer: "far",

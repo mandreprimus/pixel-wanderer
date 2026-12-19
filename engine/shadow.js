@@ -333,7 +333,11 @@ class Shadow {
     if (!sd) return;
     const rc = src.w / 2, rootG = this.gw(x0 + rc - 0.5, feet), c = this.caster(src, rootG, feet, rc, top, flip, key);
     this.moving.push(c);
-    this.castMoving(c, sd);
+    // a thing off the ground (a bird, a hop, a balloon) casts where the sun's ray through it meets the ground (the picture's
+    // rows stand at their real heights over its foot row); the sun is half a degree wide, so the edge is blurred by
+    // height * 0.0093 / sin(elevation), and once that is as wide as the thing the shadow has faded out
+    const lift = feet - (top + src.h - 1);
+    this.castMoving(c, sd, lift > 1 ? Math.max(0, 1 - lift * 0.0093 * Math.sqrt(1 + sd.ax * sd.ax + sd.ay * sd.ay) / src.w) : 1);
   }
   /* A moving caster's shadow on the ground, in screen space, into the frame's shadow (kept so two shadows together, or a
    * shadow in a tree's, do not darken twice: what is already kept from the sun, here or baked in the piece, stays the

@@ -2298,7 +2298,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
         const moored = !out && Math.abs(B.x) < 2;
         const bx = E.snap(bt.x0 - d * bt.p + B.x), by = footOf(bt.p) + 2;
         if (bt.rig && PW.propReady && PW.propReady("sea-" + bt.rig)) {   // a rigged boat (the harbour's), heading the way it is moving
-          PW.blitProp(E, `sea-${bt.rig}${(B.face || 1) > 0 ? "" : "-l"}`, bx, by + 1, LS, { haze: hazeOf(LS, bt.p), shadow: false }); continue; }
+          PW.blitProp(E, `sea-${bt.rig}${(B.face || 1) > 0 ? "" : "-l"}`, bx, by + 1, LS, { haze: hazeOf(LS, bt.p), shadow: false }); continue; }   // (afloat: water shows its mirror and takes no clean shadow)
         g.fillStyle = lit([92, 70, 54]); g.fillRect(bx - 3, by, 7, 1); g.fillRect(bx - 2, by + 1, 5, 1);
         if (!moored) { g.fillStyle = lit(bt.sail); for (let k = 0; k < 6; k++) g.fillRect((B.face || 1) > 0 ? bx : bx - Math.max(1, 4 - Math.floor(k * 0.7)) + 1, by - 1 - k, Math.max(1, 4 - Math.floor(k * 0.7)), 1); }
         g.fillStyle = lit([70, 56, 46]); g.fillRect(bx - 1, by - 7, 1, 7);   // (its reflection: the water's mirror, as for the rigged boats - reflect.js)

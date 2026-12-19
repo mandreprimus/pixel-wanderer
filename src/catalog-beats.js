@@ -390,7 +390,7 @@ PW.CATALOG.push(
       }
       const p = Math.min(e.path.length - 1, e.t * 0.12 * e.path.length / 10), i = Math.floor(p), [wx, r] = e.path[i];
       const sx = E.groundX(wx - E.world.camX, r);
-      blitProp(E, "paperboat", sx, r, LS, { shadow: false });   // (carried down the stream's own line by its current)
+      blitProp(E, "paperboat", sx, r, LS, { shadow: false });   // (carried down the stream's own line by its current; on water, which shows its mirror and takes no clean shadow, so none is laid)
       return sx > -10 && i < e.path.length - 1;
     } },
   /* ---- Stories (each moves its own state on: w.arcs) */
