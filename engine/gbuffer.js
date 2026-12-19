@@ -42,7 +42,7 @@ class GBuffer {
   }
   z(j) { return this.Z[j]; }                         // what the processor asks of cell j (engine.gbAsk; gbgl.js LateGB the same):
   s(j) { return this.S[j]; }                         //   its depth, its stage,
-  m(j) { const n = this.N[j * 4 + 3]; return n >= 128 ? n : this.M[j]; }   //   its material (id), or its own light (128+)
+  m(j) { return this.M[j]; }                         //   what it is made of (materials.js id: what it does, ask of its properties)
   clear(x0, x1, y0, y1) {                            // all of it, or a box [x0, x1) x [y0, y1)
     if (x0 === undefined) { this.Z.fill(0); this.N32.fill(FACE_OUT); this.S.fill(0); this.M.fill(0); this.C.fill(0); this.SH.fill(0); this.FT.fill(-1); return; }
     for (let y = Math.max(0, y0); y < Math.min(this.H, y1); y++) { const a = y * this.W + Math.max(0, x0), b = y * this.W + Math.min(this.W, x1);
@@ -108,6 +108,5 @@ PX.styleAlpha = (s) => {
 /* flat, facing the sky, with material id's gloss: a surface's facing word (the sea, a pond, a puddle) */
 const skyFace = (id) => ((PX.glossOf ? PX.glossOf(id) : 0) << 24) | (128 << 16) | 128;
 /* whether a material id is water a thing may stand in, swim or mirror in: fresh or salt */
-let WIDS = null; const isWater = (id) => { if (!WIDS) WIDS = [PX.matId("water"), PX.matId("seawater")]; return id === WIDS[0] || id === WIDS[1]; };
-Object.assign(PX, { GBuffer, GB_FACE_OUT: FACE_OUT, skyFace, isWater });
+Object.assign(PX, { GBuffer, GB_FACE_OUT: FACE_OUT, skyFace });
 })(typeof self !== "undefined" ? self : this);

@@ -22,9 +22,12 @@
 "use strict";
 const PX = G.PX;
 const { W, H, G0, PAR } = PX;
-// the ids of the materials the passes tell apart (materials.js): what a cell is made of, from gMat
-const matIds = (gl, u) => { for (const [k, n] of [["WATERID", "water"], ["SEAID", "seawater"], ["ICEID", "ice"], ["METALID", "metal"], ["GLASSID", "glass"], ["FILMID", "wet sand"]]) if (u[k]) gl.uniform1f(u[k], PX.matId(n)); };
-const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22, MAT: 23 };   // texture units of the passes (gl2d batches use 0-7, gbgl 0-9 and 15)
+// what a cell's material is, the passes ask of its properties (materials.js's table, on its own unit: gbgl.js
+// PX.materialTexture), never which material it is
+const MATS = `uniform highp sampler2D MATT;   // the materials' properties by id (materials.js PX.materialTable, gbgl.js PX.materialTexture)
+vec4 matRow(float id, int row) { return texelFetch(MATT, ivec2(int(id), row), 0); }
+`;
+const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22, MAT: 23 };   // texture units of the passes (gl2d batches use 0-1, gbgl 0-15 and 24-25; the materials 27: gbgl.js PX.MAT_UNIT)
 const HW = W >> 1;
 /* A pass's source put on the G-buffer's lattice (see the head): every read of the G-buffer (and of the lamps' sum, LUM,
  * at its size too) by an art pixel q reads the cell q * GS + PH; the fragment's own art pixel c is gl_FragCoord / GS;
@@ -51,12 +54,11 @@ float bayer(int y, int x) { int len = 3 + int(hash01(y, 7701) * 4.0), off = int(
 const MIRROR = `
 uniform float WG;                                           // a full film of rain's gloss now (GLOSS.wet, by how wet)
 uniform highp sampler2D gM;                                 // what each cell is made of (gbgl target 3, its a: the material's id)
-uniform vec4 MWG[16];                                       // each material's wet film, as a share of WG (materials.js PX.wetOf), four ids a vector
 float mirrorAt(ivec2 c) {                                   // the gloss a cell mirrors with (0: none): flat and glossy, or wet by its material
   if (c.x >= ${W}) return 0.0;
   vec4 n = texelFetch(gN, c, 0); float z = texelFetch(gZ, c, 0).x, m = floor(n.a * 255.0 + 0.5);
   int mi = int(floor(texelFetch(gM, c, 0).a * 255.0 + 0.5)); if (mi == 0 && (m == 1.0 || m == 2.0)) mi = m == 1.0 ? ${PX.matId("stone")} : ${PX.matId("brick")};   // (a picture drawn before every pixel had a material: its gloss 1 stone, 2 brick - materials.js's ids)
-  float gg = max(m < 128.0 ? m : 0.0, mi > 0 ? WG * MWG[mi >> 2][mi & 3] : 0.0);   // (a wet slate roof a mirror, a wet brick barely)
+  float gg = max(m < 128.0 ? m : 0.0, mi > 0 ? WG * matRow(float(mi), 4).w : 0.0);   // (a wet slate roof a mirror, a wet brick barely)
   return z != 0.0 && floor(n.g * 255.0 + 0.5) < 60.0 && gg >= 30.0 ? gg : 0.0;
 }
 ` + HASH;
@@ -123,16 +125,17 @@ uniform sampler2D P; uniform float AL; in vec2 t; out vec4 o;
 void main() { o = texture(P, t) * AL; }`;
 // the lean: what grows on the ground bent by the wind (the project's lean field: a step 0..7 a pixel, LEANF.r) shows its
 // colour scaled by that step's factor (LV: the light its new facing takes over the upright one), each pixel by how much
-// its own material bends (BENDM: reactions.js PX.bendOf - grass and reeds, not paving, earth, stone or a walker's cloth),
+// its own material bends (its row 5: reactions.js PX.bendOf - grass and reeds, not paving, earth, stone or a walker's cloth),
 // and only what lies on the ground (its stage). Laid with gl2d's "scale": dst x (rgb + a) - (0,0,0,1) leaves it as it is.
 const FS_LEAN = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D gZ, gM, LEANF; uniform float GROUND; uniform vec4 BENDM[16]; uniform float LV[8]; out vec4 o;
+uniform highp sampler2D gZ, gM, LEANF; uniform float GROUND; uniform float LV[8]; out vec4 o;
+` + MATS + `
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); o = vec4(0.0, 0.0, 0.0, 1.0);
   int k = int(floor(texelFetch(LEANF, c, 0).r * 255.0 + 0.5)); if (k <= 0) return;
   if (abs(texelFetch(gZ, c, 0).y - GROUND) >= 0.5) return;
-  int mi = int(floor(texelFetch(gM, c, 0).a * 255.0 + 0.5)); float b = BENDM[mi >> 2][mi & 3]; if (b <= 0.0) return;
+  int mi = int(floor(texelFetch(gM, c, 0).a * 255.0 + 0.5)); float b = matRow(float(mi), 5).y; if (b <= 0.0) return;
   float f = LV[min(k, 7)] * b;
   o = f >= 0.0 ? vec4(f, f, f, 1.0) : vec4(0.0, 0.0, 0.0, 1.0 + f);
 }`;
@@ -140,9 +143,10 @@ void main() {
 const FS_GROUND = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gC, gZ, A, SKY, BEND, CRT;
-uniform highp sampler2D gMat; uniform float WATERID, SEAID, ICEID, METALID, GLASSID, FILMID;   // gMat: what each cell is made of (gbgl target 3's a)
+uniform highp sampler2D gMat;   // gMat: what each cell is made of (gbgl target 3's a)
 float matAt(ivec2 c) { return floor(texelFetch(gMat, c, 0).a * 255.0 + 0.5); }
-bool isWater(float m) { return m == WATERID || m == SEAID; }
+` + MATS + `
+bool flows(float m) { return matRow(m, 6).x > 0.5; }   // (its surface moves: water, the sea, lava)
 uniform vec4 GP;
 layout(location = 0) out vec4 o; layout(location = 1) out vec4 o2;   // o: the mirrors (premultiplied, over); o2: the shadows - LIGHT 1: the share of each channel kept (multiplied), else their colour (over)
 uniform int LIGHT;
@@ -212,7 +216,7 @@ vec4 shadowAt(ivec2 c) {
   bool inB = SHAD != 0 && float(c.x) >= SB.x && float(c.x) <= SB.z && float(c.y) >= SB.y && float(c.y) <= SB.w;
   vec4 a = inB ? texelFetch(A, c, 0) * 255.0 : vec4(0.0);
   vec4 col = texelFetch(gC, c, 0); if (col.a <= 0.0) return vec4(0.0);   // (its colour not known)
-  if (isWater(matAt(c))) return vec4(0.0);   // (open water: what it shows is its mirror, laid after)
+  if (flows(matAt(c))) return vec4(0.0);   // (open water, anything that flows: what it shows is its mirror or its own light, laid after)
   vec4 z = texelFetch(gZ, c, 0);
   bool lies = abs(z.x - groundPar(float(c.y) + 0.5)) <= 0.02;    // lying on the ground at its row
   int st = int(z.y + 0.5); bool land = !lies && st >= 0 && st < 8 && (PACE[st] > 0.0 || abs(z.y - NEAR) < 0.5);   // a land layer's own pixel (the near layer's always: the clouds')
@@ -310,7 +314,7 @@ vec4 marchLevel(int x, int y, float zc, float tilt, out float h, out vec3 skyc) 
     vec4 zq = texelFetch(gZ, ivec2(x, yr), 0); if (zq.x <= 0.0) { zp = zr; continue; }
     float dq = CAM.y / drawnZ(ivec2(x, yr), zq.x);
     vec4 nq = texelFetch(gN, ivec2(x, yr), 0); float mq = matAt(ivec2(x, yr));
-    if ((isWater(mq) || mq == ICEID) && floor(nq.g * 255.0 + 0.5) < 60.0) { zp = zr; continue; }   // (other water lying level: the rising ray passes over it - a mere on its card is not a wall)
+    if (matRow(mq, 0).x >= 0.5 && floor(nq.g * 255.0 + 0.5) < 60.0) { zp = zr; continue; }   // (another smooth sheet lying level - water, ice: the rising ray passes over it - a mere on its card is not a wall)
     if (dq > d + 0.5 && zr >= dq && (zp < dq || zr - dq < max(1.5, 0.06 * dq))) {
       vec4 cc = texelFetch(gC, ivec2(x, yr), 0); if (cc.a <= 0.0) { zp = zr; continue; }   // (its colour not known: seen past)
       h = ry * (zr - d) * F / zr; gotMat = mq; gotRow = yr; gotDR = d / dq; return vec4(cc.rgb, 1.0); }
@@ -402,24 +406,28 @@ vec4 mirrorCol(ivec2 c) {
   vec4 zc = texelFetch(gZ, ce, 0), nn = texelFetch(gN, c, 0);
   float nx0 = floor(nn.r * 255.0 + 0.5) / 127.5 - 1.0, ny0 = floor(nn.g * 255.0 + 0.5) / 127.5 - 1.0;
   vec3 n = normalize(vec3(nx0, ny0, sqrt(max(0.0, 1.0 - nx0 * nx0 - ny0 * ny0))));   // (z from x, y: z's byte is the relief, normals.js)
-  float mt = matAt(c); bool water = isWater(mt), film = mt == FILMID, ice = mt == ICEID || (ICY > 0.5 && abs(zc.y - GROUND) < 0.5), metal = mt == METALID;
-  bool lying = abs(zc.y - GROUND) < 0.5 && abs(zc.x - groundPar(float(y) + 0.5)) <= 0.02, lvl = water || film || ice || lying;
+  // (what it is made of, by its properties: whether it flows - its face the wave field's -, whether water lies on it, how
+  // much a smooth face gives back head on (F0: ior, metallic) and how wide its highlight spreads; a frozen ground (ICY) is
+  // the ice material's)
+  float mt = matAt(c); float lie = matRow(mt, 6).z; bool icy = ICY > 0.5 && abs(zc.y - GROUND) < 0.5, water = !icy && flows(mt), ice = icy || (lie > 1.5 && !flows(mt)), sheet = lie > 0.5;
+  vec4 m5 = icy ? matRow(${PX.matId("ice")}.0, 5) : matRow(mt, 5);
+  bool lying = abs(zc.y - GROUND) < 0.5 && abs(zc.x - groundPar(float(y) + 0.5)) <= 0.02, lvl = sheet || ice || lying;
   // the look, eye to the point (x right, y down the screen, z toward the eye): the one camera (camera.js CAM); a level
   // surface's by the land's plane (its horizon row GV)
   vec3 dv = normalize(vec3((float(c.x) + 0.5 - ${W / 2}.0) / CAM.x, (float(y) + 0.5 - (lvl ? planeGV() : CAM.w)) / CAM.x, -1.0));
   if (lvl) n = vec3(0.0, -1.0, 0.0);
   // The same resolved facet drives Fresnel, glitter and the central ray.
-  ivec2 bv = water && !ice && BENT == 1 ?
+  ivec2 bv = water && BENT == 1 ?
     ivec2(floor(texelFetch(BEND, ce, 0).rg * 255.0 + 0.5)) : ivec2(31);
   float wsx = float((bv.x & 63)-31)/31.0, wsz = float((bv.y & 63)-31)/31.0;
   float wake = float((bv.x >> 6) | ((bv.y >> 6) << 2))/15.0;
   float variance = SIG2 + 0.012 * wake;
-  if (water && !ice) n = normalize(vec3(-wsx * WTILT, -1.0, -wsz * WTILT));                         // (a level surface faces straight up: a facing drawn tipped toward us - a ford, lily pads - is its paint's, not its plane's)
+  if (water) n = normalize(vec3(-wsx * WTILT, -1.0, -wsz * WTILT));                         // (a level surface faces straight up: a facing drawn tipped toward us - a ford, lily pads - is its paint's, not its plane's)
   float cosT = clamp(dot(n, -dv), 0.0, 1.0);
-  float F0 = metal ? 0.6 : mt == GLASSID ? 0.04 : 0.02, F = F0 + (1.0 - F0) * pow(1.0 - cosT, 5.0);
+  float F0 = m5.z, F = F0 + (1.0 - F0) * pow(1.0 - cosT, 5.0);
   // (how smooth: a level sheet of water or ice is a whole mirror - its gloss byte is for what lies on it; ruffled water
   // breaks up what it mirrors - the tilts below - and loses a little of it to its own churn)
-  float k = min(0.96, F * (lvl && (water || ice) ? 1.0 : g / 127.0) * (water && !ice ? 0.85 + 0.15 * CALM : 1.0));
+  float k = min(0.96, F * (lvl && (water || ice) ? 1.0 : g / 127.0) * (water ? 0.85 + 0.15 * CALM : 1.0));
   if (k < 0.04) return vec4(0.0);
   // the sun's or moon's highlight, where its light reaches (the baked shade under half): light added to what the mirror
   // shows. (Taking the mirror's place, at dusk in fog - the light's colour nearly black - each glint along the
@@ -429,9 +437,8 @@ vec4 mirrorCol(ivec2 c) {
     vec3 nU = vec3(n.x, -n.y, -n.z), vU = vec3(dv.x, -dv.y, -dv.z);
     // (the cell's patch of water: its width and depth on the water at its distance - foreshortened by the look)
     float GVc = planeGV(), zg = water && abs(zc.y - GROUND) >= 0.5 && float(y) + 0.5 > GVc + 0.5 ? (float(y) + 0.5 - GVc) / (GP.w - GVc) * GP.z : zc.x;
-    float dm = CAM.y / max(1e-4, zg), Ac = water && !ice ? (dm / CAM.x) * (dm / CAM.x) / max(cosT, 0.02) : 0.0;
-    glc = glint(c, nU, vU, water && !ice ? variance : film ? 0.0005 : ice ? 0.006 : lvl ? 0.02 : metal || mt == GLASSID ? 0.01 : 0.02,
-      (metal ? 0.6 : mt == GLASSID ? 0.04 : 0.02) * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac); }
+    float dm = CAM.y / max(1e-4, zg), Ac = water ? (dm / CAM.x) * (dm / CAM.x) / max(cosT, 0.02) : 0.0;
+    glc = glint(c, nU, vU, water ? variance : m5.w, F0 * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac); }
   vec3 col;
   if (!lvl) {                            // a facet on something standing: follow the reflected ray
     vec3 r = normalize(reflect(dv, n)); float L = max(abs(r.x), abs(r.y));
@@ -449,7 +456,7 @@ vec4 mirrorCol(ivec2 c) {
   } else {                                                   // a level surface: the world mirrored about its plane
     int bx = water && !ice ? int(round(-2.0 * wsx)) : 0;   // (transverse bend)
     int xd = xe + bx >= 0 && xe + bx < ${W} ? xe + bx : xe;
-    bool off = (water || film) && abs(zc.y - GROUND) >= 0.5;            // open water lying off (the sea, a mere: not a pond on the ground)
+    bool off = (water || (sheet && !ice)) && abs(zc.y - GROUND) >= 0.5;            // open water lying off (the sea, a mere: not a pond on the ground)
     float GV = planeGV(), zm = off && float(y) + 0.5 > GV + 0.5 ? (float(y) + 0.5 - GV) / (GP.w - GV) * GP.z : zc.x;   // (lying off: on the plane at its row)
     // the mirrored ray tipped by the facet the wave field gives (above): a facet turned toward the eye sends the ray up
     // to the sky higher up, one turned away down toward the bank - by twice its tilt. The wind keeps the field astir
@@ -598,9 +605,9 @@ void main() {
 const FS_AIR = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gC, gZ;
-uniform highp sampler2D gMat; uniform float WATERID, SEAID, ICEID, METALID, GLASSID, FILMID;   // gMat: what each cell is made of (gbgl target 3's a)
+uniform highp sampler2D gMat;   // gMat: what each cell is made of (gbgl target 3's a)
 float matAt(ivec2 c) { return floor(texelFetch(gMat, c, 0).a * 255.0 + 0.5); }
-bool isWater(float m) { return m == WATERID || m == SEAID; }
+` + MATS + `
 uniform vec4 CAM, LENS;   // CAM: F, D0, HC, HOR; LENS: the near pace, its distance, the lens's exponent g, the ground's first row
 uniform vec4 MIST;        // its density a metre (M), its scale height (HM), the wind's drift (m), how much darker the air is in a shadow (the sun's share of the light)
 uniform float FOG;        // a fog's extinction a metre (0: none) - by the true distance, everything in it (sky.js hazeAt leaves it out)
@@ -620,7 +627,7 @@ void main() {
   float h = max(0.0, land - y) * mpp, he = CAM.z;
   // (patches: a field in the world's metres, carried by the wind)
   float dp = CAM.y / z.x, X = (float(c.x) + 0.5 - ${W / 2}.0) * dp / CAM.x, n = vn(vec2((X + MIST.z) / 70.0, dp / 45.0));   // (in the parallax's world, as the land scrolls)
-  bool wet = st == SWATER || isWater(matAt(c));
+  bool wet = st == SWATER || matRow(matAt(c), 6).y > 0.5;   // (over water, what gives off vapour)
   // (its top rises and falls with the patches - the land under it not flat, the mist deeper in some places: on a level
   // floor a mist of one depth drew a straight edge across a whole far wood)
   float n2 = vn(vec2((X + MIST.z * 0.6) / 23.0, dp / 31.0 + 7.0)), hm = MIST.y * (0.55 + 0.9 * n2);
@@ -852,7 +859,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr); const u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
-    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT]]) if (u[k]) gl.uniform1i(u[k], unit);
+    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
     gl.useProgram(this.g2d.prog);
     return { pr, u };
   }
@@ -871,7 +878,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   }
   /* A target of the art's size (or the column table's) bound for an offscreen pass, the G-buffer readable. */
   offscreen(fb, w, h, P) {
-    const gl = this.gl, gb = this.gbgl; gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.disable(gl.STENCIL_TEST);
+    const gl = this.gl, gb = this.gbgl; PX.materialTexture(gl); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.disable(gl.STENCIL_TEST);
     gl.useProgram(P.pr);
     for (const [t, unit] of [[gb.tN, UNIT.N], [gb.tC, UNIT.C], [gb.tZ, UNIT.Z], [gb.tA, UNIT.MAT]]) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
     return P.u;
@@ -915,19 +922,18 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform1f(u.AOK, PX.off && PX.off.has("envshadows") ? 0 : 150 / 255);   // (AOK: as the painted contact was, 150 of 255)
       if (n) { gl.uniform4f(u.CLA, cd.A, cd.ax, cd.ay, cd.pen); gl.uniform1f(u.CLOUDK, cd.k);
         const f = new Float32Array(24); cd.discs.slice(0, 6).forEach((d, i) => f.set(d, i * 4)); gl.uniform4fv(u["CLD[0]"], f); } }
-    if (sh) { gl.uniform4f(u.SB, ...(sb || [0, 0, -1, -1])); gl.uniform3f(u.Q, ...sh.q); gl.uniform3f(u.QG, ...(sh.qg || sh.q)); gl.uniform3fv(u["ZS[0]"], sh.zs); gl.uniform3f(u.ADD, ...sh.add); gl.uniform1f(u.GK, sh.k); gl.uniform1f(u.NEAR, PX.GB_STAGE_ID.near); matIds(gl, u); }
+    if (sh) { gl.uniform4f(u.SB, ...(sb || [0, 0, -1, -1])); gl.uniform3f(u.Q, ...sh.q); gl.uniform3f(u.QG, ...(sh.qg || sh.q)); gl.uniform3fv(u["ZS[0]"], sh.zs); gl.uniform3f(u.ADD, ...sh.add); gl.uniform1f(u.GK, sh.k); gl.uniform1f(u.NEAR, PX.GB_STAGE_ID.near); }
     // the sun past the land behind: the crests as they lay, by stage, and where the sun stands (stage.js crestTable)
     { const T = this.E.crestTab, sun = sh && T && T.sun, pace = new Float32Array(8);
       if (sun) { const B = this.crestBuf; B.fill(H, 0, W * 8); B.fill(0, W * 8); for (const L of T.L) { B.set(L.row, L.st * W); B.set(L.foot, (L.st + 8) * W); pace[L.st] = L.par; }
         this.bindTex(UNIT.CREST, this.tCrest); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, 16, gl.RED, gl.FLOAT, B); }
       this.bindTex(UNIT.CREST, this.tCrest); gl.uniform1fv(u["PACE[0]"], pace); gl.uniform1f(u.GSTAGE, PX.GB_STAGE_ID.ground); gl.uniform4f(u.SUNP, sun ? sun.x : 0, sun ? sun.y : 0, sun ? sun.r : 0, sun ? 1 : 0); gl.uniform1f(u.SKYR, (PX.HORIZON - H * 0.05) / 55 * 180 / Math.PI); }
     gl.uniform1i(u.MIR, mi ? 1 : 0);
-    if (mi) { gl.uniform1f(u.WG, mi.wg); this.bindTex(UNIT.GM, this.gbgl.tA);
-      if (this.mwgV !== PX.materialsVersion()) { const T = PX.materialTable(), v = new Float32Array(64); for (let id = 0; id < 64; id++) v[id] = T[(4 * 256 + id) * 4 + 3]; gl.uniform4fv(u["MWG[0]"], v); this.mwgV = PX.materialsVersion(); } gl.uniform1i(u.RAIN, mi.rain); gl.uniform1f(u.BEAT, mi.beat); gl.uniform1i(u.BENT, bent ? 1 : 0);
+    if (mi) { gl.uniform1f(u.WG, mi.wg); this.bindTex(UNIT.GM, this.gbgl.tA); gl.uniform1i(u.RAIN, mi.rain); gl.uniform1f(u.BEAT, mi.beat); gl.uniform1i(u.BENT, bent ? 1 : 0);
       gl.uniform1f(u.ROUGH, mi.rough); gl.uniform1f(u.CALM, mi.calm); gl.uniform1f(u.SALT, mi.salt);
       gl.uniform1f(u.LAMPON, PX.off && PX.off.has("lamppaths") ? 0 : this.E.lampOn || 0);
       gl.uniform1f(u.STREAKS, PX.off && PX.off.has("streaks") ? 0 : 1);
-      matIds(gl, u);
+     
       gl.uniform1f(u.ICY, mi.icy ? 1 : 0); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
       const gs = mi.glit;
       gl.uniform2f(u.DISC_RADII, gs?.radius || 0, gs?.two?.radius || 0);
@@ -951,8 +957,6 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       gl.useProgram(this.leanProg.pr); gl.uniform1i(this.leanProg.u.LEANF, UNIT.LEAN); gl.useProgram(g.prog); }
     g.flush(); this.upload(this.tLeanF, o.buf, 0, 0, W - 1, H - 1);
     const u = this.offscreen(this.fbLean, this.GW, this.GH, this.leanProg); this.bindTex(UNIT.GM, this.gbgl.tA); this.bindTex(UNIT.LEAN, this.tLeanF);
-    if (this.bendV !== PX.materialsVersion()) { const v = new Float32Array(64), n = Math.min(64, PX.materials().length); for (let id = 0; id < n; id++) v[id] = PX.bendOf ? PX.bendOf(id) : 0;
-      gl.uniform4fv(u["BENDM[0]"], v); this.bendV = PX.materialsVersion(); }
     gl.uniform1fv(u["LV[0]"], o.lv); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.resize(); gl.enable(gl.BLEND); g.setBlend(g.blend === "brighten" ? g.st.op : g.blend); g.applyClip(g.clipOn || 0);
@@ -1007,7 +1011,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.LENS, PAR.near, Ls.dNear, Ls.g, G0 + 1);
     gl.uniform4f(u.MIST, o.M, o.HM, o.drift, o.shade ?? 0.35); gl.uniform3f(u.COL, ...o.col); gl.uniform1f(u.FOG, o.fog || 0);
     gl.uniform1i(u.SKYN, o.rows ? 48 : 0); if (o.rows && u["SKYR[0]"]) gl.uniform3fv(u["SKYR[0]"], o.rows);
-    gl.uniform1f(u.SGROUND, PX.GB_STAGE_ID.ground); gl.uniform1f(u.SFG, PX.GB_STAGE_ID.fg); gl.uniform1f(u.SWATER, PX.GB_STAGE_ID.water); matIds(gl, u);
+    gl.uniform1f(u.SGROUND, PX.GB_STAGE_ID.ground); gl.uniform1f(u.SFG, PX.GB_STAGE_ID.fg); gl.uniform1f(u.SWATER, PX.GB_STAGE_ID.water);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.resize(); gl.enable(gl.BLEND);
     g.setBlend(g.blend === "brighten" ? g.st.op : g.blend); g.applyClip(g.clipOn || 0);

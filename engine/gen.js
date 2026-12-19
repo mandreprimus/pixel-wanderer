@@ -243,7 +243,7 @@ class Layer {
     if (this.stroke) this.stroke[i] = 0;                 // painted over after the land's brush strokes were recorded: not stroked (paintLand)
     // its own light: drawn glowing (emit true; "lamp" the same), as much as its material gives (materials.js glow, lamp:
     // PX.materialByte) - a glow with no glowing material gives none, and is counted (PX.bareGlows: tests/checks)
-    if (emit !== undefined) { const b = emit && mid ? GLOW_OF_ID(mid) : 0; if (emit && !b) { PX.bareGlows = (PX.bareGlows || 0) + 1; if (PX.bareSites) { const k = (new Error().stack.split("\n").slice(2).find((l) => !/gen\.js/.test(l)) || "?").trim(); PX.bareSites[k] = (PX.bareSites[k] || 0) + 1; } }
+    if (emit !== undefined) { const b = emit && mid ? glowAt(mid, i) : 0; if (emit && !b) { PX.bareGlows = (PX.bareGlows || 0) + 1; if (PX.bareSites) { const k = (new Error().stack.split("\n").slice(2).find((l) => !/gen\.js/.test(l)) || "?").trim(); PX.bareSites[k] = (PX.bareSites[k] || 0) + 1; } }
       this.emit[i] = b; }   // (PX.bareSites, tools only: where each bare glow was drawn)
     // the pixel's facing, when whoever paints it knows it (blob, leafBundle, limb set cn/cnx/cny while they
     // draw); painted over by something that does not, it forgets it and the normal map falls back to its guess
@@ -285,7 +285,7 @@ class Layer {
     // nothing stands on open water but what belongs to it: a foot on this layer's water (its glossy water, a pond's rows)
     // is not put up at all (a stone, a bush, a flower on Glimmerfen's pools: pw artifacts "on water")
     if (!this.standWet && !stone) { const fx = Math.round(o.ax), fy = o.foot, inL = fx >= 0 && fx < this.W && fy >= 0 && fy < this.H, lk = this.lake;
-      if (inL && ((this.mid && this.mid[fy * this.W + fx] === PX.matId("water")) || (lk && lk[fx * 2 + 1] && fy >= lk[fx * 2] - 1 && fy <= lk[fx * 2 + 1] + 1))) {
+      if (inL && ((this.mid && PX.liquid(this.mid[fy * this.W + fx])) || (lk && lk[fx * 2 + 1] && fy >= lk[fx * 2] - 1 && fy <= lk[fx * 2 + 1] + 1))) {
         T.glints = null; T.anim = null; T.clear(x0, y0, w, h); return; } }
     if (T.glints) { o.glints = T.glints.map(([gx, gy, c]) => [gx - x0, gy - y0, c]); T.glints = null; }   // its glints go with it
     if (T.anim) { o.anim = T.anim.map((a) => { const b = a.slice(); b[1] -= x0; b[2] -= y0; return b; }); T.anim = null; }   // and what moves on it, drawn live (engine.drawStanders)
@@ -297,10 +297,9 @@ class Layer {
    * stand's, for water stand could not see yet (pw artifacts "on water": bushes in Glimmerfen's and Jadestep's streams). */
   settleStanders() {
     if (!this.standers || !this.mid) return;
-    const WATER = PX.matId("water");
     this.standers = this.standers.filter((o) => { if (o.wet || o.stone) return true;
       const fy = o.foot, r = fy - o.y; if (fy < 0 || fy >= this.H || r < 0 || r >= o.h) return true;
-      let n = 0, wet = 0; for (let u = 0; u < o.w; u++) { if (!o.rgba[(r * o.w + u) * 4 + 3]) continue; const x = o.x + u; if (x < 0 || x >= this.W) continue; n++; if (this.mid[fy * this.W + x] === WATER) wet++; }
+      let n = 0, wet = 0; for (let u = 0; u < o.w; u++) { if (!o.rgba[(r * o.w + u) * 4 + 3]) continue; const x = o.x + u; if (x < 0 || x >= this.W) continue; n++; if (PX.liquid(this.mid[fy * this.W + x])) wet++; }
       return !(n && wet * 2 >= n); });
   }
   /* A picture cut out by crop (or Layer.stand) laid back into this layer at (dx, dy), everything recorded about its pixels
@@ -405,7 +404,7 @@ class Layer {
   bend(rx, ry, draw, kind = "bend", mat = null) {   // mat: what it is made of, for how the wind moves it (reactions.js windResponse; else the material it is drawn in)
     if (!this.liveOK) return draw();
     const pix = [], set0 = this.set, W = this.W;
-    this.set = (i, r, g, b, emit) => { pix.push([i % W - rx, Math.floor(i / W) - ry, Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), emit ? GLOW_OF_ID(this.matId ?? (this.leafMode ? MAT_LEAF() : this.matDef || 0)) : 0,
+    this.set = (i, r, g, b, emit) => { pix.push([i % W - rx, Math.floor(i / W) - ry, Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), emit ? glowAt(this.matId ?? (this.leafMode ? MAT_LEAF() : this.matDef || 0), i) : 0,
       this.cr === 16 ? this.cnx : 0, this.cr === 16 ? this.cq : 0, this.cr === 16 ? this.cq2 : 0,   // and a facet's facing and tones, for the live light,
       this.cn && this.cr !== 16 ? (this.cf ? this.cf(i % W, Math.floor(i / W)) : [this.cnx, this.cny]) : null,this.hitDepth,this.matId || this.matDef || 0]); };   // or the facing it was painted with (Layer.faced)
     try { draw(); } finally { this.set = set0; }
@@ -2248,13 +2247,18 @@ const GLOSS = {};
 for (const [k, n] of Object.entries(GLOSS_OF)) Object.defineProperty(GLOSS, k, { enumerable: true, configurable: true,
   get() { const v = Math.round(PX.material(n).gloss * 127); Object.defineProperty(GLOSS, k, { value: v, enumerable: true }); return v; } });
 // a material's gloss byte by its id, and the leaves' id (0 where materials.js is not loaded)
-var GLOSS_IDS = null, LEAF_ID = 0;
-function GLOSS_OF_ID(id) { if (!GLOSS_IDS) { if (!PX.material) return 0; GLOSS_IDS = new Uint8Array(256);
-  for (let k = 1; k < 256; k++) { let m = null; try { m = PX.material(k); } catch (e) { break; } GLOSS_IDS[k] = Math.min(127, Math.round((m.gloss || 0) * 127)); } }
-  return GLOSS_IDS[id]; }
-function GLOW_OF_ID(id) { if (!GLOW_IDS) { GLOW_IDS = new Uint8Array(256); for (let k = 1; k < 256; k++) { let b = 0; try { b = PX.materialByte(k); } catch (e) { break; } GLOW_IDS[k] = b >= 254 ? b : b >= 128 ? Math.max(1, Math.min(253, Math.round((b - 128) / 125 * 255))) : 0; } }   // (as a level 1..255 - 254 a lamp - from the packed byte)
-  return GLOW_IDS[id]; }
-var GLOW_IDS = null;
+var LEAF_ID = 0, MATV = -1, GLOSS_IDS = null, GLOW_IDS = null, VARY_IDS = null;
+/* each material's gloss byte (0..127), own light (a level 1..255, 254 a lamp) and glowVary, by id: remade when a material changes */
+function matCache() { if (!PX.material || MATV === PX.materialsVersion()) return; MATV = PX.materialsVersion();
+  GLOSS_IDS = new Uint8Array(256); GLOW_IDS = new Uint8Array(256); VARY_IDS = new Float32Array(256);
+  for (const m of PX.materials()) { if (!m || !m.id) continue; const b = PX.materialByte(m.id);
+    GLOSS_IDS[m.id] = Math.min(127, Math.round((m.gloss || 0) * 127)); VARY_IDS[m.id] = m.glowVary || 0;
+    GLOW_IDS[m.id] = b >= 254 ? b : b >= 128 ? Math.max(1, Math.min(253, Math.round((b - 128) / 125 * 255))) : 0; } }
+function GLOSS_OF_ID(id) { matCache(); return GLOSS_IDS ? GLOSS_IDS[id] : 0; }
+function GLOW_OF_ID(id) { matCache(); return GLOW_IDS ? GLOW_IDS[id] : 0; }
+/* A pixel's own light, drawn glowing: its material's, each pixel down to 1 - glowVary of it (foxfire's patches), by its place */
+function glowAt(id, i) { const b = GLOW_OF_ID(id); if (b === 254 || !b) return b;
+  const v = VARY_IDS[id]; return v ? Math.max(1, Math.min(253, Math.round(b * (1 - v * hash01(i, 977))))) : b; }
 PX.bareGlows = 0; PX.bareSites = null;   // (glows drawn with no glowing material: how many, and - when a tool sets bareSites to {} - where)
 function MAT_LEAF() { if (!LEAF_ID && PX.matId) LEAF_ID = PX.matId("leaf"); return LEAF_ID; }
 /* What rain does to a material that is matte while dry (its gloss byte 1 or 2): how much darker wet (the water filling

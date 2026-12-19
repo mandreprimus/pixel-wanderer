@@ -757,25 +757,24 @@ function gear(L, cx, gy, r, teeth, col, below) {
 }
 
 /* Cinderveil, a geologist's dream (magical crystals growing from the lava, geological wonders,
- * sparkling). The stones (GEM) and how much each glows from within (GEM_GLOW); what is made of them:
+ * sparkling). Its stones are materials (materials.js: their colours, and how much each glows from within); what is made of them:
  * shard: one crystal - a prism with two faces split by a pale ridge and a pointed end; its faces crystal (gloss:
  *   they shine at a raking light), the ridge carries its inner light (a level of glow), and its tip glints now and then.
  * gemCluster: shards grown from one root, the tall ones in the middle, leaning outward, on a foot of rock.
  * geode: a boulder split open - a rind of stone, bands of agate, a hollow lined with crystal teeth.
  * basaltColumn / organPipes: columnar basalt - prisms side by side, stepped tops, cracked across.
  * springTerraces: travertine basins stepping down, each holding turquoise water, their fronts stained by the drip. */
-const GEM = { amethyst: [150, 96, 214], opal: [255, 150, 92], obsidian: [62, 50, 92], aqua: [96, 208, 200], citrine: [236, 200, 84] };
-const GEM_GLOW = { amethyst: 0.3, opal: 0.55, obsidian: 0, aqua: 0.3, citrine: 0.25 };
+const GEM = new Proxy({}, { get: (o, k) => PW.material(k).colour });   // (a stone's colour: its material's)
 const BASALT = [74, 68, 92], TRAVERTINE = [226, 212, 196];
-const gemOf = (h) => h < 0.4 ? "amethyst" : h < 0.62 ? "opal" : h < 0.8 ? "obsidian" : h < 0.92 ? "aqua" : "citrine";
+const gemOf = (h) => h < 0.4 ? "amethyst" : h < 0.62 ? "opal" : h < 0.8 ? "obsidian" : h < 0.92 ? "aquamarine" : "citrine";
 function shard(L,x,y,h,w,lean,col,glow=0,mat="crystal") {
   PW.mineral(L,x,y,h,w,col,Math.round(x+(L.x0||0)),"quartz",Math.atan(lean),glow,mat);
   return [Math.round(x+h*lean),Math.round(y-h)];
 }
 function gemCluster(L,x,gy,size,kind,seed,fixtures,o={}) {
-  const col=o.col || GEM[kind], glow=o.glow ?? GEM_GLOW[kind];
+  const mat=o.mat || kind, col=o.col || GEM[kind], glow=o.glow ?? PW.material(mat).glow > 0;   // (made of its stone, glowing as that does)
   const form=o.form || PW.mineralHabits[Math.floor(hash01(seed,1401)*7)];
-  const tip=PW.vein(L,x,gy,size,col,seed,{...o,form,glow});
+  const tip=PW.vein(L,x,gy,size,col,seed,{...o,form,glow,mat});
 }
 function geode(L,x,gy,r,kind,seed,lights,o={}) {
   gemCluster(L,x,gy,r*1.65,kind,seed,lights,{...o,form:"geode"});
@@ -825,7 +824,7 @@ function springTerraces(L, cx, gy, w, n, sh, seed, o = {}) {
     for (let x = xa; x <= xb; x++) {
       const wx = x + base, e = Math.min(x - xa, xb - x), hh = hash01(wx, seed + j * 7 + 1413), sag = e < 1 ? 1 : 0;          // rounded at its ends
       if (e >= 1 + (sh > 2 ? 1 : 0))
-        L.material("water", () => L.faced([0, -0.9], () => L.px(x, top, hh > 0.82 ? ramp(GEM.aqua, 1.25) : hh < 0.12 ? ramp(GEM.aqua, 0.86) : GEM.aqua)));   // the water it holds, lying flat
+        L.material("water", () => L.faced([0, -0.9], () => L.px(x, top, hh > 0.82 ? ramp(GEM.aquamarine, 1.25) : hh < 0.12 ? ramp(GEM.aquamarine, 0.86) : GEM.aquamarine)));   // the water it holds, lying flat
       else L.faced([0, -0.5], () => L.px(x, top + sag, rim));                                                               // its lip
       for (let y = top + 1 + sag; y <= top + sh - (j === 0 ? 0 : 0); y++) {
         // its front, round at the ends: the end toward the light lit, the other in shade - facets, so they follow the sun
@@ -2032,10 +2031,10 @@ function forestTrunk(L, x, gy, top, w, bark, i, o = {}) {
       const a = ph + (h0 - yy) / Math.max(1, h0 - h1) * turns * 6.28, u = Math.sin(a); if (Math.cos(a) < -0.2) continue;   // behind the trunk: hidden
       const xx = Math.round(cx + u * hw * 0.92);
       L.faced([u * 0.9, 0], () => L.px(xx, yy, [44, 70, 52]));
-      if (n % 3 === 0 && hash01(i * 7 + n, 66) > 0.35) { const lit = 0.45 + hash01(i * 5 + n, 67) * 0.4;
+      if (n % 3 === 0 && hash01(i * 7 + n, 66) > 0.35) {   // (each node as bright as foxfire's patches are: its material's glowVary)
         // (seen by their own glow only: foxfire is far too faint to light the bark round it - with a light every few nodes
         // the trunks and the canopy go green to the top, and the Deepwood is no longer dark)
-        L.faced([u * 0.9, 0], () => L.material("glowcap", () => L.px(xx + (hash01(i + n, 68) > 0.5 ? 1 : -1), yy, [120, 236, 214], true))); }
+        L.faced([u * 0.9, 0], () => L.material("foxfire", () => L.px(xx + (hash01(i + n, 68) > 0.5 ? 1 : -1), yy, [120, 236, 214], true))); }
     }
   }
   if (o.fungi && hash01(i, 46) > 0.5) {
@@ -4140,7 +4139,7 @@ function near(L, ctx, R, lights) {
       if (a < 0.3) continue;
       const pick = hash01(i, 483), sd2 = i * 7919 + ctx.seed, onVerge = (draw) => L.stepOut && L.stepOut(x, g, draw);
       if (pick < 0.28) {                                // a geode
-        const kind = hash01(i, 485) < 0.65 ? "amethyst" : "aqua", r0 = 10 + b * 8;
+        const kind = hash01(i, 485) < 0.65 ? "amethyst" : "aquamarine", r0 = 10 + b * 8;
         if (onVerge((S, foot, r) => geode(S, x, foot + 1, r0 * r, kind, sd2, lights, { foot, ax: x }))) continue;
         geode(L, x, g + 1, r0, kind, sd2, lights);
       } else if (pick < 0.68) {                         // organ pipes: a stack of columns rising to one side, as they break
@@ -4818,7 +4817,7 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
         const t = Math.abs(d) / hw;
         // (where it runs over the road it is a skin of water on stones and ruts: wet, it shines, but too shallow and broken to
         // mirror the sky - a mirror there laid a pale sky-coloured slab across the path)
-        L.material(frozen ? "ice" : isFall(y) ? "white water" : onRoad ? "wet edge" : "water", () => { const gc = wGlow(t, x, y); if (gc) L.material("glowcap", () => L.put(i, gc, true)); else L.put(i, wcol(t, x, y), false); });   // water: it mirrors what stands over it as every water does (reflect.js); frozen, ice; the fall's foam, matte
+        L.material(frozen ? "ice" : isFall(y) ? "white water" : onRoad ? "wet edge" : glow ? "glowing water" : "water", () => { const gc = wGlow(t, x, y); if (gc) L.material("glowing water", () => L.put(i, gc, true)); else L.put(i, wcol(t, x, y), false); });   // water: it mirrors what stands over it as every water does (reflect.js); frozen, ice; the fall's foam, matte
         if (!frozen && !isFall(y)) (L.water || (L.water = [])).push(x, y);   // open water, for the wave field (water.js)
         if (!frozen && (y % 2 === 0 && t < 0.8 || (isFall(y) && !lipOf(y)) || rapids(y))) L.cycle(x, y, (isFall(y) && !lipOf(y)) || rapids(y) ? 2 : 1);   // (falls and rapids churn)
       } else if (onRoad) continue;                    // the road keeps its own edges

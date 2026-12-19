@@ -78,7 +78,7 @@ PX.surfaceOf = function (src, o = {}) {
   // its surface is flat): each column's run of it at the height of its lowest cell; and the edge that holds it (the cell
   // below the run that is not water: a bund, a lip) stands a hand (0.15 m) above it - it is why the water stands there.
   // Where the water goes on down past the run (painted spilling over the bank: a notch) nothing holds it: it spills there.
-  const wat = new Set(["water", "ice"].map((n) => PX.matId ? PX.matId(n) : -1)), nrm = src.nrmPacked || null, nf = nrm ? null : PX.normals(src);
+  const wat = new Set((PX.materials ? PX.materials() : []).filter((m) => m && m.id && PX.liesLevel(m) === 2).map((m) => m.id)), nrm = src.nrmPacked || null, nf = nrm ? null : PX.normals(src);
   const nyAt = (q) => nrm ? nrm[q * 4 + 1] / 127.5 - 1 : nf[q * 3 + 1];
   S.still = new Uint8Array(N);
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) { const i = v * w + u, q = (v0 + v * cy + (cy >> 1)) * W0 + u0 + u * cx + (cx >> 1); if (S.solid[i] && wat.has(S.mid[i]) && nyAt(q) < -0.6) S.still[i] = 1; }

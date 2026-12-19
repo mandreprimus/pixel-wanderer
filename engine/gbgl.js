@@ -26,7 +26,7 @@
  * and let go with it; the terrain's depths are uploaded each frame it is drawn. Reading back (read) is for tools only.
  * What the processor still asks of the G-buffer (where a light or a spark is, what stands up on the ground, where the
  * sea is open: engine.gbAsk) it asks of the last frame's, packed by the chip into four bytes a cell at the frame's end
- * (PACK: depth 21 bits, stage 3, material 8 - its id, or 128+ its own light) and read back without waiting (into a buffer the chip fills while the
+ * (PACK: depth 21 bits, stage 3, material 8 - its id) and read back without waiting (into a buffer the chip fills while the
  * processor goes on; taken at the next frame's start, if it is there by then): a frame late, under a pixel at walking
  * pace (13 px a second, the nearest layer twice that, at 30 frames). */
 (function (G) {
@@ -50,6 +50,22 @@ void main() { b0 = a0; b1 = a1; b2 = a2; b3 = a3; b4 = a4; b5 = a5; b6 = a6; gl_
 // b3: the given facing (low, high 16 bits), the given colour (low, high)
 // b4: the ground piece's x, its width; where the colour picture lies in its texture (a cell of chiplight's pages)
 // b5: where the facings lie in their texture (the chip light's own copy, a cell of its atlas for a small source)
+/* The materials' properties by id (materials.js PX.materialTable: 256 ids x 8 rows of four), one float texture on a
+ * unit of its own that nothing else binds: every pass that asks what a pixel is made of reads it (matRow(id, row)), so
+ * a material's numbers reach every system at once. Uploaded again when a material changes. */
+PX.MAT_UNIT = 27;   // (gl2d uses 0-1, gbgl 0-15 and 24-25, gpass 10-23, chiplight 21-23)
+PX.materialTexture = function (gl) {
+  const v = PX.materialsVersion(); if (gl._matT && gl._matV === v) return gl._matT;
+  if (!gl._matT && gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) <= PX.MAT_UNIT) throw new Error("materials: too few texture units");
+  const was = gl.getParameter(gl.ACTIVE_TEXTURE), pre = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL), al = gl.getParameter(gl.UNPACK_ALIGNMENT);
+  gl.activeTexture(gl.TEXTURE0 + PX.MAT_UNIT);
+  if (!gl._matT) { gl._matT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, gl._matT); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 256, 8);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); }
+  else gl.bindTexture(gl.TEXTURE_2D, gl._matT);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 8, gl.RGBA, gl.FLOAT, PX.materialTable());
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, pre); gl.pixelStorei(gl.UNPACK_ALIGNMENT, al); gl.activeTexture(was);
+  gl._matV = v; return gl._matT; };
 PX.SAMPLER_LIMIT = 16;   // WebGL2's guaranteed MAX_TEXTURE_IMAGE_UNITS: no shader of the engine's may use more, whatever this chip allows
 if (Object.values(ROLE).reduce((n, [, k]) => n + k, 0) > PX.SAMPLER_LIMIT) throw new Error("gbgl: the G-buffer shader samples more than " + PX.SAMPLER_LIMIT + " textures");
 const FS = `#version 300 es
@@ -58,7 +74,8 @@ uniform highp sampler2D ${Object.values(ROLE).flatMap(([a, n]) => Array.from({ l
 uniform vec2 R;
 uniform vec2 GS;     // cells an art pixel, across and down
 uniform float FOC;   // the lens's focal length, art px (PX.CAM.F): a pixel's relief in px of its picture is FOC-ths of its distance
-uniform vec4 SNOWM[16]; uniform float SNOW; uniform vec3 SNOWC, SNOWR;   // snow lying on the ground (chiplight.js snowAt): by material, how much at most, its colour (0..1), the trodden rows
+uniform vec4 SNOWM[64]; uniform float SNOW;   // (SNOWM: each material's snow hold, four ids a vector - materials.js PX.snowTable: this shader's samplers are all taken)
+ uniform vec3 SNOWC, SNOWR;   // snow lying on the ground (chiplight.js snowAt): by material, how much at most, its colour (0..1), the trodden rows
 uniform vec3 MULT;   // (the light on a surface facing out, shown: what a colour not lit on the chip was lit by - its albedo is its colour over it)
 flat in vec4 b0, b1, b2, b3, b4; flat in vec2 b5, b6;
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
@@ -120,7 +137,7 @@ uniform ivec2 GS;
 out vec4 o;
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy) * GS; vec4 z = texelFetch(gZ, c, 0);   // (an art pixel's first cell)
-  uint w = uint(clamp(z.x, 0.0, 3.999) * 524288.0 + 0.5) | ((uint(z.y + 0.5) & 7u) << 21u), n = uint(texelFetch(gN, c, 0).a * 255.0 + 0.5), m = n >= 128u ? n : uint(texelFetch(gA, c, 0).a * 255.0 + 0.5);   // (its own light, or what it is made of)
+  uint w = uint(clamp(z.x, 0.0, 3.999) * 524288.0 + 0.5) | ((uint(z.y + 0.5) & 7u) << 21u), n = uint(texelFetch(gN, c, 0).a * 255.0 + 0.5), m = uint(texelFetch(gA, c, 0).a * 255.0 + 0.5);   // (what it is made of)
   o = vec4(float(w & 255u), float((w >> 8u) & 255u), float((w >> 16u) & 255u), float(m)) / 255.0;
 }`;
 const PACK_UNITS = [10, 12, 13];   // (gN, gZ, gA: the units gpass.js reads them from too)

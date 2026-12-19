@@ -79,7 +79,7 @@ function waterWatch(dt) {
   const wet = new Uint8Array(GW * GH); let nw = 0;
   for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
     const x = Math.floor((gx + 0.5) * W / GW), y = Math.floor((gy + 0.5) * H / GH);
-    if (PW.isWater(q.m(y * W + x))) { wet[gy * GW + gx] = 1; nw++; } }
+    if (PW.liquid(q.m(y * W + x))) { wet[gy * GW + gx] = 1; nw++; } }
   if (nw < 4) { WW.hist.length = 0; return; }
   if (!WW.cv) { WW.cv = document.createElement("canvas"); WW.cv.width = GW; WW.cv.height = GH; WW.g = WW.cv.getContext("2d", { willReadFrequently: true }); }
   WW.g.drawImage(engine.cv, 0, 0, GW, GH); const D = WW.g.getImageData(0, 0, GW, GH).data, L = new Float32Array(GW * GH);

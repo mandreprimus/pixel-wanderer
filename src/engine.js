@@ -32,14 +32,26 @@ const seasonal = (kind, w) => { const L = w.land, T = w.temp;
 // The countries with open water lying on a plane (engine.drawSea): in which layer it lies (drawn behind that layer's own
 // pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies
 // in its layer, at that layer's pace), its body's colour, how much of the sky it holds far and near, how the wind roughens it.
-const PLANES = PW.ENGINE_PLANES = {   // (exported: tools/r0lift.js reads a country's open water)
-  tidewatch: { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, mat: "seawater", body: () => PW.waterBody("seawater", [255, 255, 255]), ruffle: 1, fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
-    rate: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y), depth: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y) },
-  glimmerfen: { layer: "water", when: (R) => !R.frozen, top: () => Math.floor(H * 0.66), bot: () => G0 + 2, body: () => [28, 62, 68], ruffle: 0.35, fish: true,
-    rate: () => PAR.water, depth: () => PAR.water },
-  saltglass: { layer: "water", when: (R) => !!R.mirror, top: () => Math.ceil(H * 0.70), bot: () => G0 + 2, body: () => PW.waterBody("water", [255, 255, 255], 0.03, PW.material("salt").colour), ruffle: 0.06,
-    rate: () => PAR.water, depth: () => PAR.water },
-};
+/* Open water lying across a country's view, from its land (land.js): the sea alongside a coast, a marsh's pools or a salt
+ * flat's film in a basin (its rows: land.js waterRows). What it is made of from the land too - the sea's water, a peat
+ * bog's brown water, a fen's milky green, plain water over salt - and its colour that water's over its bed (materials.js PX.waterBody), the
+ * wind's hold on it (ruffle) by how deep it is: a wave needs depth to grow (in water shallower than a twentieth of its
+ * length it is held back by the bed), so a film a few centimetres deep stays a mirror while the open sea takes all of
+ * the wind - 1 - exp(-depth / 0.93 m). */
+const RUFFLE_DEPTH = 0.93;
+const WATER_OF = { peat: "peat water", fen: "marsh water" };   // (what standing water takes up from the soil it lies in; a rock or a salt floor gives it nothing)
+function planeOf(rg) {
+  const L = PW.LAND[rg]; if (!L) return null;
+  const ruffle = (d) => 1 - Math.exp(-d / RUFFLE_DEPTH);
+  if (L.coast) return { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, mat: "seawater", body: () => PW.waterBody("seawater", [255, 255, 255]), ruffle: ruffle(Infinity), fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
+    rate: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y), depth: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y) };
+  if (!L.basin) return null;
+  const salt = L.basin === "salt", rows = PW.waterRows(rg), deep = salt ? 0.03 : 0.4, mat = WATER_OF[PW.soilOf(rg)] || "water";
+  return { layer: "water", when: salt ? (R) => !!R.mirror : (R) => !R.frozen, top: () => (salt ? Math.ceil : Math.floor)(rows[0]), bot: () => Math.round(rows[1]), mat,
+    body: () => PW.waterBody(mat, [255, 255, 255], deep, salt ? PW.material(L.rock).colour : null), ruffle: ruffle(deep), fish: !salt,
+    rate: () => PAR.water, depth: () => PAR.water };
+}
+const PLANES = PW.ENGINE_PLANES = new Proxy({}, { get: (o, rg) => (rg in o ? o[rg] : (o[rg] = typeof rg === "string" ? planeOf(rg) : undefined)) });   // (by country; tools/r0lift.js reads it)
 
 class Engine extends PW.Stage {
   constructor(canvas, world, opts = {}) {

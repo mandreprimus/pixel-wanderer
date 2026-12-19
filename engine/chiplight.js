@@ -86,10 +86,8 @@ uniform vec3 uAlpen; uniform float uAlpenY;   // the peaks' afterglow after suns
 uniform bool uSun, uRelight, uKeys; uniform vec3 uSunV, uSunH, uSunCol; uniform float uSunKK, uSunK;
 uniform bool uSunLow; uniform vec3 uSunG, uSunR;   // the sun's true height: each facing's share of the direct light (lighting.js lightParams g)
 uniform float uLampOn, uWet, uGlass, uWetGloss;
-uniform vec4 uMatL[64];   // by material id (aux a; materials.js PX.materialTable): what a cast shadow takes off it, the light it lets through, how much darker wet, its wet film's share of the gloss
-uniform vec4 uMedium; // id, extinction, single scattering albedo, asymmetry
-uniform vec4 uMatW[16];   // how far round past the shade the light reaches (wrap; 0 for a banded one), four ids a vector
-uniform vec4 uMatS[16];   // how readily lying snow covers it (materials.js PX.snowOf), four ids a vector
+uniform highp sampler2D MATT;   // the materials' properties by id (materials.js PX.materialTable, gbgl.js PX.materialTexture)
+vec4 matRow(float id, int row) { return texelFetch(MATT, ivec2(int(id), row), 0); }
 uniform float uSnow; uniform vec3 uSnowCol, uSnowRow;   // snow lying on it: how much at most (0: none), its colour, the trodden rows (y0, y1, the share they keep)
 uniform vec3 uKeyHues; uniform int uNHues; uniform float uKeyShadow, uKeyK;
 out vec4 o;
@@ -97,14 +95,14 @@ const float STEP = ${PX.LIGHT_STEP}, EDGE = ${PX.LIGHT_EDGE};
 ` + COLOUR + `
 const int STONE = ${PX.matId("stone")}, BRICK = ${PX.matId("brick")};   // (a picture drawn before every pixel had a material: its gloss byte 1, 2 - materials.js's ids, kept in order)
 int midOf(vec4 A, float m) { int i = int(b255(A.a)); return i > 0 ? i : m == 1.0 ? STONE : m == 2.0 ? BRICK : 0; }
-float wrapOf(int i) { return i > 0 ? uMatW[i >> 2][i & 3] : 0.0; }
+float wrapOf(int i) { vec4 r = matRow(float(i), 1); return i > 0 && r.z < 2.0 ? r.x : 0.0; }   // (how far round past the shade the light reaches; none for a banded one)
 // snow lying: laid into the surface's own colour (so the sun, the shadows, the hour and the lamps light it as they light the
 // ground) where it faces the sky, by what it is made of and how much of the sky it sees - gbgl.js lays the same into the
 // albedo, lighting.js the same on the processor
 float snowAt(int y, vec4 N, int mi, float vs) {
   if (uSnow <= 0.0) return 0.0;
   float ny = b255(N.g) / 127.5 - 1.0, row = float(y) >= uSnowRow.x && float(y) < uSnowRow.y ? uSnowRow.z : 1.0;
-  return uSnow * uMatS[mi >> 2][mi & 3] * vs * clamp(0.3 - 0.7 * ny, 0.0, 1.0) * row;
+  return uSnow * matRow(float(mi), 5).x * vs * clamp(0.3 - 0.7 * ny, 0.0, 1.0) * row;
 }
 float pull(float t, float to, float amt) { float d = mod(to - t + 540.0, 360.0) - 180.0; return mod(t + sign(d) * min(abs(d), amt) + 360.0, 360.0); }
 `+ HARMONIZE + `vec3 nOf(vec4 n) { float x = b255(n.r) / 127.5 - 1.0, y = b255(n.g) / 127.5 - 1.0; return vec3(x * (uFlip ? -1.0 : 1.0), y, sqrt(max(0.0, 1.0 - x * x - y * y))); }   // (z from x, y: z's byte is the relief, normals.js)
@@ -130,16 +128,17 @@ void main() {
   else {
     bool lamp = mat == 254.0; float glow = lamp ? uLampOn : mat >= 128.0 ? (mat - 127.0) / 126.0 : 0.0;
     vec3 c0 = lamp ? vec3(58, 68, 86) : c;
-    int mi = midOf(A, mat); vec4 ML = mi > 0 ? uMatL[mi] : vec4(1.0, 0.0, 0.0, 0.0);   // its material: shadow share, transmit, wet dark, wet gloss
+    int mi = midOf(A, mat); vec4 M4 = matRow(float(mi), 4), ML = mi > 0 ? vec4(M4.y, matRow(float(mi), 1).y, M4.z, M4.w) : vec4(1.0, 0.0, 0.0, 0.0);   // its material: shadow share, transmit, wet dark, wet gloss
+    vec4 Med = matRow(float(mi), 7);   // a porous body the light goes into (a crown's leaves): its extinction, single scattering albedo, asymmetry
     float vs = 1.0 - b255(A.b) / 255.0;   // the sky's visibility (V_sky: contact, an eave, an arch's underside)
     { float sn = lamp ? 0.0 : snowAt(y, N, mi, vs); if (sn > 0.0) c0 += (uSnowCol - c0) * sn; }   // (before the rain: snow lying is not wet ground)
     float wet = uWet * vs * clamp(0.3 - 0.7 * (b255(N.g) / 127.5 - 1.0), 0.0, 1.0);   // (the rain reaches what sees the sky; what faces up is soaked, a wall takes the slant of it: lightBase the same)
     if (ML.z > 0.0 && wet > 0.0) { float q = 1.0 - ML.z * wet, m = (c0.r + c0.g + c0.b) / 3.0, sa = 1.0 + 0.8 * ML.z * wet; c0 = clamp((m + (c0 - m) * sa) * vec3(q, q, q * 1.03), 0.0, 255.0); }   // (darker and deeper in colour)
     float sh = b255(A.g) / 255.0;   // how much of the direct light is kept off
     const ivec2 NB[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
-    bool volume = float(mi) == uMedium.x;
+    bool volume = Med.x > 0.0;
     float V = 1.0 - sh * ML.x;
-    if (ru >= 1.0 && ru <= 8.0) V *= volume ? exp(-uMedium.y * (8.0 - ru)) : 1.0 - 0.12 * (8.0 - ru);
+    if (ru >= 1.0 && ru <= 8.0) V *= volume ? exp(-Med.x * (8.0 - ru)) : 1.0 - 0.12 * (8.0 - ru);
     float fd = uFlatD * uH, fs = min(1.0, uFlatS * sh + fd);   // the painter's masses: texture eased with distance and in shadow
     vec3 c1 = c0, c2 = c0;
     if (fs > 0.0) { vec3 av = vec3(0.0); float n = 0.0;
@@ -176,7 +175,7 @@ void main() {
     if (uSun && uSunLow && !lamp) { float ga = dot(n, uSunG), gb = (ru >= 1.0 && ru <= 8.0) ? 0.579 : dot(n, uSunR); gk = floor(clamp(max(0.0, ga) / max(0.2, gb), 0.0, 1.5) * 8.0 + 0.5) / 8.0; }
     if (volume && uSun) {
       float mu = dot(n,uSunV), chord = sqrt(mu*mu+0.25)-mu;
-      gk = uMedium.z*(1.0+uMedium.w*mu) + ML.y*exp(-chord)*(1.0-uMedium.w*uSunV.z);
+      gk = Med.y*(1.0+Med.z*mu) + ML.y*exp(-chord)*(1.0-Med.z*uSunV.z);
     }
     vec3 su = s2l(cS) * uD * V * gk;
     if (!volume && ML.y > 0.0 && uSun) { vec3 nb = nOf(N); su += s2l(cN) * uD * (max(0.0, -dot(nb, uSunV)) * ML.y * V); }   // light through it from behind (lighting.js the same)
@@ -222,7 +221,7 @@ class ChipLight {
       gl.useProgram(pr); const u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
       for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(pr, i).name.replace(/\[0\]$/, ""); u[nm] = gl.getUniformLocation(pr, nm); } return [pr, u]; };
     let u; [this.prog, u] = prog(FS); this.u = u;
-    gl.uniform1i(u.uBase, UNIT.BASE); gl.uniform1i(u.uNrm, UNIT.NRM); gl.uniform1i(u.uAux, UNIT.AUX);
+    gl.uniform1i(u.uBase, UNIT.BASE); gl.uniform1i(u.MATT, PX.MAT_UNIT); gl.uniform1i(u.uNrm, UNIT.NRM); gl.uniform1i(u.uAux, UNIT.AUX);
     gl.uniform1f(u.uGlass, PX.GLOSS.glass); gl.uniform1f(u.uWetGloss, PX.GLOSS.wet);
     [this.fprog, this.fu] = prog(FS_FLICKER); gl.uniform1i(this.fu.uLit, UNIT.BASE); gl.uniform1i(this.fu.uPlane, UNIT.NRM);
     gl.useProgram(g2d.prog);
@@ -364,9 +363,7 @@ class ChipLight {
     if (s) { gl.uniform3f(u.uSunV, s.x, s.y, s.z); gl.uniform3f(u.uSunH, s.hx, s.hy, s.hz); gl.uniform3fv(u.uSunCol, s.col); gl.uniform1f(u.uSunKK, s.kk); gl.uniform1f(u.uSunK, s.k);
       gl.uniform1i(u.uSunLow, s.g ? 1 : 0); if (s.g) { gl.uniform3fv(u.uSunG, s.g); gl.uniform3fv(u.uSunR, s.r); } }
     else gl.uniform1i(u.uSunLow, 0);
-    if (this.matV !== PX.materialsVersion()) { const medium = PX.material("foliage");
-      gl.uniform4f(u.uMedium, medium.id, medium.extinction, medium.albedo, medium.forward);
-      const T = PX.materialTable(), v = new Float32Array(256), wv = new Float32Array(64); for (let id = 0; id < 64; id++) { v.set([T[(4 * 256 + id) * 4 + 1], T[(256 + id) * 4 + 1], T[(4 * 256 + id) * 4 + 2], T[(4 * 256 + id) * 4 + 3]], id * 4); wv[id] = T[(256 + id) * 4 + 2] < 2 ? T[(256 + id) * 4] : 0; } gl.uniform4fv(u.uMatL, v); gl.uniform4fv(u.uMatW, wv); gl.uniform4fv(u.uMatS, PX.snowTable()); this.matV = PX.materialsVersion(); }
+    PX.materialTexture(gl);
     gl.uniform1i(u.uRelight, P.relight ? 1 : 0); gl.uniform1f(u.uLampOn, P.lampOn || 0); gl.uniform1f(u.uWet, P.wet || 0);
     gl.uniform1f(u.uSnow, P.snow || 0); if (P.snow) { gl.uniform3fv(u.uSnowCol, P.snowCol || PX.material("snow").colour); gl.uniform3fv(u.uSnowRow, P.snowRow || [0, 0, 1]); }
     const K = P.keys; gl.uniform1i(u.uKeys, K ? 1 : 0);

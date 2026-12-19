@@ -409,7 +409,7 @@ function greatShroom(L, cx, gy, capW, h, col, seed, o = {}) {
   for (let r = 0; r < 3; r++) L.rect(sx - sw / 2 - 1 - r, sy + r, sx + sw / 2 + 2 + r, sy + r + 1, PW.ramp(stem, r === 2 ? 0.8 : 0.94));
   const gh = Math.max(2, Math.round(capW * 0.09));                                                              // gills: under the cap, in its shade
   for (let r = 0; r < gh; r++) { const w = capW * (0.94 - 0.5 * (r + 1) / gh);
-    for (let dx = -Math.round(w); dx <= Math.round(w); dx++) L.px(tx + dx, ty + r, PW.ramp(col, (Math.abs(dx) + r) % 3 === 0 ? 0.42 : 0.54), 0.3); }   // (and glowing a little after dark, as the Hollow's caps do)
+    for (let dx = -Math.round(w); dx <= Math.round(w); dx++) L.material("glowcap", () => L.px(tx + dx, ty + r, PW.ramp(col, (Math.abs(dx) + r) % 3 === 0 ? 0.42 : 0.54), true)); }   // (glowing as the Hollow's caps do)
   for (let r = 0; r < ch; r++) {
     const f = (r + 1) / ch, w = Math.round(capW * Math.sqrt(f * (2 - f))), y = ty - ch + r;
     for (let dx = -w; dx <= w; dx++) L.facet3Px(Math.round(tx) + dx, y, r === ch - 1 ? PW.ramp(col, 0.86) : col, dx / Math.max(1, w), 1.16, 1, 0.76, 0.3, -0.3, -0.9 + 0.75 * f);
@@ -1439,13 +1439,13 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       for (let y = Math.round(ye - er); y <= Math.round(ye + er); y++) for (let x = Math.round(xe - er * 0.7); x <= Math.round(xe + er * 0.7); x++) {
         const u = (x - xe) / (er * 0.7), v = (y - ye) / er, d = Math.sqrt(u * u + v * v) + (PW.fbm1(Math.atan2(v, u) * 3, seed + 2300, 2) - 0.5) * 0.12; if (d > 1) continue;
         L.faced([xe > xr ? 0.9 : -0.9, 0], () => L.px(x, y, d > 0.82 ? PW.ramp(bark, 0.8) : d > 0.62 ? ((Math.round(d * 30) % 2) ? [196, 168, 132] : [170, 140, 108]) : [24, 20, 26])); }
-      for (let i = 0; i < 18; i++) { const a = r(2320 + i) * Math.PI * 2, d = Math.sqrt(r(2340 + i)) * 0.58; L.px(Math.round(xe + Math.cos(a) * d * er * 0.7), Math.round(ye + Math.sin(a) * d * er), [150, 255, 200], 0.6); }   // foxfire in the hollow
+      for (let i = 0; i < 18; i++) { const a = r(2320 + i) * Math.PI * 2, d = Math.sqrt(r(2340 + i)) * 0.58; L.material("foxfire", () => L.px(Math.round(xe + Math.cos(a) * d * er * 0.7), Math.round(ye + Math.sin(a) * d * er), [150, 255, 200], true)); }   // foxfire in the hollow
       // shelf fungi along its flank, in tiers
       for (let c = 0; c < 9; c++) { const t = 0.12 + 0.76 * r(2400 + c), x = Math.round(xr + (xe - xr) * t), yc = yAt(t), fc = cols[c % cols.length];
         for (let tier = 0; tier < 2 + Math.floor(r(2420 + c) * 3); tier++) { const sw2 = Math.round((3 + r(2440 + c + tier) * 4) * k * 0.5), yy = Math.round(yc - Dat(t) * 0.3 + tier * Math.max(3, k * 1.8) + (r(2460 + c) - 0.5) * Dat(t) * 0.3), xx = x + Math.round((r(2480 + c * 3 + tier) - 0.5) * 10);
           for (let dx = -sw2; dx <= sw2; dx++) { const u = dx / sw2, th2 = Math.max(1, Math.round(2 * Math.sqrt(1 - u * u)));
             L.facet3Px(xx + dx, yy - 1, PW.ramp(fc, 1.12), u, 1.1, 1, 0.8, 0.2, -0.3, -0.8); for (let y2 = yy; y2 < yy + th2; y2++) L.faced([0, 0.7], () => L.px(xx + dx, y2, PW.ramp(fc, 0.6), 0.25)); } } }
-      for (let i = 0; i < 60; i++) { const t = r(2500 + i), x = Math.round(xr + (xe - xr) * t), y = Math.round(yAt(t) + Dat(t) * (0.25 + r(2520 + i) * 0.22)); L.px(x, y, [150, 255, 200], 0.45); }   // foxfire along its underside
+      for (let i = 0; i < 60; i++) { const t = r(2500 + i), x = Math.round(xr + (xe - xr) * t), y = Math.round(yAt(t) + Dat(t) * (0.25 + r(2520 + i) * 0.22)); L.material("foxfire", () => L.px(x, y, [150, 255, 200], true)); }   // foxfire along its underside
       // the folk's door and windows cut into it, a stair of planks up to its back
       const dxp = Math.round(xr + (xe - xr) * 0.62), dyc = yAt(0.62), dw = Math.max(2, Math.round(1.6 * k)), dh = Math.round(2.4 * k), dy0 = Math.round(dyc + Dat(0.62) * 0.5 - dh) - 1;
       L.faced([0, 0], () => { L.rect(dxp, dy0, dxp + dw, dy0 + dh, [70, 48, 36]); L.rect(dxp, dy0, dxp + dw, dy0 + 1, [40, 30, 26]); });

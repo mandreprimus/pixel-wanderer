@@ -1087,7 +1087,7 @@ class Stage {
   notePlane(pw) { if (!this.planesNow) this.planesNow = new Set(); if (!this.planesNow.has(pw)) { this.planesNow.add(pw); pw.spans = []; } }
   /* Whether screen (x, y) shows open water of a plane in the finished G-buffer (water, in the far or water stage: not an
    * island, a dune or a boat in front of it, nor a pond on the ground) - where its surface may be drawn. */
-  openWaterAt(x, y) { const q = this.gbAsk(), j = y * W + x, SI = PX.GB_STAGE_ID; if (!q) return false; const s = q.s(j); return PX.isWater(q.m(j)) && (s === SI.far || s === SI.water); }
+  openWaterAt(x, y) { const q = this.gbAsk(), j = y * W + x, SI = PX.GB_STAGE_ID; if (!q) return false; const s = q.s(j); return PX.liquid(q.m(j)) && (s === SI.far || s === SI.water); }
   /* How the water slopes at screen (x, y) (what bends a reflection, reflect.js): the ponds' field on the ground's rows, else a
    * plane of water's that lies there this frame. */
   waterSlope(x, y, field, axis) {
@@ -1781,7 +1781,7 @@ class Stage {
     const hitX=x, hitY=y;
     const q = this.gbAsk(); x = Math.round(x); y = Math.round(y); if (!q || x < 0 || y < 0 || x >= W || y >= H) return null;
     const j = y * W + x, zq = q.z(j); if (zq <= 0 || zq > z * 1.08 + 0.02) return null;
-    if (PX.isWater(q.m(j)) || q.m(j) === PX.matId("wet")) {
+    if (PX.materialTable()[(6 * 256 + q.m(j)) * 4 + 2]) {   // (what a drop rings on: what flows, or has standing water on it)
       // With quadratic drag, terminal speed squared scales with diameter.
       // Wave amplitude scales as sqrt(impact energy) ~ d^1.5 v ~ v^4.
       // Cap the parcel at a large raindrop. Small rings fade below resolution.

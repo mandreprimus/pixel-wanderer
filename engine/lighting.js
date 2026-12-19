@@ -190,7 +190,6 @@ PX.ruleBase = function (w, ht, rgba, nrm, P, rule = null, post = null, form = nu
 const s2l = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
 const l2s = (v) => (v <= 0.0031308 ? 12.92 * Math.max(0, v) : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255, lum3 = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, ax = 0, occ = null, mid = null) {   // occ: the sky shut out, 0..255 a pixel (V_sky = 1 - occ / 255); mid: each pixel's material id (gen.js Layer.mid, materials.js)
-  const medium = PX.material && PX.material("foliage");
   const MT = PX.materialTable ? PX.materialTable() : null;   // (the light's properties by id: what a cast shadow takes off it, the light it lets through, what rain does to it, how far round it the light wraps)
   // a pixel's material: its own, else the one its gloss stands for (a picture drawn before every pixel had one: 1 stone, 2 brick)
   const LEG = MT ? { 1: PX.matId("stone"), 2: PX.matId("brick") } : {};
@@ -236,7 +235,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
       r0 = Math.max(0, Math.min(255, r0)); g0 = Math.max(0, Math.min(255, g0)); b0 = Math.max(0, Math.min(255, b0)); }
     const ru = rule ? rule[i] : 0;
     let sh = shade ? shade[i] / 255 : 0;                  // how much of the direct light is kept off (shadow.js): V = 1 - sh
-    const volume = medium && mi === medium.id;
+    const medium = mi && PX.material ? PX.material(mi) : null, volume = !!(medium && medium.extinction > 0);   // (a porous body the light goes into: a crown's leaves)
     const depth = ru===8 && tone ? tone[i] : 0;
     const V = (1 - sh * shK) * (volume ? Math.exp(-medium.extinction * depth) : 1-.12*depth);
     // the painter's masses: texture eased with distance (both terms) and inside a shadow (the sky's), each pixel pulled toward

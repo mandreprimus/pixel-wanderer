@@ -465,13 +465,13 @@ PW.CATALOG.push(
     } },
   /* ---- Cinderveil's own */
   /* The crystals ringing: a gust goes down the country and the crystals answer it in turn - a wave of small glints
-   * running across with the wind, each a pixel of its own light on a crystal (what the G-buffer knows is ice or crystal). */
+   * running across with the wind, each a pixel of its own light on a crystal (what the G-buffer says is a clear, smooth solid). */
   { id: "crystal-chime", name: "The crystals ringing", tier: "uncommon", regions: ["cinderveil"], when: (w) => w.wind > 10, dur: 30, layer: "fx",
     draw(e, E) {
       const q = E.gbAsk(); if (!q) return;
       const band = Math.round(W - (e.t / e.dur) * (W + 60));
       for (let y = 40; y < G0 + 30; y++) for (let x = Math.max(0, band); x < Math.min(W, band + 24); x++) {
-        const m = q.m(y * W + x); if (m !== PW.matId("ice") && m !== PW.matId("crystal")) continue;   // ice: a crystal or a shard
+        const M = PW.material(q.m(y * W + x)); if (M.state !== "solid" || M.opacity >= 1 || M.gloss < 0.6) continue;   // a clear, smooth solid: ice, a crystal, a gem, a shard
         if (PW.hash01(x * 131 + y, Math.floor(e.t * 3)) > 0.06) continue;
         E.emit(x, y, 1, 1, [250, 236, 255], 0.9 * Math.min(1, (band + 24 - x) / 10));
       }
