@@ -3938,7 +3938,7 @@ function pillarTree(L, x, gy, size, form, seed, o = {}) {
     if (L.glint) L.glint(Math.round(x + rad * 0.6), Math.round(cy - rad * 0.6), [255, 244, 200]);
   } else {
     const top = column(x, h * (1.0 + 0.16 * r(1)), true);
-    if (o.a > 0.6 && fine && !o.toward) L.live(["banner", x + hw + 1, top + 2, 6, 16, o.i || 0]);   // a banner rippling in the wind (engine.chunkAnims)
+    if (o.a > 0.6 && fine && !o.toward) L.live(["banner", x + hw + 1, top + 2, 6, 16, [190, 46, 50], [232, 190, 80]]);   // a banner rippling in the wind (engine.chunkAnims)
   }
   });
 }

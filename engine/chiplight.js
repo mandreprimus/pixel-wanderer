@@ -172,13 +172,14 @@ void main() {
     }
     float up = (1.0 - n.y) / 2.0;   // the facing's share of the dome (image y down: up is -1)
     float gk = 1.0;
-    if (uSun && uSunLow && !lamp) { float ga = dot(n, uSunG), gb = (ru >= 1.0 && ru <= 8.0) ? 0.579 : dot(n, uSunR); gk = floor(clamp(max(0.0, ga) / max(0.2, gb), 0.0, 1.5) * 8.0 + 0.5) / 8.0; }
+    if (uSun && uSunLow && !lamp) { float ga = dot(n, uSunG), gb = (ru >= 1.0 && ru <= 8.0) ? 0.579 : mix(dot(n, uSunR), 0.579, min(1.0, 2.0 * ML.y));   // (a sheet the light scatters through - a petal, a leaf - has no drawn side of its own: lit by its incidence alone, from either face)
+      gk = floor(clamp(max(0.0, ga) / max(0.2, gb), 0.0, 1.5) * 8.0 + 0.5) / 8.0; }
     if (volume && uSun) {
       float mu = dot(n,uSunV), chord = sqrt(mu*mu+0.25)-mu;
       gk = Med.y*(1.0+Med.z*mu) + ML.y*exp(-chord)*(1.0-Med.z*uSunV.z);
     }
     vec3 su = s2l(cS) * uD * V * gk;
-    if (!volume && ML.y > 0.0 && uSun) { vec3 nb = nOf(N); su += s2l(cN) * uD * (max(0.0, -dot(nb, uSunV)) * ML.y * V); }   // light through it from behind (lighting.js the same)
+    if (!volume && ML.y > 0.0 && uSun) { vec3 nb = nOf(N); su += s2l(cN) * uD * (min(1.5, max(0.0, -dot(nb, uSunV)) / 0.579) * ML.y * V); }   // light through it from behind, in the same measure as the light on its face (gk: 1 at the drawing's own incidence; lighting.js the same)
     vec3 sk = s2l(cN) * (uHd + (uHu - uHd) * up) * uFill * vs;
     vec3 L = su * uWarm + sk * uCool;   // warm light, cool shadow, each on its own term
     const vec3 LW = vec3(0.2126, 0.7152, 0.0722);

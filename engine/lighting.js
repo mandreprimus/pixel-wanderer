@@ -289,7 +289,8 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     // the sum (linear): the direct light on its colour, the sky (raised by the painter's fill) on the neutral one, each
     // family tinted its own way (warm light, cool shadow)
     let gk = 1;                                          // (the share of the direct light its facing takes at the sun's height: lightParams g)
-    if (sun && sun.g && nrm && !lamp) { const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), fz = PX.nzOf(fx, ny), a = fx * sun.g[0] + ny * sun.g[1] + fz * sun.g[2], b = ru===8 ? .579 : fx * sun.r[0] + ny * sun.r[1] + fz * sun.r[2];
+    if (sun && sun.g && nrm && !lamp) { const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), fz = PX.nzOf(fx, ny), a = fx * sun.g[0] + ny * sun.g[1] + fz * sun.g[2], b0 = fx * sun.r[0] + ny * sun.r[1] + fz * sun.r[2], b = ru===8 ? .579 : b0 + (.579 - b0) * Math.min(1, 2 * tr);   // (a sheet the light scatters through: by its incidence alone, chiplight.js the same)
+     
       gk = Math.round(Math.max(0, Math.min(1.5, Math.max(0, a) / Math.max(0.2, b))) * 8) / 8; }   // (in eighths: painted steps)
     // Chord length to the light grows continuously over the terminator.
     // Diffuse return plus a forward lobe for sunlight passing toward us.
@@ -301,7 +302,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     }
     const su = [s2l(sr) * D[0] * V * gk, s2l(sg) * D[1] * V * gk, s2l(sb) * D[2] * V * gk], fl = pa.fill;
     if (!volume && tr > 0 && sun && nrm) {                          // light through it: a facing turned from the sun takes its share from behind (a leaf, paper, ice)
-      const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), bk = Math.max(0, -(fx * sun.x + ny * sun.y + PX.nzOf(fx, ny) * sun.z)) * tr * V;
+      const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), bk = Math.min(1.5, Math.max(0, -(fx * sun.x + ny * sun.y + PX.nzOf(fx, ny) * sun.z)) / 0.579) * tr * V;   // (in the measure of the light on its face: gk is 1 at the drawing's own incidence, 0.579)
       if (bk > 0) { su[0] += s2l(nr) * D[0] * bk; su[1] += s2l(ng) * D[1] * bk; su[2] += s2l(nb) * D[2] * bk; } }
     const sk = [s2l(nr) * (Hd[0] + (Hu[0] - Hd[0]) * up) * fl * vs, s2l(ng) * (Hd[1] + (Hu[1] - Hd[1]) * up) * fl * vs, s2l(nb) * (Hd[2] + (Hu[2] - Hd[2]) * up) * fl * vs];
     let L = [0, 1, 2].map((c) => su[c] * pa.warm[c] + sk[c] * pa.cool[c]);

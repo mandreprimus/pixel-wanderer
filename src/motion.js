@@ -61,11 +61,11 @@ function deflect(a,wind,dt,len=.6) {
   return PW.windOn(a.cloth || (a.cloth={}),"cloth",len,wind,dt);
 }
 function textile(a,vertical) {
-  const w=a[3],h=a[4],c=vertical?[190,46,50]:a[5];
-  const key="cloth/"+w+"/"+h+"/"+c+"/"+vertical;
+  const w=a[3],h=a[4],c=a[5],trim=vertical?a[6]:null;   // (the caller's own colours: a flag's cloth; a banner's cloth and the trim along its foot)
+  const key="cloth/"+w+"/"+h+"/"+c+"/"+trim;
   return source(key,w,h,L=>L.material("cloth",()=>{
     for(let y=0;y<h;y++) for(let x=0;x<w;x++)
-      L.hit(x,y,1,.35*Math.cos(x*1.2),-.2,vertical && y>=h-3?[232,190,80]:y===h-1?PW.mul(c,.75):c);
+      L.hit(x,y,1,.35*Math.cos(x*1.2),-.2,vertical && y>=h-3?trim:y===h-1?PW.mul(c,.75):c);
   }));
 }
 function draw(E,a,x,y,LS,h,alpha,flip){
@@ -87,7 +87,7 @@ function draw(E,a,x,y,LS,h,alpha,flip){
   }
   const vertical=kind==="banner", w=a[3], ht=a[4], dir=Math.sign(push)||1;
   const img=textile(a,vertical);
-  const s=E.sprite("fabric/"+w+"/"+ht+"/"+(vertical?"banner":a[5]),img,LS,h,!vertical && dir<0);
+  const s=E.sprite("fabric/"+w+"/"+ht+"/"+(vertical?"banner/"+a[5]+"/"+a[6]:a[5]),img,LS,h,!vertical && dir<0);
   // Group consecutive strips at the same offset into one source rectangle.
   // (its flap: a ripple running out along it from the pin, a pixel at most, at the cloth's own rate in this wind)
   const n=vertical?ht:w, offset=i=>Math.round((vertical?push*ht*.23:(1-Math.abs(push))*w*.85)*(i/n)**2+(a.flap||0)*Math.sin((a.ph||0)-i*.8)*(i/n));
