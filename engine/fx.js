@@ -244,7 +244,12 @@ class FX {
       return list.filter((p) => p.life > 0 && p.y < HH + 20 && p.y > -40 && p.x > -1600 && p.x < 1600);   // (either side: what the wind brings in from the left starts off the left edge)
     };
     let n = this.mvN = (this.mvN || 0) + 1;
-    for (const q of this.splashes) q.life -= dt; this.splashes = this.splashes.filter((q) => q.life > 0);
+    // the drops too many to draw falling (a steady rain is hundreds a square metre a second), seen only where they burst:
+    // on whatever the rain meets, by what it is made of (mods.spatter: the engine's rainHits)
+    if (flux.rain > 0 && mods.spatter && dm) for (let k = Math.min(140, Math.floor(2400 * Math.min(2, flux.rain) * dt + r.random())); k > 0; k--) {
+      const x = Math.floor(r.random() * GW), q = mods.spatter(x, Math.floor(r.random() * dm.H)); if (!q || this.splashes.length >= 700 || q.flat && r.random() < 0.65) continue;   // (of level ground's, seen edge on, only the larger show)
+      this.splashes.push({ x: x * 2 + Math.floor(r.random() * 2), y: q.y * 2, z: q.z + 0.01, film: q.film, life: 0.1 + 0.14 * q.film, life0: 0.1 + 0.14 * q.film }); }
+    for (const q of this.splashes) { q.life -= dt; q.x -= cam * q.z * dt; } this.splashes = this.splashes.filter((q) => q.life > 0);
     this.rain = move(this.rain, 0);
     if (!mods.freezeSnow) this.snow = move(this.snow, 18);
     for (const x of mods.extra || []) this.extra(x, dt, air);
@@ -339,7 +344,11 @@ class FX {
       else { g.fillStyle = lit(p); g.fillRect(Math.round(p.x), Math.round(p.y), (p.z || 1) > 1.1 ? 4 : (p.z || 1) < 0.5 ? 2 : 3, 2); }   // (by its distance: a near leaf a step bigger)
     }
     // a drop landing on the ground at its distance (fx update: mods.landed), a crown of three specks near, one far
-    for (const q of this.splashes) { if (this.hidden(q)) continue; g.fillStyle = "rgba(220,232,250,0.7)"; const X = Math.round(q.x), Y = Math.round(q.y);
+    const drop = [0.15, 0.25, 0.4, 0.6].map((a) => LS ? PX.litCss([226, 236, 250], LS, a) : `rgba(220,232,250,${a})`);   // (fainter the less is thrown up and the further off)
+    for (const q of this.splashes) { if (this.hidden(q)) continue; g.fillStyle = drop[q.film == null ? 3 : Math.min(3, (q.film > 0.2 ? 1 : 0) + (q.film > 0.5 ? 1 : 0) + (q.z > 0.9 ? 1 : 0))]; const X = Math.round(q.x), Y = Math.round(q.y);
+      if (q.film != null) {                             // swallowed: a speck where it struck; thrown: two more flung up and out, falling back
+        const t = 1 - q.life / q.life0, up = Math.round((2 + 8 * q.film) * q.z * 4 * t * (1 - t)), out = Math.round((2 + 5 * q.film * t) * q.z), s = q.z > 0.5 ? 2 : 1, th = q.z > 0.9 ? 2 : 1;
+        if (t < 0.5 || q.film <= 0.2) g.fillRect(X, Y, s, th); if (q.film > 0.2) { g.fillRect(X - out, Y - up, s, th); g.fillRect(X + out, Y - up, s, th); } continue; }
       if (q.z > 0.9) { g.fillRect(X - 2, Y - 2, 1, 1); g.fillRect(X + 2, Y - 2, 1, 1); } g.fillRect(X, Y, 1, 1); }
     for (const p of this.fauna) {
       const X = Math.round(p.x), Y = Math.round(p.y), open = Math.sin(p.ph * (p.kind === "bat" ? 18 : 14)) > 0;

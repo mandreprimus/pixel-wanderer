@@ -78,6 +78,10 @@ class Life {
     const flux = w.precipitation(this.E.events.mods?.forceRain,LS.canopy);
     this.snow = pin ? +(pin === "snow") : Math.min(1,this.history.snow);
     this.wet = Math.max(pin ? 0 : this.history.wet, Math.min(1,flux.rain));
+    // how the rain that wet things leaned: the wind it came on at a wall's height (0.74 of the ten-metre wind) over a drop's
+    // fall, 7 m/s; the weather comes from the right (held at a slant of 37 degrees: past it a wall streams all over)
+    this.rainTilt = Math.min(0.75, (flux.rain > 0 ? this.U : this.history.rainWind || 0) * 0.74 / 7);
+    this.raining = flux.rain > 0;
     // the music: walk in time with a steady beat; amble through quiet passages
     w.cruise = null;
     if (A.active && A.steady && A.bpm) w.cruise = clamp(PW.STRIDE * A.bpm / 120, 9, 17.5);

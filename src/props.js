@@ -446,5 +446,15 @@ function houseboat(L, x, gy, s = 1, seed = 1) {
   });
   return [cx + cw - S(2), top - S(3) - 1];
 }
-Object.assign(PW, { sailboat, houseboat, RIGS, economize, gait, blitFar, farProp, propReady: (n) => cache.has(n), propCache: cache, prop, blitProp, npcOnto, cottage, decorate, outlineArrays: (a) => PW.seloutRGBA(a) });
+/* A thing the catalog paints once, the picture kept by key (the key carries whatever changes its shape: a pose, a size, its own
+ * colours): paint(L, w, h) draws it unlit on a Layer with materials and facings, as prop does; events.js drawn() puts it up. */
+const drawnCache = new Map();
+function drawnPic(key, w, h, paint) {
+  let a = drawnCache.get(key); if (a) return a;
+  const L = new Layer(w, h); paint(L, w, h); a = L.arrays(); PW.drawnMade = (PW.drawnMade || 0) + 1;   // (counted: tools see how few pictures a moving thing makes)
+  if (a.nhas && PX.shadeFacings) PX.shadeFacings(a);
+  if (drawnCache.size >= 400) drawnCache.clear();
+  drawnCache.set(key, a); return a;
+}
+Object.assign(PW, { drawnPic, sailboat, houseboat, RIGS, economize, gait, blitFar, farProp, propReady: (n) => cache.has(n), propCache: cache, prop, blitProp, npcOnto, cottage, decorate, outlineArrays: (a) => PW.seloutRGBA(a) });
 })(typeof self !== "undefined" ? self : this);

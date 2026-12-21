@@ -41,6 +41,15 @@ function clipSea(E, a, b, y) {
 }
 const seaRow = (E, sx, f) => { const s = PLANE ? (ebbing(E) ? null : planeCol()) : seaCol(E, Math.max(0, Math.min(W - 1, Math.round(sx))));
   return s ? Math.round(s[0] + 2 + (Math.min(s[1], Math.round(H * 0.60) + 40) - s[0] - 2) * f) : null; };
+// the pace of a thing afloat at row y: the sea is a level plane, so its row says how far out it lies (never past the far layer)
+const seaPar = (y) => Math.max(PAR_FAR, (y - PW.HORIZON) * PW.CAM.D0 / (PW.CAM.HC * PW.CAM.F));
+// (the depth's haze is there to set one range of land off from the next; on open water the row tells the distance already, and a wet back a few hundred metres out is near black)
+const SEA_AIR = 0.3;
+/* A back breaking the water: an arch about column cx, half as wide as hw, its middle hh rows high over the picture's foot row, turned out as a round body is. */
+function arcOf(L, cx, hw, foot, hh, c) {
+  for (let i = 0; i < Math.round(hw * 2); i++) { const u = (i + 0.5 - hw) / hw, n = Math.max(1, Math.round(hh * Math.sqrt(1 - u * u))), x = Math.round(cx - hw + i);
+    L.faced((xx, yy) => [u * 0.8, -Math.sqrt(1 - u * u) * (1 - (yy - (foot - n)) / Math.max(2, hh)) * 0.95], () => L.rect(x, foot - n, x + 1, foot, c)); }
+}
 /* Where on screen the sea was open water in the last frame (the G-buffer: water, in the far or water stage, not covered
  * by a dune or a cliff in front): a whale comes up there, not behind the land. */
 function openSeaX(E, f, r) {
@@ -109,10 +118,9 @@ const CAT = [
       if (!PLANE && ph < 0.3 && PW.hash01(Math.floor(t * 4), e.seed % 997) < 0.5) pokeSea(E, x + e.dir * (PW.hash01(Math.floor(t * 4), e.seed % 997 + 5) * 10 - 5), y + 1, 0.8);   // its back breaking the surface
       // the back: up over 0.05..0.35 of each breath, a low dark arc (its dorsal fin on its last third) that rolls along
       if (ph < 0.35) { const k = Math.sin(Math.PI * Math.min(1, ph / 0.35)), len = Math.round(5 + 11 * k);
-        g.fillStyle = PW.litCss(back, LS);
-        for (let i = 0; i < len; i++) { const xx = x + e.dir * (i - len / 2), hh = Math.max(1, Math.round(3 * Math.sin(Math.PI * (i + 0.5) / len)));
-          g.fillRect(Math.round(xx), y - hh + 1, 1, hh); }
-        if (k > 0.6) { const fx = Math.round(x - e.dir * (len / 2 - 4)); g.fillRect(fx, y - 4, 1, 2); g.fillRect(fx - e.dir, y - 3, 1, 1); } }   // the dorsal fin
+        const fin = k > 0.6 ? 1 : 0;
+        PW.drawn(E, `whale|${len}|${fin}`, len, 5, x, y, LS, (L) => L.material("wet hide", () => {   // (drawn heading right)
+          arcOf(L, len / 2, len / 2, 5, 3, back); if (fin) L.faced([0, -0.3], () => { L.rect(4, 0, 5, 3, back); L.px(3, 1, back); }); }), { flip: e.dir < 0, par: seaPar(y), ground: 0, air: SEA_AIR }); }   // its dorsal fin on its last third
       // the blow: rising for the first second and a half, then hanging and drifting with the wind as it thins
       if (ph < 0.4) { const age = ph * per, hgt = e.kind ? 16 : 11, wd = e.kind ? 1 : 4, rise = Math.min(1, age / 1.5), drift = (E.life?.driftAt(x,PAR_FAR,6) || 0) * Math.max(0, age - 1);
         const a = Math.max(0, 1 - Math.max(0, age - 2) / 6) * 0.95;
@@ -123,8 +131,8 @@ const CAT = [
           if (r < hgt * 0.7) g.fillRect(Math.round(x + dx - Math.max(0, spread - 1)), yy, Math.max(0, spread - 1) * 2 + 1, 1); } }
       // the flukes as it sounds, at the end of the last breath
       if (last && ph > 0.4 && ph < 0.8) { const k = Math.sin(Math.PI * (ph - 0.4) / 0.4), fx = x - e.dir * 5, hh = Math.round(8 * k);
-        g.fillStyle = PW.litCss(back, LS); g.fillRect(fx, y - hh + 1, 2, hh); if (hh >= 5) { g.fillRect(fx - 3, y - hh, 3, 2); g.fillRect(fx + 2, y - hh, 3, 2);
-          g.fillRect(fx - 5, y - hh - 1, 2, 1); g.fillRect(fx + 5, y - hh - 1, 2, 1); } }   // the flukes
+        if (hh > 0) PW.drawn(E, `flukes|${hh}`, 12, hh + 2, fx + 1, y, LS, (L) => L.material("wet hide", () => { L.faced((xx) => [xx < 6 ? -0.4 : 0.4, 0], () => L.rect(5, 2, 7, hh + 2, back));
+          if (hh >= 5) L.faced([0, -0.6], () => { L.rect(2, 1, 5, 3, back); L.rect(7, 1, 10, 3, back); L.rect(0, 0, 2, 1, back); L.rect(10, 0, 12, 1, back); }); }), { par: seaPar(y), ground: 0, air: SEA_AIR }); }   // the flukes
       return t < e.dur;
     } },
   { id: "sea-serpent", name: "The sea serpent", tier: "legendary", regions: ON_SEA, when: (w) => (day(w) || dusk(w)) && calm(w) && is("clear", "overcast")(w), dur: 260, layer: "far",

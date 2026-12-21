@@ -172,15 +172,28 @@ const fixed = (E, e, name, y, LS, o) => { const sx = E.groundX(e.x - E.world.cam
 /* Something standing on the ground, drawn as the props are (props.js blitProp): its shadow (and a lamp's) first, lit by the
  * scene, shaded where a tree's shadow falls on it, and put into the depth and facing maps. src: {w, h, rgba, emit}; x, y
  * its feet (centre, on screen). Every figure and creature an entry draws goes through here or blitProp. */
-function stand(E, key, src, x, y, LS, flip = false, par) {   // par: its pace, when it is not on the ground (hazed by the lens: engine.hazeOfRow)
-  const h = E.hazeOfRow(LS, y, par), x0 = E.snap(x - src.w / 2), top = y - src.h + 1;
-  if (y > G0 && E.life) { if (E.shadow) E.shadow.addMoving(key, src, x0, top, y, flip, LS); }   // (a lamp's shadow of it: the light's own, light.js)
+function stand(E, key, src, x, y, LS, flip = false, par, ground, up, air = 1) {   // par: its pace, when it is not on the ground (hazed by the lens: engine.hazeOfRow); ground: the row under it when it is in the air (its shadow falls there); up: drawn at 2x in the 960-space fx layer; air: the share of the depth's haze it takes
+  // (near the eye and against the sky there is nothing for the depth's haze to set it apart from, and the true air of a few dozen metres is clear:
+  // it takes less of the haze the higher it is over the horizon)
+  const aloft = ground != null && y < HORIZON ? Math.max(0, 1 - (HORIZON - y) / 40) : 1;
+  const h = E.hazeOfRow(LS, y, par) * aloft * air, x0 = E.snap(x - src.w / 2), top = y - src.h + 1, gr = ground ?? y;
+  if (gr > G0 && E.life) { if (E.shadow) E.shadow.addMoving(key, src, x0, top, gr, flip, LS); }   // (a lamp's shadow of it: the light's own, light.js)
   const s = E.sprite(key, src, LS, h, flip);
+  if (up) { E.g.drawImage(s, x0 * 2, top * 2, s.width * 2, s.height * 2); return s; }
   const gp = E.gbPar; if (par != null) E.gbPar = par;   // (in the G-buffer at its own pace)
   E.blit(s, x0, top); E.gbPar = gp;
-  if (y > G0 && E.shadeStanding) E.shadeStanding(key, src, h, flip, s, x0, top, y, LS);
+  if (ground == null && y > G0 && E.shadeStanding) E.shadeStanding(key, src, h, flip, s, x0, top, y, LS);
   return s;
 }
+/* A kite's cloth is bellied by the wind and leans well back, its face to the sky: turned out from its middle, toward the light on the lit side (facings, not painted tones). */
+const kiteCloth = (L, cx, cy, rx, ry, draw) => L.material("silk", () => L.faced((xx, yy) => [(xx + 0.5 - cx) / rx * 0.3, (yy + 0.5 - cy) / ry * 0.12 - 0.8], draw));
+const diamondKite = (c) => (L) => L.material("silk", () => { for (const [side, x0, x1] of [[-1, 0, 3], [1, 3, 5]]) L.faced([side * 0.4, side > 0 ? -0.85 : -0.6], () => { const k = side > 0 ? c : c.map((v) => v * 0.88 | 0); L.rect(Math.max(1, x0), 0, Math.min(4, x1), 5, k); L.rect(x0, 1, x1, 3, k); }); L.faced([0.1, -0.9], () => L.rect(2, 0, 3, 2, c.map((v) => Math.min(255, v * 1.2 + 24 | 0)))); });   // (its two halves bent back along the spine, one more to the light than the other, the far one in the shade of the spine)
+/* A solid thing the entry paints itself (a kite, a balloon, a sail, a cart), made once as a picture (props.js drawnPic) and drawn as
+ * a figure is: lit by its facings, in its material, hazed, in the G-buffer, shadowed. x its centre, y its bottom row on screen; the
+ * key carries what changes its shape; paint(L, w, h) draws it unlit. o: { flip, par, ground (the row under it when it is in the air),
+ * up (x, y in art pixels, drawn at 2x in the fx layer), air (the share of the depth's haze it takes: 1) }. */
+function drawn(E, key, w, h, x, y, LS, paint, o = {}) { return stand(E, "dr|" + key, PW.drawnPic("dr|" + key, w, h, paint), x, y, LS, !!o.flip, o.par, o.ground, o.up, o.air); }
+PW.drawn = drawn;
 /* Draw a sprite tinted by the scene at low-res (x, y = feet, centre). */
 function blitArt(E, name, x, y, LS, flip = false, par) { return stand(E, "ev|" + name, art(name), x, y, LS, flip, par); }
 
@@ -312,9 +325,9 @@ const CATALOG = [
       return x0 > -260 && x0 < HW + 260;
     } },
   { id: "kites", variants: 12, name: "Kites", tier: "uncommon", regions: ["greenmere", "tidewatch", "bramblemoor"], when: all(day, windy, is("clear", "overcast")), dur: 400, layer: "far",
-    // four kinds of kite (diamond with bows, box kite, long snake, bird), each flown on a string from the ground
+    // (their colours the dye's own, the light comes after) four kinds of kite (diamond with bows, box kite, long snake, bird), each flown on a string from the ground
     init(e) { const r = new Rng(e.seed);
-      e.kites = Array.from({ length: r.integers(1, 5) }, () => [r.uniform(60, W - 60), r.uniform(50, 110), [[220, 60, 60], [60, 120, 220], [240, 200, 60], [90, 180, 90], [200, 110, 200]][r.integers(5)], r.uniform(0, 6), r.integers(4)]); },
+      e.kites = Array.from({ length: r.integers(1, 5) }, () => [r.uniform(60, W - 60), r.uniform(50, 110), [[224, 66, 60], [84, 138, 232], [250, 212, 92], [112, 206, 98], [214, 116, 208]][r.integers(5)], r.uniform(0, 6), r.integers(4)]); },
     draw(e, E, LS) {
       // each goes up from behind the hill where it is flown and is brought down again at the end (nothing appears out of
       // nowhere); it rides the one wind: pushed downwind and higher in a gust, sinking in a lull
@@ -325,20 +338,25 @@ const CATALOG = [
         if (y >= G0 - 1) continue;
         g.fillStyle = PW.litCss([210, 210, 206], LS);                              // the string, sagging down to someone out of sight: a broken line
         for (let j = 0; j < 24; j += 2) { const t = j / 24; g.fillRect(E.snap(x + (hand - x) * t), Math.round(y + 3 + t * (G0 - 4 - y) + Math.sin(t * Math.PI) * 6), 1, 1); }
-        const main = PW.litCss(c, LS), dark = PW.litCss(c.map((v) => v * 0.65), LS), lite = PW.litCss(c.map((v) => Math.min(255, v * 1.25)), LS);
+        const near = E.groundPar(H * 0.83);   // (flown by someone at the verge of the road: as near, and through as little air, as what stands there)
+        const bit = (col, w, h, bx, by) => PW.drawn(E, `kbit|${col}|${w}|${h}`, w, h, bx + w / 2, by + h - 1, LS, (L) => L.material("silk", () => L.faced([0, -0.8], () => L.rect(0, 0, w, h, col))), { ground: 0, par: near });   // (its tail and bows: of its own cloth, in its own light)
+        const ck = c.join(","), O = { ground: G0 + 4, par: near };
+        const cloth = kiteCloth;
         if (kind === 0) {                                                            // diamond, with bows down its tail
-          g.fillStyle = main; g.fillRect(x - 1, y - 2, 3, 5); g.fillRect(x - 2, y - 1, 5, 2); g.fillStyle = lite; g.fillRect(x, y - 2, 1, 2);
-          g.fillStyle = PW.litCss([240, 240, 236], LS); for (let j = 1; j < 7; j++) { const [dx, dy] = K.tail(j); g.fillRect(E.snap(x + dx), Math.round(y + 2 + dy), j % 2 ? 2 : 1, 1); }
+          PW.drawn(E, "kite0|" + ck, 5, 5, x, y + 2, LS, diamondKite(c), O);
+          for (let j = 1; j < 7; j++) { const [dx, dy] = K.tail(j); bit([240, 240, 236], j % 2 ? 2 : 1, 1, E.snap(x + dx), Math.round(y + 2 + dy)); }
         } else if (kind === 1) {                                                     // box kite: two open cells on struts
-          g.fillStyle = main; g.fillRect(x - 2, y - 4, 5, 3); g.fillRect(x - 2, y + 1, 5, 3); g.fillStyle = dark; g.fillRect(x - 2, y - 1, 1, 2); g.fillRect(x + 2, y - 1, 1, 2);
+          const wood = [190, 132, 66];   // split bamboo
+          PW.drawn(E, "kite1|" + ck, 5, 8, x, y + 3, LS, (L) => { cloth(L, 2.5, 4, 2.5, 4, () => { L.rect(0, 0, 5, 3, c); L.rect(0, 5, 5, 8, c); });
+            L.material("wood", () => L.faced([0, -0.8], () => { L.rect(0, 3, 1, 5, wood); L.rect(4, 3, 5, 5, wood); })); }, O);
         } else if (kind === 2) {                                                     // snake: a head and a long rippling body
-          g.fillStyle = main; g.fillRect(x - 1, y - 1, 3, 3); g.fillStyle = lite; g.fillRect(x, y - 1, 1, 1);
-          for (let j = 1; j < 14; j++) { const [dx, dy] = K.tail(j); g.fillStyle = j % 2 ? dark : main; g.fillRect(E.snap(x + dx * 1.2 - K.dir * j * 0.4), Math.round(y + dy * 0.3), 2, 2); }
+          PW.drawn(E, "kite2|" + ck, 3, 3, x, y + 1, LS, (L) => cloth(L, 1.5, 1.5, 1.5, 1.5, () => L.rect(0, 0, 3, 3, c)), O);
+          for (let j = 1; j < 14; j++) { const [dx, dy] = K.tail(j); bit(j % 2 ? c.map((v) => v * 0.6 | 0) : c, 2, 2, E.snap(x + dx * 1.2 - K.dir * j * 0.4), Math.round(y + dy * 0.3)); }
         } else {                                                                     // bird, wings out, the wingtips flexing
           const f = K.tailSt.flap * Math.sin(K.tailSt.ph + ph) > 0.2 ? 1 : 0;   // (its wingtips flexing as its cloth flaps in the wind)
-          g.fillStyle = main; g.fillRect(x - 1, y - 1, 3, 2); g.fillRect(x - 4, y - 1 - f, 3, 1); g.fillRect(x + 2, y - 1 - f, 3, 1);
-          g.fillRect(x - 6, y - f * 2, 2, 1); g.fillRect(x + 5, y - f * 2, 2, 1);
-          g.fillStyle = dark; g.fillRect(x, y + 1, 1, 2);
+          PW.drawn(E, "kite3|" + ck + "|" + f, 13, 5, x, y + 2, LS, (L) => L.material("silk", () => L.faced([0.1, -0.85], () => { L.rect(5, 1, 8, 3, c); L.rect(2, 1 - f, 5, 2 - f, c); L.rect(8, 1 - f, 11, 2 - f, c);
+            L.rect(0, 2 - f * 2, 2, 3 - f * 2, c); L.rect(11, 2 - f * 2, 13, 3 - f * 2, c); })), O);
+          bit(c.map((v) => v * 0.66 | 0), 1, 2, x, y + 1);   // its keel
         }
       }
     } },
@@ -433,11 +451,11 @@ const CATALOG = [
     draw(e, E, LS) {
       const r = E.world.rng, g = E.g, dt = E.dtLast ?? 1 / 30;
       if (e.t < e.dur - 15 && r.random() < 0.15) e.p.push([r.uniform(0, HW), HH * 0.86, r.uniform(3, 7), r.uniform(0, 6), r.uniform(10, 22)]);
-      E.low(); const side = LS.sunL ? LS.sunL.x : 0;
+      E.low(); const L = LS.sunL, hn = L ? Math.hypot(L.x, L.y, L.z + 1) || 1 : 1, hx = L ? L.x / hn : 0, hy = L ? L.y / hn : -0.8;   // (the glint lies toward the half vector between the sun and the eye, on the sphere)
       for (const p of e.p) {
         p[1] -= p[4] * dt; p[0] += (E.life ? 2 * E.life.driftAt(Math.max(0, Math.min(W, p[0] / 2)), 1, Math.max(0.5, (HH * 0.86 - p[1]) / 2 / PW.CAM.pxPerM(1))) : 0) * dt; const x = p[0];   // (carried by the air at its height: life.driftAt)
         g.fillStyle = PW.litCss(hsl((p[3] * 50 + E.t * 6) % 360, 0.8, 0.85), LS); E.pxArc(x / 2, p[1] / 2, p[2] / 2 + 0.6, p[2] / 2 - 0.6, false);
-        g.fillStyle = PW.litCss([255, 255, 255], LS); g.fillRect(Math.round((x + side * p[2] * 0.3) / 2), Math.round((p[1] - p[2] * 0.5) / 2), 1, 1);
+        g.fillStyle = PW.litCss([255, 255, 255], LS); g.fillRect(Math.round((x + hx * p[2] * 0.6) / 2), Math.round((p[1] + hy * p[2] * 0.6) / 2), 1, 1);
       }
       E.hi(); e.p = e.p.filter((p) => p[1] > -20);
     } },
@@ -803,6 +821,6 @@ class Events {
 }
 
 PW.MOMENTS = PW.MOMENTS || []; PW.PIECES = PW.PIECES || {};
-PW.EV = { candle, art, blitArt, stand, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, FEET_Y, STAG };
+PW.EV = { candle, art, blitArt, stand, drawn, diamondKite, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, FEET_Y, STAG };
 Object.assign(PW, { CATALOG, Events, TIER });
 })(typeof self !== "undefined" ? self : this);

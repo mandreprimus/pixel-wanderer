@@ -31,7 +31,7 @@ function worker(region,pose,hem) {
     if(pose===1) dot("cloth",3,3,PW.mul(coat,.65));
     dot("cloth",4,2,coat,-.3);
     if(hem) dot("cloth",4+hem,2,PW.mul(coat,.82));
-    if(!low) dot("skin",4,1,[199,147,109],.35);
+    if(!low) dot("skin",4,1,PX.material("skin").colour,.35);
     dot("cloth",head,+low,hat,.1,-.7);
     dot("cloth",hand,reach,coat,.5);
     if(job==="herd" || job==="dig" || job==="rake" || job==="cut") {
@@ -39,7 +39,7 @@ function worker(region,pose,hem) {
       L.panel("wood",1,()=>L.line(x,job==="herd"?0:1,x,3,[110,74,46]));
       if(job!=="herd") dot(job==="rake"?"wood":"metal",x+1,3,[89,78,69]);
     } else if(job==="net") {
-      L.panel("rope",1,()=>L.line(hand+1,2,8,3,[177,141,93]));
+      L.panel("rope",1,()=>L.line(hand+1,2,8,3,PX.material("rope").colour));
     } else if(pose===3) {
       dot("unglazed pottery",6,2,[182,97,65],.55,-.3);
     }

@@ -36,6 +36,7 @@ function giveTrinket(e, E, LS, x) {
 /* Chimney smoke: puffs rise, swell and fade, and lean downwind as they climb into the moving air
  * (the same wind as everything else, life.js), each keeping the drift it has already made. */
 const smoke = (e, E, x, y, id = 0) => E.chimneySmoke([[x, y, 1, id * 37 + 11]], 0, E.lsLast, 0.8);   // (every chimney's thread: engine chimneySmoke)
+/* (the blades: lattice three pixels across, a line's width - fills, as ropes and strings are) */
 const sails = (E, x, y, r, a, col) => { for (let k = 0; k < 4; k++) { const t = a + k * Math.PI / 2, ox = Math.cos(t + 0.25) * 2, oy = Math.sin(t + 0.25) * 2;
     for (const [dx, dy] of [[0, 0], [ox, oy], [ox * 2, oy * 2]]) E.pxLine(E.snap(x + dx * 0.5), Math.round(y + dy * 0.5), E.snap(x + Math.cos(t) * r + dx), Math.round(y + Math.sin(t) * r + dy), col); } };
 
@@ -74,7 +75,7 @@ const TOWNS = [
       rotor.angle+=rotor.rate*dt;
       sails(E,x+mx,BACK_Y-37,16,rotor.angle,PW.litCss([236,228,210],LS));
     }
-    if (!E.world.rising && E.world.land.turn > 0.2) { E.g.fillStyle = PW.litCss([220, 190, 90], LS); E.g.fillRect(E.snap(x + 44), BACK_Y - 7, 14, 6); }   // a hay cart, after the harvest
+    if (!E.world.rising && E.world.land.turn > 0.2) { PW.drawn(E, "haycart", 14, 6, E.snap(x + 44) + 7, BACK_Y - 2, LS, (L) => L.material("hay", () => L.faced((xx, yy) => [(xx + 0.5 - 7) / 7 * 0.8, (yy + 0.5 - 6) / 6 * 0.65], () => L.rect(0, 0, 14, 6, [220, 190, 90]))), { par: E.groundPar(BACK_Y) }); }   // a hay cart, after the harvest
   } }),
   place("treetop", "Treetop town", "uncommon", ["emberwood"], () => true, 160, 80, (L) => {
     for (const [tx, ty] of [[20, 30], [80, 18], [140, 34]]) {
@@ -531,10 +532,11 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
       const x = farX(E, e), y = Math.round(HORIZON - 4), g = E.g;
       blitProp(E, "viaduct", x, y + 30, LS, { par: PW.PAR.far });
       const tx = x - 100 + ((e.t * 8) % 260);
-      g.fillStyle = PW.litCss([60, 56, 56], LS); g.fillRect(E.snap(tx + 12), y - 5, 6, 5); g.fillRect(E.snap(tx + 15), y - 7, 2, 2);   // the engine, its stack
+      const O = { ground: 0 };   // (the far layer has no ground shadow)
+      PW.drawn(E, "engine", 6, 7, E.snap(tx + 12) + 3, y - 1, LS, (L) => L.material("metal", () => L.faced((xx, yy) => [0, Math.max(-0.7, Math.min(0.7, (yy - 4.5) / 2.5 * 0.6))], () => { L.rect(0, 2, 6, 7, [60, 56, 56]); L.rect(3, 0, 5, 2, [60, 56, 56]); })), O);   // the engine, its stack
       for (let k = 0; k < e.n; k++) {                    // the train behind it
-        const cx = tx + 11 - (k + 1) * 9;
-        g.fillStyle = PW.litCss(e.goods ? (k % 2 ? [120, 90, 60] : [100, 100, 104]) : e.liv, LS); g.fillRect(E.snap(cx), y - (e.goods ? 4 : 5), 8, e.goods ? 4 : 5);
+        const cx = tx + 11 - (k + 1) * 9, [mat, col] = e.goods ? (k % 2 ? ["wood", [120, 90, 60]] : ["metal", [100, 100, 104]]) : ["wood", e.liv], hh = e.goods ? 4 : 5;
+        PW.drawn(E, "car|" + mat + "|" + col + "|" + hh, 8, hh, E.snap(cx) + 4, y - 1, LS, (L) => L.panel(mat, 0, () => L.rect(0, 0, 8, hh, col)), O);
         if (!e.goods) { g.fillStyle = PW.lampCss([255, 214, 140], [210, 220, 220], LS, E.lampOn || 0);
           for (let w = 1; w < 8; w += 3) g.fillRect(E.snap(cx + w), y - 4, 1, 1); }   // windows, lit at night
       }
@@ -628,10 +630,11 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
       const g = E.g;
       for (let j = 0; j < 9; j++) {
         const x = ((hash01(j, 95) * 700 - E.world.camX * 0.55) % (W + 80) + W + 80) % (W + 80) - 40, h = 50 + hash01(j, 96) * 50;
-        const stem = [70, 140, 60].map((v, i) => Math.round(v * LS.mult[i])), petal = [[240, 200, 220], [250, 230, 120], [250, 250, 250]][j % 3].map((v, i) => Math.round(v * LS.mult[i]));
-        g.fillStyle = `rgb(${stem})`; g.fillRect(E.snap(x), G0 + 2 - h, 3, h);
-        g.fillStyle = `rgb(${petal})`; for (let a = 0; a < 6; a++) g.fillRect(E.snap(x + Math.cos(a) * 8) - 3, Math.round(G0 + 2 - h + Math.sin(a) * 8) - 3, 7, 6);
-        g.fillStyle = PW.litCss([240, 180, 60], LS); g.fillRect(E.snap(x) - 2, G0 + 2 - h - 2, 6, 5);
+        const petal = [[240, 200, 220], [250, 230, 120], [250, 250, 250]][j % 3], hh = Math.round(h), sx = E.snap(x);   // (drawn once: stem, six petals round a heart, as the flower's own parts)
+        PW.drawn(E, "gflower|" + (j % 3) + "|" + hh, 26, hh + 12, sx + 1, G0 + 1, LS, (L) => {
+          L.panel("leaf", 0, () => L.rect(12, 12, 15, 12 + hh, [70, 140, 60]));
+          L.material("leaf", () => L.faced(() => [0, -0.9], () => { for (let a = 0; a < 6; a++) L.rect(12 + Math.round(Math.cos(a) * 8) - 3, 12 + Math.round(Math.sin(a) * 8) - 3, 12 + Math.round(Math.cos(a) * 8) + 4, 12 + Math.round(Math.sin(a) * 8) + 3, petal); }));   // (the heads are held up to the sky)
+          L.material("leaf", () => L.faced(() => [0, -0.9], () => L.rect(10, 10, 16, 15, [240, 180, 60]))); }, { ground: G0 + 1 });
       }
     } },
 
@@ -647,9 +650,10 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
       const y = Math.floor(H * 0.83), sx = E.groundX(e.x - E.world.camX, y); if (sx < -30 || sx > W + 30) return true;
       blitProp(E, "start-cairn", sx, y, LS);
       const c = PW.inWind(E, e.flag || (e.flag = {}), sx, 1, 2.5, 6), dir = c.lean < 0 ? -1 : 1, g = E.g;
-      g.fillStyle = PW.litCss([220, 70, 60], LS);   // the flag: out from the pole downwind as far as the wind holds it, flapping at the cloth's own rate in it
-      for (let k = 0; k < 6; k++) { const yy = Math.round(-21 + y + (k / 6) * 6 * (1 - Math.abs(c.lean)) + c.flap * Math.sin(c.ph - k * 0.9) * (k / 6) * 1.2);
-        g.fillRect(E.snap(sx + 1 + dir * (k + 1) * Math.max(0.35, Math.abs(c.lean))), yy, 1, 4 - (k > 3 ? 1 : 0)); }
+      const cl = [];   // the flag: out from the pole downwind as far as the wind holds it, flapping at the cloth's own rate in it
+      for (let k = 0; k < 6; k++) cl.push([E.snap(sx + 1 + dir * (k + 1) * Math.max(0.35, Math.abs(c.lean))), Math.round(-21 + y + (k / 6) * 6 * (1 - Math.abs(c.lean)) + c.flap * Math.sin(c.ph - k * 0.9) * (k / 6) * 1.2), 4 - (k > 3 ? 1 : 0)]);
+      const x0 = Math.min(...cl.map((q) => q[0])), y0 = Math.min(...cl.map((q) => q[1])), w = Math.max(...cl.map((q) => q[0])) - x0 + 1, h = Math.max(...cl.map((q) => q[1] + q[2])) - y0;
+      PW.drawn(E, "flag|" + cl.map((q) => (q[0] - x0) + "," + (q[1] - y0) + "," + q[2]).join(";"), w, h, x0 + w / 2, y0 + h - 1, LS, (L) => L.panel("silk", 0, () => { for (const q of cl) L.rect(q[0] - x0, q[1] - y0, q[0] - x0 + 1, q[1] - y0 + q[2], [220, 70, 60]); }), { ground: 0 });
       return true;
     } },
   { id: "stranger-camp", name: "The patient stranger", tier: "arc", regions: any,

@@ -42,7 +42,7 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
   // whole (as bright as a white surface in full sun) it would wash the far ranges to one pale value at every hour. PX.airLum: a multiplier, for studies.
   const lumS = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], sunOn = LS.sunL && E ? lumS(E.D) * LS.sunL.k * Math.max(0, LS.sunL.z) : 0, skyOn = E ? lumS(E.Hu) : 1;
   const AL = Math.max(0.25, Math.min(1, skyOn / Math.max(1e-4, skyOn + sunOn))) * PX.airLum;
-  return { m: LS.mult.map((v) => v * (1 - h) * k), z: LS.haze.map((v, i) => v * h * 255 * k * AL + add[i]), add, k, sun, paint: LS.paint || PX.painterParams(LS, false), h, keys: LS.keys || null, relight, lampOn, wet: LS.wet || 0,
+  return { m: LS.mult.map((v) => v * (1 - h) * k), z: LS.haze.map((v, i) => v * h * 255 * k * AL + add[i]), add, k, sun, paint: LS.paint || PX.painterParams(LS, false), h, keys: LS.keys || null, relight, lampOn, wet: LS.wet || 0, tilt: LS.rainTilt || 0, dry: LS.dry || 0,
     D: E.D.map((v, i) => v * tint[i]), Hu: E.Hu.map((v, i) => v * tint[i]), Hd: E.Hd.map((v, i) => v * tint[i]), woodAir: LS.canopy && h>0 ? LS.beta/14 : 0, mt: 1 - h, zl: LS.haze.map((v) => PX.srgb2lin(v) * h * AL) };
 };
 /* The sky shut out of a picture, as the chip keeps it (chiplight aux b): what its drawing marked and its contact, the most. */
@@ -228,8 +228,9 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     const mi = MT ? midAt(i, mat) : 0, shK = mi ? MT[(4 * 256 + mi) * 4 + 1] : 1, tr = mi ? MT[(256 + mi) * 4 + 1] : 0;
     const vs = occ ? 1 - occ[i] / 255 : 1;              // the sky's visibility (contact, an eave, an arch's underside)
     if (SNT && !lamp) { const sn = snowAt(i, y); if (sn > 0) { r0 += (SNC[0] - r0) * sn; g0 += (SNC[1] - g0) * sn; b0 += (SNC[2] - b0) * sn; } }   // (before the rain: snow lying is not wet ground)
-    // (rain falls: what faces up is soaked, a wall facing out takes only the slant of it, an overhang's underside none)
-    const wny = nrm ? nrm[o + 1] / 127.5 - 1 : 0, wet = (P.wet || 0) * vs * Math.max(0, Math.min(1, 0.3 - 0.7 * wny)), wD = mi ? MT[(4 * 256 + mi) * 4 + 2] : 0, wG = mi ? MT[(4 * 256 + mi) * 4 + 3] : 0;
+    // (rain falls along its slant: level ground takes the same whatever the wind, a wall the more it is driven at, a lee or an overhang's underside little or none; and the sun dries first what it stands on)
+    const wnx = nrm ? (nrm[o] / 127.5 - 1) * (flip ? -1 : 1) : 0, wny = nrm ? nrm[o + 1] / 127.5 - 1 : 0, wsun = P.dry && sun ? P.dry * Math.max(0, wnx * sun.x + wny * sun.y + PX.nzOf(wnx, wny) * sun.z) * (1 - (shade ? shade[i] / 255 : 0)) : 0;
+    const wet = Math.max(0, (P.wet || 0) * vs * Math.max(0, Math.min(1, 0.3 + 0.7 * (wnx * (P.tilt || 0) - wny))) - wsun), wD = mi ? MT[(4 * 256 + mi) * 4 + 2] : 0, wG = mi ? MT[(4 * 256 + mi) * 4 + 3] : 0;
     // darker, and deeper in colour: the film takes away the white light the dry grains scattered off their surface
     if (wet > 0 && wD > 0) { const q = 1 - wD * wet, m = (r0 + g0 + b0) / 3, sa = 1 + 0.8 * wD * wet; r0 = (m + (r0 - m) * sa) * q; g0 = (m + (g0 - m) * sa) * q; b0 = (m + (b0 - m) * sa) * q * 1.03;
       r0 = Math.max(0, Math.min(255, r0)); g0 = Math.max(0, Math.min(255, g0)); b0 = Math.max(0, Math.min(255, b0)); }

@@ -259,15 +259,25 @@ for (let f = 0; f < 2; f++) {
   prop("puff" + f, 8, 6, (L) => { if (!f) PW.blob(L, 4, 3, 3, 2.5, [226, 214, 190], { seed: 1, rough: 0.1 }); else L.rect(3, 4, 5, 6, [200, 180, 150]); });
 }
 
+/* The painter's picture on its canvas (12 x 9 with its frame), as far as it is done: stage 1 the sky, 2 the land, 3 trees, 4 the sun, 5 framed
+ * (frame: "bars" along the top and foot, "full" all round). Painted once, in paper and a wood frame. */
+PW.paintedPicture = (R, stage, frame) => (L) => { const land = R.grass || [120, 160, 90], fol = (R.fol && R.fol[0]) || mul(land, 0.8), gold = [196, 156, 80];
+  if (stage >= 5 && frame === "full") L.panel("wood", 0, () => L.rect(0, 0, 12, 9, gold));
+  L.panel("paper", 0, () => { L.rect(1, 1, 11, 3, R.sky[0]); L.rect(1, 3, 11, 5, R.sky[1]);
+    if (stage >= 2) { L.rect(1, 5, 11, 8, land); L.rect(1, 7, 11, 8, mul(land, 0.8)); }
+    if (stage >= 3) { L.rect(2, 3, 4, 5, fol); L.rect(7, 4, 10, 5, fol); L.px(3, 5, mul(fol, 0.7)); }
+    if (stage >= 4) L.rect(8, 1, 10, 2, [252, 232, 160]); });
+  if (stage >= 5 && frame === "bars") L.panel("wood", 0, () => { L.rect(0, 0, 12, 1, gold); L.rect(0, 8, 12, 9, gold); }); };
 PW.CATALOG.push(
   /* ---- creatures */
   { id: "hawk", gapH: 3, name: "Hawk", tier: "common", regions: ["skyreach", "saltglass"], when: day, dur: 120, layer: "fx",
     init(e) { const r = new Rng(e.seed); e.cx = r.uniform(200, 760); e.cy = r.uniform(70, 160); },
     draw(e, E, LS) {   // it comes in on the wind from off the right, circles, and goes off over the left (nothing appears)
       const g = E.g, a = E.t * 0.6, k = fade(e, 10), x = e.cx + Math.cos(a) * 60 + (e.t < 10 ? (1 - k) * (HW - e.cx + 160) : -(1 - k) * (e.cx + 160)), y = e.cy + Math.sin(a) * 16, f = Math.sin(E.t * 3) > 0.7 ? 3 : 0;
-      g.fillStyle = PW.litCss([50, 40, 40], LS);      // a hawk in art pixels: body, and wings up or level
-      const px = (dx, dy) => g.fillRect(Math.round(x / 2) * 2 + dx * 2, Math.round(y / 2) * 2 + dy * 2, 2, 2);
-      px(0, 1); px(-1, 0); px(1, 0); for (const d of [2, 3, 4]) { px(-d, f ? -Math.floor(d / 2) : 0); px(d, f ? -Math.floor(d / 2) : 0); }
+      const bx = Math.round(x / 2), by = Math.round(y / 2);   // a hawk in art pixels: body, and wings up or level (the fx layer is 960-space: x, y in half pixels)
+      PW.drawn(E, "hawk|" + (f ? 1 : 0), 9, 4, bx + 0.5, by + 1, LS, (L) => L.material("feather", () => L.faced((xx, yy) => [(xx + 0.5 - 4.5) / 4.5 * 0.5, yy < 2 ? -0.5 : 0.1], () => {
+        const px = (dx, dy) => L.rect(dx + 4, dy + 2, dx + 5, dy + 3, [50, 40, 40]);
+        px(0, 1); px(-1, 0); px(1, 0); for (const d of [2, 3, 4]) { px(-d, f ? -Math.floor(d / 2) : 0); px(d, f ? -Math.floor(d / 2) : 0); } })), { up: true, ground: 0 });
     } },
   { id: "dragonflies", variants: 3, name: "Hawk-sized dragonflies", tier: "uncommon", regions: ["glimmerfen"], when: all(day, warm(18), (w) => !["rain", "storm"].includes(w.weather)), dur: 90, layer: "fx",
     // two weaving about; one that hovers, then darts to a new spot; or a pair flying joined, a third chasing them
@@ -282,7 +292,8 @@ PW.CATALOG.push(
           x = HW * (0.3 + 0.4 * ((Math.sin(lead * 0.5) + 1) / 2)) + Math.sin(lead * 3) * 30 + (k === 1 ? 16 : k === 2 ? -60 + Math.sin(E.t * 2) * 20 : 0);
           y = HH * 0.6 + Math.sin(lead * 1.7) * 30 + (k === 2 ? 14 : 0); }
         const hue = (k * 120 + 150 + Math.sin(E.t * 0.3 + k) * 12) % 360;   // each its own colour, shifting only a little, slowly (speed <-> degree)
-        g.fillStyle = PW.litCss(PW.hslRgb(hue, 0.7, 0.55), LS); g.fillRect(Math.round(x), Math.round(y), 14, 3);   // its body lit by the scene, its wings
+        const hq = Math.round(hue / 6) * 6;   // (its colour in steps of six degrees: the pictures are few)
+        PW.drawn(E, "dragonfly|" + hq, 7, 2, Math.round(x / 2) + 3.5, Math.round(y / 2) + 1, LS, (L) => L.material("horn", () => L.faced((xx, yy) => [0, yy ? 0.5 : -0.5], () => L.rect(0, 0, 7, 2, PW.hslRgb(hq, 0.7, 0.55)))), { up: true, ground: 0 });   // its body, its wings
         g.fillStyle = PW.litCss(PW.hslRgb(hue + 60, 0.8, 0.85), LS, 0.6); const fl = Math.sin(E.t * 40) > 0 ? 4 : 2;   // a blur of glassy wings (they are seen through)
         g.fillRect(Math.round(x + 2), Math.round(y - fl), 8, fl); g.fillRect(Math.round(x + 2), Math.round(y + 3), 8, fl);
       }
@@ -498,12 +509,7 @@ PW.CATALOG.push(
       const sky = R.sky[1], top = R.sky[0], land = R.grass || [120, 160, 90], fol = (R.fol && R.fol[0]) || mul(land, 0.8);
       g.fillStyle = c([150, 146, 140]);
       if (e.stage === 0) { for (const [dx, dy] of [[1, 4], [3, 3], [5, 4], [7, 3], [9, 4]]) g.fillRect(E.snap(x0 + dx), y0 + dy, 1, 1); return ok; }   // pencil
-      g.fillStyle = c(top); g.fillRect(E.snap(x0), y0, 10, 2); g.fillStyle = c(sky); g.fillRect(E.snap(x0), y0 + 2, 10, 2);
-      if (e.stage >= 2) { g.fillStyle = c(land); g.fillRect(E.snap(x0), y0 + 4, 10, 3); g.fillStyle = c(mul(land, 0.8)); g.fillRect(E.snap(x0), y0 + 6, 10, 1); }
-      if (e.stage >= 3) { g.fillStyle = c(fol); g.fillRect(E.snap(x0 + 1), y0 + 2, 2, 2); g.fillRect(E.snap(x0 + 6), y0 + 3, 3, 1);
-        g.fillStyle = c(mul(fol, 0.7)); g.fillRect(E.snap(x0 + 2), y0 + 4, 1, 1); }
-      if (e.stage >= 4) { g.fillStyle = c([252, 232, 160]); g.fillRect(E.snap(x0 + 7), y0, 2, 1); }
-      if (e.stage >= 5) { g.fillStyle = c([196, 156, 80]); g.fillRect(E.snap(x0 - 1), y0 - 1, 12, 1); g.fillRect(E.snap(x0 - 1), y0 + 7, 12, 1); }   // framed: done
+      PW.drawn(E, "painting|" + [top, sky, land, fol, e.stage].join("|"), 12, 9, E.snap(x0) + 5, y0 + 7, LS, PW.paintedPicture(R, e.stage, "bars"), { ground: 0 });
       return ok;
     } },
   // Sunday, a still day: a family out on the verge with a blanket and a basket
@@ -525,7 +531,7 @@ PW.CATALOG.push(
       const kx = loose ? sx + e.lx : K.x, ky = loose ? e.ly : K.y;
       const g = E.g;
       if (e.v === 1) blitProp(E, "kite-box", kx, ky + 5, LS);
-      else { g.fillStyle = PW.litCss(e.v === 2 ? [70, 130, 220] : [220, 60, 60], LS); g.fillRect(E.snap(kx) - 1, ky - 2, 3, 5); g.fillRect(E.snap(kx) - 2, ky - 1, 5, 2); }
+      else { const kc = e.v === 2 ? [84, 138, 232] : [224, 66, 60]; PW.drawn(E, "kite0|" + kc.join(","), 5, 5, E.snap(kx), Math.round(ky) + 2, LS, EV.diamondKite(kc), { ground: VERGE_Y }); }
       if (e.v === 2) for (let j = 1; j < 12; j++) { g.fillStyle = PW.litCss(j % 2 ? [240, 200, 70] : [230, 80, 80], LS);
         const [dx, dy] = K.tail(j); g.fillRect(E.snap(kx + dx), Math.round(ky + 2 + dy), 1, 1); }   // its tail of ribbons, in the wind
       if (!loose) E.pxLine(E.snap(sx + 10), VERGE_Y - 9, E.snap(kx), ky + 2, PW.litCss([226, 226, 222], LS));

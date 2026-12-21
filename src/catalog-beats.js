@@ -292,14 +292,15 @@ PW.CATALOG.push(
     draw(e, E, LS) {
       const x = EV.backX(E, e), g = E.g, t = e.t, down = Math.min(1, t / 120), sag = Math.max(0, Math.min(1, (t - 170) / 120));
       const by = Math.round(BACK_Y - 2 - (1 - down) * (1 - down) * 80 + (down >= 1 && t < 170 ? -Math.abs(Math.sin(t * 0.8)) * Math.max(0, 1 - (t - 120) / 30) * 2 : 0));
-      const c = e.col, hi = PW.litCss(ramp(c, 1.2), LS), mid = PW.litCss(c, LS), lo = PW.litCss(ramp(c, 0.7), LS), rope = PW.litCss([90, 70, 60], LS);
-      const rx = 7, ry = Math.round(9 - sag * 5), cx = x + Math.round(sag * 9), cy = by - 6 - ry - Math.round((1 - sag) * 3);
-      for (let yy = -ry; yy <= ry; yy++) { const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - (yy * yy) / (ry * ry))) * (1 + sag * 0.6));   // the envelope, lit upper right
-        g.fillStyle = mid; g.fillRect(cx - half, cy + yy, half * 2, 1); g.fillStyle = hi;
-        g.fillRect(cx + Math.round(half * 0.3), cy + yy, Math.max(0, Math.round(half * 0.6)), yy < 0 ? 1 : 0); g.fillStyle = lo;
-        g.fillRect(cx - half, cy + yy, Math.max(1, Math.round(half * 0.35)), 1); }
+      const c = e.col, rope = PW.litCss([90, 70, 60], LS), sg = Math.round(sag * 10) / 10, par = E.groundPar(BACK_Y), O = { ground: BACK_Y, par };   // (its sag in tenths: the pictures it makes are few)
+      const rx = 7, ry = Math.round(9 - sg * 5), cx = x + Math.round(sag * 9), cy = by - 6 - ry - Math.round((1 - sag) * 3), ew = Math.round(rx * (1 + sg * 0.6)) + 1;
+      PW.drawn(E, "balloon|" + c + "|" + sg, ew * 2, ry * 2 + 1, cx, cy + ry, LS, (L) => L.material("envelope", () => {   // the envelope: round, lit by its facings
+        for (let yy = -ry; yy <= ry; yy++) { const u = yy / (ry + 0.5), slack = 1 - sg;   // round over the crown, drawn in to the throat below; the throat gives as it sags
+          const half = Math.max(1, Math.round(rx * (u < 0.15 ? Math.sqrt(1 - ((u - 0.15) / 1.15) ** 2) : 1 - (0.35 + 0.4 * slack) * ((u - 0.15) / 0.85) ** 1.6) * (1 + sg * 0.6)));
+          L.faced((xx, y2) => [(xx + 0.5 - ew) / (half + 0.5) * 0.92, (y2 - ry) / (ry + 1) * 0.8], () => { for (let q = -half; q < half; q++) {   // sewn of upright gores, their seams closing on the crown: every other one undyed
+            const gore = Math.floor((Math.asin(Math.max(-1, Math.min(1, (q + 0.5) / half))) / Math.PI + 0.5) * 6.999); L.px(ew + q, ry + yy, gore % 2 ? [228, 208, 174] : c); } }); } }), O);
       if (sag < 0.8) { g.fillStyle = rope; g.fillRect(x - 2, cy + ry, 1, by - 3 - cy - ry); g.fillRect(x + 2, cy + ry, 1, by - 3 - cy - ry); }
-      g.fillStyle = PW.litCss([140, 100, 60], LS); g.fillRect(x - 2, by - 3, 5, 3); g.fillStyle = PW.litCss([176, 130, 80], LS); g.fillRect(x - 2, by - 3, 5, 1);   // the basket
+      PW.drawn(E, "basket", 5, 3, x, by - 1, LS, (L) => L.material("thatch", () => { L.faced((xx) => [(xx - 2) / 2 * 0.5, -0.5], () => L.rect(0, 1, 5, 3, [140, 100, 60])); L.faced([0, -0.85], () => L.rect(0, 0, 5, 1, [176, 130, 80])); }), O);   // the basket
       if (down >= 1) { g.fillStyle = PW.litCss([70, 80, 110], LS); for (const dx of [-6, 6]) g.fillRect(x + dx, BACK_Y - 5, 1, 4); }   // two of the crew, holding the lines
       return x > -40;
     } },
@@ -324,11 +325,10 @@ PW.CATALOG.push(
       for (const [k, p] of e.p.entries()) {
         const kind = e.v === 0 && k === 0 ? "musician" : p.kind, fi = Math.floor((e.t * 6 + k * 5) / 2) % PW.NPC_FRAMES;   // a step per 2 px walked
         EV.stand(E, `char|${kind}|walk|${fi}`, (E.charFrames[kind] || PW.npcFrames(kind)).walk[fi], x, BACK_Y, LS, true);
-        if (e.v === 0 && (k === 2 || k === 3)) { g.fillStyle = PW.litCss(k === 2 ? [244, 242, 236] : [50, 54, 70], LS);
-          g.fillRect(Math.round(x) - 2, BACK_Y - 6, 4, 5); }   // the couple: her white, his dark
+        if (e.v === 0 && (k === 2 || k === 3)) { const O = { ground: BACK_Y, par: E.groundPar(BACK_Y) }, cc = k === 2 ? [244, 242, 236] : [50, 54, 70];
+          PW.drawn(E, "couple|" + cc, 4, 5, Math.round(x), BACK_Y - 2, LS, (L) => L.material("cloth", () => L.faced((xx) => [(xx + 0.5 - 2) / 2 * 0.5, -0.1], () => L.rect(0, 0, 4, 5, cc))), O); }   // the couple: her white, his dark
         if (e.v === 0 && k > 3) { g.fillStyle = PW.litCss([[230, 90, 110], [250, 210, 90], [120, 170, 230]][k % 3], LS); g.fillRect(Math.round(x) + 2, BACK_Y - 11, 1, 3); }   // a ribbon held up
-        if (e.v === 1 && k === 1) { g.fillStyle = PW.litCss([110, 84, 60], LS); g.fillRect(Math.round(x) - 8, BACK_Y - 5, 12, 3);
-          g.fillStyle = PW.litCss([230, 220, 200], LS); g.fillRect(Math.round(x) - 7, BACK_Y - 7, 10, 2);   // the cart with its flowers
+        if (e.v === 1 && k === 1) { PW.drawn(E, "flowercart", 12, 5, Math.round(x) - 2, BACK_Y - 3, LS, (L) => { L.panel("wood", 0, () => L.rect(0, 2, 12, 5, [110, 84, 60])); L.panel("cloth", 0, () => L.rect(1, 0, 11, 2, [230, 220, 200])); }, { ground: BACK_Y, par: E.groundPar(BACK_Y) });   // the cart with its flowers
           for (let f = 0; f < 5; f++) { g.fillStyle = PW.litCss([[230, 120, 140], [250, 230, 160], [200, 160, 230]][f % 3], LS); g.fillRect(Math.round(x) - 6 + f * 2, BACK_Y - 8, 1, 1); } x += 10; }
         if (e.v === 1 && k > 2 && k % 2) { g.fillStyle = PW.litCss([240, 220, 230], LS); g.fillRect(Math.round(x) + 2, BACK_Y - 8, 1, 2); }   // flowers carried
         x += p.gap;

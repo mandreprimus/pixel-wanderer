@@ -130,16 +130,16 @@ function historyAt(region, t, seed = 0, lean = null) {
   for (let b=first;b<=last;b++) levels.push(lean ? lean(b*BLOCK) : 0);
   const key = prefix + "/" + end + "/" + levels.join(",");
   if (stores.has(key)) return stores.get(key);
-  let snow = 0, wet = 0, runoff = 0, melt = 0, meltRate = 0, input = 0, lost = 0;
+  let rainWind = 0, snow = 0, wet = 0, runoff = 0, melt = 0, meltRate = 0, input = 0, lost = 0;
   let carried=0;
   // Cache the opening balance of the first reporting block separately.
   // Five-minute samples inside it all share the same weather prehistory.
   const opening=Math.floor(start/BLOCK);
   const balanceKey=prefix+"/balance/"+origin+"/"+opening+"/"+levels.slice(0,opening-first).join(",");
   const balance=stores.get(balanceKey);
-  if(balance)({snow,wet}=balance);
+  if(balance)({snow,wet,rainWind}=balance);
   for (let b=balance?opening:first;b<=last;b++) {
-    if(b===opening && !balance)stores.set(balanceKey,{snow,wet});
+    if(b===opening && !balance)stores.set(balanceKey,{snow,wet,rainWind});
     const tag = prefix + "/" + b + "/" + levels[b-first];
     let steps = forcing.get(tag);
     if (!steps) {
@@ -152,8 +152,9 @@ function historyAt(region, t, seed = 0, lean = null) {
         const sun = wx === "clear" && CAL.sunPos ? Math.max(0,Math.sin(CAL.sunPos(mid)[0]*Math.PI/180)) : 0;
         const rain = wx === "rain" ? 1 : wx === "storm" ? 2 : 0;
         const thaw = Math.max(0,T + 3*sun) * (1 + 2*rain) / 96;
-        const dry = (.15 + Math.max(0,T)/25 + sun*.6 + windAt(region,mid,seed,sp.sky)/40) * (wx === "fog" ? .2 : 1);
-        steps.push({a,z,rain:rain*.6, snow:wx==="snow"?.5:0, thaw, dry});
+        const wind = windAt(region,mid,seed,sp.sky);
+        const dry = (.15 + Math.max(0,T)/25 + sun*.6 + wind/40) * (wx === "fog" ? .2 : 1);
+        steps.push({a,z,rain:rain*.6, snow:wx==="snow"?.5:0, thaw, dry, wind});
         a = z;
       }
       if (forcing.size > 500) forcing.clear();
@@ -172,6 +173,7 @@ function historyAt(region, t, seed = 0, lean = null) {
         }
         const h=(right-left)/3600000;
         input += h*(s.rain+s.snow);
+        if(s.rain) rainWind += (s.wind-rainWind)*(1-Math.exp(-2*h));   // the wind the rain came on: the last half hour or so of it says which walls it wet
         snow += h*s.snow;
         const water = Math.min(snow,h*s.thaw);
         meltRate = water / (h * 3600);
@@ -186,7 +188,7 @@ function historyAt(region, t, seed = 0, lean = null) {
       }
     }
   }
-  const state = {snow,wet,runoff,melt,meltRate,input,lost,carried};
+  const state = {rainWind,snow,wet,runoff,melt,meltRate,input,lost,carried};
   if (stores.size>200) stores.clear();
   stores.set(key,state);
   return state;

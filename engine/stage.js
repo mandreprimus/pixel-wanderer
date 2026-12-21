@@ -65,7 +65,7 @@ const q = (arr, k) => arr.map((v) => Math.round(v * k)).join(",");
 const w32 = (a) => a ? (a.w32 || (a.w32 = new Uint32Array(a.buffer, a.byteOffset, a.length >> 2))) : null;   // (colours, a word a pixel)
 /* The grade applied to one colour (0..1). */
 const grade = (LS, c) => c.map((v, i) => v * LS.gradeK + LS.gradeAdd[i]);
-const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? q([LS.sunL.x, LS.sunL.y, LS.sunL.z, LS.sunL.k], 128) + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet || 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) : "") + (PX.airLum != null ? "|a" + PX.airLum : "");
+const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? q([LS.sunL.x, LS.sunL.y, LS.sunL.z, LS.sunL.k], 128) + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet ? LS.wet + "," + (LS.rainTilt || 0) + "," + (LS.dry || 0) : 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) : "") + (PX.airLum != null ? "|a" + PX.airLum : "");
 
 /* The light's direction for the drawing rules (lighting.js ruleDir), as a key: a base made for it serves every light from it. */
 const dirKey = (P) => q(PX.ruleDir(P),128)+"|"+Math.round((P.sun?.z || 0)*64);
@@ -1794,6 +1794,20 @@ class Stage {
       return "water";
     }
     return "ground";
+  }
+  /* What a drop coming down screen column x from row y (art px) meets first: the level ground or water it is already over, or
+   * the top of whatever stands below it (a roof's ridge, a crown's rim, a wall's coping). { y, z, film }: film 0..1, how much of
+   * the drop is thrown up again - a smooth dense face keeps a film that bursts under the next drop, a porous or rough one
+   * (soil, moss, a lawn) swallows it (materials.js wetOf), and what is thin enough to give under it (a leaf, cloth) takes most of its blow. flat: level ground. null: nothing within reach, water (it rings), or past the near layer (a splash is a centimetre or two high: nothing of it shows there). */
+  rainHits(x, y) {
+    const q = this.gbAsk(); if (!q || x < 0 || y < 0 || x >= W || y >= H) return null;
+    const MT = PX.materialTable(), gs = PX.GB_STAGE_ID.ground, end = Math.min(H, y + 40); let above = q.z(y * W + x);
+    for (let r = y; r < end; r++) { const j = r * W + x, z = q.z(j);
+      if (z >= PAR.near * 0.95 && (q.s(j) === gs || z > above + 0.03)) { const m = q.m(j);
+        if (MT[(6 * 256 + m) * 4 + 2]) { this.dropLands(x, r, z, 8); return null; }
+        return { y: r, z, film: MT[(4 * 256 + m) * 4 + 3] * (m && PX.material(m).thickness < 0.002 ? 0.3 : 1), flat: q.s(j) === gs }; }
+      above = z; }
+    return null;
   }
   /* Push the water at a screen point on the ground (x, y): the wave field takes it in its world place (water.js). */
   /* Where a layer's land tops out at screen column x (its built piece's first opaque row), the lowest over x-r..x+r (so a

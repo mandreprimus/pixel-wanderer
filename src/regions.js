@@ -2661,7 +2661,7 @@ function craneSkeleton(L, x, gy, R, green) {           // a colossal crane, long
   if (green) {
     overgrow(L, x, gy - 62, gy, 5, [green], Math.round(x + L.x0) + 955, { dens: 0.9, size: 0.8, fall: 1.1 });
     for (let t = 6; t < 62; t += 5) { const hv = hash01(Math.round(x + L.x0) + t, 956);
-      if (hv > 0.45) L.faced([0.2, 0], () => { for (let q = 0; q < 2 + hv * 6; q++) L.px(x - 4 + t, gy - 64 + q, q % 3 ? green : ramp(green, 1.12)); }); }   // creepers hanging from the arm
+      if (hv > 0.45) L.hang(x - 4 + t, gy - 64, () => L.faced([0.2, 0], () => { for (let q = 0; q < 2 + hv * 6; q++) L.px(x - 4 + t, gy - 64 + q, q % 3 ? green : ramp(green, 1.12)); }), "leaf"); }   // creepers hanging from the arm, moving in the wind
   }
   });
   L.panel("wood",3,()=>nest(L,x,gy-82,R,.5));
@@ -2987,7 +2987,7 @@ function mid(L, ctx, R, lights) {
           if (posmod(px + ctx.x0, 12) === 0) L.faced([0.3, 0], () => { for (let yy = y0 + 1; yy < topAt(L, tops, px) + 2; yy++) L.px(px, yy, hz([104, 76, 64])); });   // a strut down to the ground
           const hv = hash01(px + ctx.x0, ctx.seed + 413), gc = green[Math.floor(hv * 7) % green.length];
           if (fbm1((px + ctx.x0) / 9, ctx.seed + 414, 2) > 0.52) { L.faced([0, -0.8], () => L.px(px, y0 - 2, ramp(gc, hv > 0.5 ? 1.12 : 0.92)));
-            if (hv > 0.7) L.faced([0.2, 0], () => { for (let q = 0; q < 2 + hv * 4; q++) L.px(px, y0 + q, q % 2 ? gc : ramp(gc, 0.85)); }); }   // creepers on top, hanging down
+            if (hv > 0.7) L.hang(px, y0, () => L.faced([0.2, 0], () => { for (let q = 0; q < 2 + hv * 4; q++) L.px(px, y0 + q, q % 2 ? gc : ramp(gc, 0.85)); }), "leaf"); }   // creepers on top, hanging down
         }
       }
     }

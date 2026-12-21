@@ -827,8 +827,8 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
         PW.roof(L, tx, tt, Math.round(tw / 2) + 1, m(4.5), [86, 92, 118], "slate", seed + 521 + sd);
         L.rect(tx, tt - m(4.5) - 6, tx + 1, tt - m(4.5), [80, 70, 60]); L.live(["flag", tx + 1, tt - m(4.5) - 6, 8, 3, blue, tx], () => L.rect(tx + 1, tt - m(4.5) - 6, tx + 9, tt - m(4.5) - 3, blue)); }
       for (const f of [0.3, 0.7]) { const bx = Math.round(kx0 + kw * f) - 2, by = kt + 2, bl = m(7), bw = 5;   // the banners hung from the parapet: blue, a gold band, a swallowtail
-        L.faced([0, 0], () => { for (let y = by; y < by + bl; y++) for (let x = bx; x < bx + bw; x++) { const tail = y >= by + bl - 2 && (x === bx + 2 || (y === by + bl - 1 && x > bx && x < bx + 4));
-          if (tail) continue; L.px(x, y, y === by + 3 || y === by + 4 ? gold : PW.ramp(blue, x === bx ? 0.8 : x === bx + bw - 1 ? 0.9 : 1.05)); } }); }
+        L.hang(bx + 2, by, () => L.faced([0, 0], () => { for (let y = by; y < by + bl; y++) for (let x = bx; x < bx + bw; x++) { const tail = y >= by + bl - 2 && (x === bx + 2 || (y === by + bl - 1 && x > bx && x < bx + 4));
+          if (tail) continue; L.px(x, y, y === by + 3 || y === by + 4 ? gold : PW.ramp(blue, x === bx ? 0.8 : x === bx + bw - 1 ? 0.9 : 1.05)); } }), "cloth"); }
       // the curtain's towers and the gatehouse, in front of the keep: windows a man's height, a pennant each
       for (const [tx, th, ts] of [[x0, m(24), 61], [x1, m(22), 59]]) { const tw = m(8), tt = gy - th;
         PW.tower(L, tx, gy, tw, th, { col: st, seed: seed % ts, slits: 0 });

@@ -274,8 +274,13 @@ L("glazed tile",{rough:.14,gloss:.42,porosity:.01},"tile");
 L("mud",{colour:[186,144,98],porosity:.38,rough:.86,hardness:1.2,thickness:.3},"earth");
 L("rope",{colour:[162,128,79],rough:.86,porosity:.49,thickness:.018},"cloth");
 L("sailcloth",{colour:[224,214,186],transmit:.29,rough:.66,porosity:.23},"cloth");
+// a kite's, a balloon's or a flag's cloth: so thin (40 g/m2) that half the light goes on through it, scattered, as through a leaf's blade - lit alike from either side
+L("silk",{transmit:.6,wrap:8,thickness:1e-4,density:400},"sailcloth");
+// a balloon's envelope: a closed shell of it, filled by the light that comes in and scattered round inside, so it glows all through and has no dark line where the sun turns from it
+L("envelope",{extinction:.08,albedo:.62,forward:.85,transmit:.35},"silk");
 L("feather",{density:35,rough:.45,porosity:.06,transmit:.21,wrap:.32},"fur");
 L("horn",{density:1260,gloss:.21,rough:.3,porosity:.05},"bone");
+L("wet hide",{colour:[50,58,72],rough:.22,gloss:.3,porosity:.01,transmit:0},"skin");
 L("hay",{colour:[222,186,102],density:95,porosity:.72,rough:.96,transmit:0},"thatch");
 L("unglazed pottery",{colour:[180,95,64],porosity:.21,rough:.73,thickness:.009},"brick");
 // Gems: clear crystals, each its own colour, index of refraction and hardness (mineral tables: corundum - ruby and

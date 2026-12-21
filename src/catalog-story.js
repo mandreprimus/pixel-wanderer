@@ -91,12 +91,8 @@ const fallenTree = { id: "fallen-tree", name: "The storm's fallen tree", tier: "
 
 /* ---- the painter's finished picture, pinned up in a later town */
 function picture(g, E, x0, y0, home, season, LS) {        // 10 x 7, framed: the painter's own composition
-  const R = PW.seasonReg(home, season), c = (rgb) => PW.litCss(rgb, LS), land = R.grass || [120, 160, 90], fol = (R.fol && R.fol[0]) || mul(land, 0.8);
-  g.fillStyle = c([196, 156, 80]); g.fillRect(x0 - 1, y0 - 1, 12, 9);
-  g.fillStyle = c(R.sky[0]); g.fillRect(x0, y0, 10, 2); g.fillStyle = c(R.sky[1]); g.fillRect(x0, y0 + 2, 10, 2);
-  g.fillStyle = c(land); g.fillRect(x0, y0 + 4, 10, 3); g.fillStyle = c(mul(land, 0.8)); g.fillRect(x0, y0 + 6, 10, 1);
-  g.fillStyle = c(fol); g.fillRect(x0 + 1, y0 + 2, 2, 2); g.fillRect(x0 + 6, y0 + 3, 3, 1);
-  g.fillStyle = c([252, 232, 160]); g.fillRect(x0 + 7, y0, 2, 1);
+  const R = PW.seasonReg(home, season);
+  PW.drawn(E, "painting|" + [R.sky[0], R.sky[1], R.grass, R.fol && R.fol[0], 5, "full"].join("|"), 12, 9, x0 + 5, y0 + 7, LS, PW.paintedPicture(R, 5, "full"), { ground: 0 });
 }
 prop("story-gallery", 76, 46, (L) => {
   PW.house(L, 2, 45, 38, { seed: 11, kind: "tile", style: "timber" });

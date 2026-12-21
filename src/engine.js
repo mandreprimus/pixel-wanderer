@@ -107,6 +107,8 @@ class Engine extends PW.Stage {
       for (let i=0;i<3;i++) LS.src.Hu[i] += this.fx.flash * [.35,.4,.55][i];
     }
     LS.wet = Math.round(this.life.wet * 4) / 4;
+    LS.rainTilt = LS.wet ? Math.round(this.life.rainTilt * 4) / 4 : 0;   // the slant it came on (the light's: which faces are wet)
+    LS.dry = LS.wet && !this.life.raining && LS.sunL ? Math.round((1 - this.life.wet) * LS.sunL.k * (1 - (LS.night || 0)) * 8) / 8 : 0;   // drying sun-first
     LS.snowLie = this.life.snowLie();                    // the snow lying on the ground: in its own colour (life.snowLie)
     const under = this.events.mods && this.events.mods.engine.underlight; this.under = under ? Math.round(under * 8) / 8 : 0;   // (the shadow-only stretch: the light from above failing, in steps)          // how wet everything is (rain, then drying over the next twenty minutes): wet stone shines
     this.lsLast = LS;
@@ -201,7 +203,7 @@ class Engine extends PW.Stage {
     const w = this.world, [sel] = w.sun(), flux = w.precipitation(this.events.mods?.forceRain, LS.canopy);
     PX.motionSteps(dtWorld, dt => this.fx.update(dt, w.weather, 1, w.wind, seasonal(REG[w.region].particles, w), LS.night, new Set(Object.keys(w.events)), w.speed,
       Object.assign({}, this.events.mods, { flux, fauna: { fly: sel > 6 && w.temp >= 12 && !w.night && !PW.seasonReg(w.region, w.scene[1]).snow && ["clear", "overcast"].includes(w.weather) && this.life.strength < 0.6 && !["saltglass", "cinderveil", "frostspire"].includes(w.region),
-        bats: sel < -1 && sel > -12 && w.weather !== "rain" && w.weather !== "storm" && w.date().getHours() > 12 }, gust: this.life.gust, airAt: (x) => this.life.airAt(x), airAt3: (x, z, h) => this.life.airAt3(x, z, h), airV3: (x, z, h) => this.life.airV3(x, z, h), landed: (x, y, z, speed) => this.dropLands(x, y, z, speed), gustAt: (x, z, h) => this.life.gustAt(x, z, h), strength: this.life.strength, settle: (x, y, col) => this.settleAt(x, y, col), canopy: !!LS.canopy, pulse: this.life.listen.active ? this.life.listen.pulse : 0, beat: this.life.listen.active && this.life.listen.beat })));
+        bats: sel < -1 && sel > -12 && w.weather !== "rain" && w.weather !== "storm" && w.date().getHours() > 12 }, gust: this.life.gust, airAt: (x) => this.life.airAt(x), airAt3: (x, z, h) => this.life.airAt3(x, z, h), airV3: (x, z, h) => this.life.airV3(x, z, h), landed: (x, y, z, speed) => this.dropLands(x, y, z, speed), spatter: (x, y) => this.rainHits(x, y), gustAt: (x, z, h) => this.life.gustAt(x, z, h), strength: this.life.strength, settle: (x, y, col) => this.settleAt(x, y, col), canopy: !!LS.canopy, pulse: this.life.listen.active ? this.life.listen.pulse : 0, beat: this.life.listen.active && this.life.listen.beat })));
   }
   effectsAfter(LS, dtWorld) { this.events.draw("fx", LS, dtWorld); }
   /* inside drawLayer (stage.js) */
