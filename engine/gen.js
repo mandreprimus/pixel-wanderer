@@ -1322,9 +1322,9 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
   const birch=kind==="birch", pine=kind==="pine", conifer=pine || kind==="spruce" || kind==="larch", far=h<30 || kind==="lombardy", near=h>=60;
   const scale=h/100, stride=h*4, surface=new Map(), crowns=[];
   const key=(x,y)=>y*stride+x;
-  function put(x,y,z,n,group) {
+  function put(x,y,z,n,group,tone=0) {
     const i=key(x,y);
-    if(y>=0 && !(surface.get(i)?.z>=z)) surface.set(i,{x,y,z,n,group,material:group?"leaf":"bark"});
+    if(y>=0 && !(surface.get(i)?.z>=z)) surface.set(i,{x,y,z,n,group,tone});
   }
   // Sweep tapered round limbs with a minimum projected width for connected twigs.
   function limb(a,b,r,s,detail=0,group=null) {
@@ -1334,7 +1334,7 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
       const t=j/steps,X=(a[0]+(b[0]-a[0])*t)*scale,Y=(a[1]+(b[1]-a[1])*t)*scale,Z=(a[2]+(b[2]-a[2])*t)*scale, R=max(bare ? (near?1.04:.86) : r<.7 ? .61 : .74,(r+(s-r)*t)*scale);
       for(let y=Math.ceil(Y-R);y<=Y+R;y++) for(let x=Math.ceil(X-R);x<=X+R;x++){
         const d=R*R-(x-X)**2-(y-Y)**2;
-        if(d>=0) put(x,y,Z+sqrt(d),unit(x-X,y-Y,sqrt(d)),group);
+        if(d>=0) put(x,y,Z+sqrt(d),unit(x-X,y-Y,sqrt(d)),group,group ? group.flush : 0);
       }
     }
   }
@@ -1376,7 +1376,7 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
       const age=j/(pairs-1), angle=(side<0?Math.PI:0)+random(-.42,.42);
       const reach=(25+29*age)*spread, lift=random(17,21)-age*48;
       let last=base;
-      const frond={};
+      const frond={flush:round(32*(1-2*age))};
       for(let k=1;k<=steps;k++){
         const t=k/steps, d=reach*t;
         const tip=[base[0]+cos(angle)*d,78+lift*t+(27+age*21)*t*(1-t),sin(angle)*d];
@@ -1426,9 +1426,16 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
   // Each tilted ellipsoid supplies the gradient at its own front intersection.
   if(!bare) for(const g of crowns){
     const {c,rx,ry,rz,tilt}=g;
+    // High, outlying shoots carry younger leaves. Each bough flushes
+    // together, with a small variation in age among neighbouring boughs.
+    g.flush=(c[1]-65)/46 + (Math.abs(c[0])+Math.abs(c[2])-25)/60
+      + 1.3*(hash2(round(c[0]),round(c[1]),seed)-.5);
     function tuft(u,v,w,r,aspect=1){
       const X=c[0]+u*rx,Y=c[1]+v*ry,Z=c[2]+w*rz;
       const A=rx*r,B=ry*r*aspect,C=rz*r;
+      // High tips on the outside see more sky than the sheltered base.
+      // Store one flush per spray in thirty-seconds of the pigment range.
+      const flush=round(32*(g.flush+.5*clamp(v,-1,1)+.25*w));
       for(let x=Math.ceil((X-A)*scale);x<=(X+A)*scale;x++){
         const a=(x/scale-X)/A, center=Y+tilt*(x/scale-c[0]);
         for(let y=Math.ceil((center-B)*scale);y<=(center+B)*scale;y++){
@@ -1437,7 +1444,7 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
           const z=Z+C*sqrt(d);
           if(surface.get(key(x,y))?.z>=z*scale) continue;
           const local=unit((a/A-tilt*b/B)*C,b*C/B,sqrt(d));
-          put(x,y,z*scale,local,g);
+          put(x,y,z*scale,local,g,flush);
         }
       }
     }
@@ -1474,8 +1481,20 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
   const pigment=fol[Math.floor(hash01(seed,352)*fol.length)];
   const leaf=profile.tint ? pigment.map((v,i)=>Math.min(255,v*profile.tint[i])) : pigment;
   const wood=o.bark || profile.bark || [104,75,60];
-  const tones=c=>[.46,.63,.82,1,1.19,1.4].map(k=>ramp(c,k));
-  const colours=[tones(wood),tones(leaf),tones(o.blossom || leaf),tones([220,233,241])];
+  // Fresh growth adds yellow to green leaves and gold to turning leaves.
+  // Pale foliage carries less pigment. The autumn palette sets the same
+  // progression from deep russet to gold without a separate season rule.
+  const [red,green,blue]=leaf;
+  const gold=clamp(.35+(red-green)/125,0,1), top=max(red,green,blue);
+  // The turn is a share of the leaf's own brightness, so a dark leaf keeps its hue, and differs from tree to tree.
+  const strength=Math.min(1,.22+(top-Math.min(red,green,blue))/110)*Math.min(1,top/190)*(.55+.6*hash01(seed,353));
+  // A crimson leaf holds little yellow under its red: its young shoots are vermilion, not gold.
+  const yellow=Math.min(1,(green/(.6*top))**2);
+  const shift=[48-36*gold*yellow-20*(1-yellow),10+24*gold*yellow,-32+20*gold];
+  const stain=(base,delta,t)=>base.map((v,i)=>clamp(round(v+t*delta[i]),0,255));
+  const grain=[6,9,-5];
+  const bark=[ramp(wood,1),stain(wood,grain,.65),stain(wood,grain,-1.45)];
+  let flushSum=0;
   // Overlapping shallow leaf domes on the exposed surface. Evaluate the
   // upper envelope in tree coordinates so neighbours and chunk cuts agree.
   // Relief is small relative to a shoot. Its gradient perturbs the shoot
@@ -1500,13 +1519,13 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
       p.z+=best*f;
       p.n=unit(p.n[0]+2*f*dx/rx,p.n[1]+2*f*dy/ry,p.n[2]);
     }
-    p.tone=3;
     // Longitudinal splits wander with the grain. Palm frond scars
     // run across the trunk. Both cut into the visible wood.
     if(!p.group && near && p.z>1.5){
       const palm=kind==="palm", phase=palm?p.y/max(3,round(7*scale)):
         (p.x+1.6*sin(.12*p.y+seed)+.5*sin(.34*p.y))/3.8;
       const f=phase-floor(phase);
+      p.tone=f<.31 ? 2 : 1;
       if(f<.31){
         const [a,b,c]=p.n, tilt=(f<.155?1:-1)*.72;
         p.z-=.8;
@@ -1522,9 +1541,15 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
     const m=shelf ? 3 : !p.group ? 0 :
       o.blossom && hash2(p.x,p.y,seed)<.17 ? 2 : 1;
     p.m=m;
-    if(m===3) p.tone=3;
+    if(m===1) flushSum+=p.tone;
+    else if(m>1) p.tone=0;
     groups[m].push(p);
   }
+  // Centre the pigment mix on the visible leaves of this crown.
+  // Five pigments spaced 16 units apart put the mean halfway through bin 2.
+  const centre=2*16+8-round(flushSum/(groups[1].length || 1));
+  const leaves=[-.65,-.35,0,.5,1].map(t=>stain(leaf,shift,t*strength));
+  const colours=[bark,leaves,[ramp(o.blossom || leaf,1)],[[220,233,241]]];
   // A visible sample keeps its branch even after the volume is flattened
   // for the worker. Later writers erase ownership just like model depth.
   const moving=L.liveOK && h>=15;
@@ -1546,7 +1571,8 @@ function canopy(L,x,gy,seed,kind,h,fol,o) {
     L.material(["bark",kind==="palm"?"leaf":"foliage","leaf","snow"][m],()=>L.faced([0,0],()=>{
       for(const p of ps){
         const px=x+p.x, py=gy-p.y;
-        L.hit(px,py,p.z,p.n[0],-p.n[1],colours[m][p.tone]);
+        const tone=m===1 ? clamp((p.tone+centre)>>4,0,4) : p.tone;
+        L.hit(px,py,p.z,p.n[0],-p.n[1],colours[m][tone]);
         if(px<0 || px>=L.W || py<0 || py>=L.H) continue;
         if(moving && (p.group || p.y>.52*h))
           (L.branch ||= new Uint16Array(L.W*L.H))[py*L.W+px]=branchOf(p);

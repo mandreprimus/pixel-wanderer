@@ -268,6 +268,12 @@ class WaveField {
         }
       }
     }
+    if (this.energy <= 1 / 186) {                      // (nothing stirs it - advance leaves it lying under this: the wind's waves alone)
+      if (!wave && !all) return;
+      for (let k = 0, q = 2 * o; k < n; k++, q += 2 * step) {
+        const vx = wave ? Math.round(31 * Math.max(-1, Math.min(1, this.sx[k]))) : 0, vz = wave ? Math.round(31 * Math.max(-1, Math.min(1, this.sz[k]))) : 0;
+        if (vx || vz || all) { out[q] = 31 + vx; out[q + 1] = 31 + vz; } }
+      return; }
     for (let k = 0; k < n; k++) {
       const wx = Math.round(c0 + k * dc), a = (wx - 1) & MASK, b = (wx + 1) & MASK, ia = a * RW + r, ib = b * RW + r;
       const sl = colX[a] === wx - 1 && colX[b] === wx + 1 && w[ia] && w[ib] ? (this.display(ib) - this.display(ia)) / 2 : 0;
