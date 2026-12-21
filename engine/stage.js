@@ -611,8 +611,9 @@ class Stage {
     const kA = r ? Math.min(k0, Math.floor((sx + fr[0]) / CW)) : k0, kB = r ? Math.max(k1, Math.floor((sx + fr[1]) / CW)) : k1;
     // (snow lying, LS.snowLie { snow, snowRow, snowCol }: the project's, laid into the ground's own colour by its light -
     // chiplight.js snowAt - so its pieces are lit again when it changes)
-    const SL = name === "ground" && LS.snowLie && LS.snowLie.snow > 0 ? LS.snowLie : null;
-    const h = PX.CAM.lens.hazeOf(LS, PAR[name]), tk = lightKey(LS, h) + (SL ? "|sn" + SL.snow + "," + (SL.snowRow || "") : "");   // (the shade of the ranges behind it is each pixel's: sunPast, gpass shadowAt)
+    // (and what lies on what stands: LS.rimeLie { snow, snowCol, snowSide, thaw }, the same light with rime for snow)
+    const LL = name === "ground" ? LS.snowLie || LS.rimeLie : name === "water" ? null : LS.rimeLie, SL = LL && LL.snow > 0 ? LL : null;
+    const h = PX.CAM.lens.hazeOf(LS, PAR[name]), tk = lightKey(LS, h) + (SL ? "|sn" + SL.snow + "," + (SL.snowRow || "") + "," + (SL.thaw || 0) : "");   // (the shade of the ranges behind it is each pixel's: sunPast, gpass shadowAt)
     (this.layerView || (this.layerView = {}))[name] = { sx: this.world.camX * PAR[name], scene, lname: name === "fg" ? null : name, at: this.profN };   // (where it lay, for the next frame's crests)
     const g = this.g, vis = [], smooth = this.glides(name);   // a layer that glides between pixels (the project's: a setting)
     // the ground's pieces are lit with the shadow laid on them (shadow.js bake, inside the lighting: lightPixels' shade), so
@@ -628,7 +629,7 @@ class Stage {
     // the light now, for every piece in view, at once (chipPiece); a layer's bases for a new direction of the light
     // changed over together, once all in view have theirs (D) - the far and middle layers jumped at their seams otherwise
     const CL = this.chipL || (this.chipL = {}); let CP = CL[name + "|P"];
-    if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h, true, true); if (SL) Object.assign(P, SL);
+    if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h, true, true); if (SL) Object.assign(P, SL, gnd ? null : { snowRow: null });
       if (LS.src && LS.src.D0) { const t = LS.tint || [1, 1, 1]; P.D = LS.src.D0.map((v, i) => v * t[i]); }
       // the last of the sun on high ground: after it has set for the eye it still lights what stands high enough to
       // see over the Earth's curve - h = R (dip)^2 / 2 above the eye, the sun's dip below the horizon less the air's bending
@@ -1153,7 +1154,7 @@ class Stage {
             for (let j = 0; j < st.h; j++) for (let i = 0; i < st.w; i++) shade[j * st.w + i] = Math.round(PX.shadeLevel(b[j * st.w + i] || 0) * 255); }
           st.shade = shade; st.sk = sd && !shade ? null : sk;   // (in view only in part: its shade worked out again when it is)
         }
-        if (again) { st.tinted = this.lit(st, LS, h, false, true, true, st.shade || null, 0, st.tinted); st.tk = tk; } }
+        if (again) { st.tinted = this.lit(st, LS, h, false, true, true, st.shade || null, 0, st.tinted, LS.rimeLie); st.tk = tk; } }
       // (its shadow is the ground's: baked with the piece it falls on, engine.groundShadow)
       const rects=st.branch && this.env.sway?.(st,left,this.groundScale(st.foot),st.y);
       if(rects) this.env.drawBoughs(st.tinted,left,st.y,rects);
@@ -1624,8 +1625,8 @@ class Stage {
   /* An image lit by the scene (lighting.js: light, haze, grade, split tone, the sun on its facings, gloss), on the chip
    * (chiplight.js), from its base for the light's direction, into its own picture there (into: the picture it had, lit
    * again in place). */
-  lit(src, LS, h, flip = false, lit = false, relight = false, shade = null, ax = 0, into = null) {
-    const P = PX.lightParams(LS, h, lit, relight);
+  lit(src, LS, h, flip = false, lit = false, relight = false, shade = null, ax = 0, into = null, lie = null) {   // lie: what lies on it (LS.rimeLie)
+    const P = PX.lightParams(LS, h, lit, relight); if (lie && lie.snow > 0) Object.assign(P, lie, { snowRow: null });
     return this.chip.light(src, P, { flip, shade, ax, base: this.baseOf(src, P), into: into && into.isLit ? into : null });
   }
   baseOf(src, P) {   // made here, on the spot: small things (the land's pieces have theirs from a builder: chipPiece)

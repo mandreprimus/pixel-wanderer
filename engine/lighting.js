@@ -199,10 +199,13 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
   const wrapOf = (mi) => (mi && MT && MT[(256 + mi) * 4 + 2] < 2 ? MT[(256 + mi) * 4] : 0);
   // snow lying (P.snow: how much at most), laid into its own colour where it faces the sky, by what it is made of and the
   // sky it sees; the trodden rows keep a share (P.snowRow: y0, y1, share) - chiplight.js snowAt the same
-  const SNT = P.snow ? PX.snowTable() : null, SNC = P.snowCol || (SNT ? PX.material("snow").colour : null), SNR = P.snowRow || [0, 0, 1];
+  const SNT = P.snow ? PX.snowTable() : null, SNC = P.snowCol || (SNT ? PX.material("snow").colour : null), SNR = P.snowRow || [0, 0, 1], SNB = P.snowSide ?? 0.3, SNL = P.snowThin || 0;
   const snowAt = (j, yy) => { const q = j * 4, mj = nrm ? nrm[q + 3] : 0; if (mj >= 254) return 0;
     const ny = nrm ? nrm[q + 1] / 127.5 - 1 : 0, v = occ ? 1 - occ[j] / 255 : 1;
-    return P.snow * SNT[midAt(j, mj)] * v * Math.max(0, Math.min(1, 0.3 - 0.7 * ny)) * (yy >= SNR[0] && yy < SNR[1] ? SNR[2] : 1); };
+    const nx = nrm ? (nrm[q] / 127.5 - 1) * (flip ? -1 : 1) : 0, th = P.thaw && sun ? P.thaw * Math.max(0, nx * sun.x + ny * sun.y + PX.nzOf(nx, ny) * sun.z) : 0;   // (what the sun has taken off a face it stands on)
+    const sb = SNL && MT ? Math.min(1, SNB + (MT[(7 * 256 + midAt(j, mj)) * 4] > 0 ? 0 : SNL * MT[(256 + midAt(j, mj)) * 4 + 1])) : SNB;
+    return P.snow * SNT[midAt(j, mj)] * v * Math.max(0, Math.min(1, sb - (1 - sb) * ny)) * (yy >= SNR[0] && yy < SNR[1] ? SNR[2] : 1) * (1 - Math.min(1, th)); };
+  const snowBy = (x, y) => (x < 0 || y < 0 || x >= w || y >= ht || rgba[(y * w + x) * 4 + 3] === 0 ? 0 : snowAt(y * w + x, y));   // (what a neighbour takes: rime bridges a gap a pixel wide, a tile's joint)
   const d = new Uint8ClampedArray(w * ht * 4), { mt, zl, add, k, sun, keys, relight, D, Hu, Hd } = P, pa = P.paint || PX.painterParams(null, false), rcache = new Map(), tone = rgba.tone || null;
   const rampC = (r0, g0, b0, t) => { const key = (r0 << 16 | g0 << 8 | b0) + "|" + t; let c = rcache.get(key); if (!c) rcache.set(key, (c = PX.ramp([r0, g0, b0], t))); return c; };
   // the tone a pixel's facing gives it (below), for asking a neighbour whether it falls on the same step; null where the
@@ -227,7 +230,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     // rain does to it - darker by how porous, shining by the film on it (PX.wetOf) - where the rain reaches it (the sky it sees)
     const mi = MT ? midAt(i, mat) : 0, shK = mi ? MT[(4 * 256 + mi) * 4 + 1] : 1, tr = mi ? MT[(256 + mi) * 4 + 1] : 0;
     const vs = occ ? 1 - occ[i] / 255 : 1;              // the sky's visibility (contact, an eave, an arch's underside)
-    if (SNT && !lamp) { const sn = snowAt(i, y); if (sn > 0) { r0 += (SNC[0] - r0) * sn; g0 += (SNC[1] - g0) * sn; b0 += (SNC[2] - b0) * sn; } }   // (before the rain: snow lying is not wet ground)
+    if (SNT && !lamp) { let sn = snowAt(i, y); if (SNL) sn = Math.max(sn, Math.min(snowBy(x, y - 1), snowBy(x, y + 1)), Math.min(snowBy(x - 1, y), snowBy(x + 1, y))); if (sn > 0) { r0 += (SNC[0] - r0) * sn; g0 += (SNC[1] - g0) * sn; b0 += (SNC[2] - b0) * sn; } }   // (before the rain: snow lying is not wet ground)
     // (rain falls along its slant: level ground takes the same whatever the wind, a wall the more it is driven at, a lee or an overhang's underside little or none; and the sun dries first what it stands on)
     const wnx = nrm ? (nrm[o] / 127.5 - 1) * (flip ? -1 : 1) : 0, wny = nrm ? nrm[o + 1] / 127.5 - 1 : 0, wsun = P.dry && sun ? P.dry * Math.max(0, wnx * sun.x + wny * sun.y + PX.nzOf(wnx, wny) * sun.z) * (1 - (shade ? shade[i] / 255 : 0)) : 0;
     const wet = Math.max(0, (P.wet || 0) * vs * Math.max(0, Math.min(1, 0.3 + 0.7 * (wnx * (P.tilt || 0) - wny))) - wsun), wD = mi ? MT[(4 * 256 + mi) * 4 + 2] : 0, wG = mi ? MT[(4 * 256 + mi) * 4 + 3] : 0;

@@ -1750,17 +1750,18 @@ function townGround(L, ctx, R, lights) {
   if (L.anim) L.anim = L.anim.filter((a) => !inT(a[1]));
   if (L.lake) for (let x = 0; x < L.W; x++) if (inT(x)) { L.lake[x * 2] = 0; L.lake[x * 2 + 1] = 0; }
   const p0 = Math.round(H * 0.835), p1 = Math.round(H * 0.925), stone = R.snow ? [196, 200, 212] : [150, 142, 132], road = R.snow ? [180, 184, 196] : [126, 118, 110];
-  for (let x = 0; x < L.W; x++) {                       // the paving: setts on the pavements, flagstones on the street, taking
+  L.material("stone", () => L.faced([0, -0.97], () => { for (let x = 0; x < L.W; x++) {   // the paving, facing the sky: setts on the pavements, flagstones on the street, taking
     const q = inT(x); if (!q) continue;                 // over from the country raggedly at the town's ends (the street first)
     const wx = x + ctx.x0;
     for (let y = G0; y < H; y++) {
       const onRoad = y >= p0 && y < p1;
       if (!townPaved(rg, wx, y, ctx.seed, q)) continue;   // (the old line runs on down the street between the pavements: keepRoad)
       const e = crackle(wx * (onRoad ? 0.7 : 1.2), y * (onRoad ? 1 : 1.6), ctx.seed + (onRoad ? 1330 : 1331)), base = onRoad ? road : stone;
-      const c = e.edge < 0.8 ? mul(base, 0.72) : e.edge < 1.6 && e.above ? ramp(base, 1.1) : ramp(base, 0.94 + Math.round(e.v * 3) * 0.03);
+      const worn = fbm2(wx / 7, y / 2.5, ctx.seed + 1332, 2) - 0.5, k = 0.9 + Math.round(e.v * 5) * 0.045 + Math.round(worn * 5) * 0.045;   // each stone its own shade, worn smoother and paler in places
+      const c = e.edge < 0.8 ? mul(base, 0.8 + worn * 0.2) : ramp(base, e.edge < 1.6 && e.above ? k + 0.09 : k);   // (the joints full of grit, some all but closed)
       L.set(y * L.W + x, ...C(c));
     }
-  }
+  } }));
   const ga = G0 + 2, gf = PW.FEET_Y, scaleAt = (y) => (PAR.near + (PAR.ground - PAR.near) * (y - ga) / (gf - ga)) / PAR.ground, grow = (y) => scaleAt(y) / scaleAt(ga);
   const foot = p0 - 2, gk = grow(foot), u = personAt(foot), lo = toG(t.a), hi = toG(t.b);
   // Cut the far bank before drawing bridge decks and the quay. Register

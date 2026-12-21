@@ -51,9 +51,13 @@ function meanAt(region, t, seed = 0) {
   const c = of(region), day = t / DAY, p = yearPhase(region, t);
   return 9 + c.warm - c.range * Math.cos(2 * Math.PI * p) + 3 * Math.sin(day * 0.83 + (seed % 97)) + 1.5 * Math.sin(day * 2.1 + (seed % 31));
 }
-/* How warm the air is (C) at a moment. cloud (0..1, optional): a cloudy sky keeps the night warmer and the day cooler. */
+/* How warm the air is (C) at a moment: coldest just before the sun, warmest in mid afternoon (a quick rise by day, a slow fall
+ * through the evening and the night), the day's mean between. cloud (0..1, optional): a cloudy sky keeps the night warmer and
+ * the day cooler. */
+const COLD_H = 5.5, WARM_H = 15, RISE = WARM_H - COLD_H;
 function tempAt(region, t, seed = 0, cloud = 0) {
-  return meanAt(region, t, seed) - 4.5 * (1 - 0.55 * cloud) * Math.cos(2 * Math.PI * (localHour(t) - 15) / 24);
+  const u = (localHour(t) - COLD_H + 24) % 24, p = u < RISE ? 0.5 * u / RISE : 0.5 + 0.5 * (u - RISE) / (24 - RISE);   // (the day's phase: 0 the coldest, 0.5 the warmest)
+  return meanAt(region, t, seed) - 4.5 * (1 - 0.55 * cloud) * Math.cos(2 * Math.PI * p);
 }
 /* The air's dew point (C): the day's mean less a spread - small in a damp country and on a wet or foggy day, large in a
  * dry one and under a clear sky. */
