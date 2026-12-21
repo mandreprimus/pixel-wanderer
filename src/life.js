@@ -294,10 +294,11 @@ class Life {
    * changes when tilted (half the sets toward the light, half away), in that tone - the lit image's own colour moved
    * along its ramp by the ratio of the tones. Remade when the chunk is re-lit. */
   flicker(c) {
-    const LS = this.E.lsLast, sl = LS && LS.sunL, key = c.tk + "|" + (sl ? sl.x + "," + sl.y : "-");
-    if (c.flk && c.flk.key === key) return c.flk.sets;
+    // (the light's direction to a thousandth: the sun's own moves a hair every frame, and six pictures a piece with it)
+    const LS = this.E.lsLast, sl = LS && LS.sunL, lh = sl ? Math.hypot(sl.x, sl.y) : 1, lx = sl ? sl.x / lh : 0, ly = sl ? sl.y / lh : 0, key = c.tk + "|" + (sl ? lx.toFixed(3) + "," + ly.toFixed(3) : "-");
+    if (c.flk && c.flk.key === key && c.flk.sets.every((f) => !f || !f.isLit || f.chip.t)) return c.flk.sets;   // (one let go for room - chiplight sweep, recycle - is made again)
     if (!sl || !c.tinted) { c.flk = { key, sets: [] }; return c.flk.sets; }
-    const lh = Math.hypot(sl.x, sl.y), lx = sl.x / lh, ly = sl.y / lh, { w, h, leaf, rule, rform } = c;
+    const { w, h, leaf, rule, rform } = c;
     if (c.tinted.isLit) return this.flickerChip(c, key, lx, ly);
     const rd = this.flkCv || (this.flkCv = document.createElement("canvas")); rd.width = w; rd.height = h;
     const rg = rd.getContext("2d", { willReadFrequently: true }); rg.clearRect(0, 0, w, h); rg.drawImage(c.tinted, 0, 0);
@@ -620,9 +621,6 @@ class Life {
     const l0 = light(0), LV = [];                                    // the factor for each lean step (0..7)
     for (let k = 0; k < 8; k++) LV.push(Math.max(-0.2, Math.min(0.4, Math.round((light(k / 7 * 0.95) / l0 - 1) / 0.05) * 0.05)));
     const H2 = PW.hash2, sm = (v) => v * v * (3 - 2 * v);
-    const noise = (u, v) => { const iu = Math.floor(u), iv = Math.floor(v), fu = sm(u - iu), fv = sm(v - iv);
-      const a0 = H2(iu, iv, 611), a1 = H2(iu + 1, iv, 611), b0 = H2(iu, iv + 1, 611), b1 = H2(iu + 1, iv + 1, 611);
-      return (a0 + (a1 - a0) * fu) * (1 - fv) + (b0 + (b1 - b0) * fu) * fv; };
     // The gusts are carried by the air down among the grass, not at ten metres: the log profile at the canopy (~0.5 m)
     // gives a third of the ten-metre wind, and the eddies that make the waves travel at ~0.8 of that (Finnigan, "Turbulence
     // in plant canopies", 2000: honami convected at ~the canopy-top wind). Each patch of grass is a damped spring, fixed in
@@ -635,30 +633,40 @@ class Life {
     // (every row of the ground, the road's too: which pixels lean is said by what each is made of, on the chip - gpass lean -
     // so paving, a street's stone, a track's earth stay still and the grass between them moves)
     const buf = this.leanBuf || (this.leanBuf = new Uint8Array(W * H * 4)); buf.fill(0);
+    // the push on the grass: the solved wind among it (wind.js, at the blades' mid-height, its own gusts and eddies), through
+    // the grass's own bending (reactions.js windResponse: a blade's lean as its height cubed over stiffness x thickness
+    // cubed, softly capped - it lies down, it does not fold; it goes as the wind squared, so one number of the grass says it)
+    const K = PW.windResponse ? PW.windResponse("grass", GH, 1).raw * 0.25 : 0.05, M = N - 1, WS = 5;
+    const FW = this.grassPush || (this.grassPush = new Float32Array(N));
     for (let y = G0 + 2; y < H; y++) {
       const sc = E.groundScale(y), dep = 40 / sc;                    // (the row's depth, in the field's units)
       const par = E.groundPar(y);                                      // (its pace: where the solved wind is read)
       let R = SP.get(y); if (!R) SP.set(y, R = { id: new Float64Array(N).fill(NaN), d: new Float32Array(N), v: new Float32Array(N) });
       const wx0 = cam + W / 2 - W / 2 / sc, i0 = Math.floor(wx0 / CW3) - 1, i1 = Math.ceil((cam + W / 2 + W / 2 / sc) / CW3) + 1;
+      // the wind along the row, read every metre or so (the grid's cells are 4 m: between two readings it runs straight)
+      const g0 = Math.floor(i0 / WS), g1 = Math.floor(i1 / WS) + 1;
+      for (let q = g0; q <= g1; q++) { const vw = this.velocity3At(W / 2 + ((q * WS + 0.5) * CW3 - cam - W / 2) * sc, par, GH * 0.5); FW[q - g0] = Math.hypot(vw[0], vw[2]); }
+      // the finer gusts the grid cannot hold, carried on at the canopy's pace as a smaller share (noise, its two columns kept)
+      const nv = dep / 4 + t * 0.01, iv = Math.floor(nv), fv = sm(nv - iv), col = (iu) => H2(iu, iv, 611) * (1 - fv) + H2(iu, iv + 1, 611) * fv;
+      let nu = NaN, n0 = 0, n1 = 0;
+      const { id, d: D, v: V } = R;
       for (let i = i0; i <= i1; i++) {                               // the springs on this row in view: driven, stepped
-        const j = ((i % N) + N) % N, wx = (i + 0.5) * CW3, u = (wx + this.airC) / 70;
-        // the push: the solved wind among the grass here (wind.js, at the blades' mid-height, its own gusts and eddies), through
-        // the grass's own bending (reactions.js windResponse: a blade's lean as its height cubed over stiffness x thickness
-        // cubed, softly capped - it lies down, it does not fold); the finer gusts the grid's 4 m cells cannot hold carried
-        // on at the canopy's pace as a smaller share
-        const xs = W / 2 + (wx - cam - W / 2) * sc, vw = this.velocity3At(xs, par, GH * 0.5), sp = Math.hypot(vw[0], vw[2]);
-        const raw = PW.windResponse ? PW.windResponse("grass", GH, sp).raw * 0.25 : sp * sp * 0.05, n = noise(u * 2.3 + 5.1, dep / 4 + t * 0.01);
+        const j = i & M, un = ((i + 0.5) * CW3 + this.airC) / 70 * 2.3 + 5.1, iu = Math.floor(un);
+        if (iu !== nu) { n0 = iu === nu + 1 ? n1 : col(iu); n1 = col(iu + 1); nu = iu; }
+        const gi = Math.floor(i / WS), a = FW[gi - g0], sp = a + (FW[gi - g0 + 1] - a) * (i / WS - gi), raw = K * sp * sp, n = n0 + (n1 - n0) * sm(un - iu);
         const F = raw / (1 + raw) * (0.75 + 0.5 * n) * 1.4;
-        if (R.id[j] !== i) { R.id[j] = i; R.d[j] = F; R.v[j] = 0; }  // (a spring come into view starts settled under its gust)
-        let d = R.d[j], v = R.v[j];
+        if (id[j] !== i) { id[j] = i; D[j] = F; V[j] = 0; }          // (a spring come into view starts settled under its gust)
+        let d = D[j], v = V[j];
         for (let q = 0; q < nsub; q++) { v += h * (om * om * (F - d) - 2 * ze * om * v); d += h * v; }
-        R.d[j] = d; R.v[j] = v;
+        D[j] = d; V[j] = v;
       }
-      for (let x = 0; x < W; x++) {
-        const wx = cam + W / 2 + (x - W / 2) / sc, fi = wx / CW3 - 0.5, i = Math.floor(fi), a0 = R.d[((i % N) + N) % N], a1 = R.d[(((i + 1) % N) + N) % N];
-        const bend = a0 + (a1 - a0) * (fi - i);                      // the lean under this pixel, between its two springs
-        const blade = H2(Math.floor(wx / 3), Math.floor(wx * 0.37) + y * 7, 613) * 0.35;   // its own stiffness: streaks along the wind
-        buf[(y * W + x) * 4] = Math.max(0, Math.min(7, Math.round((bend - blade) * 7)));
+      let ba = NaN, bb = NaN, blade = 0;
+      for (let x = 0, o = y * W * 4; x < W; x++, o += 4) {
+        const wx = cam + W / 2 + (x - W / 2) / sc, fi = wx / CW3 - 0.5, i = Math.floor(fi), a0 = D[i & M];
+        const bend = a0 + (D[(i + 1) & M] - a0) * (fi - i);          // the lean under this pixel, between its two springs
+        const ka = Math.floor(wx / 3), kb = Math.floor(wx * 0.37);   // each blade its own stiffness: streaks along the wind
+        if (ka !== ba || kb !== bb) { ba = ka; bb = kb; blade = H2(ka, kb + y * 7, 613) * 0.35; }
+        const L = (bend - blade) * 7 + 0.5; buf[o] = L < 0 ? 0 : L > 7 ? 7 : L;
       }
     }
     E.leanField = { buf, lv: Float32Array.from(LV) };   // (laid by the engine once the ground is drawn: stage.js, gpass lean)

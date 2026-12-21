@@ -339,10 +339,12 @@ class ChipLight {
     pg.shelves = []; pg.top = 0; this.recycles = (this.recycles || 0) + 1; return true;
   }
   /* A new picture of w x h: a cell in a page, or a texture of its own. pic.chip is what gl2d draws: its texture, its
-   * size, where it lies in it (ox, oy) and the texture's whole size (tw, th). */
-  newPic(w, h, avoid = null) {
-    let r = this.cell(w, h, avoid);
-    if (!r) {                                            // every page full: what has not been drawn for longest let go, until a cell of this size is free
+   * size, where it lies in it (ox, oy) and the texture's whole size (tw, th).
+   * own: always a texture of its own - for what is lit in the middle of a frame: a page the screen's drawing already reads
+   * cannot be lit into before that drawing is finished, and the tiling chip then stores the whole screen and loads it back. */
+  newPic(w, h, avoid = null, own = false) {
+    let r = own ? null : this.cell(w, h, avoid);
+    if (!r && !own) {                                            // every page full: what has not been drawn for longest let go, until a cell of this size is free
       const f = this.g2d.frameNo, key = (w + 2) + "x" + (h + 2), old = [...this.live].filter((p) => p.chip.cell && (p.chip.used || 0) < f - 2).sort((a, b) => (a.chip.used || 0) - (b.chip.used || 0));
       for (const p of old.filter((p) => p.chip.cell.key === key).slice(0, 1)) this.drop(p);
       r = this.cell(w, h, avoid);
@@ -356,7 +358,7 @@ class ChipLight {
     const gl = this.gl, g = this.g2d, u = this.u, { w, h } = src, flip = !!opts.flip, shade = opts.shade || null;
     const M = this.material(src, opts.base || src.rgba, shade, opts.sv, opts.ao || null);
     let pic = opts.into && opts.into.chip && opts.into.chip.t && opts.into.owner === this && opts.into.chip.w === w && opts.into.chip.h === h ? opts.into : null;
-    if (!pic) pic = this.newPic(w, h);
+    if (!pic) pic = this.newPic(w, h, null, !!opts.own);
     pic.gsrc = src; pic.gflip = flip; pic.v = (pic.v || 0) + 1; pic.chip.used = g.frameNo; this.live.add(pic);
     this.into(pic.chip);
     gl.useProgram(this.prog); gl.uniform2i(u.uOff, pic.chip.ox, pic.chip.oy);

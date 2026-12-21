@@ -70,11 +70,12 @@ function gapNote() {
  * frame every ~2 s, never reproduced headless). On the TV, while
  * water is on screen, each frame is shrunk to 48 x 27 and its brightness kept; a frame darker than the frames either
  * side of it over 6 cells or more is logged with what that frame had (place, hour, weather, camera, its step, whether
- * the chip's G-buffer read-back was late, the extras) for `pw tv`. At most 40 lines a showing; PW.off "waterwatch"
- * stops it. (The shrink reads the frame back: ~1-2 ms, only while water shows.) */
-const WW = { cv: null, g: null, hist: [], n: 0 };
+ * the chip's G-buffer read-back was late, the extras) for `pw tv`. At most 40 lines a showing. Only when asked for
+ * (bench.json: {"watch": true}): the shrink reads the frame back, so the processor waits every frame for the chip to
+ * finish it and the two no longer work side by side. */
+const WW = { on: false, cv: null, g: null, hist: [], n: 0 };
 function waterWatch(dt) {
-  if (!live || WW.n >= 40 || (PW.off && PW.off.has("waterwatch"))) { WW.hist.length = 0; return; }
+  if (!WW.on || !live || WW.n >= 40) { WW.hist.length = 0; return; }
   const q = engine.gbAsk && engine.gbAsk(), { W, H } = PW, GW = 48, GH = 27; if (!q) return;
   const wet = new Uint8Array(GW * GH); let nw = 0;
   for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
@@ -184,8 +185,8 @@ const Wanderer = {
     PW.say = (lines, ms) => say(lines, ms);          // the world's own word on the screen (an old friend back)
     // A speed test only: if bench.json exists next to this file, it names effects to switch off
     // ({"off": [...]}) and the log line says so. Normally the file is absent and this does nothing.
-    PW.off = null; benchNote = "";
-    try { const r = await fetch(ROOT + "bench.json", { cache: "no-store" }); if (r.ok) { const b = await r.json(); PW.off = new Set(b.off || []); benchNote = " [bench off: " + (b.off || []).join(",") + "]";
+    PW.off = null; WW.on = false; benchNote = "";
+    try { const r = await fetch(ROOT + "bench.json", { cache: "no-store" }); if (r.ok) { const b = await r.json(); PW.off = new Set(b.off || []); WW.on = !!b.watch; benchNote = " [bench off: " + (b.off || []).join(",") + "]";
       if (b.pins) pins = Object.assign({}, pins, b.pins, { bench: true }); } } catch (e) {}   // pinned test scenes are never saved
     // whose sky: this install's own place, if it has one (place.json: {"lat": 43.2, "lon": -77.6}; not shipped - clock.js
     // takes the viewer's time zone otherwise)

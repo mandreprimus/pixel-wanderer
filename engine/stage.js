@@ -1286,7 +1286,11 @@ class Stage {
     T.sun = sx == null ? null : { x: sx, y: sy, r: 7 }; T.L.length = 0; if (!T.sun) return T;
     for (const [name, par] of LAYERS) { if (name === "fg" || name === "water" || name === "ground" || name === "near" || PX.GB_STAGE_ID[name] == null) continue;
       const R = this.crestRows || (this.crestRows = {}), row = R[name] || (R[name] = new Float32Array(W)), foot = R[name + "|f"] || (R[name + "|f"] = new Float32Array(W));
-      for (let x = 0; x < W; x++) { const c = this.crestAt(name, x); row[x] = c == null ? H : c; foot[x] = c == null || c >= H ? 0 : this.crestAt(name, x, true) ?? H; }
+      row.fill(H); foot.fill(0);                       // (a piece at a time: its columns on the screen; none built, none there)
+      const v = this.layerView && this.layerView[name]; if (v && v.lname) { const cam = (this.world.camX || 0) * PAR[name];
+        for (let k = Math.floor(cam / CW), k1 = Math.floor((W - 1 + cam) / CW); k <= k1; k++) { const c = this.chunks.get(this.key(v.scene, v.lname, k)); if (!c || c.empty) continue;
+          const cr = this.crestOf(c), ft = this.footOf(c), x1 = Math.min(W, Math.ceil((k + 1) * CW - cam));
+          for (let x = Math.max(0, Math.ceil(k * CW - cam)); x < x1; x++) { const i = Math.min(CW - 1, Math.floor(x + cam - k * CW)), h = cr[i]; row[x] = h; foot[x] = h >= H ? 0 : ft[i]; } } }
       T.L.push({ name, par, st: PX.GB_STAGE_ID[name], row, foot }); }
     return T;
   }
@@ -1369,7 +1373,7 @@ class Stage {
     const sl = PX.off && PX.off.has("normals") ? null : LS.sunL, lk = lightKey(LS, h);
     if (!e.pic || !e.pic.chip.t || e.hash !== hash || e.lk !== lk || e.src !== img) {
       const P = PX.lightParams(sl ? LS : Object.assign({}, LS, { sunL: null }), h, !!sl, false);
-      e.pic = this.chip.light(img, P, { flip, shade, sv: hash, base: this.baseOf(img, P), into: e.pic }); e.hash = hash; e.lk = lk; e.src = img;
+      e.pic = this.chip.light(img, P, { flip, shade, sv: hash, base: this.baseOf(img, P), into: e.pic, own: true }); e.hash = hash; e.lk = lk; e.src = img;
       if (C.size > 400) { for (const v of C.values()) this.chip.drop(v.pic); C.clear(); }
       C.set(ck, e);
     }
@@ -1974,8 +1978,9 @@ class Stage {
       if (name === "ground") {                          // the ground and all on it drawn: its moving shadows lit in and every mirror laid now,
         // before the grass and the blur nearest the eye are drawn over them (the G-buffer so far says what lies where)
         this.gbDone = this.gb.rec.length; this.buildDepth(); this.gbChip(this.gbTd, 0, this.gbDone); this.mark("gbuffer");
-        this.gpass.ground(this.shadowLays(LS), this.reflect.chipArgs(LS), this.gb.skyRec); this.mark("shadows");   // (both in one, gpass.js)
+        this.gpass.ground(this.shadowLays(LS), this.reflect.chipArgs(LS), this.gb.skyRec);   // (both in one, gpass.js)
         if (this.leanField) { if (!(PX.off && PX.off.has("lean"))) this.gpass.lean(this.leanField); this.leanField = null; }   // (what grows on the ground leant by the wind: the project's field, by each pixel's material - gpass lean)
+        this.gpass.lay(); this.mark("shadows");
         this.low(); for (const f of this.afterMirror) f(); this.afterMirror = [];   // what lies on a mirror's surface (crests, ripples), over what it shows
         this.afterGround(LS);
       }
@@ -2000,6 +2005,7 @@ class Stage {
         const Lc = LS.light, lum = Math.max(0.05, 0.2126 * Lc[0] + 0.7152 * Lc[1] + 0.0722 * Lc[2]), wk = 0.3 * clamp((LS.diffuse || 0) * 3, 0, 1);
         const col = LS.haze.map((v, i) => clamp(v * (1 + (Lc[i] / lum - 1) * wk) * LS.gradeK + LS.gradeAdd[i], 0, 1));
         this.gpass.air({ M: low * 2.0e-3, HM: LS.canopy ? 40 : 22, drift: PX.CAM.alongM(w.camXf + this.env.airX), col, rows: this.skyRows || null, fog, shade: 0.35 * clamp((LS.diffuse || 0) * 2, 0, 1) }); } }
+    this.gpass.lay();                                   // (the light and the air laid in one visit to the screen)
     // a lamp's halo: its light scattered toward the eye by the air round it - in mist, rain or a damp night a soft round glow
     // (Van Gogh's lamps), in clear dry air almost none (climate.js airState scat)
     { const sc = LS.air ? LS.air.scat : 0, hk = sc * LS.night * glowK;
@@ -2008,8 +2014,7 @@ class Stage {
         // (as light added to the air, glow kind "air": a halo brightening what is behind it was nothing against the dark)
         if ((l[4] ?? 1) < 0.3 || l[3] < 8 || l.sky) continue; const r0 = l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), r = l.ext ? Math.hypot(r0, l.ext) : r0;   // (a light standing for a lit area - a block of a lava flow, l.ext its half-size, px - scatters from all of it: its halo the area's, so neighbouring blocks' halos join into one glow, not a grid of dots)
           this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * hk * Math.min(1, r0 / r + 0.35)), "air"]); } }
-    this.litDone = true;
-    this.afterLight(LS);
+    this.litDone = true; this.afterLight(LS);
     // effects, at twice the art's resolution
     this.hi();
     this.effects(LS, dtWorld);

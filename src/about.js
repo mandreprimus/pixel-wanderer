@@ -149,6 +149,9 @@ PW.ABOUT = {
   "crystal-chime": "A gust running down the valley, and the crystals answering it one after another.",
   "night-crystal": "A lone crystal by the road filling slowly with its own light, then letting it go again.",
   // ---- the real calendar, and stories that go on
+  "christmas": "Christmas: little firs along the verges, dressed with lights that twinkle in turn and a star on top, lit at dusk.",
+  "carollers": "Carollers walking the road on a winter evening, a lantern at the front.",
+  "christmas-star": "One star, higher and brighter than the rest, on the night before Christmas.",
   "halloween": "Halloween: lit pumpkins on the verges, and one or two things out walking that usually are not.",
   "new-year": "The new year. Somebody always stays up to see it in.",
   "solstice-fires": "The longest day, kept with fires on the hills until the short night is over.",

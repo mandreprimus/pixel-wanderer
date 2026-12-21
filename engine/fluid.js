@@ -63,13 +63,18 @@ class Fluid {
   /* Semi-Lagrangian: each cell takes from where the fluid in it was a step ago - the velocity and every carried field (a
    * surface's depth is not: surface() moves it by the flux, so no water is made or lost). */
   advect(h) {
-    const { nx, ny, nz, dx, dy, dz, u, v, w, u2, v2, w2 } = this, sx = h / dx, sy = h / dy, sz = h / dz, carried = Object.keys(this.q);
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const q = this.id(i, j, k);
-      if (this.solid && this.solid[q]) { u2[q] = v2[q] = w2[q] = 0; for (const c of carried) this.q2[c][q] = 0; continue; }
-      const x = i - u[q] * sx, y = j - v[q] * sy, z = k - w[q] * sz;
-      u2[q] = this.lerp(u, x, y, z); v2[q] = this.lerp(v, x, y, z); w2[q] = this.lerp(w, x, y, z);
-      for (const c of carried) this.q2[c][q] = this.lerp(this.q[c], x, y, z); }
+    const { nx, ny, nz, dx, dy, dz, u, v, w, u2, v2, w2, solid } = this, sx = h / dx, sy = h / dy, sz = h / dz, carried = Object.keys(this.q);
+    const A = [u, v, w, ...carried.map((c) => this.q[c])], B = [u2, v2, w2, ...carried.map((c) => this.q2[c])], nA = A.length;
+    const mx = nx - 1.001, my = ny - 1.001, mz = nz - 1.001, s = ny > 1 ? nx : 0, t = nz > 1 ? nx * ny : 0;
+    for (let k = 0, q = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, q++) {
+      if (solid && solid[q]) { for (let c = 0; c < nA; c++) B[c][q] = 0; continue; }
+      // (lerp's place and weights, found once for every field of the cell)
+      let x = i - u[q] * sx, y = j - v[q] * sy, z = k - w[q] * sz;
+      x = x < mx ? x : mx; x = x > 0 ? x : 0; if (ny > 1) { y = y < my ? y : my; y = y > 0 ? y : 0; } else y = 0; if (nz > 1) { z = z < mz ? z : mz; z = z > 0 ? z : 0; } else z = 0;
+      const xi = x | 0, yi = y | 0, zi = z | 0, fx = x - xi, fy = y - yi, fz = z - zi, p = (zi * ny + yi) * nx + xi;
+      for (let n = 0; n < nA; n++) { const F = A[n];
+        const a = F[p] + (F[p + 1] - F[p]) * fx, b = F[p + s] + (F[p + s + 1] - F[p + s]) * fx, c = F[p + t] + (F[p + t + 1] - F[p + t]) * fx, d = F[p + t + s] + (F[p + t + s + 1] - F[p + t + s]) * fx;
+        const e = a + (b - a) * fy, f = c + (d - c) * fy; B[n][q] = e + (f - e) * fz; } }
     this.u = u2; this.u2 = u; this.v = v2; this.v2 = v; this.w = w2; this.w2 = w;
     for (const c of carried) { const t = this.q[c]; this.q[c] = this.q2[c]; this.q2[c] = t; }
   }
@@ -98,10 +103,10 @@ class Fluid {
     for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const q = this.id(i, j, k), xm = i > 0 ? q - 1 : q, xp = i < nx - 1 ? q + 1 : q, ym = j > 0 ? q - nx : q, yp = j < ny - 1 ? q + nx : q, zm = k > 0 ? q - nx * ny : q, zp = k < nz - 1 ? q + nx * ny : q;
       div[q] = (u[xp] - u[xm]) / (2 * dx) + (ny > 1 ? (fl && j === 0 ? (v[yp] + v[q]) / (2 * dy) : (v[yp] - v[ym]) / (2 * dy)) : 0) + (nz > 1 ? (w[zp] - w[zm]) / (2 * dz) : 0); p[q] *= this.warm; }
-    for (let it = 0; it < this.sweeps; it++) for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const q = this.id(i, j, k); if (S && S[q]) { p[q] = 0; continue; }
-      const xm = i > 0 ? q - 1 : q, xp = i < nx - 1 ? q + 1 : q, ym = j > 0 ? q - nx : q, yp = j < ny - 1 ? q + nx : q, zm = k > 0 ? q - nx * ny : q, zp = k < nz - 1 ? q + nx * ny : q;
-      p[q] = ((p[xm] + p[xp]) * ax + (p[ym] + p[yp]) * ay + (p[zm] + p[zp]) * az - div[q]) * den; }
+    for (let it = 0; it < this.sweeps; it++) for (let k = 0; k < nz; k++) { const zm = k > 0 ? -nx * ny : 0, zp = k < nz - 1 ? nx * ny : 0;   // (each neighbour a fixed step away along a row)
+      for (let j = 0; j < ny; j++) { const ym = j > 0 ? -nx : 0, yp = j < ny - 1 ? nx : 0, q0 = (k * ny + j) * nx, q1 = q0 + nx - 1;
+        for (let q = q0; q <= q1; q++) { if (S && S[q]) { p[q] = 0; continue; }
+          p[q] = ((p[q > q0 ? q - 1 : q] + p[q < q1 ? q + 1 : q]) * ax + (p[q + ym] + p[q + yp]) * ay + (p[q + zm] + p[q + zp]) * az - div[q]) * den; } } }
     for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const q = this.id(i, j, k), xm = i > 0 ? q - 1 : q, xp = i < nx - 1 ? q + 1 : q, ym = j > 0 ? q - nx : q, yp = j < ny - 1 ? q + nx : q, zm = k > 0 ? q - nx * ny : q, zp = k < nz - 1 ? q + nx * ny : q;
       u[q] -= (p[xp] - p[xm]) / (2 * dx); if (nz > 1) w[q] -= (p[zp] - p[zm]) / (2 * dz); if (ny > 1) v[q] -= (p[yp] - p[ym]) / (2 * dy);

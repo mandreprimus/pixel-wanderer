@@ -67,6 +67,15 @@ const ART = {   // hand-drawn; light from the upper right, cool shade beneath
   ], { S: [196, 200, 212], h: [240, 244, 250], s: [120, 124, 140], f: [200, 60, 60], R: [184, 52, 50], r: [130, 36, 36], W: [232, 226, 214], L: [190, 184, 172] }],
   pumpkin: [["....g....", "..OhgOO..", ".OhOOOOO.", "OOYOOOYOd", "OOOOOOOOd", "OOYYYYYOd", ".dOYOYOd.", "..ddddd.."],
     { g: [70, 110, 50], O: [230, 120, 30], h: [255, 170, 80], d: [170, 76, 24], Y: [255, 220, 110], _emit: "Y" }],
+  // Christmas (light from the upper right, as the rest): a little fir dressed with coloured lights and a star (the bulbs and star shine of themselves), and a big one
+  fir: [["....S....", "....h....", "...gGh...", "..gGRGh..", "...gGh...", "..gBGGh..", ".gGGGYGh.", "..gGGGh..", ".gGGRGGh.",
+    "gGYGGGBGh", "....t....", "...ttt..."],
+    { S: [255, 230, 130], h: [92, 146, 96], G: [50, 104, 70], g: [34, 74, 54], R: [240, 70, 60], B: [90, 150, 250], Y: [255, 212, 90], t: [96, 66, 48], _emit: "SRBY" }],
+  bigfir: [["......S......", ".....SWS.....", "......S......", "......G......", ".....gGh.....", "....gGRGh....", ".....gGh.....",
+    "....gBGGh....", "...gGGGYGh...", "....gGGGh....", "...gGGRGGh...", "..gGYGGGBGh..", "...gGGGGGh...", "..gGBGGYGGh..",
+    ".gGRGGGGGRGh.", "gGGGGYGBGGGGh", ".....ttt.....", "....ppppp....", "....ppppp...."],
+    { S: [255, 230, 130], W: [255, 252, 236], h: [92, 146, 96], G: [50, 104, 70], g: [34, 74, 54], R: [240, 70, 60], B: [90, 150, 250],
+      Y: [255, 212, 90], t: [96, 66, 48], p: [140, 84, 52], _emit: "SWRBY" }],
   balloon: [[".rrYYrr.", "rrYYYYhr", "rYYrrYYh", "rrYYYYrr", "drrYYrrr", ".drrrrr.", "..dddd..", "...ll...", "...ll...", "..bbbb..", "..dddd.."],
     { r: [200, 70, 60], h: [246, 130, 110], d: [140, 44, 40], Y: [240, 200, 90], l: [90, 70, 60], b: [130, 90, 60] }],
   balloon2: [["..wBBw..", ".wBBwwB.", "wwBBwwBB", "wwBBwwBB", "wwBBwwBB", ".wBBwwB.", ".wBBwwB.", "..wBBw..", "...dd...", "...ll...", "..bbbb..", "..dddd.."],   // tall, in vertical stripes
@@ -110,6 +119,8 @@ const ART = {   // hand-drawn; light from the upper right, cool shade beneath
   ], { R: [176, 64, 52], h: [226, 110, 90], r: [120, 40, 34], W: [232, 222, 194], s: [184, 172, 150], Y: [255, 220, 120], D: [90, 64, 48], B: [120, 110, 100], _emit: "Y" }],
   frog: [[".hh..hh.", "hyGhhyG.", "GGGGGGGG", "sGGGGGGs", ".ss..ss."], { h: [160, 226, 120], G: [104, 182, 84], s: [56, 120, 70], y: [20, 20, 20] }],
 };
+// the lights' second state: each bulb takes the next colour, so they twinkle slowly in turn (Christmas, below)
+for (const k of ["fir", "bigfir"]) ART[k + "2"] = [ART[k][0].map((r) => r.replace(/[RBY]/g, (c) => ({ R: "B", B: "Y", Y: "R" })[c])), ART[k][1]];
 const sprites = {};
 const art = (name) => sprites[name] || (sprites[name] = gridToRGBA(ART[name][0], ART[name][1]));
 
@@ -135,6 +146,7 @@ const turning = (w) => w.land.turn > 0.3 && w.land.fall < 0.95, insects = (w) =>
 const breeding = (w) => w.rising && w.land.leaf > 0.1, migrating = (w) => (w.rising && w.land.leaf > 0.1 && w.land.leaf < 0.95) || (!w.rising && w.land.turn > 0.2 && w.land.fall < 0.8);
 const all = (...fs) => (w) => fs.every((f) => f(w));
 const md = (w) => { const d = w.date(); return [d.getMonth() + 1, d.getDate()]; };
+const xmas = (w) => { const [m, d] = md(w); return m === 12 && d >= 21 && d <= 25; };   // Christmas: the solstice to the Day
 const windy = (w) => w.wind > 11;   // (the wind runs 4 to 12, and only a storm took it past 13: kites, which want a clear windy day, could never fly)
 const calm = (w) => w.wind < 8;
 const midday = (w) => { const h = w.date().getHours(); return h >= 11 && h < 15 && w.sun()[0] > 20; };
@@ -641,6 +653,42 @@ const CATALOG = [
         blitArt(E, "pumpkin", x, y, LS);
         if (E.lampOn > 0) E.emit(E.snap(x), y - 4, 1, 1, [255, 153, 51], E.lampOn * candle(E, "gourd" + i, x), null, "flame");   // the candle in it, lit at dusk: its flame's heat (air.js)
       }
+      return true;
+    } },
+  // Christmas, from the winter solstice through Christmas Day: dressed firs along the verges, their lights twinkling in
+  // turn and their stars lit at dusk, more of them on the Eve and the Day; carollers on the road in the evenings; and on
+  // the Eve's night one high bright star
+  { id: "christmas", name: "Christmas", tier: "calendar", regions: any, when: xmas, dur: 3600 * 24 * 5, layer: "road",
+    draw(e, E, LS) {
+      const w = E.world, sp = 64, i0 = Math.floor(w.camX / sp) - 1, [, d] = md(w), keep = d >= 24 ? 0.5 : 0.62;
+      const tw = Math.floor(E.t / 2.2) % 2 ? "2" : "";   // (slowly: a peaceful screen)
+      for (let i = i0; i < i0 + W / sp + 3; i++) {
+        if (PW.hash01(i, 5151) < keep) continue;
+        const big = PW.hash01(i, 5152) > 0.86, y = Math.floor(H * 0.83) + Math.floor(PW.hash01(i, 5153) * 3), x = E.groundX(i * sp + PW.hash01(i, 5154) * 30 - w.camX, y);
+        blitArt(E, (big ? "bigfir" : "fir") + ((i & 1) ? tw : tw ? "" : "2"), x, y, LS);
+        if (E.lampOn > 0) E.emit(E.snap(x), y - (big ? 20 : 12), 1, 1, [255, 226, 140], E.lampOn * (big ? 0.9 : 0.6), null, "flame");   // the star's light at dusk
+      }
+      return true;
+    } },
+  { id: "carollers", name: "Carollers", tier: "common", regions: any, dur: 150, layer: "ground",
+    when: (w) => xmas(w) && w.sun()[0] < 2 && w.date().getHours() >= 15 && w.date().getHours() < 22,
+    init(e, E) { e.x = E.world.camX + W + 20; e.dist = 0; const r = new Rng(e.seed);
+      e.kinds = ["lamplighter", "musician", "child", "tealady", "child", "musician"].slice(0, 4 + r.integers(3)); },
+    draw(e, E, LS) {   // a few singers walking slowly together, the first with a lantern lit at dusk
+      let alive = false;
+      e.kinds.forEach((kind, k) => { alive = walker(E, Object.assign({}, e, { kind, x: e.x + k * 14, unique: true }), LS, 0, FEET_Y + 4) || alive; });
+      if (E.lampOn > 0) { const y = FEET_Y - 8, x = E.groundX(e.x + 4 - E.world.camX, FEET_Y + 4);
+        E.emit(E.snap(x), y, 1, 1, [255, 214, 130], E.lampOn * candle(E, "caroller" + e.seed, x), null, "flame"); }
+      e.x -= 7 * (E.dtLast ?? 1 / 30) / 2; e.dist += 7 * (E.dtLast ?? 1 / 30) / 2;
+      return alive;
+    } },
+  { id: "christmas-star", name: "The Christmas star", tier: "calendar", regions: any, layer: "sky", dur: 3600 * 14,
+    when: (w) => { const [m, d] = md(w), hr = w.date().getHours(); return m === 12 && ((d === 24 && hr >= 12) || (d === 25 && hr < 7)) && w.sun()[0] < -6; },
+    draw(e, E, LS) {   // high in the east of the picture, a bright star with a short cross of light, faint arms
+      const g = E.g, x = Math.round(W * 0.72), y = Math.round(H * 0.11), k = fade(e, 60);
+      g.fillStyle = PW.glowCss([255, 250, 230], LS, k); g.fillRect(x, y, 1, 1);
+      g.fillStyle = PW.glowCss([255, 236, 190], LS, 0.7 * k); for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.fillRect(x + dx, y + dy, 1, 1);
+      g.fillStyle = PW.glowCss([255, 226, 170], LS, 0.3 * k); for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [0, 3]]) g.fillRect(x + dx, y + dy, 1, 1);
       return true;
     } },
   { id: "new-year", name: "New Year", tier: "calendar", regions: any, when: (w) => { const d = w.date(); return d.getMonth() === 0 && d.getDate() === 1 && d.getHours() === 0 && d.getMinutes() < 20; },
