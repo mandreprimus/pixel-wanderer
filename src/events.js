@@ -245,7 +245,7 @@ const CATALOG = [
       }
     } },
   { id: "heat-lightning", variants: 3, name: "Heat lightning", tier: "uncommon", regions: ["greenmere", "skyreach", "saltglass"],
-    when: all(warm(18), night), dur: 300, layer: "fx",   // (a warm night's far storms)
+    when: all(warm(15), night), dur: 300, layer: "fx",   // (a warm night's far storms)
     // flickers anywhere in the sky; one far storm cell flickering in bursts in the same place; or sheets along the horizon
     draw(e, E) {
       const r = E.world.rng;
@@ -425,7 +425,7 @@ const CATALOG = [
         for (let j = 0; j < 40 * gust; j++) { const x = ((PW.hash01(j, 23) * W + ax * 2) % W + W) % W, y = (PW.hash01(j, 24) * H + E.t * 45 * (0.6 + PW.hash01(j, 25))) % H;
           E.emit(Math.round(x), Math.round(y), 1, 1, [255, 170, 70], 0.85 * k); } }
     } },
-  { id: "firefly-blizzard", name: "Firefly blizzard", tier: "rare", regions: ["glimmerfen"], when: all(warm(15), night), dur: 600, layer: "none",
+  { id: "firefly-blizzard", name: "Firefly blizzard", tier: "rare", regions: ["glimmerfen"], when: all(warm(12), night), dur: 600, layer: "none",
     mods: { particleRate: 7 } },
   { id: "frog-rain", name: "Frog rain", tier: "legendary", regions: ["glimmerfen"], when: is("rain"), dur: 25, layer: "fx",
     init(e) { e.p = []; },
@@ -491,7 +491,7 @@ const CATALOG = [
   { id: "crystal-hail", name: "Crystal hail", tier: "rare", regions: ["frostspire"], when: is("storm", "snow"), dur: 90, layer: "none", mods: { extra: { kind: "hail", rate: 40 } } },
   { id: "upward-rain", name: "Upward rain", tier: "rare", regions: ["skyreach"], when: is("rain"), dur: 240, layer: "none", mods: { rainSpeed: -0.35 } },
   { id: "slow-rain", name: "Slow rain", tier: "legendary", regions: ["glimmerfen", "skyreach"], when: is("rain"), dur: 200, layer: "none", mods: { rainSpeed: 0.1 } },
-  { id: "glow-tide", name: "Glow tide", tier: "rare", regions: ["glimmerfen"], when: all(warm(16), night), dur: 900, layer: "fx",
+  { id: "glow-tide", name: "Glow tide", tier: "rare", regions: ["glimmerfen"], when: all(warm(13), night), dur: 900, layer: "fx",
     draw(e, E) {
       for (const t of E.world.cast) {
         const x = (t.x - E.world.camX) * 2;

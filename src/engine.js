@@ -22,11 +22,11 @@ const { REC, CW, mkCanvas, css, q, w32, grade, lightKey, dirKey } = PW.STAGE_KIT
 // (from the air and the plants, climate.js: fireflies on a warm evening, petals while the blossom is out, leaves as they
 // fall, pollen and seed in the summer's full leaf; out of it a fen keeps its own light after dark)
 const seasonal = (kind, w) => { const L = w.land, T = w.temp;
-  if (kind === "fireflies") return T >= 14 && !["rain", "storm", "snow"].includes(w.weather) ? kind : PW.soilOf(w.region) === "fen" ? "wisps" : null;
+  if (kind === "fireflies") return T >= 11 && !["rain", "storm", "snow"].includes(w.weather) ? kind : PW.soilOf(w.region) === "fen" ? "wisps" : null;
   if (kind !== "petals") return kind;
   // (a warm summer night in the meadows and orchards: their fireflies, as over every June field - each country's own light
   // after dark)
-  const hr = w.hour ? w.hour() : 12; if (PW.isMeadow(w.region) && (hr >= 21.5 || hr < 3.5) && L.leaf >= 0.9 && T >= 15 && !["rain", "storm", "snow"].includes(w.weather)) return "fireflies";
+  const hr = w.hour ? w.hour() : 12; if (PW.isMeadow(w.region) && (hr >= 21.5 || hr < 3.5) && L.leaf >= 0.9 && T >= 12 && !["rain", "storm", "snow"].includes(w.weather)) return "fireflies";
   return L.bloom > 0 ? "petals" : L.turn > 0.3 && L.fall < 0.95 ? "leaves" : L.leaf >= 0.9 && T >= 12 ? "dust" : null; };
 // The countries with open water lying on a plane (engine.drawSea): in which layer it lies (drawn behind that layer's own
 // pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies

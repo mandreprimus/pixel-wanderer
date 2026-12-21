@@ -4494,6 +4494,7 @@ function ground(L, ctx, R) {
   if (R.shoots) dress = [[110, 170, 80], [255, 170, 96], [176, 124, 236]];
   const verge = new Uint8Array(Wd * H);
   for (let i = 0; i < verge.length; i++) verge[i] = onGround[i] && !inPath[i] && !inLake[i] ? 1 : 0;
+  const soil = L.mid ? L.mid.slice() : null;             // (the bare ground's own material, before anything is put on it: dampBanks)
   if (lake && rg === "cinderveil") {                    // a hot spring: a rim of travertine, a second lip below it, steam rising here and there
     for (let x = 0; x < Wd; x++) { const lb = lake[x * 2 + 1], wx = x + ctx.x0; if (!lb) continue;
       if (onGround[(lb + 1) * Wd + x] && !inPath[(lb + 1) * Wd + x]) L.set((lb + 1) * Wd + x, ...C(hash01(wx >> 1, ctx.seed + 503) > 0.8 ? [232, 186, 116] : TRAVERTINE));
@@ -4621,9 +4622,32 @@ function ground(L, ctx, R) {
     }
   }
   for (const sx0 of streams) stream(L, ctx, R, sx0 - ctx.x0, lake, river);
+  if (soil && !snowy) dampBanks(L, ctx, R, (i) => onGround[i] || inPath[i], soil, lake);
   L.settleStanders();   // (what stands where a stream ran after it was put up: taken away, Layer.settleStanders)
 }
 
+/* The damp ground round water: a pond's and a stream's banks drink from it, so the ground is darker the nearer it lies and the
+ * more porous it is (materials.js wetOf: what water in its pores does to a colour), bare and trodden to mud in places at the
+ * very edge. The reach is ragged, broken where the turf comes down to the water, and foreshortened as the ground is (three across to one down). Only ground still bare: what
+ * was painted over it since (stones, reeds, a bridge) keeps its own colour. */
+function dampBanks(L, ctx, R, bare, soil, lake) {
+  const Wd = L.W, D = new Float32Array(Wd * H).fill(99), dark = new Map(), liquid = new Map(), ask = (memo, id, f) => { let v = memo.get(id); if (v === undefined) memo.set(id, (v = f(PW.material(id)))); return v; };
+  let any = false;
+  for (let y = G0; y < H; y++) for (let x = 0; x < Wd; x++) { const i = y * Wd + x;
+    if ((lake && lake[x * 2 + 1] && y >= lake[x * 2] && y < lake[x * 2 + 1]) || (L.cyc && L.cyc[i] === 4) || (L.mid[i] && ask(liquid, L.mid[i], (m) => PX.liesLevel(m) > 0))) { D[i] = 0; any = true; } }
+  if (!any) return;
+  // how far each cell is from the water, in rows (a chamfer transform: down and back up)
+  const near = (i, j, c) => { if (D[j] + c < D[i]) D[i] = D[j] + c; };
+  for (let y = G0; y < H; y++) for (let x = 0; x < Wd; x++) { const i = y * Wd + x; if (x) near(i, i - 1, 1 / 3); if (y > G0) { near(i, i - Wd, 1); if (x) near(i, i - Wd - 1, 1.05); if (x + 1 < Wd) near(i, i - Wd + 1, 1.05); } }
+  for (let y = H - 1; y >= G0; y--) for (let x = Wd - 1; x >= 0; x--) { const i = y * Wd + x; if (x + 1 < Wd) near(i, i + 1, 1 / 3); if (y + 1 < H) { near(i, i + Wd, 1); if (x) near(i, i + Wd - 1, 1.05); if (x + 1 < Wd) near(i, i + Wd + 1, 1.05); } }
+  const mud = (R.dirt || [120, 96, 70]).map((v) => v / 255 * 0.52);
+  for (let y = G0; y < H; y++) for (let x = 0; x < Wd; x++) { const i = y * Wd + x;
+    const d = D[i]; if (!d || d > 6 || !bare(i) || L.mid[i] !== soil[i]) continue;
+    const wx = x + ctx.x0, reach = 9 * (fbm2(wx / 8, y / 4, ctx.seed + 1721, 2) - 0.27); if (d > reach) continue;
+    const k = d < reach * 0.45 ? 1 : 0.5, dk = 1 - k * (0.21 + 0.28 * ask(dark, soil[i], (m) => PX.wetOf(m).dark)), j = i * 3;   // (two steps, as a painter lays a wet edge)
+    const mire = d <= 2 && fbm2(wx / 11, y / 3, ctx.seed + 1722, 2) > 0.58;
+    for (let c = 0; c < 3; c++) L.rgb[j + c] = mire ? mud[c] * (d > 1 ? 1.15 : 1) : L.rgb[j + c] * dk; }
+}
 /* A stream coming down off the slope, under a plank bridge on the road and on toward the eye: wider as
  * it nears, cut into the turf with a shaded bank on the far side and a lit lip on the near, the water
  * darker in the middle, lighter at the edges where it is shallow, with glints and colour cycling. */

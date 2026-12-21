@@ -386,7 +386,7 @@ PW.CATALOG.push(
         E.fx.glow.draw(g, x0, y0 + Math.sin(E.t * 2 + k) * 8, 3, [150, 255, 220], 0.9);
       }
     } },
-  { id: "frog-choir", name: "Frog choir", tier: "rare", regions: ["glimmerfen"], when: all(dusk, warm(14)), dur: 240, layer: "back",
+  { id: "frog-choir", name: "Frog choir", tier: "rare", regions: ["glimmerfen"], when: all(dusk, warm(11)), dur: 240, layer: "back",
     init(e, E) { e.x = startBack(E, 20); e.notes = []; },
     draw(e, E, LS) {
       if (!E.critterImgs.frog) E.critterImgs.frog = PW.critterFrames("frog");

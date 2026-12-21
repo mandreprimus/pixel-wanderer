@@ -32,7 +32,7 @@ const PHYS = {
   // the aurora: a clear, dark, cold (northern) sky
   aurora: (w) => el(w) < -12 && w.weather === "clear" && CL(w).warm <= -8,
   // far storms flickering on a warm humid night
-  heatLightning: (w) => el(w) < -8 && w.temp >= 18 && hum(w) >= 0.6 && !wet(w),
+  heatLightning: (w) => el(w) < -8 && w.temp >= 15 && hum(w) >= 0.6 && !wet(w),
   // hot flat ground under a high sun: the air above it bends the sky
   mirage: (w) => w.weather === "clear" && el(w) > 35 && w.temp >= 24 && flatHorizon(w),
   // the sun out while rain still falls
@@ -49,10 +49,10 @@ const PHYS = {
   // wind through the crystals
   crystalChime: (w) => w.wind > 10 && LAND(w).woods === "crystal",
   // living things at their hours, in their weather
-  fireflies: (w) => el(w) < -6 && w.temp >= 15 && hum(w) >= 0.7 && w.wind < 8 && !wet(w),
-  glowTide: (w) => el(w) < -10 && w.temp >= 16 && (LAND(w).coast || LAND(w).basin === "marsh") && !wet(w),
+  fireflies: (w) => el(w) < -6 && w.temp >= 12 && hum(w) >= 0.7 && w.wind < 8 && !wet(w),
+  glowTide: (w) => el(w) < -10 && w.temp >= 13 && (LAND(w).coast || LAND(w).basin === "marsh") && !wet(w),
   dragonflies: (w) => el(w) > 2 && w.temp >= 18 && freshWater(w) && !wet(w),
-  frogChoir: (w) => el(w) < 4 && el(w) > -10 && w.temp >= 14 && freshWater(w) && CL(w).damp >= 0.8,
+  frogChoir: (w) => el(w) < 4 && el(w) > -10 && w.temp >= 11 && freshWater(w) && CL(w).damp >= 0.8,
   hawk: (w) => el(w) > 2 && !wet(w) && LAND(w).woods !== "fungal" && (LAND(w).relief >= 0.6 || LAND(w).woods === "none" || LAND(w).farmed >= 0.6),
   thermal: (w) => el(w) > 30 && w.temp >= 16 && w.weather === "clear" && LAND(w).woods !== "conifer",
   murmuration: (w) => el(w) < 4 && el(w) > -8 && ((!w.rising && w.land.turn > 0.3) || w.temp <= 6) && !wet(w) && (LAND(w).farmed >= 0.5 || openWater(w)),

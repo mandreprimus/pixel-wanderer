@@ -188,8 +188,8 @@ L("water", { colour: [70, 120, 170], gloss: 104 / 127, ior: 1.333, opacity: 0.7,
 // types: about 0.45, 0.12, 0.08), and is a little denser. What is seen through it - a beach under the shallows, a pond's
 // bed - is its light times exp(-absorb x path).
 L("seawater", { absorb: [0.45, 0.12, 0.08], scatter: [0.3, 0.35, 0.4], density: 1025 }, "water");   // (coastal water: its plankton and silt scatter ten times what pure water does)
-L("wet", { colour: [96, 96, 104], gloss: 64 / 127, friction: 0.4 }, "stone");
-L("wet edge", { colour: [110, 108, 112], gloss: 56 / 127, friction: 0.45 }, "stone");
+L("wet", { colour: [96, 96, 104], gloss: 64 / 127, friction: 0.4, film: true }, "stone");   // (under running or standing water)
+L("wet edge", { colour: [110, 108, 112], gloss: 56 / 127, friction: 0.45, film: true }, "stone");
 L("glass", { colour: [200, 225, 235], gloss: 110 / 127, ior: 1.5, opacity: 0.35, transmit: 0.8, density: 2500, hardness: 5.5, friction: 0.4, bounce: 0.2, melts: 1700, conductivity: 1, heatCapacity: 840 });
 L("lamp glass", { colour: [255, 214, 140], lamp: true, luminance: 40, gloss: 110 / 127, density: 2500, hardness: 5.5, melts: 1700 });   // (a window: the room's light through it)
 L("light", { colour: [255, 236, 190], glow: 1 });

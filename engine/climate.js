@@ -77,16 +77,16 @@ function windAt(region, t, seed = 0, sky = "clear") {
 /* What is falling, and whether the air holds a fog, at a moment, for a spell's sky - the weather as the world names it
  * (clear, overcast, rain, snow, storm, fog). Snow at 1.5 C and below (rain above: a wet flake melts on the way down);
  * thunder needs 8 C (cold air brings rain or snow, not a thunderstorm); a fog where the air is at its dew point and the
- * wind under a breeze; a clear or grey night in a damp country, calm and at its dew point, grows a fog of its own (and it
+ * wind under a breeze; a clear or grey night in a damp country, calm and cooled well past its dew point, grows a fog of its own (and it
  * lifts as the morning warms the air from its dew point). */
-const COLD_SNOW = 1.5, WARM_THUNDER = 8, FOG_WIND = 5.5;
+const COLD_SNOW = 1.5, WARM_THUNDER = 8, FOG_WIND = 5.5, DEW_FIRST = 2;   // (the first degrees a night cools past its dew point go into dew on the grass; what cools further fogs)
 const skyCloud = (sky) => sky === "clear" ? 0.1 : sky === "fog" ? 0.9 : 1;   // (how much of the sky is cloud: what keeps the night warm. A fog grown on a clear night came after its cooling)
 function weatherOf(region, t, seed, sky) {
   const T = tempAt(region, t, seed, skyCloud(sky));
   if (sky === "wet" || sky === "storm") return T <= COLD_SNOW ? "snow" : sky === "storm" && T >= WARM_THUNDER ? "storm" : "rain";
   const wind = windAt(region, t, seed, sky), Td = dewAt(region, t, seed, sky), h = rh(T, Td);
   if (sky === "fog") return wind < FOG_WIND && h >= 0.9 ? "fog" : "overcast";
-  if (wind < FOG_WIND * 0.5 && h >= 0.97 && of(region).damp >= 0.6 && CAL.sunPos && CAL.sunPos(t)[0] < 6) return "fog";
+  if (wind < FOG_WIND * 0.5 && T <= Td - DEW_FIRST && of(region).damp >= 0.6 && CAL.sunPos && CAL.sunPos(t)[0] < 6) return "fog";
   return sky;
 }
 /* A country's own sky, spell by spell, by the clock: { sky, start, end }. Every country has weather whether or not the
