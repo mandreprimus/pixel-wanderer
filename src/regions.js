@@ -1820,7 +1820,7 @@ function townGround(L, ctx, R, lights) {
       const foot=p0-2-lot.set,u0=personAt(foot),yaw=lot.yaw;
       const span=rg==="reedwater"||rg==="rustfield"?w:Math.round(w*u0/u);
       L.stand(foot, (S) => { townHouse(S, x, foot, span, storeys, rg, seed, lights,rg==="jadestep"||rg==="tidewatch",yaw);
-        if (hash01(seed, 1343) > 0.55) PW.person(S, x + w * (0.25 + hash01(seed, 1344) * 0.5), foot, { h: Math.round(u0 * 0.95), body: [[90, 110, 140], [150, 70, 60], [80, 120, 80], [170, 140, 90]][Math.floor(hash01(seed, 1345) * 4)], sit: hash01(seed, 1346) > 0.7 }); }, x);
+        for (let n = 0; n < 2; n++) if (hash01(seed + n * 31, 1343) > (n ? 0.75 : 0.35)) PW.townsperson(S, Math.round(x + w * ((n ? 0.62 : 0.12) + hash01(seed + n * 31, 1344) * 0.28)), foot, { h: u0, region: rg, seed: (seed + n * 31) % 9973, flip: n ? hash01(seed, 1345) > 0.25 : hash01(seed, 1345) > 0.75, sit: hash01(seed + n, 1346) > 0.88 }); }, x);   // (one or two of its people before the door)
       if(cross){
         // Leave a cross street between blocks. Its mouth widens into
         // a market square in the central block. Setts run along the lane.

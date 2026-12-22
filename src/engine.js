@@ -520,7 +520,7 @@ class Engine extends PW.Stage {
     // swings it a pixel). Seen from the first meeting on, at every border, for good.
     const met = this.world.arcs && this.world.arcs.strangerDays;
     if (met) {
-      const cy = y - Math.round(7 * s), chalk = css([226, 222, 206], 1.0), cloth = PW.NPCS && PW.NPCS.stranger ? PW.NPCS.stranger.pal.h : [64, 56, 74];
+      const cy = y - Math.round(7 * s), chalk = css([226, 222, 206], 1.0), cloth = [70, 62, 84];
       g.fillStyle = chalk; g.fillRect(px, cy, 1, 1);
       if (s >= 0.8) { g.fillRect(px - 1, cy - 1, 1, 1); g.fillRect(px - 1, cy + 1, 1, 1); }   // (near enough to read: an arrowhead, as chalk would be scratched)
       const kx = px + aw - 1, ky = y - ph + 1 + Math.max(1, Math.round(1.6 * s)), sway = Math.round(PW.inWind(this, this.kerchief || (this.kerchief = {}), kx, 1, 1.5, 3).lean * 1.4);   // (cloth in the wind there: motion.js inWind)
@@ -969,7 +969,7 @@ class Engine extends PW.Stage {
       // they have stood a while, now and then a glance back over the shoulder or a little bounce on the toes.
       const ph = (t.kind.length * 1.37 + t.kind.charCodeAt(0) * 0.11) % 1;
       t.standT = t.pose === "stand" ? (t.standT || 0) + (this.dtLast ?? 1 / 60) : 0;
-      let fi = t.pose === "walk" ? PW.walkFrame(t.kind, t.dist, list.length) : 0;
+      let fi = t.pose === "walk" ? PW.walkFrame(t.dist, list.length) : 0;
       let idleFlip = null, bob = 0, blink = false;
       if (t.pose === "stand") {
         fi = Math.floor(this.t / 1.05 + ph * 2) % 2;                                   // in, out
@@ -993,7 +993,7 @@ class Engine extends PW.Stage {
         cloth=Math.round(2*relative*Math.abs(relative)/(20+relative*relative));
         if(cloth){
           const cache=frame.windFrames ||= {};
-          frame=cache[cloth] ||= PW.charFrame(t.kind,t.pose,fi,true,cloth);
+          frame=cache[cloth] ||= PW.charFrame(t.kind,t.pose,fi,cloth);
         }
       }
       const img=blink?this.blinkFrame(t.kind+"|"+cloth,fi,frame):frame;

@@ -227,7 +227,6 @@ prop("grazer", 30, 16, (L) => {
 for (let f = 0; f < 2; f++) prop("sprite" + f, 7, 9, (L) => { L.rect(2, 4, 5, 7, [120, 200, 120]); L.rect(1, 1, 6, 4, [200, 160, 90]); L.px(2, 3, [34, 28, 30]);
   L.px(4, 3, [34, 28, 30]);   // a sprite on two short legs, stepping
   L.px(f ? 1 : 2, 7, [96, 168, 96]); L.px(f ? 1 : 2, 8, [80, 140, 80]); L.px(f ? 4 : 5, 7, [96, 168, 96]); L.px(f ? 4 : 5, 8, [80, 140, 80]); });
-PW.NPCS.ghost = Object.assign({}, PW.NPCS.stranger, { float: true, pal: { h: [200, 214, 240], K: [150, 170, 210], Y: [240, 246, 255], S: [220, 230, 250] }, legs: [[190, 204, 236], [170, 186, 220]] });
 prop("ghost", 16, 20, (L) => npcOnto(L, "ghost", 8, 19), false);
 prop("stranger", 16, 20, (L) => npcOnto(L, "stranger", 8, 19));
 prop("handcart", 22, 14, (L) => {                      // a peddler's handcart: one big wheel, a plank bed, goods piled high, the shafts
@@ -468,7 +467,7 @@ PW.CATALOG.push(
       if (dy > G0 + 4 && dy < H + 10) items.push([dy, ds, e.ford ? E.groundX(e.x - w.camX, dy) + 8 + dg * 6 - ds.width / 2 : dogX + dg * 14, dy - ds.height + (dfi ? -1 : 0)]);
       }
       const hq = p - 38 - (e.n - 7) * 4, hy = Math.round(G0 + 12 + hq), frames = (E.charFrames[e.herder] || PW.npcFrames(e.herder)).walk;
-      const hfi = PW.walkFrame(e.herder, Math.max(0, hq) * 1.17, frames.length), hs = E.sprite("char|" + e.herder + "|walk|" + hfi + "|L", frames[hfi], LS, E.hazeOfRow(LS, hy), true);
+      const hfi = PW.walkFrame(Math.max(0, hq) * 1.17, frames.length), hs = E.sprite("char|" + e.herder + "|walk|" + hfi + "|L", frames[hfi], LS, E.hazeOfRow(LS, hy), true);
       const hx = e.ford ? E.groundX(e.x - w.camX, hy) - 2 : sx - 16 - hq * slant;
       if (hy > G0 + 4 && hy < H + 30) items.push([hy, hs, hx - hs.width / 2, hy - hs.height + 1, true]);
       items.sort((a, b) => a[0] - b[0]);                   // nearer ones over farther ones
@@ -665,8 +664,8 @@ if (equinox) Object.assign(equinox, { layer: "back",
   draw(e, E, LS) {
     const x = backX(E, e), g = E.g; if (x < -70 || x > W + 70) return x > -70;
     const ring = (front) => { for (let k = 0; k < 8; k++) { const a = e.t * 0.35 + k * Math.PI / 4, s = Math.sin(a); if ((s >= 0) !== front) continue;   // the far half behind the tree, the near half before it
-      const dx = Math.cos(a) * 18, f = Math.floor((e.t * 0.35 * 18 + k * 3) / 2) % PW.NPC_FRAMES, kind = ["dancer", "child", "tealady", "musician"][k % 4];
-      const fr = (E.charFrames[kind] || PW.npcFrames(kind)).walk[f];
+      const dx = Math.cos(a) * 18, kind = ["dancer", "child", "tealady", "musician"][k % 4], steps = PW.npcFrames(kind).walk, f = PW.walkFrame(e.t * 0.35 * 18 + k * 3, steps.length);
+      const fr = steps[f];
       EV.stand(E, `char|${kind}|walk|${f}`, fr, x + dx, BACK_Y + Math.round(s * 2), LS, Math.cos(a + Math.PI / 2) < 0); } };
     ring(false);
     blitProp(E, "equinox-tree", x, BACK_Y, LS);

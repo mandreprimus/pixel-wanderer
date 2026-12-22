@@ -323,7 +323,7 @@ PW.CATALOG.push(
       const x0 = EV.backX(E, e) - e.t * 6, g = E.g;
       let x = x0;
       for (const [k, p] of e.p.entries()) {
-        const kind = e.v === 0 && k === 0 ? "musician" : p.kind, steps = (E.charFrames[kind] || PW.npcFrames(kind)).walk, fi = Math.floor((e.t * 6 + k * 5) / 2) % steps.length;   // a step per 2 px walked
+        const kind = e.v === 0 && k === 0 ? "musician" : p.kind, steps = (E.charFrames[kind] || PW.npcFrames(kind)).walk, fi = PW.walkFrame(e.t * 6 + k * 5, steps.length);   // a step per 2 px walked
         EV.stand(E, `char|${kind}|walk|${fi}`, steps[fi], x, BACK_Y, LS, true);
         if (e.v === 0 && (k === 2 || k === 3)) { const O = { ground: BACK_Y, par: E.groundPar(BACK_Y) }, cc = k === 2 ? [244, 242, 236] : [50, 54, 70];
           PW.drawn(E, "couple|" + cc, 4, 5, Math.round(x), BACK_Y - 2, LS, (L) => L.material("cloth", () => L.faced((xx) => [(xx + 0.5 - 2) / 2 * 0.5, -0.1], () => L.rect(0, 0, 4, 5, cc))), O); }   // the couple: her white, his dark

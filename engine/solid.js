@@ -10,7 +10,7 @@
  *     ball: [x, y, z, r] a part lies wholly within (optional: a small part is then skipped where it cannot be)
  *     x to the thing's left, y up, z the way it faces; in metres (or any unit: size is pixels to one). yaw: turned to its left.
  *     paint(p, detail) -> null (as it is), a number (its colour a step lighter or darker), or [stuff, step, emit]
- *     snow: whether it lies on it. line: 0 none, 1 a line round it and between its parts in the stuff's own deep colour.
+ *     snow: whether it lies on it. line: 0 none, -1 only between its parts, 1 a line round it and between its parts in the stuff's own deep colour.
  *     grain: how fine its relief is against a house's (1): a person's 0.2. marks: [{ at, cells: [[dx, dy, stuff, emit]], lid }]
  * detail (0..2) follows from size: what cannot be a pixel or two is not drawn. */
 (function (G) {
@@ -53,7 +53,7 @@ function look(model, size, yaw, line, detail, key, ss) {
   const e = cl(0.42 / size, 0.03, 0.14), col0 = (s) => model.stuff[s];
   for (let py = 0; py < Ht; py++) for (let px = 0; px < W; px++) { const q = py * W + px, w = who[q]; if (w < 0) {
       // the line round it
-      if (!line) continue; let nb = -1; for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy; if (a >= 0 && b >= 0 && a < W && b < Ht && who[b * W + a] >= 0) { nb = b * W + a; break; } }
+      if (!(line > 0)) continue; let nb = -1; for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy; if (a >= 0 && b >= 0 && a < W && b < Ht && who[b * W + a] >= 0) { nb = b * W + a; break; } }
       if (nb < 0 || py > Ht - (line > 1 ? 1 : 2)) continue; const s = col0(P[who[nb]][0]); px_.push([px, py, dep[nb] * size - 1, (px - W / 2) / W, -0.2, s.mat, s.dark, false, 0, null]); continue; }
     const [X, Y, Z] = out[q], f = (a, b, c) => F(w, a, b, c); let nx = f(X + e, Y, Z) - f(X - e, Y, Z), ny = f(X, Y + e, Z) - f(X, Y - e, Z), nz = f(X, Y, Z + e) - f(X, Y, Z - e); const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     if (nz < 0) { nz = 0; }

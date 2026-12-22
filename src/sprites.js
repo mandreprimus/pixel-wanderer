@@ -11,7 +11,7 @@ const PW = G.PW;
 const { Layer, ramp, rgb2hsv, inPoly, segDist, stampLine, blob, masonry } = PW;
 
 const OUTLINE = [34, 26, 38];
-const WALK_FRAMES = 14, NPC_FRAMES = 8;
+const WALK_FRAMES = 14;                                 // (the stride of what has none of its own)
 
 /* The eight travellers: where each is at home, how many road pixels to a stride (their frames, one a pixel), where a lantern they are given
  * hangs, how high above the feet a hat sits (none: they have their own). How they look: made in the round in forge/travellers.js, their frames in travellers.js. */
@@ -36,269 +36,34 @@ function support(distance, d) {
   return { index: 2 * Math.floor(distance / cycle) + Number(far), length, age,
     contact: Math.floor(length / 2) - age };
 }
-PW.walkSupport = (distance, kind) => support(distance, CHARS[kind]);
+PW.walkSupport = (distance, kind) => support(distance, CHARS[kind] || NPCS[kind]);
 PW.stepIndex = (distance, kind) => PW.walkSupport(distance, kind).index;
 PW.plantedFoot = (x, distance, flip, kind) => {
   const foot = PW.walkSupport(distance, kind);
-  if (NPCS[kind]) return Math.round(x - 2 + (foot.index & 1) * 2);
   return Math.round(x + (flip ? -1 : 1) * foot.contact);
 };
 
 const lightOffsets = new WeakMap();
 PW.carriedLight = frame => lightOffsets.get(frame);
-PW.walkFrame = (kind, dist, n) => Math.floor(CHARS[kind] ? dist : dist / (PW.STRIDE / n)) % n;   // (which of n frames of the walk: a traveller's one a road pixel)
+PW.walkFrame = (dist, n) => Math.floor(dist) % n;   // (which of n frames of the walk: one a road pixel)
 
 /* A traveller's frame, unpacked once (travellers.js): each pixel its stuff, colour, facing, depth and the sky it is shut from. lids: where its eyes close. */
 const unpacked = new Map();
-function travelerFrame(kind, pose, frame, cloth = 0) {
-  const T = PW.TRAVELLERS[CHARS[kind].look || kind], own = pose === "breathe" ? "stand" : pose, list = (cloth && T.frames[own + "@" + Math.max(-2, Math.min(2, cloth))]) || T.frames[own], n = pose === "breathe" ? 1 : frame % list.length;
+function travelerFrame(kind, pose, frame, cloth = 0, small = false) {
+  const T = PW.TRAVELLERS[CHARS[kind]?.look || kind], own = pose === "breathe" ? "stand" : pose, list = (small && T.frames[own + "@s"]) || (cloth && T.frames[own + "@" + Math.max(-2, Math.min(2, cloth))]) || T.frames[own], n = pose === "breathe" ? 1 : list[frame % list.length] ? frame % list.length : list.findIndex(Boolean);
   const p = list[n]; let out = unpacked.get(p); if (out) return out;
   const [w, h, light, lids, packed] = p, s = atob(packed), L = new Layer(w, h); L.x0 = 0; let q = -1, mat = null, run = [];
-  const flush = () => { if (run.length) L.material(mat, () => { for (const r of run) L.hit(...r); }); run = []; };
+  const runs = [], flush = () => { if (run.length) { runs.push([mat, run]); L.material(mat, () => { for (const r of run) L.hit(...r); }); } run = []; };
   const shut = []; for (let i = 0; i < s.length;) { let g; do { g = s.charCodeAt(i++); q += g; } while (g === 255); q++; const [m, c, e] = T.inks[s.charCodeAt(i++)], nx = s.charCodeAt(i++) / 127 - 1, ny = s.charCodeAt(i++) / 127 - 1, z = (s.charCodeAt(i++) - 120) / 2, oc = s.charCodeAt(i++) / 255;
     if (m !== mat) { flush(); mat = m; } run.push([q % w, Math.floor(q / w), z, nx, ny, c, e ? true : false]); if (oc) shut.push([q, oc]); }
   flush(); for (const [i, oc] of shut) L.occlude(i, oc);
-  out = L.arrays(); out.lids = lids.map(([x, y, k]) => [x, y, T.inks[k][1]]); if (light) lightOffsets.set(out, [light[0] - w / 2, light[1] - h + 1]);
+  out = L.arrays(); out.runs = runs; out.lids = lids.map(([x, y, k]) => [x, y, T.inks[k][1]]); if (light) lightOffsets.set(out, [light[0] - w / 2, light[1] - h + 1]);
   unpacked.set(p, out); return out;
 }
 
-const NPCS = {
-  peddler: { top: [
-    "...HHHH.....",
-    "..HHHHHH....",
-    "HHHHHHHHHH..",
-    "...SSKSs....",
-    "...SSSSS....",
-    "PPPCCCCCC...",
-    "PPPCCCCCCcS.",
-    "PpPCCBBCCc..",
-    "PpPCCCCCCc..",
-    "PPPCCCCCCc..",
-    "..pCCCCCCc..",
-    "...CCCCCCc..",
-  ], pal: { H: [120, 84, 52], S: [226, 180, 140], s: [190, 140, 108], K: [30, 24, 24], C: [150, 100, 60], c: [116, 76, 46],
-    B: [220, 190, 90], P: [170, 130, 80], p: [130, 96, 60] }, legs: [[90, 70, 56], [60, 44, 36]] },
-  shepherd: { top: [
-    "............",
-    "...hhhhh....",
-    ".hhhhhhhhh..",
-    "...SSKSs....",
-    "...SSSSS....",
-    "..CCCCCCC...",
-    ".CCCCCCCCcS.",
-    ".CCCCBCCCc..",
-    "..CCCCCCCc..",
-    "..CCCCCCCc..",
-    "..CCCCCCCc..",
-    "...CCCCCCc..",
-  ], pal: { h: [220, 196, 120], S: [228, 184, 146], s: [196, 146, 110], K: [30, 24, 24], C: [110, 140, 84], c: [84, 108, 64], B: [120, 90, 60] },
-  legs: [[96, 84, 70], [70, 52, 40]], shape: ["tall", "staff"] },
-  courier: { top: [
-    "............",
-    "...BBBBB....",
-    "..BBBBBBBB..",
-    "...SSKSs....",
-    "...SSSSS....",
-    "..CCCCCCC...",
-    ".PCCCCCCCcS.",
-    ".PPCCRCCCc..",
-    ".PPCCCCCCc..",
-    "..CCCCCCCc..",
-    "..CCCCCCCc..",
-    "...CCCCCCc..",
-  ], pal: { B: [60, 90, 150], S: [214, 166, 126], s: [178, 130, 98], K: [30, 24, 24], C: [80, 120, 180], c: [60, 92, 140], R: [220, 190, 90],
-    P: [150, 110, 70] }, legs: [[70, 70, 90], [50, 40, 36]] },
-  musician: { top: [
-    "............",
-    "...RRRRR....",
-    "..RRRRRRR...",
-    "...SSKSs....",
-    "...SSSSS....",
-    "...WWWWW....",
-    "..CCCCCCCS..",
-    "..CCCCCCCc..",
-    "..CCCBCCCc..",
-    "..CCCCCCCc..",
-    "..CCCCCCCc..",
-    "...CCCCCC...",
-  ], pal: { R: [190, 50, 60], S: [232, 190, 150], s: [196, 150, 116], K: [30, 24, 24], W: [240, 236, 226], C: [100, 70, 130], c: [76, 52, 100], B: [220, 190, 90] },
-  legs: [[60, 50, 70], [44, 34, 40]], shape: ["hunch"] },
-  painter: { top: [
-    "............",
-    "...BBBBB....",
-    "..BBBBBBBB..",
-    "...SSKSs....",
-    "...SSSSS....",
-    "..WWWWWWW...",
-    ".WWRWWWYWWS.",
-    ".WWWWBWWWw..",
-    "..WWYWWWRw..",
-    "..WWWWWWWw..",
-    "..WWWWWWWw..",
-    "...WWWWWWw..",
-  ], pal: { B: [50, 70, 120], S: [236, 194, 156], s: [200, 156, 120], K: [30, 24, 24], W: [236, 232, 220], w: [200, 196, 186], R: [220, 70, 70], Y: [240, 200, 60], B2: [0, 0, 0] },
-  legs: [[80, 76, 90], [60, 46, 40]], shape: ["robe"] },
-  cartographer: { top: [
-    "............",
-    "...HHHH.....",
-    ".HHHHHHHH...",
-    "...SSKSs....",
-    "...SSSSS....",
-    "..CCWCCCC...",
-    ".CCCWCCCCcS.",
-    ".CCCCBCCCc..",
-    ".CCCCCCCCc..",
-    ".CCCCCCCCc..",
-    ".CCCCCCCCc..",
-    ".CCCCCCCCc..",
-  ], pal: { H: [50, 44, 50], S: [222, 178, 140], s: [186, 138, 104], K: [30, 24, 24], W: [236, 230, 210], C: [120, 90, 70], c: [92, 68, 52], B: [200, 170, 80] },
-  legs: [[70, 60, 56], [50, 40, 36]], shape: ["stout"] },
-  woodcutter: { top: [
-    "............",
-    "...RRRRR....",
-    "..RRRRRRRR..",
-    "...SSKSs....",
-    "...GGGGG....",
-    "....GGG.....",
-    "..CcCcCcC...",
-    ".CcCcCcCcCS.",
-    ".cCcCBcCc...",
-    "..CcCcCcC...",
-    "..cCcCcCc...",
-    "...CcCcCc...",
-  ], pal: { R: [180, 50, 44], S: [222, 170, 130], s: [186, 130, 96], K: [30, 24, 24], G: [110, 70, 44], C: [190, 60, 50], c: [120, 36, 34], B: [60, 50, 40] },
-  legs: [[70, 76, 100], [50, 38, 32]], shape: ["stout"] },
-  hermit: { top: [
-    "....hhhh....",
-    "...hhhhhh...",
-    "..hhSSSShh..",
-    "..hhSKSKh...",
-    "...hGGGGh...",
-    "..hhGGGGhh..",
-    "..hhhGGhhhS.",
-    "..hhhhGhhh..",
-    "..hhhhhhhh..",
-    "..hhhhhhhh..",
-    "..hhhhhhhh..",
-    "...hhhhhh...",
-  ], pal: { h: [120, 114, 100], S: [222, 186, 156], K: [30, 24, 24], G: [236, 236, 230] }, legs: [[100, 94, 84], [70, 60, 50]] },
-  stranger: { top: [
-    "....hhhh....",
-    "...hhhhhh...",
-    "..hhKKKKh...",
-    "..hhKYKYh...",
-    "...hKKKKh...",
-    "..hhhhhhhh..",
-    "..hhhhhhhhS.",
-    "..hhhhhhhh..",
-    "..hhhhhhhh..",
-    "..hhhhhhhh..",
-    "..hhhhhhhh..",
-    "...hhhhhh...",
-  ], pal: { h: [64, 56, 74], K: [20, 16, 24], Y: [200, 190, 160], S: [200, 170, 150] }, legs: [[50, 44, 56], [36, 30, 40]] },
-  tealady: { top: [
-    "............",
-    "...RRRRR....",
-    "..RRRRRRR...",
-    "..RSSKSsR...",
-    "...SSSSS....",
-    "..CCCCCCC...",
-    ".CCWWWWWCCS.",
-    ".CCWWWWWCc..",
-    "..CWWWWWCc..",
-    "..CWWWWWCc..",
-    "..CCCCCCCc..",
-    "...CCCCCCc..",
-  ], pal: { R: [80, 120, 170], S: [230, 196, 166], s: [196, 156, 126], K: [30, 24, 24], W: [240, 236, 226], C: [110, 70, 110], c: [84, 52, 84] },
-  legs: [[90, 70, 90], [60, 44, 40]], shape: ["robe"] },
-  dancer: { top: [
-    "....RR......",
-    "...RRRR.....",
-    "..WWWWWW....",
-    "..WKWWKW....",
-    "...WWWW.....",
-    "..RRRRRRR...",
-    ".RRRRRRRRRS.",
-    "RRRRYRRRRRR.",
-    ".RRRRRRRRR..",
-    "..RRRRRRRR..",
-    ".RRRRRRRRRR.",
-    "RRRRRRRRRRRR",
-  ], pal: { R: [160, 40, 70], W: [244, 238, 224], K: [30, 24, 24], Y: [240, 200, 80], S: [220, 170, 140] }, legs: [[120, 40, 60], [60, 30, 36]], short: true },
-  child: { top: [
-    "..HHHH..",
-    ".HHHHHH.",
-    "..SKSs..",
-    "..SSSS..",
-    ".CCCCCC.",
-    ".CCCCCCS",
-    ".CCCCCC.",
-    "..CCCC..",
-  ], pal: { H: [200, 120, 50], S: [236, 196, 160], s: [200, 156, 124], K: [30, 24, 24], C: [90, 160, 200] }, legs: [[80, 80, 110], [60, 46, 40]], short: true },
-};
+/* The people of the road (src/folk.js), and how many road pixels to a stride of theirs. */
+const NPCS = {}; for (const k in PW.TRAVELLERS) if (!CHARS[k] && k !== "lamp") NPCS[k] = { cycle: PW.TRAVELLERS[k].cycle };
 
-/* Their silhouettes: drawn on one body, thirteen people read as one person in thirteen coats. Each may take a shape -
- * stout (a column wider each side through the body), robe (a long coat or skirt widening to its hem), tall (a row
- * more of body), staff (a crook or stick held upright beside them), hunch (the head and shoulders a pixel forward) -
- * worked on its grid of keys before it is coloured, so the light and the outline follow it. */
-const SHAPES = {
-  stout: (t) => t.map((r, i) => { const row = "." + r + "."; if (i < 5) return row;   // the body rows a pixel wider each side, in their edge colours
-    const a = row.search(/[^.]/), b = row.length - 1 - [...row].reverse().join("").search(/[^.]/); if (a < 0) return row;
-    return row.slice(0, a - 1) + row[a] + row.slice(a, b + 1) + row[b] + row.slice(b + 2); }),
-  robe: (t) => t.map((r, i) => { const n = t.length, k = i - (n - 4); if (k < 0) return r;   // the last four rows flaring out to the hem
-    const a = r.search(/[^.]/), b = r.length - 1 - [...r].reverse().join("").search(/[^.]/), grow = k >= 2 ? 1 : 0; if (a < 0 || !grow) return r;
-    const arr = [...r]; if (a > 0) arr[a - 1] = r[a]; if (b < r.length - 1) arr[b + 1] = r[b]; return arr.join(""); }),
-  tall: (t) => t.slice(0, 8).concat([t[7]], t.slice(8)),
-  staff: (t) => t.map((r, i) => (i === 0 ? r + "pp" : i === 1 ? r + ".p" : r + "p.")),   // a crook beside them, its hook at the top
-  hunch: (t) => t.map((r, i) => (i < 5 ? "." + r.slice(0, -1) : r)),
-};
-for (const d of Object.values(NPCS)) if (d.shape) { for (const sh of d.shape) d.top = SHAPES[sh](d.top); if (d.shape.includes("stout")) d.stout = true;
-  const w = Math.max(...d.top.map((r) => r.length)); d.top = d.top.map((r) => r.padEnd(w, ".")); if (d.shape.includes("staff") && !d.pal.p) d.pal.p = [120, 92, 62]; }
-
-/* The legs' own palette keys: digits, so they never take the place of a letter a character's palette
- * already uses for its body, its clothes or what it carries. */
-const LEG = "1", BOOT = "2", LEG_FAR = "3", BOOT_FAR = "4";
-
-/* Leg rows for one frame and the body's drop: two 1-px legs with 2-px boots. */
-function legs(w, frame, pose, short = false, stout = false) {
-  const n = short ? 2 : 4, c = Math.floor(w / 2);
-  const [hipA, hipB] = stout ? [c - 3, c + 1] : [c - 2, c];
-  const blank = () => Array(w).fill(".");
-  if (pose === "sit") {
-    const row = blank();
-    for (let x = c - 2; x < Math.min(w, c + 4); x++) row[x] = LEG;
-    if (c + 4 < w) row[c + 4] = BOOT;
-    return [[row.join("")], 0];
-  }
-  if (pose === "stand" || pose === "breathe") {         // breathe: the body a pixel lower, the knees a touch bent
-    const rows = Array.from({ length: n }, blank);
-    for (let r = 0; r < n; r++) for (const hx of [hipA, hipB]) {
-      rows[r][hx] = r >= n - (short ? 1 : 2) ? BOOT : LEG;
-      if (r === n - 1 && hx + 1 < w) rows[r][hx + 1] = BOOT;
-    }
-    if (pose === "breathe") return [rows.slice(1).map((r) => r.join("")), 1];
-    return [rows.map((r) => r.join("")), 0];
-  }
-  const phi = 2 * Math.PI * (frame % NPC_FRAMES) / NPC_FRAMES;
-  const amp = stout || short ? 1.5 : 2.6;
-  let dA = amp * Math.cos(phi), dB = -dA;
-  const swingA = Math.sin(phi) < -0.1, swingB = Math.sin(phi) > 0.1;   // leg moving forward: foot lifted
-  const drop = (frame % NPC_FRAMES) % (NPC_FRAMES / 2) < NPC_FRAMES / 4 ? 1 : 0;   // low on contact and down
-  const nn = n - drop;
-  const rows = Array.from({ length: nn }, blank);
-  const ls = [[dA, hipA, swingA], [dB, hipB, swingB]].sort((p, q) => p[0] - q[0]);   // back leg first, darker
-  ls.forEach(([d, hip, swing], depth) => {
-    const [lc, bc] = depth === 0 ? [LEG_FAR, BOOT_FAR] : [LEG, BOOT];
-    const lift = swing ? 1 : 0;
-    for (let r = 0; r < nn - lift; r++) {
-      const fr = r / Math.max(1, nn - 1);
-      const x = Math.min(w - 1, Math.max(0, Math.round(hip + d * fr)));
-      rows[r][x] = r >= nn - lift - (short ? 1 : 2) ? bc : lc;
-      if (r === nn - lift - 1 && x + 1 < w) rows[r][x + 1] = bc;
-    }
-  });
-  return [rows.map((r) => r.join("")), drop];
-}
 
 /* Shadow keys along the ramp: a lowercase key that is a darker shade of its capital keeps its value
  * but takes the ramp's cooler hue. Different materials that merely share a letter are left alone. */
@@ -383,101 +148,16 @@ function seloutRGBA(a) {
   return Object.assign({}, a, { rgba: out, mid });
 }
 
-/* The near hand swings against the legs: a skin pixel at the front edge of the body (below the head)
- * moves a pixel forward, back to rest, then tucks behind the body, over the walk cycle. */
-function swingArms(top, frame) {
-  const ph = Math.sin(2 * Math.PI * (frame % NPC_FRAMES) / NPC_FRAMES + Math.PI), dx = ph > 0.5 ? 1 : ph < -0.5 ? -1 : 0;
-  if (!dx) return top;
-  const rows = top.map((r) => r.split(""));
-  for (let r = 5; r < rows.length; r++) {
-    const row = rows[r];
-    for (let c = row.length - 1; c > 0; c--) {
-      if (row[c] !== "S" && row[c] !== "s") continue;
-      if (row[c + 1] && row[c + 1] !== ".") break;              // not at the front edge
-      if (row[c - 1] === "." || row[c - 1] === "S") break;      // not a hand on a body
-      if (dx > 0 && c + 1 < row.length) { row[c + 1] = row[c]; row[c] = "."; }
-      else if (dx < 0) row[c] = ".";
-      break;
-    }
-  }
-  return rows.map((r) => r.join(""));
+/* One frame of anyone who walks the road, feet on the last row but one (the outline's below). Pose: walk | stand | breathe | sit | lie; small: as they
+ * stand in a scene set back from the road, without what they carry. */
+const charFrame = (kind, pose = "walk", frame = 0, cloth = 0, small = false) => travelerFrame(kind, pose, frame, cloth, small);
+const npcCache = {}, npcFrames = (kind) => npcCache[kind] || (npcCache[kind] = framesOf(kind));
+/* Someone's frames by pose, each unpacked when it is first looked at. */
+function framesOf(k) {
+  const list = (n, of) => { const a = new Array(n); for (let i = 0; i < n; i++) Object.defineProperty(a, i, { enumerable: true, configurable: true, get: () => { const v = of(i); Object.defineProperty(a, i, { value: v, enumerable: true }); return v; } }); return a; };
+  return { walk: list((CHARS[k] || NPCS[k]).cycle, (f) => charFrame(k, "walk", f)), stand: list(2, (f) => charFrame(k, f ? "breathe" : "stand")), sit: list(1, () => charFrame(k, "sit")), lie: list(1, () => charFrame(k, "lie")) };
 }
-
-/* Something carried that swings with an NPC’s step: its pixels hang a pixel lower,
- * then a pixel forward, over the cycle, lagging the body. */
-function swingKeys(top, keys, frame) {
-  const f = (frame + 1) % NPC_FRAMES, dy = f % (NPC_FRAMES / 2) < NPC_FRAMES / 4 ? 1 : 0, dx = Math.sin(2 * Math.PI * f / NPC_FRAMES) > 0.6 ? 1 : 0;
-  if (!dy && !dx) return top;
-  const rows = top.map((r) => r.split("")), out = top.map((r) => r.split(""));
-  for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) if (keys.includes(rows[r][c])) out[r][c] = ".";
-  for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
-    if (!keys.includes(rows[r][c])) continue;
-    const rr = Math.min(rows.length - 1, r + dy), cc = Math.min(rows[r].length - 1, c + dx);
-    if (out[rr][cc] === "." || keys.includes(rows[rr][cc])) out[rr][cc] = rows[r][c];
-  }
-  return out.map((r) => r.join(""));
-}
-
-/* One frame, feet on the last row (the outline row below). Pose: walk | stand | sit. */
-function charFrame(kind, pose = "walk", frame = 0, outline = true, liftCloth=0) {
-  if (CHARS[kind]) return travelerFrame(kind, pose, frame, liftCloth);
-  const d = NPCS[kind];
-  const pal = Object.assign({}, d.pal);
-  pal[LEG] = d.legs[0]; pal[BOOT] = d.legs[1];
-  const far = rampPalette({ L: d.legs[0], l: ramp(d.legs[0], 0.72), B: d.legs[1], b: ramp(d.legs[1], 0.72) });
-  pal[LEG_FAR] = far.l; pal[BOOT_FAR] = far.b;   // the far leg, in shade, cooled along the ramp like any shadow key
-  const w = d.top[0].length;
-  if (pose === "lie") return gridToRGBA(lieGrid(d, w), pal, outline);
-  let [lg, drop] = legs(w, frame, pose, !!d.short, !!d.stout);
-  if (d.float) {   // no legs: the robe's hem frays away into wisps that waver as it drifts (a ghost does not walk)
-    const last = d.top[d.top.length - 1], key = last.replace(/\./g, "")[0] || "h";
-    lg = [0, 1, 2].map((k) => [...last].map((c, x) => (c !== "." && ((x + frame + k) % (k + 2) === 0 || k === 0 && (x + frame) % 3)) ? key : ".").join("")); drop = 0; }
-  let top = d.top;
-  if (pose === "walk") { top = swingArms(top, frame); if (d.swing) top = swingKeys(top, d.swing, frame); }
-  const grid = Array(drop).fill(".".repeat(w)).concat(top, lg);
-  return gridToRGBA(grid, pal, outline);
-}
-
-/* Lying down (stargazing, a nap): on the back, head to the left, face to the sky, the near knee drawn up and the
- * far leg out straight. The body's grid of keys is turned a quarter before it is coloured, so its light, its form
- * shading and its outline are worked out for a body lying down - lit along the top, the dark contact line under its
- * whole length (gridToRGBA) - not a standing sprite's turned over with it (lit from the side, its foot line standing up). */
-function lieGrid(d, w) {
-  const top = d.top, th = top.length, n = d.short ? 2 : 4, c = Math.floor(w / 2);
-  const [hipA, hipB] = d.stout ? [c - 3, c + 1] : [c - 2, c];
-  const H2 = w, W2 = th + n + 4, g = Array.from({ length: H2 }, () => Array(W2).fill("."));
-  for (let r = 0; r < H2; r++) for (let x = 0; x < th; x++) g[r][x] = (top[x][w - 1 - r] || ".");   // the body turned: head left, front up
-  let gr = 0; for (let r = 0; r < H2; r++) if (g[r].slice(0, th).some((k) => k !== ".")) gr = r;   // its lowest row: what lies on the ground
-  const put = (r, x, k) => { if (r >= 0 && r < H2 && x >= 0 && x < W2) g[r][x] = k; };
-  const rA = Math.min(gr, H2 - 1 - hipA), rB = H2 - 1 - hipB;   // the far hip nearer the ground, the near one above it
-  for (let i = 0; i < n; i++) put(rA, th + i, i >= n - 1 ? BOOT_FAR : LEG_FAR);   // the far leg out straight, in shade
-  put(rA - 1, th + n - 1, BOOT_FAR);                                           // its boot's toe to the sky
-  if (n < 4) { for (let i = 0; i < n; i++) put(rB, th + i, i >= n - 1 ? BOOT : LEG); put(rB - 1, th + n - 1, BOOT); }
-  else {                                                                  // the near knee up: thigh rising from the hip, shin down to the boot flat on the ground,
-    // two pixels thick (a one-pixel limb against the dark outline reads as a smudge, not a knee: Chunky Pixels Rule)
-    const kx = th + 3, kr = Math.max(0, Math.min(rB, gr) - 3), fx = th + 5;
-    const line = (r0, x0, r1, x1, k) => { const m = Math.max(Math.abs(r1 - r0), Math.abs(x1 - x0));
-      for (let i = 0; i <= m; i++) { const r = Math.round(r0 + (r1 - r0) * i / m), x = Math.round(x0 + (x1 - x0) * i / m); put(r, x, k); put(r + 1, x, k); } };
-    line(rB, th, kr, kx, LEG); line(kr, kx, gr - 2, fx, LEG);
-    put(gr - 1, fx, BOOT); put(gr, fx, BOOT); put(gr, fx + 1, BOOT); put(gr - 1, fx + 1, BOOT);   // the boot, sole down
-  }
-  return g.map((r) => r.join("").replace(/\.+$/, ""));
-}
-
-/* An NPC's frames, made when first wanted. */
-const npcCache = {};
-function npcFrames(kind) {
-  return npcCache[kind] || (npcCache[kind] = { walk: Array.from({ length: NPC_FRAMES }, (_, f) => charFrame(kind, "walk", f)),
-    stand: [charFrame(kind, "stand"), charFrame(kind, "breathe")], sit: [charFrame(kind, "sit")], lie: [charFrame(kind, "lie")] });
-}
-
-/* The travellers' frames by pose, each unpacked when it is first looked at. */
-function allCharFrames() {
-  const out = {}, list = (n, of) => { const a = new Array(n); for (let i = 0; i < n; i++) Object.defineProperty(a, i, { enumerable: true, configurable: true, get: () => { const v = of(i); Object.defineProperty(a, i, { value: v, enumerable: true }); return v; } }); return a; };
-  for (const k of Object.keys(CHARS))
-    out[k] = { walk: list(CHARS[k].cycle, (f) => charFrame(k, "walk", f)), stand: list(2, (f) => charFrame(k, f ? "breathe" : "stand")), sit: list(1, () => charFrame(k, "sit")), lie: list(1, () => charFrame(k, "lie")) };
-  return out;
-}
+const allCharFrames = () => { const out = {}; for (const k of Object.keys(CHARS)) out[k] = framesOf(k); return out; };
 
 /* ---------------------------------------------------------------- critters (static or 2-frame) */
 /* Hand-drawn: light from the upper right like everything else, a highlight
@@ -998,5 +678,5 @@ function bigSprite(kind, frame = 0, col = [70, 80, 96]) {
   return L.arrays();
 }
 
-Object.assign(PW, { drawDragon, drawColossus, birdFlyFrames, seloutRGBA, NPCS, npcFrames, CHARS, WALK_FRAMES, NPC_FRAMES, CRITTERS, charFrame, allCharFrames, critterFrames, bigSprite, gridToRGBA });
+Object.assign(PW, { drawDragon, drawColossus, birdFlyFrames, seloutRGBA, NPCS, npcFrames, CHARS, WALK_FRAMES, CRITTERS, charFrame, allCharFrames, critterFrames, bigSprite, gridToRGBA });
 })(typeof self !== "undefined" ? self : this);

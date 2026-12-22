@@ -163,7 +163,10 @@ function settle(L, b, grass, seed, snowy) {
   if (!b || !grass) return; L.material(snowy ? "snow" : "grass", () => { for (let x = b.x0 - 1; x <= b.x1 + 1; x++) { const h = Math.round((fbm1(x / 5, seed + 2168, 2) - 0.34) * 6 + (hash01(x, seed + 2169) - 0.5) * 1.6); for (let k = 0; k < h; k++) L.hit(x, b.y - k, 30, 0, -0.8, k === h - 1 && !snowy ? ramp(grass, 1.1) : k === 0 ? ramp(grass, 0.86) : grass); } });
 }
 /* A cottage by the road, turned its own way. */
-const cottage = (L, x, gy, s, seed, snowy, grass) => settle(L, PW.home(L, x, gy, ["thatched", "limestone", "thatched", "timbered"][seed % 4], { size: s, yaw: (hash01(seed, 2163) - 0.5) * 2.0, seed, snow: snowy }), grass, seed, snowy);
+function cottage(L, x, gy, s, seed, snowy, grass, region = "greenmere") {
+  settle(L, PW.home(L, x, gy, ["thatched", "limestone", "thatched", "timbered"][seed % 4], { size: s, yaw: (hash01(seed, 2163) - 0.5) * 2.0, seed, snow: snowy }), grass, seed, snowy);
+  if (hash01(seed, 2170) > 0.45) PW.townsperson(L, x + Math.round((hash01(seed, 2171) > 0.5 ? 1 : -1) * (5.5 + 3 * hash01(seed, 2172)) * s), gy + 2, { h: 1.6 * s, region, seed, flip: hash01(seed, 2173) > 0.5 });   // (whoever lives there, out in the garden)
+}
 /* Where one stands: here and there along the road, between the verge and the first hedges, clear of water, lanes and towns. */
 const COTTAGE = 2600;
 function cottageIn(S, seed, i) { if (hash01(i, seed + 2164) < 0.42) return null; const U = (i + 0.15 + 0.7 * hash01(i, seed + 2165)) * COTTAGE, p = 0.50 + 0.17 * hash01(i, seed + 2166);

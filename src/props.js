@@ -266,20 +266,10 @@ function blitProp(E, name, x, y, LS, o = {}) {
 /* A small figure standing at (x, gy). o: body, head (skin), hat, hood, h (height), arm ("up" |
  * "out" | "down"), legs (0/1 stride), robe, mask, sit. */
 
-/* An NPC (sprites.js NPCS) drawn into a prop's Layer, feet at (x, gy), without its own outline
- * (the prop's outline goes round the whole). */
+/* One of the people of the road standing in a scene (sprites.js), feet at (x, gy): their own pixels - stuff, facing, colour - laid into the prop's. */
 function npcOnto(L, kind, x, gy, o = {}) {
-  const f = PW.charFrame(kind, o.pose || "stand", o.frame || 0, false);
-  const x0 = Math.round(x - f.w / 2), y0 = gy - f.h + 1;
-  L.madeOf("cloth",()=>{
-  L.faced((px) => [Math.max(-0.8, Math.min(0.8, (px + 0.5 - x) * 0.35)), -0.1], () => {   // a body, round across (as person() is)
-  for (let y = 0; y < f.h; y++) for (let xx = 0; xx < f.w; xx++) {
-    const sx = o.flip ? f.w - 1 - xx : xx, i = (y * f.w + sx) * 4;
-    if (!f.rgba[i + 3]) continue;
-    const tx = x0 + xx, ty = y0 + y;
-    if (tx >= 0 && ty >= 0 && tx < L.W && ty < L.H) L.put(ty * L.W + tx, [f.rgba[i], f.rgba[i + 1], f.rgba[i + 2]], f.emit[y * f.w + sx] / 255);
-  } });
-  });
+  const f = PW.charFrame(kind, o.pose || "stand", o.frame || 0, 0, true), x0 = Math.round(x - f.w / 2), y0 = gy - f.h + 2, F = o.flip ? -1 : 1;
+  for (const [mat, run] of f.runs) L.material(mat, () => { for (const [px, py, z, nx, ny, c, e] of run) L.hit(x0 + (o.flip ? f.w - 1 - px : px), y0 + py, z, nx * F, ny, c, e); });
 }
 
 /* A cottage, w wide, with a pitched roof; windows glow (emissive). */
