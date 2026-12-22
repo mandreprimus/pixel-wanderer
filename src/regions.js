@@ -1123,11 +1123,10 @@ function townNear(L, ctx, R, lights) {
   const SW2=PW.W/2;
   // the town as it is set out (towns.js), painted from its back to its front: its ground, rising as its hill does, and each house at its distance
   const P=PW.townPlan(rg,ctx.seed,SW2+((t.a+t.b)/2-SW2)*PAR.ground/PAR.near), mid=(t.a+t.b)/2-ctx.x0, lens=CAM.lens, at=(z)=>{const d=PW.townZero+z;return [CAM.F/d,CAM.GV+(PW.FEET_Y-CAM.GV)*lens.parOf(d)];};
-  const sand=PW.LAND[rg].coast, base=R.snow?[214,218,230]:sand?[196,184,160]:R.grass, lots=P.lots.slice(); let last=null;
+  const sand=PW.LAND[rg].coast, base=R.snow?[214,218,230]:sand?[196,184,160]:R.grass, lots=P.lots.slice();   // (its hill solid down to the level it stands on: what is nearer covers it)
   for(let z=P.deep;z>=0;z-=z>30?1.5:.6){ const [m,y0]=at(z);
     L.material(R.snow?"snow":sand?"stone":"grass",()=>{ for(let x=0;x<L.W;x++){ const X=(x-mid)/m; if(!in0(x)||Math.abs(X)>P.R)continue; const y=Math.round(y0-P.hill(X,z)*m), on=PW.townGroundAt(P,X,z), q=hash01(Math.floor(X*.9)*7+Math.floor(z*.9)*131,ctx.seed+1351), c=on?ramp(R.snow?[186,190,202]:[150,142,132],.9+.2*q):ramp(base,.86+.24*q);
-      for(let yy=y;yy<=Math.max(y,last?last[x]:y);yy++)L.hit(x,yy,0,0,yy===y?-.8:-.12,yy===y?c:ramp(sand?[158,148,136]:c,.8+.12*hash01((x>>2)*3+(yy>>1)*17,7))); } });
-    last=new Int16Array(L.W); { const [m2,y2]=at(Math.max(0,z-(z>30?1.5:.6))); for(let x=0;x<L.W;x++)last[x]=0; void m2; void y2; }
+      for(let yy=y;yy<=Math.max(y,Math.round(y0));yy++)L.hit(x,yy,0,0,yy===y?-.8:-.12,yy===y?c:ramp(sand?[158,148,136]:c,.8+.12*hash01((x>>2)*3+(yy>>1)*17,7))); } });
     while(lots.length&&lots[0].z>=z){ const p=lots.shift(), [k,y]=at(p.z), x=Math.round(mid+p.x*k); if(x<-150||x>L.W+150||Math.abs(p.x)>P.R)continue; const gy=Math.round(y-P.hill(p.x,p.z)*k)+1; PW.home(L,x,gy,p.kind,{size:k*p.size,yaw:p.yaw,seed:p.seed});
       if(PW.homeModel(p.kind,p.seed).top) nest(L,x,Math.round(gy-PW.homeModel(p.kind,p.seed).top[1]*k),R,1); }
   }

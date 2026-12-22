@@ -147,6 +147,7 @@ uniform highp sampler2D gN, gZ, gMat; uniform vec4 GP, CAM; out vec4 o;
 float matAt(ivec2 c) { return floor(texelFetch(gMat, c, 0).a * 255.0 + 0.5); }
 ` + MATS + `
 float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
+bool onGround(float y, float z) { return y > GP.x && abs(z - groundPar(y)) <= 0.02; }   // (lying on the road's ground at its row; above its rows are the land's, where a house stands at that very pace)
 float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN, q, 0).b * 255.0 + 0.5) - 128.0) * 0.5 / CAM.x); }   // (a surface's depth as drawn: marchLevel)
 // The sun's ray itself: from the pixel's place in the world toward the sun (SUNR: a shadow's run sideways and toward the eye a metre of its caster's
 // height - stage.js shadowDir; z how much of the light is the sun's, 0 none), a pixel at a time and then in longer steps, asking the depth at each: whatever
@@ -160,12 +161,13 @@ float rayShade(ivec2 c, vec4 z) {
   vec4 n0 = texelFetch(gN, c, 0); float face = 1.0; bool stands = z.z >= 0.0;
   if (stands) { vec2 nn = n0.xy * 2.0 - 1.0; float nz = sqrt(max(0.0, 1.0 - dot(nn, nn))); face = clamp(dot(vec3(nn, nz), SUNL.xyz) * 3.0 + 0.5, 0.0, 1.0); if (face <= 0.0) return 0.0; }   // (what is turned from the sun has none of it to lose)
   float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = 0.0;
-  for (int i = 0; i < 27; i++) {
-    t += px * u / lens; px *= 1.13;
+  for (int i = 0; i < 46; i++) {
+    t += px * u / lens; px = min(px * 1.16, 6.0);   // (never a stride a chimney could stand between)
+   
     float d = d0 + SUNR.y * t; if (d < 4.0 || t > 16.0) break;
     vec2 s = vec2(${W / 2}.0 + (X - SUNR.x * t) * F / d, CAM.w + (CAM.z - Y - t) * F / d); if (s.x < 0.0 || s.x >= ${W}.0 || s.y < 0.0) break; if (s.y >= ${H}.0) continue;
     ivec2 k = ivec2(s); vec4 zk = texelFetch(gZ, k, 0); if (zk.x < 0.12 || abs(CAM.y / zk.x - d) > 14.0) continue;
-    if (abs(zk.x - groundPar(float(k.y) + 0.5)) <= 0.02) continue;             // (the ground at its own row: the ray is over it)
+    if (onGround(float(k.y) + 0.5, zk.x)) continue;             // (the ground at its own row: the ray is over it)
     if (zk.z >= 0.0) {
       vec4 nk = texelFetch(gN, k, 0); if (nk.a > 0.994) continue;               // (a flame, a lit pane: light, not a body)
 float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 128.0) * 0.5 * dc / F;
@@ -188,6 +190,7 @@ uniform vec4 GP;
 layout(location = 0) out vec4 o; layout(location = 1) out vec4 o2;   // o: the mirrors (premultiplied, over); o2: the shadows - LIGHT 1: the share of each channel kept (multiplied), else their colour (over)
 uniform int LIGHT;
 float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
+bool onGround(float y, float z) { return y > GP.x && abs(z - groundPar(y)) <= 0.02; }   // (lying on the road's ground at its row; above its rows are the land's, where a house stands at that very pace)
 ` + MIRROR + `
 uniform int SHAD; uniform vec4 SB; uniform vec3 Q, QG, ADD, ZS[8];   /* QG: Q on the level ground (the sun at its own height there) */ uniform float NEAR, GK;   // Q: what of the light is left without the direct light, linear; ZS: the air's own light (linear) by stage, the ground's and each land layer's; GK, ADD: the grade
 float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
@@ -246,7 +249,7 @@ float ssao(ivec2 c, float zp) {
   float dp = CAM.y / zp, occ = 0.0, tot = 0.0;
   const ivec2 OFF[12] = ivec2[12](ivec2(0, -1), ivec2(0, -2), ivec2(0, -4), ivec2(0, -7), ivec2(-2, -1), ivec2(2, -1), ivec2(-3, -3), ivec2(3, -3), ivec2(-5, -2), ivec2(5, -2), ivec2(-2, -5), ivec2(2, -5));
   for (int k = 0; k < 12; k++) { ivec2 q = c + OFF[k]; float w = 1.0 / (1.0 + length(vec2(OFF[k])) / 3.0); tot += w;
-    if (q.x < 0 || q.y < 0 || q.x >= ${W}) continue; vec4 zq = texelFetch(gZ, q, 0); if (zq.x <= 0.0 || abs(zq.x - groundPar(float(q.y) + 0.5)) <= 0.02) continue;
+    if (q.x < 0 || q.y < 0 || q.x >= ${W}) continue; vec4 zq = texelFetch(gZ, q, 0); if (zq.x <= 0.0 || onGround(float(q.y) + 0.5, zq.x)) continue;
     float dq = CAM.y / zq.x; if (dq > dp - 2.0 && dq < dp + 0.6) occ += w; }
   return clamp(occ / tot * 1.6, 0.0, 1.0) * AOK;
 }
@@ -257,7 +260,7 @@ vec4 shadowAt(ivec2 c) {
   vec4 col = texelFetch(gC, c, 0); if (col.a <= 0.0) return vec4(0.0);   // (its colour not known)
   if (flows(matAt(c))) return vec4(0.0);   // (open water, anything that flows: what it shows is its mirror or its own light, laid after)
   vec4 z = texelFetch(gZ, c, 0);
-  bool lies = abs(z.x - groundPar(float(c.y) + 0.5)) <= 0.02;    // lying on the ground at its row
+  bool lies = onGround(float(c.y) + 0.5, z.x);    // lying on the ground at its row
   int st = int(z.y + 0.5); bool land = !lies && st >= 0 && st < 8 && (PACE[st] > 0.0 || abs(z.y - NEAR) < 0.5);   // a land layer's own pixel (the near layer's always: the clouds')
   // a thing standing on the ground (a sheep, a bush, a house: its foot's row known) stands in the land's shade where its foot
   // does - else a hill's shadow at a low sun takes the ground and leaves the sheep in it sunlit)
@@ -698,6 +701,7 @@ uniform float KK, LAMPON, CAMR, K, UNDER, SGROUND, SNEAR, ACCK;
 uniform vec4 CAM; uniform vec3 M2V, M2C;   // the camera (F, D0, HC, HOR); a second moon: toward it (across, up, away), its light (exposed linear, on a facing turned to it)
 layout(location = 0) out vec4 o; layout(location = 1) out vec4 o2; uniform int LIGHT;
 float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
+bool onGround(float y, float z) { return y > GP.x && abs(z - groundPar(y)) <= 0.02; }   // (lying on the road's ground at its row; above its rows are the land's, where a house stands at that very pace)
 ` + HASH + `
 float bt(float v) { return floor(v * 255.0 + 0.5); }        // a texel's byte
 bool openGround(ivec2 c) { vec4 z = texelFetch(gZ, c, 0); return abs(z.y - SGROUND) < 0.5 && abs(z.x - groundPar(float(c.y) + 0.5)) <= 0.03 && texelFetch(gC, c, 0).a > 0.0; }

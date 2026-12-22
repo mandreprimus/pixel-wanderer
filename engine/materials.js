@@ -68,7 +68,7 @@
 "use strict";
 const PX = G.PX || (G.PX = {});
 const DEF = PX.MATERIAL_DEFAULTS = { colour: null, extinction: 0, albedo: 0, forward: 0, viscosity: null, absorb: null, scatter: null, opacity: 1, gloss: 0, glow: 0, glowColour: null, lamp: false, luminance: null,
-  wrap: 0, transmit: 0, transmitColour: null, porosity: 0.1, rough: 0.6, bands: 0, bandBias: 0, bandSpread: 2 / 3, shadow: null,
+  wrap: 0, transmit: 0, transmitColour: null, porosity: 0.1, rough: 0.6, facets: false, bands: 0, bandBias: 0, bandSpread: 2 / 3, shadow: null,
   snowHold: null, glowVary: 0, ior: 1.5, metallic: false, film: false, of: null,
   state: "solid", density: 1000, hardness: 2, friction: 0.6, bounce: 0.3, temperature: 288, melts: null, boils: null, ignites: null, conductivity: 1, heatCapacity: 1000,
   melted: null, frozen: null, boiled: null, condensed: null, burnt: null, burnTime: 4, breaks: null, shards: null, stiffness: 1e9, thickness: 0.01, damping: 0.03, height: 0.5 };
@@ -139,7 +139,7 @@ PX.materialByte = function (k) { const m = PX.material(PX.matId(k));
 const WATER_N = 1.333;
 PX.wetOf = function (k) { const m = typeof k === "object" ? k : PX.material(PX.matId(k));
   if (m.state === "liquid" || m.state === "gas" || m.temperature > 373 || m.glow >= 0.999) return { dark: 0, gloss: 0 };
-  return { dark: +((1 - 1 / (WATER_N * WATER_N)) * (1 - Math.exp(-m.porosity / 0.08))).toFixed(3), gloss: +((1 - m.rough) * (1 - m.porosity)).toFixed(3) }; };
+  return { dark: +((1 - 1 / (WATER_N * WATER_N)) * (1 - Math.exp(-m.porosity / 0.08))).toFixed(3), gloss: +((1 - m.rough) * (1 - m.porosity) * (m.facets ? 0.35 : 1)).toFixed(3) }; };   // (facets: made of many small faces turned every way - blades, leaves, hairs, straws: each shines wet, and together they send the light all ways, a sheen and never a picture)
 
 /* the light's properties by id, for the chip: row 0 [gloss, glow, lamp, opacity], row 1 [wrap, transmit, bands, bandBias],
  * row 2 [glow colour r, g, b (0..1), 1 if it is its own colour's], row 3 [transmit colour r, g, b, 1 if its own colour's],
@@ -175,11 +175,11 @@ L("earth", { colour: [124, 98, 72], density: 1500, hardness: 1.5, friction: 0.8,
 L("sand", { colour: [214, 196, 150], density: 1600, hardness: 7, friction: 0.65, bounce: 0.05, state: "powder", melts: 1970, conductivity: 0.3, heatCapacity: 830 });
 L("wood", { colour: [150, 108, 70], density: 600, hardness: 2.5, friction: 0.55, bounce: 0.35, ignites: 573, conductivity: 0.15, heatCapacity: 1700 });
 L("bark", { colour: [104, 78, 58], density: 700, hardness: 2, friction: 0.8, bounce: 0.3, ignites: 573, conductivity: 0.15, heatCapacity: 1700 });
-L("leaf", { colour: [86, 168, 64], wrap: 8, transmit: 0.5, bands: 3, bandBias: 0.49, bandSpread: 0.68, shadow: 0.25, density: 500, hardness: 0.5, friction: 0.5, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
+L("leaf", { facets: true, colour: [86, 168, 64], wrap: 8, transmit: 0.5, bands: 3, bandBias: 0.49, bandSpread: 0.68, shadow: 0.25, density: 500, hardness: 0.5, friction: 0.5, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
 // (grass and moss: a blade lets light through, but a sward under a tree's shadow is near as dark as bare earth - a
 // lawn's shadows read dark - else the meadows' shadows go pale)
-L("grass", { colour: [112, 184, 76], wrap: 1, transmit: 0.4, shadow: 0.9, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
-L("moss", { colour: [92, 130, 60], wrap: 0.8, transmit: 0.2, shadow: 0.9, bands: 3, bandBias: 0, density: 300, hardness: 0.2, friction: 0.9, bounce: 0.05 });
+L("grass", { facets: true, colour: [112, 184, 76], wrap: 1, transmit: 0.4, shadow: 0.9, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, conductivity: 0.2, heatCapacity: 3000 });
+L("moss", { facets: true, colour: [92, 130, 60], wrap: 0.8, transmit: 0.2, shadow: 0.9, bands: 3, bandBias: 0, density: 300, hardness: 0.2, friction: 0.9, bounce: 0.05 });
 L("snow", { colour: [236, 240, 248], gloss: 4 / 127, wrap: 0.6, transmit: 0.2, density: 300, hardness: 0.5, friction: 0.25, bounce: 0.05, state: "powder", temperature: 268, melts: 273, conductivity: 0.2, heatCapacity: 2100 });
 L("ice", { colour: [190, 220, 240], absorb: [0.34, 0.056, 0.009], gloss: 96 / 127, ior: 1.31, opacity: 0.85, transmit: 0.3, density: 917, hardness: 1.5, friction: 0.05, bounce: 0.2, temperature: 268, melts: 273, conductivity: 2.2, heatCapacity: 2100 });
 L("water", { colour: [70, 120, 170], gloss: 104 / 127, ior: 1.333, opacity: 0.7, transmit: 0.5, absorb: [0.34, 0.056, 0.009], scatter: [0.03, 0.04, 0.06], state: "liquid", density: 1000, hardness: 0, friction: 0.05, bounce: 0, melts: 273, boils: 373, conductivity: 0.6, heatCapacity: 4186 });
@@ -199,7 +199,7 @@ L("lacquer", { colour: [150, 40, 36], gloss: 40 / 127 }, "wood");
 L("cloth", { colour: [120, 90, 150], wrap: 0.5, transmit: 0.15, density: 300, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 530, conductivity: 0.05, heatCapacity: 1300 });
 L("paper", { colour: [236, 228, 206], wrap: 0.6, transmit: 0.5, density: 800, hardness: 0.5, friction: 0.4, bounce: 0.1, ignites: 506, conductivity: 0.05, heatCapacity: 1400 });
 L("skin", { colour: [232, 186, 150], wrap: 0.3, transmit: 0.15, transmitColour: [200, 60, 40], density: 1050, hardness: 0.5, friction: 0.8, bounce: 0.2, temperature: 310, conductivity: 0.4, heatCapacity: 3500 });
-L("fur", { colour: [150, 110, 80], wrap: 0.6, transmit: 0.05, bands: 3, density: 200, hardness: 0.3, friction: 0.8, bounce: 0.2, temperature: 310, ignites: 600, conductivity: 0.04 });
+L("fur", { facets: true, colour: [150, 110, 80], wrap: 0.6, transmit: 0.05, bands: 3, density: 200, hardness: 0.3, friction: 0.8, bounce: 0.2, temperature: 310, ignites: 600, conductivity: 0.04 });
 L("crystal", { colour: [170, 140, 230], gloss: 100 / 127, ior: 1.55, glow: 0.3, opacity: 0.6, transmit: 0.7, density: 2650, hardness: 7, friction: 0.4, bounce: 0.3, melts: 1980, conductivity: 1.4, heatCapacity: 730 });
 L("glowcap", { colour: [120, 220, 200], glow: 0.5, wrap: 0.4, transmit: 0.3, density: 400, hardness: 0.3, friction: 0.6, bounce: 0.3 });   // (a fungus that gives its own light)
 L("ember", { colour: [80, 40, 30], temperature: 1000, density: 400, hardness: 1, state: "solid", conductivity: 0.1 }, "wood");
@@ -240,7 +240,7 @@ for (const [n, E, t] of [["stone", 5e10, 0.1], ["brick", 1.5e10, 0.1], ["earth",
 // (1400 K) stiffening as it cools (Giordano et al. 2008, as flow.js has used)
 for (const [n, mu] of [["air", 1.8e-5], ["smoke", 1.8e-5], ["steam", 1.3e-5], ["water", 1.0e-3], ["seawater", 1.07e-3],
   ["lava", (T) => 1000 * Math.exp(Math.min(30, 20000 * (1 / Math.max(800, T) - 1 / 1400)))]]) L(n, { viscosity: mu }, n);
-L("reed", { colour: [120, 150, 90], wrap: 1, transmit: 0.3, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, burnt: "ash", burnTime: 1.5, conductivity: 0.2, heatCapacity: 2500, stiffness: 3e9, thickness: 0.004 });   // (a reed's or a tall stem's culm)
+L("reed", { facets: true, colour: [120, 150, 90], wrap: 1, transmit: 0.3, bands: 3, bandBias: 0.49, bandSpread: 0.68, density: 400, hardness: 0.5, friction: 0.7, bounce: 0.1, ignites: 533, burnt: "ash", burnTime: 1.5, conductivity: 0.2, heatCapacity: 2500, stiffness: 3e9, thickness: 0.004 });   // (a reed's or a tall stem's culm)
 // a house's and a town's: lime plaster and stucco, fired roof tile, slate; a fungus's flesh; salt (Saltglass's flats)
 for (const n of ["grass", "leaf", "reed"]) L(n, { damping: 0.2 }, n);   // (plants: their sway dies within a few swings)
 L("reed", { height: 1.8 }, "reed");
