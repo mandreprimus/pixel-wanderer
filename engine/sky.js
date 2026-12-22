@@ -85,7 +85,9 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   if (!on.sky && !on.sun) bot = [0, 0, 0];
   const lin2s = PX.lin2srgb, mult = [0, 1, 2].map((i) => lin2s(E.D[i] + (E.Hu[i] + E.Hd[i]) / 2));   // the light on a surface facing out, in the sun (what every flat colour is lit by)
   const lightcol = (() => { const c = E.Dc, m = Math.max(c[0], c[1], c[2]) || 1; return c.map((v) => lin2s(v / m)); })();   // the sun's (or moon's) colour as it looks
-  return { top: clip3(top), mid: clip3(mid), bot: clip3(bot), mult, haze: clip3(bot), hazeK, beta, air, gold, night, parts: E.parts, src: E, raw: S,
+  // (the air's own colour is that of the sky it stands against. We look south: with the sun low the glow lies off to one side,
+  // and the hills go back into the violet above it. In the glow's orange, dimmed, they were brown.)
+  return { top: clip3(top), mid: clip3(mid), bot: clip3(bot), mult, haze: clip3(v3(bot, mid, 0.62 * (1 - smooth(1, 9, el)) * (1 - canopy))), hazeK, beta, air, gold, night, parts: E.parts, src: E, raw: S,
     horizon: hz, contrast, grey, light: lightcol, diffuse: E.sunShare, canopy,
     // the afterglow: around sunset and sunrise, and most just after the sun is gone, the clouds lit from below in the
     // day's colours (spectacular sunrises and sunsets, reds, purples, pinks)

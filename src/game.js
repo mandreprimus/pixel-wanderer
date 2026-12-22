@@ -511,7 +511,6 @@ const game = PW.game = {
 const { blitProp, prop } = PW;
 const VERGE_Y = Math.floor(H * 0.83);
 const sxOf = (E, p, dx = 0, y = VERGE_Y) => E.groundX(p.x - E.world.camX + dx, y);
-prop("sandcastle0", 12, 6, () => {}); prop("sandcastle1", 16, 10, () => {}); prop("sandcastle2", 16, 14, () => {}); prop("dam-stones", 18, 5, () => {}); prop("kite", 7, 7, () => {});
 Object.assign(PW.PIECES, {
   // dug and patted up over a minute: a heap, then two towers, then the keep and its flag; left standing when they go
   sandcastle: { layer: "road", stays: true, draw(p, E, LS) { const stage = Math.min(2, Math.floor(p.t / (p.player ? 6 : 20))); /* (a player's: takes shape in a quarter minute, so it reads as what it is) */ blitProp(E, "sandcastle" + stage, sxOf(E, p, 10), FEET_Y + 1, LS); } },

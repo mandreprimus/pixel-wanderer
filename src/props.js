@@ -12,48 +12,8 @@ const { Layer, mul, hash01, G0 } = PW;
 const cache = new Map(), poses = new Set();
 PW.propCache = cache;
 
-/* Small props drawn by hand as pixel grids : these replace the generated
- * drawing of the same name wherever it is defined. Light from the upper right; h highlight, s shade. */
-const HAND = {
-  stone: [["....hhhhh.....", "..hhGGGGGGh...", ".hGGGGGGGGGGh.", "hGGgGGGGGGGGGs", "GGGGGGGGgGGGss", "sGGGGGGGGGGsss", ".sssssssssss.."],
-    { h: [178, 174, 180], G: [134, 130, 138], g: [104, 100, 110], s: [90, 88, 100] }],
-  "cairn-base": [["....hhhhhhhh......", "..hhGGGGGGGGhh....", "hhGGGGGGgGGGGGGh..", "GGGGGGGGGGGGGGGGs.", "ssssssssssssssssss"],
-    { h: [176, 170, 162], G: [134, 128, 120], g: [100, 96, 90], s: [88, 84, 80] }],
-  // (the first stage the snowball rolled up for the bottom, round, its shade side and its rolled crust - a low heap read as
-  // a dark lump on the road)
-  snowman0: [["....hhhh....", "..hhWWWWh...", ".hWWWWWWWs..", ".hWWWWWWWWs.", "hWWWWWWWWWs.", "WWWWWWsWWWs.", "WWWWWWWWWss.", "sWWWWWWWsss.", ".sWWWWWsss..", "..sssssss..."],
-    { h: [255, 255, 255], W: [234, 240, 248], s: [176, 190, 214] }],
-  snowman1: [["....hhh.....", "...hWWWh....", "...WWWWs....", "...sWWss....", "...hhhhh....", "..hWWWWWh...", ".hWWWWWWWh..",
-    "hWWWWWWWWWs.", "WWWWWWWWWss.", "sWWWWWWWsss.", ".sssssssss.."], { h: [255, 255, 255], W: [234, 240, 248], s: [176, 190, 214] }],
-  snowman2: [[".....kkk........", "....kkkkk.......", ".....hhh........", "....hWyWyh......", "....WWWWOO......", "....sWWWs.......", "....RRRRRr......",
-    "...hWWWWWh...b..", "..hWWWkWWWh.b...", "..WWWWWWWWsb....", "..sWWWkWWss.....", "...hhhhhhh......", "..hWWWWWWWh.....", ".hWWWWkWWWWh....",
-    "hWWWWWWWWWWWs...", "WWWWWWWWWWWss...", "sWWWWWWWWWsss...", ".sssssssssss...."],
-    { h: [255, 255, 255], W: [234, 240, 248], s: [176, 190, 214], y: [24, 24, 30], O: [240, 140, 40], k: [44, 40, 48], R: [200, 60, 54], r: [140, 40, 36], b: [110, 80, 56] }],
-  /* the game's toys (game.js): a sandcastle patted up in three stages, a dam's stones, a diamond kite */
-  // (its first stage a bucket's turret upturned and lifted off, the pail's ridges in it, the spade stuck in beside it - a
-  // low heap read as a pale bun)
-  sandcastle0: [["...hhhhh....", "...SSSSSs...", "...dddddsr..", "...SSSSSsr..", "..hSSSSSSsr.", "..SSdSSdSsr.", "..SSSSSSSsR.", ".hSSSSSSSSsR", ".sssssssssss"],  { h: [246, 230, 186], S: [224, 200, 150], s: [180, 152, 108], d: [140, 112, 80], R: [200, 60, 54], r: [150, 44, 40], b: [110, 80, 56] }],
-  sandcastle1: [["..hh......hh....", "..SS......SS....", ".hSSh....hSSh...", ".SSSs....SSSs...", ".SSSShhhhSSSs...", ".SSSSSSSSSSSs...", "hSSSSSddSSSSSs..", "SSSSSdddSSSSss..", "sSSSSdddSSSsss..", ".sssssssssssss.."], { h: [246, 230, 186], S: [224, 200, 150], s: [180, 152, 108], d: [140, 112, 80], R: [200, 60, 54], r: [150, 44, 40], b: [110, 80, 56] }],
-  sandcastle2: [["......Rr........", "......RRr.......", "......b.........", "......b.........", "..hh.hSSh..hh...", "..SS.SSSs..SS...", ".hSShSSSshhSSh..", ".SSSSSSSSSSSSs..", ".SSSSSdSSSSSSs..", ".SSSSSSSSSSSSs..", "hSSSSSddSSSSSSs.", "SSSSSdddSSSSSss.", "sSSSSdddSSSSsss.", ".ssssssssssssss."], { h: [246, 230, 186], S: [224, 200, 150], s: [180, 152, 108], d: [140, 112, 80], R: [200, 60, 54], r: [150, 44, 40], b: [110, 80, 56] }],
-  "dam-stones": [["...hh....hhh..hh..", "..hGGh..hGGGhhGGh.", ".hGGGGhhGGgGGGGGGs", "hGGgGGGGGGGGGgGGss", "sssssssssssssssss."], { h: [178, 174, 180], G: [134, 130, 138], g: [104, 100, 110], s: [90, 88, 100] }],
-  kite: [["...R...", "..RRr..", ".RRRrr.", "RRRYrrr", ".RRrrr.", "..Rrr..", "...r..."], { R: [220, 70, 60], r: [168, 48, 44], Y: [250, 220, 110] }],
-  twig0: [["..gG..", "..Gg..", "..bB..", ".bbBy.", "b.bB.b", "..bB..", ".b..b.", ".b..b.", "b....b"],
-    { g: [90, 150, 60], G: [140, 200, 90], b: [110, 80, 50], B: [164, 124, 78], y: [24, 20, 16] }],
-  twig1: [["..gG..", "..Gg..", "..bB..", ".bbBy.", "b.bB.b", "..bB..", "..bb..", ".b..b.", ".b..b."],
-    { g: [90, 150, 60], G: [140, 200, 90], b: [110, 80, 50], B: [164, 124, 78], y: [24, 20, 16] }],
-  puff0: [["..hhh...", ".hWWWh..", "hWWWWWs.", "WWWdWWs.", "sWWWWss.", ".ssss..."], { h: [252, 244, 228], W: [226, 214, 190], d: [200, 186, 160], s: [168, 152, 126] }],
-  puff1: [["........", "..d.d...", "...d....", "..dss...", ".sWWs...", ".ssss..."], { W: [214, 200, 172], d: [236, 226, 206], s: [160, 144, 118] }],
-  crow: [["......hKK...", ".....KKKyY..", "..hhhKKK....", ".KKKKKKKK...", "KKKKKKKs....", ".KKKKss.....", "...ss.......", "...Y.Y......", "..YY.YY....."],
-    { K: [40, 36, 48], h: [96, 92, 124], s: [22, 20, 28], y: [230, 230, 230], Y: [200, 170, 60] }],
-  journal: [["hhhhhhh.", "RRRRRRRp", "RRRwRRRp", "RRRRRRRp", "sssssss."], { h: [210, 112, 92], R: [160, 62, 52], s: [100, 36, 30], w: [236, 210, 120], p: [240, 230, 210] }],
-  sprite: [["..gGg..", ".gGGGg.", "gggggGg", ".SyySh.", ".SSSSS.", "..BBB..", ".BBBBB.", "..B.B..", "..b.b.."],
-    { g: [60, 130, 60], G: [110, 190, 90], S: [236, 200, 160], h: [250, 226, 196], y: [20, 20, 20], B: [120, 200, 120], b: [60, 120, 70] }],
-  dog: [["...........k..", "..........kkk.", "k.........kyWN", ".k.hhhhhhkWWW.", "..kkkkkkkkWW..", "..WWkkkkkkW...", "..kk....kk....", "..k.....k....."],
-    { k: [52, 44, 40], h: [104, 94, 88], W: [240, 236, 226], y: [20, 16, 16], N: [20, 16, 16] }],
-  "glass-deer": [["..........a..a..", "..........aa.a..", "...........aaa..", "...........hWW..", "...........WWyW.", "..hhhhhhhhWWW...", ".hWWWWWWWWWW....",
-    ".WWWWWWWWWWs....", ".sWWWWWWWWss....", "..sssssssss.....", "..LL.....LL.....", "..L.L....L.L....", "..L.L....L.L....", "..L..L...L..L..."],
-    { h: [250, 254, 255], W: [214, 232, 248], s: [150, 190, 224], a: [240, 250, 255], y: [60, 110, 160], L: [190, 214, 240] }],
-};
+/* Props made in the round (things.js, and an animal's frame as "fox@3": beasts.js), their pictures drawn from their models into travellers.js. */
+const made = (name) => { let a = cache.get(name); if (a) return a; const k = name.indexOf("@"), T = k > 0 ? PW.WILDLIFE[name.slice(0, k)] : PW.THINGS[name]; if (!T) return null; cache.set(name, a = PW.unpack(T.frames.all[k > 0 ? +name.slice(k + 1) : 0], T.inks)); return a; };
 /* Palette economy (claude-pxl's rule, and the 16-bit look): after a prop is drawn and shaded, near-identical
  * tones are merged into one palette, most-used colours first, each new colour kept only if it differs clearly
  * from every one already kept; the palette is capped by the prop's size. Pure white becomes a warm off-white
@@ -82,14 +42,14 @@ function economize(a) {
  * tree, a pack); flat - a panel square to us (a sign, a wall, a book); low - lying on the ground, its top to the sky
  * (a rug, a blanket, a rock shelf). By name or the start of one (made names: "fallen2|...", "knoll|..."). */
 const PROP_SHAPES = {
-  round: ["mule", "turtle", "dragon-rider", "logcart", "harvest-wain", "sawyers", "charcoal-mound", "grazer", "glass-deer", "crow", "dog", "sprite", "stone", "cairn-base",
+  round: ["mule", "turtle", "dragon-rider", "logcart", "harvest-wain", "sawyers", "charcoal-mound",
     "snowman", "puff", "handcart", "rider", "bicycle", "knight", "shepherd", "painter", "woodcutter", "ghost", "stranger", "dancer", "child", "story-sawyer",
     "story-stranger", "stranger-sit", "fiddler", "sleeper", "cartographer", "boat", "punt", "dinghy", "fairy-ring", "oldtree-", "leviathan", "giant-stag",
-    "up-island", "moon-rock", "start-cairn", "sit-rock", "fallen", "knoll|", "hot-spring", "sandcastle", "dam-stones", "hedgehog", "snail", "paperboat",
+    "up-island", "moon-rock", "start-cairn", "sit-rock", "fallen", "knoll|", "hot-spring", "hedgehog", "snail", "paperboat",
     "handcar", "story-boatagain", "story-doghome", "story-nest"],
-  upright: ["stilt", "bigpack", "postbox", "twig", "signpost", "mushroom-homes", "treetop", "hermit", "watchtower", "forest-shrine", "lighthouse", "windmills",
+  upright: ["stilt", "signpost", "mushroom-homes", "treetop", "hermit", "watchtower", "forest-shrine", "lighthouse", "windmills",
     "monastery", "observatory", "sky-castle", "hamlet", "circus", "watermill", "inn", "castle", "bridge-town", "viaduct", "stilt-village", "hammock", "story-bridge"],
-  flat: ["kite", "journal", "tea-stall", "market", "night-market", "fort", "amphitheater", "story-gallery", "story-letter"],
+  flat: ["kite-box", "tea-stall", "market", "night-market", "fort", "amphitheater", "story-gallery", "story-letter"],
   low: ["picnic", "story-field"],
 };
 const shapeOf = (name) => { for (const [k, list] of Object.entries(PROP_SHAPES)) if (list.some((p) => name === p || name.startsWith(p))) return k; return null; };
@@ -123,11 +83,6 @@ function outlineFacings(a) {
 }
 function prop(name, w, h, draw, outline = true) {
   let a = cache.get(name);
-  if (!a && HAND[name]) {                                // a hand-drawn grid: no drawing to record from, so all of it takes its declared shape
-    a = PW.gridToRGBA(HAND[name][0], HAND[name][1]); const kind = shapeOf(name);
-    if (kind) { a.nrec = new Float32Array(a.w * a.h * 2); a.nhas = new Uint8Array(a.w * a.h); shapeFacings(kind, a.w, a.h, (i) => a.rgba[i * 4 + 3] / 255, a.nrec, a.nhas); }
-    if (a.nhas && PX.shadeFacings) PX.shadeFacings(a);
-    cache.set(name, a); }
   if (!a) {
     const L = new Layer(w, h);
     L.liveOK = true;                                                     // its flags and pennants are drawn live (engine.chunkAnims)
@@ -219,7 +174,7 @@ function gait(name, phase, legFrac = 0.3) {
   return key;
 }
 function blitProp(E, name, x, y, LS, o = {}) {
-  let a = cache.get(name);
+  let a = made(name);
   if (!a) return null;
   const w = E.world, snowy = a.w >= 30 && (PW.seasonReg(w.region, w.scene[1]).snow || (E.life && E.life.snow > 0.5));
   if (snowy) { a = snowed(name, a); name += "|snow"; }

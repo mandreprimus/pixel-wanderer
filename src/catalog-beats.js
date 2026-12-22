@@ -433,8 +433,8 @@ PW.CATALOG.push(
       const leaving = e.t > e.dur - 40, target = leaving ? e.x + 40 : lead.x - 16 + Math.sin(e.t * 0.2) * 6;
       if (e.join < 0 && Math.abs(lead.x - e.x) < 30) e.join = e.t;
       if (e.join >= 0) { const sniff = !leaving && Math.sin(e.t * 0.13) > 0.8; if (!sniff) e.x += Math.max(-30, Math.min(30, (target - e.x) * 0.8)) * dt; }
-      const sx = E.groundX(e.x - w.camX, FEET_Y), bob = Math.floor(e.t * 6) % 2;
-      blitProp(E, "dog", sx, FEET_Y - bob, LS, { flip: target < e.x });
+      const sx = E.groundX(e.x - w.camX, FEET_Y), go = Math.abs(e.x - (e.was ?? e.x)) > 0.01; e.was = e.x;
+      blitProp(E, "collie@" + (go ? PW.beastStep(e.x, 8) : e.join < 0 ? 0 : 1), sx, FEET_Y, LS, { flip: target < e.x });
       return !leaving || sx > -20 && sx < W + 20;
     } },
   { id: "lost-dog-home", name: "The lost dog, home", tier: "arc", regions: any, dur: 300, layer: "back",

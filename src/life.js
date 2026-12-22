@@ -175,11 +175,12 @@ class Life {
     if(!c.branch || !c.boughs?.length) return null;
     if(c.swayTime===this.t) return c.windRects;
     c.swayTime=this.t;
+    if((c.swayTurn=(c.swayTurn??-1)+1)&1) return c.windRects;   // (every other frame: a bough's beat is a second or so; what it missed is stepped with the next)
     let changed=false, moving=false;
     for(const b of c.boughs){
       const v=this.velocityAt(x+b.x,z,Math.max(1,(b.root-b.y)/PW.CAM.pxPerM(z)));
       const force=v*Math.abs(v), target=b.travel*force/(80+Math.abs(force));
-      let dt=Math.min(.15,this.dt||0), d=b.d??target, u=b.u||0;
+      let dt=Math.min(.2,2*(this.dt||0)), d=b.d??target, u=b.u||0;
       while(dt>0){
         const h=Math.min(.02,dt);
         u+=h*b.omega*(b.omega*(target-d)-.94*u);
@@ -193,7 +194,7 @@ class Life {
       // integrator handles drag, camera travel, landing and re-entrainment.
       const fx=this.E.fx, sx=x+b.x+shift;
       if(!b.wood && fx?.amb && fx.amb.length<500 && z>=.5 && sx>=0 && sx<W &&
-         Math.abs(v)>7 && hash2(Math.floor(this.t*1000),Math.round(b.x*73+b.y),281)<this.dt*.003){
+         Math.abs(v)>7 && hash2(Math.floor(this.t*1000),Math.round(b.x*73+b.y),281)<this.dt*.006){
         const i=Math.round(b.y)*c.w+Math.round(b.x);
         if(c.leaf?.[i] && c.branch[i] && c.boughs[c.branch[i]-1]===b){
           const k=HW/W, m=PW.CAM.pxPerM(z)*k;

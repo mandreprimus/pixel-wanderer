@@ -302,5 +302,5 @@ function bigSprite(kind, frame = 0, col = [70, 80, 96]) {
   return L.arrays();
 }
 
-Object.assign(PW, { drawDragon, drawColossus, birdFlyFrames, seloutRGBA, NPCS, npcFrames, CHARS, WALK_FRAMES, CRITTERS, charFrame, allCharFrames, critterFrames, bigSprite, gridToRGBA });
+Object.assign(PW, { drawDragon, drawColossus, birdFlyFrames, seloutRGBA, NPCS, npcFrames, CHARS, WALK_FRAMES, CRITTERS, charFrame, allCharFrames, critterFrames, unpack, bigSprite, gridToRGBA });
 })(typeof self !== "undefined" ? self : this);

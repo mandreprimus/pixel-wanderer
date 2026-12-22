@@ -45,8 +45,6 @@ prop("knight2", 22, 24, (L) => { H4(L, 11, 23, [236, 232, 224]); L.rect(3, 19, 4
   person(L, 10, 15, { body: [170, 176, 190], head: [200, 204, 214], h: 9, arm: "out" }); L.line(13, 8, 20, 2, [200, 200, 210]);
   L.rect(19, 1, 21, 3, [200, 60, 60]); });
 prop("shepherd", 22, 24, (L) => { npcOnto(L, "shepherd", 8, 23); L.line(14, 23, 15, 4, [110, 80, 50]); L.line(15, 4, 17, 2, [110, 80, 50]); L.px(18, 3, [110, 80, 50]); });
-prop("dog", 12, 8, (L) => { L.rect(2, 2, 9, 5, [60, 50, 40]); L.rect(8, 0, 11, 3, [60, 50, 40]); L.rect(2, 2, 6, 4, [240, 236, 226]);
-  for (const x of [2, 4, 7, 9]) L.rect(x, 5, x + 1, 7, [60, 50, 40]); L.line(0, 0, 2, 2, [60, 50, 40]); });
 prop("boat", 30, 24, (L) => {
   const hull = [[184, 138, 96], [146, 104, 70], [118, 82, 58], [86, 58, 42]];               // the rim lit, the planks darkening toward the keel
   for (let r = 0; r < 4; r++) { L.rect(2 + r, 19 + r, 28 - r, 20 + r, hull[r]); if (r === 2) for (let x = 6; x < 25; x += 5) L.px(x, 21, [96, 66, 48]); }
@@ -189,14 +187,6 @@ prop("sleeper", 26, 16, (L) => {                     // hat over the face: a bri
   npcOnto(L, "peddler", 12, 15, { pose: "lie" });
   L.rect(1, 10, 9, 12, [120, 84, 52]); L.rect(1, 10, 9, 11, [162, 120, 80]); L.rect(3, 6, 7, 10, [104, 72, 46]); L.rect(6, 6, 7, 10, [142, 104, 70]); L.rect(3, 9, 7, 10, [70, 46, 34]);
 });
-prop("glass-deer", 16, 14, (L) => {
-  const c = [220, 236, 250];
-  L.rect(3, 5, 13, 9, c); L.rect(11, 1, 14, 6, c); for (const x of [3, 5, 10, 12]) L.rect(x, 9, x + 1, 13, c);
-  L.line(12, 1, 10, -2, c); L.line(13, 1, 15, -2, c);
-}, false);
-prop("stone", 18, 12, (L) => { PW.blob(L, 9, 7, 8, 5, [130, 126, 132], { seed: 3, rough: 0.2 }); });
-prop("crow", 12, 9, (L) => { L.rect(2, 4, 9, 8, [40, 36, 44]); L.rect(7, 1, 10, 4, [40, 36, 44]); L.rect(3, 1, 6, 4, [40, 36, 44]); L.px(10, 2, [200, 170, 60]);
-  L.px(2, 2, [200, 170, 60]); L.px(9, 2, [220, 220, 220]); L.px(4, 2, [220, 220, 220]); });
 prop("turtle", 120, 44, (L) => {
   // a shell of plates, each a little dome lit on its upper right, under a coat of moss and saplings
   const shell = [92, 128, 78];
@@ -220,42 +210,11 @@ prop("stilt", 14, 44, (L) => {                         // a stilt-walker: a danc
   L.rect(2, 42, 6, 44, [60, 46, 38]); L.rect(7, 42, 11, 44, [60, 46, 38]);
   npcOnto(L, "dancer", 7, 22);
 });
-prop("grazer", 30, 16, (L) => {
-  PW.blob(L, 14, 8, 11, 6, [236, 230, 214], { seed: 5, rough: 0.4 }); L.rect(23, 6, 28, 10, [120, 100, 90]);
-  L.line(24, 6, 22, 1, [210, 200, 180]); L.line(27, 6, 29, 1, [210, 200, 180]);
-});
-for (let f = 0; f < 2; f++) prop("sprite" + f, 7, 9, (L) => { L.rect(2, 4, 5, 7, [120, 200, 120]); L.rect(1, 1, 6, 4, [200, 160, 90]); L.px(2, 3, [34, 28, 30]);
-  L.px(4, 3, [34, 28, 30]);   // a sprite on two short legs, stepping
-  L.px(f ? 1 : 2, 7, [96, 168, 96]); L.px(f ? 1 : 2, 8, [80, 140, 80]); L.px(f ? 4 : 5, 7, [96, 168, 96]); L.px(f ? 4 : 5, 8, [80, 140, 80]); });
 prop("ghost", 16, 20, (L) => npcOnto(L, "ghost", 8, 19), false);
 prop("stranger", 16, 20, (L) => npcOnto(L, "stranger", 8, 19));
-prop("handcart", 22, 14, (L) => {                      // a peddler's handcart: one big wheel, a plank bed, goods piled high, the shafts
-  const wood = [128, 92, 62], dk = [86, 60, 42];
-  L.rect(3, 6, 19, 9, wood); L.rect(3, 6, 19, 7, [156, 116, 80]); L.rect(3, 8, 19, 9, dk);           // the bed
-  L.rect(4, 3, 8, 6, [196, 170, 120]); L.rect(8, 2, 12, 6, [140, 110, 160]); L.rect(12, 3, 17, 6, [170, 90, 70]);   // sacks and bundles
-  L.px(9, 1, [230, 210, 120]); L.px(14, 2, [120, 170, 200]); L.px(5, 2, [210, 80, 70]);                 // pots and bright things on top
-  L.line(19, 7, 21, 10, dk);                                                                         // the shafts
-  for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; L.px(11 + Math.cos(t) * 3.5, 10 + Math.sin(t) * 3.5, dk); }   // the wheel's rim
-  L.line(11, 7, 11, 13, wood); L.line(8, 10, 14, 10, wood); L.px(11, 10, [200, 180, 140]);
-});
-prop("bigpack", 13, 20, (L) => {                         // a pack taller than its carrier: frame, rolls, pots swinging from it
-  const can = [150, 120, 84];
-  L.rect(2, 2, 11, 18, can); L.rect(2, 2, 4, 18, [118, 92, 64]); L.rect(9, 2, 11, 18, [176, 146, 104]);
-  L.rect(1, 0, 12, 3, [110, 140, 90]); L.rect(1, 0, 12, 1, [140, 170, 110]);                         // a bedroll on top
-  L.rect(0, 8, 2, 11, [190, 120, 60]); L.rect(11, 11, 13, 14, [120, 120, 130]); L.px(0, 7, [90, 70, 50]); L.px(12, 10, [90, 70, 50]);   // a pot and a kettle hanging
-  L.line(6, 3, 6, 17, [96, 74, 52]);
-});
-prop("postbox", 10, 16, (L) => {                         // a red box on a post: lit on the right, a rounded lid, the slot
-  L.rect(4, 8, 6, 16, [60, 50, 50]); L.rect(5, 8, 6, 16, [84, 72, 70]);
-  L.rect(1, 2, 9, 9, [190, 40, 40]); L.rect(7, 2, 9, 9, [220, 70, 60]); L.rect(1, 2, 2, 9, [150, 30, 34]);
-  L.rect(2, 1, 8, 2, [200, 50, 46]); L.rect(3, 4, 7, 5, [40, 20, 20]);
-});
 for (let f = 0; f < 2; f++) {
-  prop("twig" + f, 6, 9, (L) => { L.line(3, 2, 3, 6, [110, 80, 50]); L.line(3, 6, 2 - f, 8, [110, 80, 50]); L.line(3, 6, 4 + f, 8, [110, 80, 50]);
-    L.line(3, 4, 1, 3 + f, [110, 80, 50]); L.line(3, 4, 5, 5 - f, [110, 80, 50]); L.rect(2, 0, 5, 2, [160, 110, 60]); });
   prop("dancer" + f, 14, 18, (L) => npcOnto(L, "dancer", 7, 17, { pose: "walk", frame: f * 3, flip: !!f }));
   prop("child" + f, 10, 14, (L) => npcOnto(L, "child", 5, 13, { pose: f ? "walk" : "stand", frame: 3 }));   // standing, and leaning back on the line
-  prop("puff" + f, 8, 6, (L) => { if (!f) PW.blob(L, 4, 3, 3, 2.5, [226, 214, 190], { seed: 1, rough: 0.1 }); else L.rect(3, 4, 5, 6, [200, 180, 150]); });
 }
 
 /* The painter's picture on its canvas (12 x 9 with its frame), as far as it is done: stage 1 the sky, 2 the land, 3 trees, 4 the sun, 5 framed
@@ -317,7 +276,7 @@ PW.CATALOG.push(
     init(e, E) { e.x = ahead(E); },
     draw(e, E, LS) {
       const sx = E.groundX(e.x + e.t * 5 - E.world.camX, VERGE_Y - 4), a = 0.25 + 0.2 * Math.sin(E.t * 1.5);   // stepping slowly along the verge, a stride per 10 px
-      blitProp(E, PW.gait("glass-deer", e.t * 5 / 10), sx, VERGE_Y - 4, LS, { alpha: a });
+      blitProp(E, "glass-deer@" + PW.beastStep(e.t * 5, 10), sx, VERGE_Y - 4, LS, { alpha: a });
       return sx > -30;
     } },
   { id: "ember-salamander", variants: 3, name: "Ember salamander", tier: "uncommon", regions: any, when: (w) => night(w) && w.piece && (w.piece.kind === "camp" || w.piece.kind === "cook"), dur: 40, layer: "ground",
@@ -336,9 +295,9 @@ PW.CATALOG.push(
     init(e, E) { e.x = ahead(E); },
     draw(e, E, LS) {
       const sx = E.groundX(e.x - E.world.camX, VERGE_Y), lead = E.world.lead;
-      blitProp(E, "stone", sx, VERGE_Y, LS);
-      if (lead && Math.abs(lead.x - e.x) < 22) { E.g.fillStyle = PW.litCss([250, 240, 190], LS); E.g.fillRect(E.snap(sx + 2), VERGE_Y - 7, 2, 1);
-        E.g.fillStyle = PW.litCss([34, 28, 30], LS); E.g.fillRect(E.snap(sx + 3), VERGE_Y - 7, 1, 1); }   // an eye opens
+      blitProp(E, "sleeping-stone", sx, VERGE_Y, LS);
+      if (lead && Math.abs(lead.x - e.x) < 22) { E.g.fillStyle = PW.litCss([250, 240, 190], LS); E.g.fillRect(E.snap(sx + 1), VERGE_Y - 7, 3, 1);
+        E.g.fillStyle = PW.litCss([34, 28, 30], LS); E.g.fillRect(E.snap(sx + 2), VERGE_Y - 7, 1, 1); }   // an eye opens
       return sx > -30;
     } },
   { id: "twig-sprites", variants: 3, name: "Twig sprites", tier: "uncommon", regions: ["greenmere", "emberwood"], when: day, dur: 120, layer: "road",
@@ -350,7 +309,7 @@ PW.CATALOG.push(
       const n = e.v === 2 ? 5 : 3;
       for (let k = 0; k < n; k++) {
         const y = VERGE_Y + (k % 2) + (e.v === 2 && k === 4 ? 2 : 0), x = E.groundX(e.x - E.world.camX + k * (e.v === 2 ? 7 : 9) + e.mx, y);
-        blitProp(E, "twig" + (moving ? Math.floor((e.mx + k * 0.7) / 1.5) % 2 : 0), x, y, LS);
+        blitProp(E, "twig@" + (moving ? PW.beastStep(e.mx + k * 0.7, 6) : 0), x, y, LS);
         if (e.v === 1 && k === 1) { const g = E.g; g.fillStyle = PW.litCss([110, 160, 70], LS); g.fillRect(E.snap(x - 4), y - 13, 9, 2);
           g.fillRect(E.snap(x - 2), y - 14, 5, 1); g.fillStyle = PW.litCss([110, 80, 50], LS); g.fillRect(E.snap(x), y - 11, 1, 3); }
       }
@@ -358,11 +317,11 @@ PW.CATALOG.push(
     } },
   { id: "cloud-grazers", name: "Cloud-grazers", tier: "rare", regions: ["skyreach"], when: day, dur: 400, layer: "far",
     init(e) { const r = new Rng(e.seed); e.y = r.uniform(40, 90); },
-    draw(e, E, LS) { for (let k = 0; k < 3; k++) blitProp(E, "grazer", -40 + e.t * 1.4 + k * 30, e.y + k * 6 + Math.sin(E.t * 0.4 + k) * 2, LS, { par: PW.PAR.skyfar }); } },
+    draw(e, E, LS) { for (let k = 0; k < 3; k++) blitProp(E, "cloud-grazer@1", -40 + e.t * 1.4 + k * 30, e.y + k * 6 + Math.sin(E.t * 0.4 + k) * 2, LS, { par: PW.PAR.skyfar }); } },
   { id: "two-headed-crow", name: "Two-headed crow", tier: "rare", regions: ["emberwood", "bramblemoor"], when: () => true, dur: 200, layer: "road",
     init(e, E) { e.x = ahead(E); },
     draw(e, E, LS) { const sx = E.groundX(e.x - E.world.camX, VERGE_Y);
-      blitProp(E, "crow", sx, VERGE_Y + (Math.sin(E.t * 4) > 0 ? 0 : -1), LS, { flip: Math.sin(E.t * 1.7) > 0 }); return sx > -30; } },
+      blitProp(E, "two-headed-crow@" + (Math.sin(E.t * 0.9) > 0.3 ? 1 : 0), sx, VERGE_Y, LS); return sx > -30; } },
   { id: "shadow", name: "Ownerless shadow", tier: "legendary", regions: ["glimmerfen", "emberwood"], when: dusk, dur: 40, layer: "road",
     // a traveler's shadow with nobody casting it: walking beside the lead, then drifting off on its own. A shadow is light
     // that does not arrive, so it is cast as everyone's is (shadow.js), by someone who is not there; at dusk, from where
@@ -567,8 +526,8 @@ PW.CATALOG.push(
       if (home && e.fam == null) e.fam = w.camX + W + 20;
       if (home) e.x += 0.6;
       e.dist = (e.dist || 0) + Math.abs(e.x - (e.px ?? e.x)); e.px = e.x; const st = Math.floor(e.dist / 2) % 2;   // a step per 2 px it covers: feet that stay put
-      blitProp(E, "sprite" + st, e.x - w.camX, FEET_Y + 3 + (st ? 0 : 1), LS);
-      if (e.fam != null) for (let k = 0; k < 3; k++) blitProp(E, "sprite" + (Math.sin(E.t * 5 + k) > 0.6 ? 1 : 0), e.fam - w.camX + k * 7, FEET_Y + 2 - (Math.sin(E.t * 5 + k) > 0.6 ? 2 : 0), LS);   // its family, jumping for joy
+      blitProp(E, "sprite@" + (2 + st * 2), e.x - w.camX, FEET_Y + 3 + (st ? 0 : 1), LS);
+      if (e.fam != null) for (let k = 0; k < 3; k++) blitProp(E, "sprite@" + (Math.sin(E.t * 5 + k) > 0.6 ? 4 : 0), e.fam - w.camX + k * 7, FEET_Y + 2 - (Math.sin(E.t * 5 + k) > 0.6 ? 2 : 0), LS);   // its family, jumping for joy
     } },
   { id: "dragon-rider", name: "Retired dragon-rider", tier: "legendary", regions: ["skyreach"], when: day, dur: 400, layer: "back",
     init(e, E) { e.x = startBack(E); },

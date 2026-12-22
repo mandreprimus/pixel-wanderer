@@ -875,8 +875,8 @@ const TOWN_STYLE = {
   applewick: { kinds: ["tile"], styles: ["timber"], forms: ["jetty", "jetty", "gable", "fisher"], storeys: [2, 4], narrow: 0.8, walls: [[238, 226, 196], [232, 210, 172], [240, 232, 214]] , heart: "broach" },
   bramblemoor: { kinds: ["slate"], styles: ["stone"], forms: ["long", "long", "gable", "turf"], storeys: [1, 1], wide: 1.5, walls: [[176, 168, 160], [160, 154, 150]] , heart: "square" },
   emberwood: { kinds: ["tile"], styles: ["timber", "timber", "plaster"], forms: ["eaves", "eaves", "gassho", "gable"], storeys: [1, 2], roofs: [[74, 72, 80], [62, 62, 72], [112, 58, 48], [86, 78, 66]],
-    walls: [[238, 230, 214], [232, 222, 204], [222, 196, 156], [206, 150, 120]], timber: [184, 58, 40], heart: "pagoda" },
-  jadestep: { kinds: ["tile"], styles: ["plaster"], forms: ["horsehead", "horsehead", "horsehead", "eaves", "fisher"], storeys: [2, 2], roofs: [[29,31,35],[36,38,41]], walls: [[240, 238, 230], [236, 234, 226]] , heart: "pagoda" },
+    walls: [[238, 230, 214], [232, 222, 204], [222, 196, 156], [206, 150, 120]], timber: [184, 58, 40], heart: "tower" },
+  jadestep: { kinds: ["tile"], styles: ["plaster"], forms: ["horsehead", "horsehead", "horsehead", "eaves", "fisher"], storeys: [2, 2], roofs: [[29,31,35],[36,38,41]], walls: [[240, 238, 230], [236, 234, 226]] , heart: "whitepagoda" },
   tidewatch: { kinds: ["slate"], styles: ["planks", "plaster"], forms: ["fisher", "fisher", "gable", "canal"], storeys: [2, 3], narrow: 0.55, walls: [[120, 170, 196], [240, 200, 120], [226, 132, 120], [240, 240, 232], [140, 196, 168]] , heart: "light" },
   reedwater: { kinds: ["tile"], styles: ["brick", "brick", "plaster"], forms: ["canal", "canal", "bell", "neck", "flat"], storeys: [3, 4], narrow: 0.55, walls: [[150, 82, 62], [126, 70, 58], [170, 100, 74], [214, 200, 170]] , heart: "belfry" },
   frostspire: { kinds: ["shingle", "slate"], styles: ["planks"], forms: ["chalet", "chalet", "long", "gable"], storeys: [2, 3], wide: 1.25, walls: [[150, 104, 70], [132, 92, 64]] , heart: "onion" },
@@ -1052,55 +1052,18 @@ function townHouse(L,x,gy,w,storeys,rg,seed,yaw){
   PW.home(L,x+w/2,gy,kind,{size,yaw:-yaw*.8,seed});
   return {yaw, landing:kind==="stilt"?[Math.round(x+w/2),Math.round(gy-2.26*size)]:null};   // (a house on piles: where the boardwalk reaches it)
 }
-/* What stands at a town's heart, tallest in it: a church tower; in Rustfield the works' old chimney stack, brick,
- * banded, ivy up its foot and a stork's nest on its top; in Cinderveil a basalt tower crowned with a great crystal. */
 // At the hill inn the same civic building is visible on the approach.
-PW.hillInn=(L,rg,fixtures=[])=>{
+PW.hillInn=(L,rg)=>{
   const g=L.H-1, heart=TOWN_STYLE[rg].heart;
-  if(heart) townHeart(L,74,g,8,217,{region:rg},fixtures,rg==="emberwood"?"square":heart);
+  if(heart) townHeart(L,74,g,8,217,{region:rg},heart);
   townHouse(L,12,g,53,2,rg,82,.39);
   if(!heart) townHouse(L,57,g,38,1,rg,92,-.64);
 };
-function townHeart(L, cx, g, u, seed, R, fixtures, kind) {
-  const h = Math.round(u * (7 + hash01(seed, 1322) * 1.5));
-  if (kind === "stack") {
-    const w0 = Math.round(1.6 * u), w1 = Math.round(1.1 * u), top = g - Math.round(h * 1.25), col = [170, 90, 70];
-    for (let y = top; y < g; y++) { const t = (y - top) / (g - top), hw = (w1 + (w0 - w1) * t) / 2;   // tapering, a cylinder
-      L.faced(cylAt(cx, hw), () => PW.brick(L, cx - hw, y, cx + hw, y + 1, col, { seed })); }
-    L.faced(cylAt(cx, w1 / 2 + 1), () => { for (const yb of [top + 2, top + Math.round(u * 0.6)]) L.rect(cx - w1 / 2 - 1, yb, cx + w1 / 2 + 1, yb + 2, ramp(col, 0.78)); });   // its cap and a band below
-    PW.ivy(L, Math.round(cx - w0 / 2), g - Math.round(h * 0.45), Math.round(cx + w0 / 2), g, { seed: seed + 3 });
-    nest(L, Math.round(cx), top, R, 1);
-  } else if (kind === "crystal") {
-    const w = Math.round(2 * u);
-    PW.tower(L, cx, g, w, h, { seed, col: [118, 108, 140] });
-    gemCluster(L, Math.round(cx), g - h - 4, Math.round(u * 2.6), "amethyst", seed, fixtures, { n: 3, bare: true });
-  } else if (kind === "pagoda") {                       // tiers, each roof's eaves turned up, a finial (Emberwood, Jadestep)
-    const tiers = 4 + (hash01(seed, 1360) > 0.5 ? 1 : 0), th = Math.round(h * 0.95 / tiers), plaster = !!TOWN_STYLE[R.region]?.styles.every((s) => s === "plaster"), roofC = plaster ? [60, 62, 70] : [120, 46, 40], wallC = plaster ? [236, 232, 222] : [150, 70, 50];   // (a whitewashed town's pagoda in dark tile, a timbered town's in red lacquer)
-    for (let t = 0; t < tiers; t++) { const y = g - t * th, hw = Math.round(u * (1.1 - t * 0.14)), wy = y - th + 3;
-      L.faced(FRONT, () => L.rect(cx - hw, wy, cx + hw, y, wallC)); for (let yy = wy; yy < y; yy++) L.facetPx(cx + hw - 1, yy, wallC, 0.7, 1.1, 0.8, 0);
-      L.material("lamp glass", () => L.faced([0, 0], () => L.rect(cx - 1, wy + 1, cx + 1, y - 1, [255, 206, 120], true)));
-      for (let r = 0; r < 3; r++) for (let dx = -hw - 4 + r; dx <= hw + 4 - r; dx++) L.facetPx(cx + dx, wy - r, roofC, dx > 0 ? 0.55 : -0.55, 1.16, 0.74, -0.6);
-      for (const d of [-1, 1]) { L.facetPx(cx + d * (hw + 5), wy - 1, roofC, d * 0.55, 1.32, 0.74, -0.6); L.facetPx(cx + d * (hw + 6), wy - 2, roofC, d * 0.55, 1.32, 0.74, -0.6); } }
-    L.faced(PW.cylAt(cx, 0.5), () => L.rect(cx, g - tiers * th - 6, cx + 1, g - tiers * th + 1, [190, 160, 90]));
-  } else if (kind === "onion") {                        // a white church, its tower crowned with an onion dome (Frostspire)
-    const w = Math.round(1.8 * u); PW.tower(L, cx, g, w, h, { seed, col: [226, 222, 214], roof: null });
-    const r = Math.round(w * 0.75), base = g - h - 4;
-    for (let yy = 0; yy < r * 2; yy++) { const t = yy / (r * 2), hw = Math.round(r * Math.sin(Math.PI * Math.min(1, t * 1.15)) * (1 - t * 0.35));
-      for (let dx = -hw; dx <= hw; dx++) L.facetPx(cx + dx, base - yy, [80, 120, 104], Math.max(-0.9, Math.min(0.9, dx / Math.max(1, hw))), 1.16, 0.74, -0.3); }
-    L.faced(PW.cylAt(cx, 0.5), () => L.rect(cx, base - r * 2 - 5, cx + 1, base - r * 2 + 1, [210, 180, 90]));
-  } else if (kind === "light") {                        // a lighthouse at the harbour's end (Tidewatch)
-    for (let yy = 0; yy < h * 1.1; yy++) { const hw = u * (0.9 - 0.25 * yy / (h * 1.1)), band = Math.floor(yy / (u * 1.2)) % 2;
-      L.faced(PW.cylAt(cx, hw), () => L.rect(cx - hw, g - yy - 1, cx + hw, g - yy, band ? [200, 64, 58] : [240, 238, 230])); }
-    const ty = Math.round(g - h * 1.1); L.material("lantern", () => L.faced(FRONT, () => L.rect(cx - 3, ty - 4, cx + 4, ty, [255, 226, 150], "lamp"))); (L.beams || (L.beams = [])).push([cx, ty - 2, 7]); L.faced(ROOF_UP, () => L.rect(cx - 4, ty - 6, cx + 5, ty - 4, [60, 60, 66]));
-  } else if (kind === "belfry") {                       // a tall brick tower, a stepped top and a clock (Reedwater)
-    const w = Math.round(2 * u); PW.tower(L, cx, g, w, h, { seed, col: [150, 84, 64], roof: null });
-    for (let k = 1; k <= 3; k++) PW.masonry(L, cx - w / 2 + k * 2, g - h - k * 3, cx + w / 2 - k * 2, g - h - (k - 1) * 3, [150, 84, 64], { seed: seed + k });
-    L.faced(FRONT, () => { const cy = g - h + Math.round(u * 1.2), r = Math.max(2, Math.round(u * 0.35));
-      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r) L.px(cx + dx, cy + dy, dx * dx + dy * dy > (r - 1) * (r - 1) ? [60, 50, 44] : [236, 230, 210]);
-      L.px(cx, cy - 1, [40, 36, 34]); L.px(cx + 1, cy, [40, 36, 34]); });
-  } else if (kind === "square") PW.tower(L, cx, g, Math.round(2.6 * u), Math.round(h * 0.8), { seed, col: [150, 146, 140] });   // a square stone tower, crenellated (Bramblemoor)
-  else if (kind === "broach") PW.tower(L, cx, g, Math.round(2 * u), Math.round(h * 0.75), { seed, roof: [120, 96, 84], roofScale: 2.2 });   // a broach spire (Applewick)
-  else PW.tower(L, cx, g, Math.round(2.2 * u), h, { seed, roof: [96, 100, 118] });
+/* What stands at a town's heart, tallest in it, made in the round as its houses are (homes.js: a church, a pagoda, a light, a cold stack). u: a person's height there. */
+function townHeart(L,cx,g,u,seed,R,kind){
+  const m=PW.homeModel(kind,seed), size=u/1.6;
+  PW.home(L,cx,g,kind,{size,yaw:(hash01(seed,1322)<.5?-1:1)*(.22+.3*hash01(seed,1323)),seed});
+  if(m.top) nest(L,Math.round(cx),Math.round(g-m.top[1]*size),R,1);      // (storks have it)
 }
 /* The far side's back row, in the near layer: rooftops and gables behind the front houses, now and then a tower. */
 
@@ -1147,7 +1110,7 @@ function settlement(rg,cell,radius) {
         }
         break;
       }
-      heart(0,7,"square");
+      heart(0,7);
       for(let j=0;j<2;j++)for(let i=-12;i<=12;i++){
         const x=(i+j*.5)*4.5;
         if(Math.abs(x)<2||Math.abs(x)>radius*(.82-.25*j))continue;
@@ -1285,7 +1248,7 @@ function townNear(L, ctx, R, lights) {
     const base=g-Math.round(p.h*u);
     if(base<g&&!meadow)PW.masonry(L,left-2,base,right+2,g+1,soil,{seed:p.seed});
     if(p.kind!=="house"){
-      townHeart(L,(left+right)/2,base,u,p.seed,{...R,region:rg},lights,p.kind);
+      townHeart(L,(left+right)/2,base,u,p.seed,{...R,region:rg},p.kind);
       continue;
     }
     const out=townHouse(L,left,base,right-left,p.floors,rg,p.seed,p.yaw);
@@ -1403,10 +1366,7 @@ function townGround(L, ctx, R, lights) {
       const x=Math.round(middle+side*((hi-lo)/2-300)-ctx.x0);
       if(x< -100||x>L.W+100)continue;
       const y=p0-2;
-      L.stand(y,S=>{
-        PW.masonry(S,x-17,y-34,x+18,y,[151,125,104],{seed:t.c});
-        PW.tower(S,x,y,27,69,{seed:t.c+side,col:[164,131,111],roof:[137,62,44]});
-      },x);
+      L.stand(y,S=>PW.home(S,x,y,"gatetower",{size:personAt(y)/1.6*.72,yaw:-side*.3,seed:t.c+side}),x);
     }
   }
   if(rg==="greenmere"&&R.fol){

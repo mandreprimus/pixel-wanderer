@@ -47,12 +47,6 @@ prop("signpost", 16, 20, (L) => {                         // two arms, planed an
     for (let k = x0 + 2; k < x1 - 1; k += 3) L.px(k, y + 1, [120, 90, 64]);   // letters too small to read
   }
 });
-prop("journal", 6, 4, (L) => { L.rect(0, 0, 6, 4, [150, 60, 50]); L.rect(3, 0, 4, 4, [240, 230, 210]); }, false);
-prop("snowman0", 12, 8, (L) => PW.blob(L, 6, 5, 5, 3, [240, 244, 250], { seed: 1, rough: 0.1 }));
-prop("snowman1", 12, 14, (L) => { PW.blob(L, 6, 10, 5, 4, [240, 244, 250], { seed: 1, rough: 0.1 }); PW.blob(L, 6, 4, 3.5, 3.5, [240, 244, 250], { seed: 2, rough: 0.1 }); });
-prop("snowman2", 16, 20, (L) => { PW.blob(L, 8, 15, 6, 5, [240, 244, 250], { seed: 1, rough: 0.1 });
-  PW.blob(L, 8, 8, 4.5, 4, [240, 244, 250], { seed: 2, rough: 0.1 }); PW.blob(L, 8, 3, 3, 3, [240, 244, 250], { seed: 3, rough: 0.1 });
-  L.px(7, 2, [20, 20, 20]); L.px(9, 2, [20, 20, 20]); L.px(10, 3, [240, 140, 40]); L.line(12, 8, 15, 5, [110, 80, 56]); });
 prop("inn", 70, 46, (L) => {
   PW.house(L, 4, 45, 62, { seed: 99, style: "timber", kind: "tile", wall: [214, 196, 166], roof: [126, 74, 58], wallH: 18, door: true });
   L.rect(48, 4, 50, 18, [90, 70, 56]); L.rect(44, 6, 50, 7, [90, 70, 56]);                   // the sign on its bracket
@@ -84,7 +78,6 @@ prop("castle-m", 60, 44, (L) => {
   PW.tower(L, 30, 44, 12, 26, { col: st, seed: 30, slits: 1, roof: [96, 100, 124] });
   L.rect(27, 36, 33, 44, [70, 50, 40]); L.rect(28, 35, 32, 36, [70, 50, 40]);
 });
-prop("cairn-base", 20, 4, (L) => L.rect(2, 0, 18, 4, [130, 126, 120]));
 
 // Sample the same silhouette at all three distances. Keep its local
 // pigments and facings until farProp groups the tones in the haze.
