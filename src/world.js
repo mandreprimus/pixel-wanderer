@@ -343,12 +343,6 @@ class World {
     const u0 = this.camX * PW.PAR.near, ok = this.regionLeft == null || this.regionLeft > (sp.a - u0) / PW.PAR.near / 11 + 1500;
     if (m.size > 500) m.clear(); m.set(id, ok); return ok;
   }
-  /* Whether today's sunrise (dawn) or sunset view faces its sun (regions.js VISTA.sky): that morning or evening is the
-   * painting's - its glow at its fullest (engine.js). */
-  sunViewFaces(dawn) { const day = PW.dayOrdinal(this.now), m = this.sunFaceMemo && this.sunFaceMemo.day === day ? this.sunFaceMemo : (this.sunFaceMemo = { day });
-    if (!(dawn in m)) { m[dawn] = false; try { for (const [t, d] of this.sunTimes()) if (d === dawn) { const v = this.visitAt(t);
-      const k = v && !PW.VISTA.none.includes(v.region) ? PW.VISTA.sunKind(v.region, day, dawn) : null; m[dawn] = !!k && (PW.VISTA.sky[k] || {}).faces === (dawn ? "dawn" : "dusk"); } } catch (e) { m[dawn] = false; } }
-    return m[dawn]; }
   /* Today's sunrise and sunset, when the sun stands a degree above the horizon (each [time, dawn]). */
   sunTimes(t0 = this.now) {
     const d = new Date(t0); d.setHours(0, 0, 0, 0); const out = [];

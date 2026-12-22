@@ -185,5 +185,4 @@ const bunting = { id: "bunting", name: "Bunting up for the new season", tier: "c
   } };
 
 PW.CATALOG.push(fallenTree, paintingHung, letterRead, strangerFire(false), strangerFire(true), bunting);
-PW.STORY = { NEXT };
 })(typeof self !== "undefined" ? self : this);

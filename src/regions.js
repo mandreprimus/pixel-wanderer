@@ -133,7 +133,6 @@ const REG = {
 };
 const ORDER = Object.keys(REG);
 
-const SNOWG = [226, 232, 244];
 // how often each region has lakes beside the road (a threshold on slow noise: lower is more often)
 // (none where open water already lies behind: a pond would only mirror the marsh or the sea, and there
 // are seldom ponds beside big water; Reedwater's "lakes" are its river, below the far bank)
@@ -544,10 +543,6 @@ function saltArch(L, xa, xb, y, seed, snowy) {
   }
 }
 
-/* What the land's plants are doing now (PW.curLand, climate.js), asked by the builders instead of the season's name:
- * whether this tree (its index) has turned; whether autumn's leaves are coming down; whether it is high summer (all in
- * leaf, none turned - the heather and gorse in flower, the glow-worms out). Without a land state: by the season's name. */
-const landTurned = (ctx, i) => PW.curLand ? hash01(Math.abs(Math.trunc(i)), 7718) < PW.curLand.turn : ctx.season === "autumn";
 const landLeavesDown = (ctx) => PW.curLand ? PW.curLand.turn > 0.5 && PW.curLand.fall > 0.1 : ctx.season === "autumn";
 const landHighSummer = (ctx) => PW.curLand ? PW.curLand.leaf >= 0.99 && PW.curLand.turn < 0.25 && !PW.curLand.snow : ctx.season === "summer";
 // what each country's road is laid with (REG path), as a material
@@ -1255,21 +1250,6 @@ function beachGround(L, ctx, R) {
   } });
 }
 
-/* A railway signal by the old line: an iron post, a ladder of rungs up it, the arm (red, a white band) on its right,
- * the lamp case on its left with a lens lit after dusk; ivy up its foot. */
-function signalPost(L, x, g, seed, lights, snowy) {
-  const h = 40, iron = [64, 60, 66], red = hash01(seed, 521) > 0.4, lens = red ? [255, 96, 70] : [130, 255, 170];
-  L.material("rust", () => {
-    L.faced(cylAt(x + 1, 1), () => L.rect(x, g - h, x + 2, g, iron));
-    L.faced(FRONT, () => { for (let y = g - h + 6; y < g - 2; y += 4) L.px(x + 2, y, ramp(iron, 1.2));   // the rungs
-      L.rect(x + 2, g - h + 2, x + 11, g - h + 4, [186, 56, 48]); L.rect(x + 8, g - h + 2, x + 9, g - h + 4, [236, 230, 220]);   // the arm, banded
-      L.rect(x - 3, g - h + 2, x, g - h + 7, [40, 38, 42]); });                                             // the lamp case
-    L.faced(UPF, () => L.rect(x - 1, g - h - 1, x + 3, g - h, ramp(iron, 1.15)));                          // its cap
-  });
-  L.material("lantern", () => L.faced(FRONT, () => L.rect(x - 2, g - h + 3, x, g - h + 5, lens, "lamp")));
-  if (!snowy) L.faced(FRONT, () => { for (let y = g - 12; y < g; y++) if (hash01(seed * 7 + y, 522) > 0.35) L.px(x + (y % 3 === 0 ? -1 : 2), y, [62, 108, 52]); });   // ivy up its foot
-  else L.faced(UPF, () => L.rect(x + 2, g - h + 1, x + 11, g - h + 2, [232, 238, 248]));                   // snow along the arm
-}
 /* Ponds' banks by country: the kinds a stretch of shore can be, and the stone of the country. */
 function pondJetty(L, x, lt, lb, seed) {
   const wood = [124, 92, 64], len = Math.max(4, Math.round((lb - lt) * (0.55 + hash01(seed, 514) * 0.25)));
@@ -1822,23 +1802,6 @@ function tor(L, x, gy, w, seed, col, snowy) {
   for (let k = 0; k < 4; k++) { const bx = x + (r(40 + k) - 0.5) * w * 1.5, bw = 2 + r(44 + k) * 3;
     L.facetRect(bx - bw / 2, gy - 1, bx, gy + 1, col, -0.5, 1.1, 0.96); L.facetRect(bx, gy - 1, bx + bw / 2, gy + 1, col, 0.5, 1.1, 0.96); }
 }
-/* A standing stone by the road: a tall slab set on end, tapering, leaning a little, its sunny face lit, lichen in
- * ochre and grey-green patches, grass come up round its foot. h: its height, w: half its width at the foot. */
-function menhir(L, x, gy, h, w, seed, R) {
-  return L.material("stone", () => {   // stone: matte, shining when wet
-  const r = (k) => hash01(seed * 17 + k, 929), lean = (r(0) - 0.5) * 0.24, col = R.snow ? [150, 152, 164] : [142, 138, 136], notch = r(1) > 0.5 ? 1 : -1;
-  for (let y = 0; y < h; y++) {
-    const t = y / h, ww = Math.max(1, w * (1 - 0.45 * t * t) + (fbm1(y / 5 + seed, 930, 2) - 0.5) * 1.6), cx = x + lean * y + (t > 0.8 ? notch * (t - 0.8) * w * 1.6 : 0), yy = gy - y;
-    L.facetRect(cx - ww, yy - 1, cx + ww * 0.2, yy, col, -0.6, 1.12, 0.8); L.facetRect(cx + ww * 0.2, yy - 1, cx + ww, yy, col, 0.6, 1.12, 0.8);
-  }
-  if (!R.snow) for (let k = 0; k < 3 + Math.floor(h / 8); k++) {                                            // lichen: short strokes, never single pixels
-    const y = gy - 3 - r(10 + k) * (h - 6), cx = x + lean * (gy - y) + (r(20 + k) - 0.5) * w, c = k % 3 ? [196, 178, 96] : [150, 168, 132];
-    L.faced(FRONT, () => { L.rect(cx, y, cx + 2 + Math.floor(r(30 + k) * 2), y + 1, c); if (r(40 + k) > 0.5) L.rect(cx + 1, y + 1, cx + 3, y + 2, c); });   // (on the stone's face)
-  } else L.faced([0, -0.8], () => L.rect(x + lean * h - w * 0.6, gy - h - 1, x + lean * h + w * 0.6, gy - h + 1, [240, 244, 252]));   // the snow on its top faces the sky
-  const gc = R.snow ? [236, 240, 250] : ramp(R.grass, 0.86);
-  L.faced([0, -0.5], () => { for (let dx = -w - 2; dx <= w + 2; dx++) if (hash01(seed + dx, 931) > 0.35) L.rect(x + dx, gy - 1 - Math.floor(hash01(seed * 3 + dx, 932) * 3), x + dx + 1, gy + 1, gc); });   // tufts round its foot
-  });
-}
 function standingStones(L, x, gy, R) {
   for (let k = 0; k < 5; k++) { const sx = x - 12 + k * 6, h = 4 + trunc(hash01(Math.round(x + L.x0) + k, 902) * 4);
     L.faced(cylAt(sx + 1, 1), () => L.rect(sx, gy - h, sx + 2, gy, lighter(R.far, 1.1))); }   // stones, round-shouldered
@@ -1930,15 +1893,6 @@ function chalet(L, x, gy, R, lights, snowy, i) {
   for (let y = gy - 5; y < gy; y++) L.facetPx(x + w - 1, y, wall, 0.7, 1.1, 0.95, 0);
   if (hash01(i, 350) > 0.3) { L.faced(FRONT, () => L.material("lamp glass", () => L.rect(x - 2, gy - 4, x, gy - 2, [255, 184, 100], true))); }
   (L.smoke || (L.smoke = [])).push([x + Math.round(w / 2), gy - 8 - w, 1]);
-}
-/* Rooms cut in a cliff's face (Skyreach): two or three dark doorways in a row under the rim, one with a lamp in it. */
-function cliffRooms(L, x, top, R, lights, i) {
-  const y = top + 7 + Math.round(hash01(i, 363) * 6), n = 2 + Math.floor(hash01(i, 364) * 2), lit = Math.floor(hash01(i, 365) * n), dark = mul(R.mid, 0.42);
-  for (let k = 0; k < n; k++) { const xx = Math.round(x + k * 5);
-    if (xx < 1 || xx >= L.W - 3 || y < 1 || y + 3 >= L.H || L.a[(y + 3) * L.W + xx] < 0.5 || L.a[(y - 2) * L.W + xx] < 0.5) continue;   // (only in rock)
-    L.occK = 200; L.faced(FRONT, () => L.rect(xx, y, xx + 2, y + 4, dark)); L.occK = 0;
-    L.faced([0, -0.8], () => L.rect(xx - 1, y - 1, xx + 3, y, ramp(R.mid, 1.12)));   // its lintel catches the sky
-    if (k === lit) { L.faced(FRONT, () => L.material("lamp glass", () => L.rect(xx, y + 2, xx + 2, y + 4, [255, 178, 96], true))); } }
 }
 function pagoda(L, x, gy, R, lights) {
   // each its own: three to five tiers, its roofs green-glazed or dark tile or red, its width (two alike on two towers read
@@ -2084,78 +2038,6 @@ function mid(L, ctx, R, lights) {
     for (const [x, i, w, top] of crowned) if (under(x + ctx.x0) === null) for (let k = 0; k < 4; k++) {
       const r = 4 + w * 0.6 + hash01(i * 5 + k, 487) * 3, bx = x + (k - 1.5) * r * 0.7, by = top + (k % 2 ? -r * 0.4 : r * 0.2);
       PW.leafBundle(L, bx, by, r, r * 0.8, ramp(haze(mul(R.fol[k % R.fol.length], 0.85), 0.22), 0.85 + 0.25 * hash01(i + k, 488)), { seed: i * 9 + k }); }
-  } else if (rg === "frostspire") {
-    const tops = fillRidge(L, ctx, H * 0.72, H * 0.1, 30, sd, R.mid, mul(R.mid, 0.82));
-    const ice = PW.material("ice").colour;   // (each spire's ice as blue as it is thick: materials.js through)
-    for (const [x, i, a, b] of scatter(ctx, 18, ctx.seed + regionSalt(ctx.region) + 340)) {
-      if (a < 0.15 + 0.8 * fbm1((x + ctx.x0) / 170, ctx.seed + 349, 2)) continue;   // (in fields of them and bare stretches: one every 22 px read as a fence of crystal)
-      const hh = 14 + Math.pow(b, 1.5) * 56, col = PW.through("ice", 1 + hh / 14 * (0.5 + hash01(i, 341)), ice), o = { lean: (hash01(i, 342) - 0.5) * hh * 0.22, split: (hash01(i, 343) - 0.5) * 1.2 };
-      crystal(L, Math.floor(x), topAt(L, tops, x) + 3, hh, 3 + a * 5, col, true, o);
-      if (hash01(i, 344) > 0.55) { const s2 = hash01(i, 345) > 0.5 ? 1 : -1;   // a smaller one grown beside it
-        crystal(L, Math.floor(x + s2 * (4 + a * 4)), topAt(L, tops, x + s2 * 6) + 3, hh * (0.35 + hash01(i, 346) * 0.3), 2 + a * 2, PW.through("ice", 0.5 + hh / 14 * hash01(i, 347), ice), true, { lean: s2 * hh * 0.12, split: -s2 * 0.4 }); }
-    }
-    // the people of the passes (land.js settled 0.4): a chalet now and then on the lower slopes, its window lit at night - the
-    // one warm point in a cold valley (windows everywhere a place has them)
-    for (const [x, i, a] of scatter(ctx, 150, ctx.seed + regionSalt(ctx.region) + 348, 60)) if (a > 0.5) chalet(L, x, trunc(topAt(L, tops, x)) + 3, R, lights, !!R.snow, i);
-  } else if (rg === "glimmerfen") {
-    const tops = fillRidge(L, ctx, H * 0.68, H * 0.05, 40, sd, R.mid, mul(R.mid, 0.85), { soft: true, oct: 3 });
-    // a fen's trees stand in carrs and alone with open water between: willows of every age and alders among them (one
-    // willow of one size every thirty pixels read as a planted row)
-    for (const [x, i, a, b] of scatter(ctx, 22, ctx.seed + regionSalt(ctx.region) + 350)) {
-      if (a < 0.1 + 0.85 * fbm1((x + ctx.x0) / 140, ctx.seed + 351, 2)) continue;
-      const gy = topAt(L, tops, x) + 2, h = trunc(11 + Math.pow(b, 1.4) * 26);
-      if (hash01(i, 352) < 0.3) leafyTree(L, x, gy, 2.5 + b * 3, [R.fol[posmod(i + 1, R.fol.length)]], 1, i * 7 + 5, hash01(i, 353) > 0.5 ? "round" : "tall", ctx.season);   // an alder
-      else willow(L, x, gy, h, R.fol[posmod(i, R.fol.length)], i, ctx.season === "winter");   // (by name only without a land state: willow reads PW.curLand)
-    }
-  } else if (rg === "skyreach") {
-    const tops = fillRidge(L, ctx, H * 0.72, H * 0.16, 44, sd, R.mid, mul(R.mid, 0.78), { oct: 3, mesa: true, strata: true });
-    for (const [x] of scatter(ctx, 110, ctx.seed + regionSalt(ctx.region) + 360)) {             // great arches cut in the cliffs
-      const gy = trunc(topAt(L, tops, x)) + 4;
-      L.faced([0, 0], () => L.rect(x - 14, gy - 26, x + 14, gy, mul(R.mid, 1.08)));   // a cliff face, square to us
-      for (let y = Math.max(0, gy - 18); y < Math.min(L.H, gy); y++)
-        for (let xx = Math.max(0, Math.floor(x - 10)); xx < Math.min(L.W, x + 10); xx++)
-          if (Math.hypot(xx - x, y - (gy - 8)) < 9 || (Math.abs(xx - x) < 9 && y > gy - 8 && y < gy)) {
-            const i = y * L.W + xx;
-            L.rgb[i * 3] = L.rgb[i * 3 + 1] = L.rgb[i * 3 + 2] = 0; L.a[i] = 0;
-          }
-    }
-    // the few who live here (land.js settled 0.2) live in the cliffs, as at Mesa Verde: rooms cut in a face, a lamp in one now
-    // and then
-    for (const [x, i, a] of scatter(ctx, 190, ctx.seed + regionSalt(ctx.region) + 362, 70)) if (a > 0.55) cliffRooms(L, x, trunc(topAt(L, tops, x)), R, lights, i);
-  } else if (rg === "mycelium") {
-    const tops = fillRidge(L, ctx, H * 0.72, H * 0.08, 40, sd, R.mid, mul(R.mid, 0.85), { soft: true, oct: 3 });
-    for (const [x, i, a, b] of scatter(ctx, 28, ctx.seed + regionSalt(ctx.region) + 370)) {
-      if (a < 0.3) continue;
-      mushroom(L, x, topAt(L, tops, x) + 2, trunc(10 + b * 14), trunc(5 + a * 7), mul(R.fol[posmod(i, R.fol.length)], 0.8), undefined, undefined, false, i);
-    }
-  } else if (rg === "emberwood") {
-    const tops = fillRidge(L, ctx, H * 0.70, H * 0.08, 40, sd, R.mid, mul(R.mid, 0.8), { soft: true, oct: 3 });
-    village(L, ctx, R, tops, lights);
-    const body = mul(R.mid, 1.05), crown = snowy ? [236, 236, 244] : mul(R.fol[1], 0.9);
-    // a wood along the far hills seen as its crowns: a line of domes, each a crown 3-8 px across, standing in stands taller
-    // and lower and thinning in the clearings - its top a row of scallops, each crown lit by its own dome (a noise 6 px
-    // wide made its top a comb of teeth, and its facing from the outline's slope column by column striped the wood under
-    // it). Crowns by world x (cells 5 px wide), so a piece's edge cuts none differently from either side.
-    // (its stands end over several crowns, lower toward a clearing: at the zone field's old pace a wood dropped 30 px between
-    // one crown and the next, a plumb wall)
-    const ground = (wx) => H * 0.6 - fbm1(wx / 50, ctx.seed + 3, 2) * H * 0.08 + Math.max(0, 0.5 - PW.zoneAt(wx * 0.9, ctx.seed)) * H * 0.3
-      + (ctx.open ? ctx.open(wx - ctx.x0) : 0) * H * 0.4;   // (and down into a vista's opening, crown by crown: it stood there as a plumb red wall)
-    const crownAt = (x) => { const wx = x + ctx.x0; let best = 1e9, nx = 0, ny = -1;
-      for (let c = Math.floor(wx / 5) - 2; c <= Math.floor(wx / 5) + 2; c++) {
-        // (unlike sizes, spacing and heights - at one size every 5 px the crowns stood as a palisade; never a column between them)
-        const big = hash01(c, ctx.seed + 34) < 0.3, cx = c * 5 + 2.5 + (hash01(c, ctx.seed + 31) - 0.5) * 3, r = (big ? 4.6 : 3.2) + hash01(c, ctx.seed + 32) * (big ? 3.2 : 1.6), u = (wx + 0.5 - cx) / r; if (Math.abs(u) >= 1) continue;
-        const cy = ground(cx) + r * 0.5 + (hash01(c, ctx.seed + 33) - 0.5) * 5, top = cy - Math.sqrt(1 - u * u) * r;
-        if (top < best) { best = top; nx = u; ny = -Math.sqrt(1 - u * u); } }
-      return [best, nx, ny]; };
-    for (let x = 0; x < L.W; x++) {
-      const [cw, cnx, cny] = crownAt(x); if (cw > 1e8) continue;
-      for (let y = Math.max(0, Math.ceil(cw)); y < tops[x] + 4 && y < L.H; y++) {
-        if (snowy && !(hash2(Math.floor((x + ctx.x0) / 3), Math.floor(y / 3), 9) > 0.55)) continue;
-        const k = y - cw; L.cn = true; L.cnx = Math.max(-0.8, Math.min(0.8, cnx * 0.8 * Math.exp(-k / 2))); L.cny = cny * Math.exp(-k / 2) * 0.85 - 0.1;   // (its crown's dome at the top, the wood's front below)
-        L.put(y * L.W + x, y < cw + 2 ? crown : body);
-      }
-    }
-    L.cn = false;
   } else if (rg === "saltglass") {
     // (a low swell to the crust's far edge: 4 px of rise drew it as a ruler line across the picture, a band)
     fillRidge(L, ctx, H * 0.70, H * 0.03, 70, sd, R.mid, mul(R.mid, 0.94), { soft: true, oct: 3 });
@@ -2179,41 +2061,6 @@ function mid(L, ctx, R, lights) {
       for (let r = 0; r < trunc(h); r++) {
         const w = (r + 1) * 0.7;
         L.faced((px) => [clamp((px + 0.5 - x) / Math.max(1, w), -1, 1) * 0.7, r < h * 0.4 ? -0.7 : -0.3], () => L.rect(x - w, H * 0.70 - h + r, x + w, H * 0.70 - h + r + 1, r < h * 0.4 ? [250, 248, 250] : [226, 218, 230]));   // a cone: its sides round, its upper part to the sky
-      }
-    }
-  } else if (rg === "bramblemoor") {
-    const tops = fillRidge(L, ctx, H * 0.71, H * 0.09, 46, sd, R.mid, mul(R.mid, 0.82), { soft: true, oct: 4 });
-    if (!snowy || R.thin) for (let x = 0; x < L.W; x++) for (let y = Math.ceil(tops[x]) + 2; y < L.H; y++) {   // the moor in patches: heather, bracken, grass (in winter through thin snow)
-      const i = y * L.W + x; if (!L.a[i]) continue;
-      const v = fbm2((x + ctx.x0) / 22, y / 6, ctx.seed + 924, 2);
-      // (through thin snow the heather shows in fewer, smaller patches broken into strokes: whole blots of it read as camouflage)
-      const thinS = snowy && R.thin, br = !thinS || hash2((x + ctx.x0) >> 1, y, ctx.seed + 934) > 0.35;
-      if (v > 0.62) L.put(i, ramp(R.mid, 1.08)); else if (v < (thinS ? 0.24 : 0.32) && br) L.put(i, mul(R.patch[0], 0.92)); else if (fbm2((x + ctx.x0) / 30, y / 5, ctx.seed + 933, 2) > (thinS ? 0.72 : 0.64) && br) L.put(i, mul(R.patch[1], 0.92));
-    }
-    for (const [x0, i, a] of scatter(ctx, 200, ctx.seed + regionSalt(ctx.region) + 925, 120)) {          // dry-stone walls following the lie of the land
-      if (a < 0.4) continue;
-      const len = 60 + a * 90, off = 4 + hash01(i, 926) * 10;
-      for (let x = Math.max(0, Math.floor(x0)); x < Math.min(L.W, x0 + len); x++) { const y = Math.round(tops[x] + off + (x - x0) * 0.04);
-        L.faced([0, -0.8], () => L.px(x, y, snowy ? [232, 234, 242] : [170, 164, 156]));
-        L.faced([0, 0.1], () => L.px(x, y + 1, snowy ? [96, 90, 96] : [118, 112, 108])); }   // a wall's top, its face (in snow: white on top, its dark face the line across the hill)
-    }
-    village(L, ctx, R, tops, lights);
-    for (const [x, i, a, b] of scatter(ctx, 60, ctx.seed + regionSalt(ctx.region) + 390)) {     // standing stones, dry-stone walls
-      const gy = trunc(topAt(L, tops, x)) + 3;
-      if (a > 0.6) {
-        for (let s = 0; s < trunc(2 + b * 4); s++) {
-          const sx = x + s * 6, hh = 6 + hash01(i * 7 + s, 3) * 8;
-          L.faced(cylAt(sx + 1, 1.5), () => L.rect(sx, gy - hh, sx + 3, gy, [126, 124, 132])); L.faced([-0.3, -0.8], () => L.px(sx, gy - hh, [160, 158, 166]));   // a stone, round-shouldered
-        }
-      } else if (a > 0.3) {
-        for (let wx = trunc(-20 - b * 20); wx < trunc(20 + b * 20); wx++) {
-          const xx = x + wx;
-          if (xx >= 0 && xx < L.W) {
-            const ty = trunc(topAt(L, tops, xx)) + 5;
-            L.faced([0, 0.1], () => L.px(xx, ty, [120, 116, 120]));
-            L.faced([0, -0.8], () => L.px(xx, ty - 1, posmod(wx, 3) ? [150, 146, 150] : [110, 106, 110]));   // the wall's face, its coping stones
-          }
-        }
       }
     }
   } else if (rg === "tidewatch") {
@@ -2272,58 +2119,6 @@ function mid(L, ctx, R, lights) {
       }
       L.material("lantern", () => L.rect(x - 2, top - 4, x + 3, top, [255, 240, 180], true)); (L.beams || (L.beams = [])).push([x, top - 2, 8]);   // flashing as the beam sweeps past (PW.beamFlash)
     }
-  } else if (rg === "cinderveil") {
-    fillRidge(L, ctx, H * 0.72, H * 0.14, 36, sd, R.mid, mul(R.mid, 0.75), { soft: true, oct: 4 });   // (what stands on these hills: MID_FEATURE.cinderveil)
-  } else if (rg === "jadestep") {
-    const tops = fillRidge(L, ctx, H * 0.72, H * 0.12, 50, sd, R.mid, mul(R.mid, 0.86), { soft: true, oct: 3 });
-    village(L, ctx, R, tops, lights);
-    const edge = R.flooded ? C(R.mid.map((v, i) => Math.round(v + (R.sky[0][i] - v) * 0.6))) : C(mul(R.mid, 1.25));   // flooded: the water shows the sky over the green, not white
-    for (let x = 0; x < L.W; x++) for (let y = Math.max(0, Math.ceil(tops[x])); y < L.H; y++)
-      if ((y - trunc(tops[x])) % 6 === 0) L.set(y * L.W + x, edge[0], edge[1], edge[2], R.flooded ? false : undefined);
-  } else if (rg === "rustfield") {
-    const tops = fillRidge(L, ctx, H * 0.72, H * 0.1, 40, sd, R.mid, mul(R.mid, 0.8), { soft: true, oct: 3 });
-    const hz = (c, k = 0.18) => c.map((v, q) => Math.round(v * (1 - k) + R.mid[q] * k)), green = snowy ? [[222, 228, 238]] : R.fol.map((c) => hz(c));
-    const brick = hz([176, 98, 74]), copper = hz([98, 164, 142]);
-    for (const [x, i, a, b] of scatter(ctx, 90, ctx.seed + regionSalt(ctx.region) + 410)) {      // the old works in the grass: stacks and pipelines, long cold
-      const gy = trunc(topAt(L, tops, x)) + 2;
-      if (a > 0.55) {                                   // a brick stack, round and banded, ivy climbing it, no smoke; a stork's nest on some
-        const top = gy - 24 - b * 16;
-        L.material("brick", () => PW.limb(L, x, gy, x, top, 6, brick));   // a cylinder, lit by the light it stands in (brick: wet in rain)
-        for (let y = top + 5; y < gy - 2; y += 7) for (let dx = -2; dx <= 2; dx++) if (L.alphaAt(x + dx, y)) { const j = (Math.round(y) * L.W + Math.round(x + dx)) * 3;
-          L.rgb[j] *= 0.84; L.rgb[j + 1] *= 0.84; L.rgb[j + 2] *= 0.86; }   // its iron bands
-        L.material("rust", () => { L.faced(cylAt(x, 4), () => L.rect(x - 4, top - 2, x + 4, top + 1, copper));
-          L.facetRect(x, top - 2, x + 4, top - 1, copper, 0.6, 1.3, 1.0, -0.8); });   // its copper cap, lit on the light's side
-        overgrow(L, x, Math.round(top + 4 + (1 - b) * 10), gy, 3, green, i * 17 + 411, { dens: 1.2, size: 0.9, fall: 0.9 });
-        if (b > 0.72) nest(L, x, top - 2, R, 0.5);
-      } else {                                          // a copper pipeline lying along the land on struts, green with age, creepers hanging from it
-        let prev = null;
-        for (let px = Math.floor(x - 30); px < x + 30; px++) {   // (the whole run, past the piece's edges too, so it is the same run in each)
-          const py = Math.round(topAt(L, tops, px) - 5), y0 = prev === null ? py : Math.round(prev * 0.7 + py * 0.3); prev = y0;
-          const rusty = fbm1((px + ctx.x0) / 6, ctx.seed + 412, 2) > 0.66;
-          L.material("rust", () => PW.limb(L, px, y0 - 0.5, px + 1, y0 - 0.5, 3, rusty ? brick : copper));   // a cylinder lying along the land, weathered metal
-          if (posmod(px + ctx.x0, 12) === 0) L.faced([0.3, 0], () => { for (let yy = y0 + 1; yy < topAt(L, tops, px) + 2; yy++) L.px(px, yy, hz([104, 76, 64])); });   // a strut down to the ground
-          const hv = hash01(px + ctx.x0, ctx.seed + 413), gc = green[Math.floor(hv * 7) % green.length];
-          if (fbm1((px + ctx.x0) / 9, ctx.seed + 414, 2) > 0.52) { L.faced([0, -0.8], () => L.px(px, y0 - 2, ramp(gc, hv > 0.5 ? 1.12 : 0.92)));
-            if (hv > 0.7) L.hang(px, y0, () => L.faced([0.2, 0], () => { for (let q = 0; q < 2 + hv * 4; q++) L.px(px, y0 + q, q % 2 ? gc : ramp(gc, 0.85)); }), "leaf"); }   // creepers on top, hanging down
-        }
-      }
-    }
-  } else if (rg === "applewick") {                    // patchwork fields over the rolling hills, hedgerows between
-    const tops = fillRidge(L, ctx, H * 0.69, H * 0.17, 95, sd, R.mid, mul(R.mid, 0.85), { soft: true, oct: 3 });   // (the patchwork rising as a broad quilted hillside)
-    const crops = snowy ? [R.mid] : [R.mid, ramp(R.mid, 1.1), ramp(R.mid, 0.9), R.wheat, ramp([150, 120, 80], 1.0)], hedge = ramp(R.fol[0], 0.7);
-    for (let x = 0; x < L.W; x++) {
-      const wx = x + ctx.x0;
-      // the fields each their own shape and size, as old hedged fields are - cells of a broken lattice, wide and flat as the
-      // hillside is seen across (a grid sheared at one slope laid every hedge on every hill parallel: striped hills);
-      // hedges where two fields meet, two wide; crop rows on some, along each field's own lie
-      for (let y = Math.ceil(tops[x]) + 1; y < H; y++) {
-        // (taller toward the hill's foot, as the nearer fields are; mostly grass and green crops, wheat and ploughland now and
-        // then - rows of one height in five crops of like weight still read as bands)
-        const e = crackle(wx / 1.7 + fbm1(wx / 90, ctx.seed + 791, 2) * 20, 2.4 * Math.pow(y - tops[x], 0.8), ctx.seed + 790), c = crops[Math.floor(Math.pow(e.v, 2.2) * crops.length)];
-        L.px(x, y, !snowy && e.edge < 1.5 ? hedge : !snowy && e.v > 0.5 && posmod(y, 3) === 0 ? ramp(c, 0.94) : c);
-      }
-    }
-    village(L, ctx, R, tops, lights);
   } else {                                              // greenmere
     const tops = hillsOf(L, ctx, R, 2, H * 0.71, sd) || fillRidge(L, ctx, H * 0.71, H * 0.1, 40, sd, R.mid, mul(R.mid, 0.85), { soft: true, oct: 3 });
     const spans = village(L, ctx, R, tops, lights);
@@ -2462,88 +2257,7 @@ function paintLand(L, ctx, R, crest, sd, k = 1, only = null) {
 /* Each country's own middle distance (the mid detail different in every environment), drawn over the
  * painted land and under the woods. */
 const onLand = (L, x, y) => x >= 0 && x < L.W && y >= 0 && y < L.H && L.a[y * L.W + x] > 0 && !L.emit[y * L.W + x];
-const landPx = (L, x, y, col, emit = false) => { x = Math.round(x); y = Math.round(y); if (onLand(L, x, y)) L.px(x, y, col, emit); };
-const smoothCrest = (crest, r = 8) => {   // (beyond the piece's edges from the ridge, crest.ext, so it is the same either side of an edge)
-  const W = crest.length, o = new Float32Array(W), at = (q) => q >= 0 && q < W ? crest[q] : crest.ext ? crest.ext(q) : crest[Math.max(0, Math.min(W - 1, q))];
-  const sm = (x) => { let a = 0; for (let d = -r; d <= r; d++) a += at(x + d); return a / (2 * r + 1); };
-  for (let x = 0; x < W; x++) o[x] = sm(x);
-  o.ext = sm; return o; };
-const skyMix = (R, c, k) => c.map((v, i) => Math.round(v + (R.sky[1][i] - v) * k));
 const MID_FEATURE = {
-  greenmere(L, ctx, R, crest, sd) {                     // hedgerows following the lie of the land, a tree in them now and then
-    const sm = smoothCrest(crest), hedge = ramp(R.fol[0], 0.74), lit = ramp(R.fol[0], 0.98);
-    for (const d of [8, 17]) for (let x = -4; x < L.W + 4; x++) {   // (a few past each edge: a tree in the hedge there reaches in)
-      const wx = x + ctx.x0; if (fbm1(wx / 40, sd + d, 2) < 0.45 || hash2(wx >> 1, d, sd + 5) < 0.15) continue;   // gaps where fields meet, a ragged line
-      const y = Math.round(topAt(L, sm, x) + d + (fbm1(wx / 25, sd + d + 1, 2) - 0.5) * 4), lump = hash2(wx >> 2, d, sd + 6) > 0.5;
-      landPx(L, x, y, hedge); if (lump) landPx(L, x, y - 1, lit);
-      if (hash2(wx, d, sd + 2) > 0.985) PW.leafBundle(L, x, y - 3, 2.6, 2.4, ramp(R.fol[0], 0.8), { seed: wx });
-    }
-  },
-  reedwater(L, ctx, R, crest, sd, lights) {              // wet meadows: streams running down to the river, pollard willows and poplars
-    // The water here keeps the rules the ground's does (land.js hasRiver): water runs downhill. Two channels ran along the
-    // hillside's contour - which water cannot do - endless pale bands across the hills that read as more river beyond the
-    // river. The streams run down the slopes toward the river and out of sight behind its bank; the narrowboats
-    // are moored on the river itself (lakes.js).
-    const sm = smoothCrest(crest), bank = ramp(R.mid, 0.7), water = PW.waterBody("water", [255, 255, 255], 0.3, bank);   // (a hill stream's water over its bed; the sky in it is the mirror's: reflect.js)
-    // from a spring under the crest, down the fall line (a little to and fro), out of sight
-    for (const [x, i, a, b] of scatter(ctx, 140, sd + 40)) {
-      if (a < 0.4) continue;
-      const x0 = Math.round(x), y0 = Math.round(topAt(L, sm, x0) + 4 + b * 4), lean = (hash01(i, sd + 41) - 0.5) * 0.5;
-      // where the hillside is steep the water breaks over a ledge: a little cascade, a white step and its foam (the steeper
-      // the flank - its crest's slope here - the more steps)
-      const steep = Math.min(1, Math.abs(topAt(L, sm, x0 + 8) - topAt(L, sm, x0 - 8)) / 10), white = [226, 236, 242];
-      for (let y = y0; y < L.H; y++) {
-        const u = y - y0, cx = Math.round(x0 + lean * u + Math.sin(u * 0.35 + i) * 1.5);
-        if (!onLand(L, cx, y)) continue;
-        const step = u > 2 && u < 22 && u % 6 < 2 && hash01(i * 13 + Math.floor(u / 6), sd + 42) < steep * 0.8;
-        if (step) { L.faced([0, 0], () => { landPx(L, cx, y, white); if (u % 6 === 1) landPx(L, cx + 1, y, mixc(white, water, 0.4)); }); continue; }
-        L.material("water", () => L.faced([0, -0.6], () => landPx(L, cx, y, water)));   // (no painted glint every fifth row: a sparkle that stood still)
-        if (u > 6) L.faced([0, -0.3], () => landPx(L, cx + 1, y, bank));   // (it cuts a little bank as it runs down)
-      }
-    }
-    for (const [k, d0] of [[0, 9], [1, 19]]) for (const [x, i, a, b] of scatter(ctx, 26, sd + 10 + k)) {
-      if (a < 0.45) continue; const xx = Math.round(x), gy = Math.round(topAt(L, sm, xx) + d0 + (fbm1((xx + ctx.x0) / 90, sd + k, 2) - 0.5) * 8) - 1;   // (in two rows along the hill)
-      if (b > 0.6) genTree(L, xx, gy, i * 17 + k, R.fol, 1, ctx.season, { kind: "poplar", size: 0.34 });
-      else willow(L, xx, gy, trunc(9 + b * 6), R.fol[posmod(i, R.fol.length)], i, ctx.season === "winter");   // (by name only without a land state: willow reads PW.curLand)
-    }
-  },
-  glimmerfen(L, ctx, R, crest, sd) {                     // open pools holding the sky, reed beds round them, mist lying low
-    const sm = smoothCrest(crest), rim = ramp(R.mid, 0.6), pool = PW.waterBody("water", [255, 255, 255], 0.6, ramp(R.mid, 0.5)), reed = ramp(R.fol[0], 0.7), tip = [120, 96, 70];
-    for (const [x, i, a, b] of scatter(ctx, 48, sd + 1)) {
-      if (a < 0.3) continue;
-      const cx = Math.round(x), cy = Math.round(topAt(L, sm, cx) + 6 + b * 14), rx = 7 + a * 12, ry = 1.6 + b;
-      for (let y = Math.floor(cy - ry); y <= cy + ry + 1; y++) for (let xx = Math.floor(cx - rx); xx <= cx + rx; xx++) {
-        const e = ((xx - cx) / rx) ** 2 + ((y - cy) / ry) ** 2; if (e > 1.15) continue;
-        const lip = e > 0.8 && y > cy;
-        L.material(lip ? null : "water", () => L.faced(lip ? [0, -0.3] : [0, -0.92], () => landPx(L, xx, y, lip ? rim : pool)));   // (its glints on the world, not the piece)   // a pool flat to the sky, its near lip
-      }
-      L.faced([0.3, -0.2], () => { for (let k = 0; k < 6 + a * 8; k++) { const rx2 = Math.round(cx + (hash01(i * 9 + k, sd) - 0.5) * rx * 2.4), h = 2 + Math.floor(hash01(i * 7 + k, sd + 1) * 3), by = cy + Math.round(ry);
-          for (let j = 0; j < h; j++) landPx(L, rx2, by - j, j === h - 1 ? tip : reed); } });   // reeds, round
-    }
-    const mist = skyMix(R, [230, 236, 236], 0.2);
-    for (let x = 0; x < L.W; x++) { const wx = x + ctx.x0, m = fbm1(wx / 50, sd + 7, 2); if (m < 0.5) continue; const y = Math.round(sm[x] + 4 + (m - 0.5) * 6);
-      for (let j = 0; j < 2; j++) { const i = (y + j) * L.W + x; if (onLand(L, x, y + j) && hash2(wx >> 2, y + j, sd + 8) > 0.3) { const q = i * 3;
-          for (let c = 0; c < 3; c++) L.rgb[q + c] = L.rgb[q + c] * 0.6 + mist[c] / 255 * 0.4; } } }
-  },
-  cinderveil(L, ctx, R, crest, sd, lights) {             // mineral stains on the ash, organ-pipe outcrops, terraced springs steaming, crystals, fumaroles
-    const sm = smoothCrest(crest), snowy = !!R.snow, STAIN = [[226, 200, 96], [110, 182, 160], [190, 170, 206]];
-    if (!snowy) for (let x = 0; x < L.W; x++) for (let y = Math.ceil(crest[x]) + 2; y < Math.min(L.H, sm[x] + 34); y++) {      // sulphur, copper-green and pale ash, in broad patches of short strokes
-      const wx = x + ctx.x0, v = fbm2(wx / 38, y / 7, sd + 2, 3); if (v < 0.6 || !onLand(L, x, y)) continue;
-      const st = STAIN[Math.floor(fbm1(wx / 170, sd + 9, 2) * 2.99)], q = (y * L.W + x) * 3, t = (v > 0.7 ? 0.42 : 0.22) * (hash2(wx >> 2, y, sd) > 0.5 ? 1.1 : 0.9);
-      for (let c = 0; c < 3; c++) L.rgb[q + c] = L.rgb[q + c] * (1 - t) + st[c] / 255 * t;
-    }
-    for (const [x, i, a, b] of scatter(ctx, 54, sd + 3)) {
-      if (a < 0.3) continue; const cx = Math.round(x), gy = Math.round(topAt(L, sm, cx) + 6 + b * 14); if (gy >= L.H - 2) continue;
-      const pick = hash01(i, sd + 5);
-      if (pick < 0.34) {                                 // an outcrop of columns, tallest in the middle
-        const hw = 8 + a * 12, hmax = 6 + b * 9;
-        organPipes(L, x - hw, x + hw, gy, (px) => hmax * (1 - Math.pow(Math.abs(px - x) / hw, 2)), sd + i, { cw: 2, col: ramp(R.mid, 0.8), snow: snowy });
-      } else if (pick < 0.56) {                          // a terraced spring
-        springTerraces(L, x, gy, 7 + a * 6, 3, 2, sd + i, { snow: snowy });
-      } else if (pick < 0.9) {                           // (its crystals stand as its woods do: mid's small stands, TREES)
-      } else if (crest[cx] < L.H - 30) (L.smoke || (L.smoke = [])).push([cx, Math.round(crest[cx]) + 1, 1]);   // a fumarole on the crest (a thread of lava begun on a hill's top read as an orange squiggle)
-    }
-  },
   saltglass(L, ctx, R, crest, sd) {                      // the salt crust cracked into plates, mirror pools between
     const line = [246, 238, 240], pool = PW.waterBody("water", [255, 255, 255], 0.03, PW.material("salt").colour);   // (a film over the salt: the sky in it the mirror's)
     for (let x = 0; x < L.W; x++) for (let y = Math.ceil(crest[x]) + 2; y < L.H; y++) {
@@ -2553,28 +2267,6 @@ const MID_FEATURE = {
       // (a rim only round some plates, so they group into larger shapes: every plate's rim was a field of 1-px speckle)
       if ((ex < 1 || ey < 0.6) && hash2(gx, gy, sd + 3) > 0.4) L.faced([0, -0.85], () => L.px(x, y, hash2(gx, gy, sd + 1) > 0.8 ? ramp(line, 0.9) : line));   // the plates' raised rims, the brine between: flat to the sky
       else if (hash2(gx, gy, sd + 2) > 0.9) L.material("water", () => L.faced([0, -0.92], () => L.px(x, y, ey > ch - 1.2 ? ramp(pool, 0.9) : pool)));
-    }
-  },
-  frostspire(L, ctx, R, crest, sd) {                     // snow lingering in the high hollows, grey scree below the crags
-    const snow = [236, 240, 248], shade = [196, 206, 228], scree = [140, 144, 150], sm = smoothCrest(crest);
-    // (the patches run down the fall line, as gullies of snow and fans of scree do: stretched along the rows they lay in
-    // horizontal smears)
-    for (let x = 0; x < L.W; x++) { const lean = Math.max(-0.9, Math.min(0.9, (sm.ext(x + 5) - sm.ext(x - 5)) / 10 * 3));
-      for (let y = Math.ceil(crest[x]) + 1; y < Math.min(L.H, crest[x] + 22); y++) {
-      if (!onLand(L, x, y)) continue; const wx = x + ctx.x0, d = y - crest[x], v = fbm2((wx - lean * d) / 7, y / 16, sd + 2, 3) + (8 - d) * 0.025;
-      if (v > 0.66) L.px(x, y, (hash2(wx >> 1, y, sd) > 0.7 || v < 0.7) ? shade : snow);
-      else if (v < 0.3 && hash2(wx >> 2, y, sd + 1) > 0.4) L.px(x, y, hash2(wx, y, sd + 3) > 0.5 ? scree : ramp(scree, 0.85));
-    } }
-  },
-  mycelium(L, ctx, R, crest, sd) {                       // faint glowing threads through the ground, puffballs in clusters
-    const sm = smoothCrest(crest), glow = R.fol[0].map((v) => Math.min(255, v * 0.6 + 110));
-    for (const [x, i, a] of scatter(ctx, 40, sd + 1)) {
-      if (a < 0.5) continue; let px = Math.round(x), py = topAt(L, sm, px) + 6 + a * 14;
-      for (let k = 0; k < 30; k++) { px += 1; py += (hash01(i * 31 + k, sd) - 0.5) * 1.6; if (hash01(i * 7 + k, sd + 2) > 0.25) L.material("glowcap", () => landPx(L, px, py, glow, true)); }   // faint: glowcap's own light
-    }
-    for (const [x, i, a, b] of scatter(ctx, 30, sd + 3)) {
-      if (a < 0.45) continue; const cx = Math.round(x), gy = Math.round(topAt(L, sm, cx) + 5 + b * 14);
-      for (let k = 0; k < 3; k++) PW.blob(L, cx + k * 3 - 3, gy - (k === 1 ? 2 : 1), 1.6 + (k === 1 ? 0.6 : 0), 1.4, [232, 224, 214], { seed: i * 3 + k, rough: 0.1 });
     }
   },
 };
@@ -2821,44 +2513,10 @@ function landmarks(L, ctx, R) {
 }
 
 /* ---------------------------------------------------------------- water */
-/* A sheet of ice seen across: its own body only - clear dark ice and milky white ice in broad patches,
- * wind-polished, cracks running across it, a pale line where it meets the far shore. What it mirrors (the sky nearly
- * whole far off) is the mirror's, by Fresnel at the look's angle (gpass mirrorCol: ice is a level mirror, still). It was
- * painted as water seen across (far light, near dark, ripples): Fresnel twice, and ripples on ice. */
-function iceSheet(L, ctx, y0, y1, o) {
-  const Wd = L.W, id0 = L.matId; L.matId = PW.matId("ice"); L.cn = true; L.cnx = 0; L.cny = -0.92;
-  for (let y = y0; y < y1; y++) for (let x = 0; x < Wd; x++) {
-    const wx = x + ctx.x0, m = fbm2(wx / 70.0, y / 6.0, ctx.seed + 52, 3), q = Math.floor(m * 3 + (bayer(y, wx) - 0.5) * 0.6);
-    const c = y === y0 ? o.shore : q >= 2 ? o.milky : q <= 0 ? o.clear : o.body;
-    L.set(y * Wd + x, c[0] / 255, c[1] / 255, c[2] / 255);
-  }
-  L.cn = false; L.matId = id0;
-}
 
 function water(L, ctx, R) {
   const rg = ctx.region;
-  if (rg === "glimmerfen") {
-    const wy0 = trunc(H * 0.66), frozen = !!R.frozen;
-    const sky = R.sky[1], mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
-    // open, the mere is the live plane of water behind this layer (engine.drawSea: the one wave field and mirror); frozen,
-    // a sheet of ice painted here, glossy
-    if (frozen) iceSheet(L, ctx, wy0, G0 + 2, { body: [176, 200, 216], clear: [136, 164, 186], milky: [212, 224, 234], shore: [232, 240, 246] });
-    if (frozen) {
-      for (const [x, , a, b] of scatter(ctx, 30, ctx.seed + 395)) {
-        const py = wy0 + 2 + b * (G0 - wy0 - 3);
-        L.line(x, py, x + 8 + a * 10, py + (a - 0.5) * 4, [150, 180, 200]);
-      }
-    } else L.faced([0, -0.92], () => {                // lily pads, lying flat on the water, facing the sky as it does
-      for (const [x, , a, b] of scatter(ctx, 26, ctx.seed + 390)) {    // lily pads
-        const py = wy0 + 3 + b * (G0 - wy0 - 4), r = 3 + a * 3;
-        for (let y = Math.max(0, Math.floor(py - r)); y <= py + r && y < L.H; y++)
-          for (let xx = Math.max(0, Math.floor(x - r)); xx <= x + r && xx < L.W; xx++)
-            if (((xx - x) / r) ** 2 + ((y - py) / (r * 0.4)) ** 2 < 1 && !(xx > x && Math.abs(y - py) < 1 && xx < x + r))
-              L.put(y * L.W + xx, [70, 150, 84]);
-        if (a > 0.6) { L.px(x - 1, py - 1, [246, 160, 200]); L.px(x, py - 2, [250, 200, 220]); }
-      }
-    });
-  } else if (rg === "saltglass" && R.mirror) {          // the flats flooded to a mirror: the live plane of water behind this layer (engine.drawSea)
+  if (rg === "saltglass" && R.mirror) {          // the flats flooded to a mirror: the live plane of water behind this layer (engine.drawSea)
   } else if (rg === "jadestep" && R.flooded) {          // flooded paddies
     const c = C([200, 230, 230]);
     for (let y = Math.ceil(H * 0.715); y < G0 + 2; y++) if (y % 5 < 2) for (let x = 0; x < L.W; x++) { L.set(y * L.W + x, c[0], c[1], c[2]); L.cycle(x, y, 1); }
@@ -3327,78 +2985,6 @@ function near(L, ctx, R, lights) {
       const vy = Math.round(uy) - 2 + Math.round(hash01(i, 51) * 3), len = 10 + Math.round(hash01(i, 52) * 26), vc = R.fol[0];
       L.hang(x,vy,()=>PW.specimen(L,x,vy,len,i,"vine",vc),"reed");
     }
-  } else if (rg === "emberwood") {
-    for (const [x, i, a, b] of scatter(ctx, 30, ctx.seed + 400)) {
-      if (a < 0.25) continue;
-      main(x, (S, g, k, q) => {
-      const h = trunc((40 + b * 30) * k), bark = [74, 42, 38];
-      genTree(S,x,g,i*11+3,R.fol,1,ctx.season,{kind:"orchard",h,bark,snow:snowy,blossom:R.blossom});
-      if (hash01(i, 21) > 0.55) {                       // a paper lantern
-        const lx = Math.round(x + 7 * k), ly = Math.round(g - h + 24 * k);
-        S.hang(lx, ly - 5, () => { S.faced([0.3, 0], () => S.line(lx, ly - 5, lx, ly - 1, [60, 40, 30])); S.material("lantern", () => S.rect(lx - 1, ly - 1, lx + 2, ly + 3, [255, 196, 110], "lamp")); }, "lamp glass");
-      }
-      });
-    }
-  } else if (rg === "glimmerfen") {
-    for (const [x, i, a] of scatter(ctx, 14, ctx.seed + 410)) {        // reeds with glowing tips
-      if (a < 0.3) continue;
-      main(x, (S, g, k, q) => {
-        for (let kk = 0; kk < 5; kk++) {
-          const rx = Math.round(x + (kk * 2 - 5) * k), hh = (8 + hash01(i * 13 + kk, 4) * 16) * k;
-          const glow = hash01(i * 7 + kk, 9) > 0.55;
-          S.bend(rx, g, () => { blade2(S, rx, g, rx + 1, g - hh, R.reed || [40, 92, 72]); S.faced([0.2, -0.6], () => S.px(rx + 1, g - 1 - hh, glow ? [150, 255, 230] : [60, 110, 80], glow)); }, "bend", "reed");
-        }
-      });
-    }
-    for (const [x, i, a, b] of scatter(ctx, 220, ctx.seed + 415)) {     // stilt huts: built with the same kit as the Stilt village, each its own
-      if (a < 0.5) continue;
-      // (each its own: its deck's height, its roof's thatch or shingle, its walls' height, a lean-to on some, nets drying on
-      // a rack on others - three alike in a row read as one hut copied)
-      const hw = 16 + Math.floor(b * 12), np = 3 + Math.floor(hash01(i, 416) * 2), deck = g - 16 - Math.floor(hash01(i, 421) * 9), x0 = x - Math.round(hw / 2);
-      for (let k = 0; k < np; k++) { const px = x0 + Math.round(k * (hw - 2) / (np - 1)); L.facetRect(px, deck, px + 1, g, [70, 56, 44], -0.6, 1.37, 1.0, 0);
-        L.facetRect(px + 1, deck, px + 2, g, [70, 56, 44], 0.6, 1.37, 1.0, 0); }   // piles, round
-      L.faced([0, 0], () => L.rect(x0 - 3, deck - 1, x0 + hw + 3, deck + 1, [110, 86, 62]));
-      L.faced([0, -0.8], () => L.rect(x0 - 3, deck - 1, x0 + hw + 3, deck, [138, 108, 78]));   // the deck: its edge, its top
-      const shingle = hash01(i, 422) > 0.65, wallH = 7 + Math.floor(hash01(i, 423) * 5);
-      PW.house(L, x0 - 1, deck - 1, hw, { seed: i + 900, style: "planks", kind: shingle ? "shingle" : "thatch", wall: [[130, 100, 70], [116, 96, 74], [142, 112, 80]][posmod(i, 3)],
-        roof: shingle ? [96, 88, 84] : hash01(i, 417) > 0.5 ? [120, 126, 76] : [150, 128, 80], wallH });
-      if (hash01(i, 424) > 0.55) { const lx0 = hash01(i, 425) > 0.5 ? x0 + hw - 1 : x0 - 8, lw = 8;   // a lean-to against one end
-        L.faced(FRONT, () => L.rect(lx0, deck - 6, lx0 + lw, deck - 1, [118, 92, 66]));
-        L.faced([0, -0.7], () => L.rect(lx0 - 1, deck - 7, lx0 + lw + 1, deck - 6, [100, 84, 66])); }
-      else if (hash01(i, 426) > 0.4) { const rx = x0 + hw + 4;                              // nets drying on a rack
-        L.faced(cylAt(rx + 0.5, 0.5), () => { L.rect(rx, deck - 10, rx + 1, deck - 1, [90, 72, 56]); L.rect(rx + 9, deck - 10, rx + 10, deck - 1, [90, 72, 56]); });
-        L.faced([0, -0.6], () => L.rect(rx, deck - 11, rx + 10, deck - 10, [104, 84, 64]));
-        L.faced(FRONT, () => { for (let k = 1; k < 9; k++) for (let r = 0; r < 6 - (k % 3); r++) if ((k + r) % 2) L.px(rx + k, deck - 10 + r, [150, 140, 110]); }); }
-      const side = hash01(i, 418) > 0.5 ? 1 : -1, lx = side > 0 ? x0 + hw + 3 : x0 - 6;
-      L.faced([0, -0.6], () => { for (let r = 0; r < 18; r += 2) L.rect(lx + side * r * 0.3, deck + r, lx + 3 + side * r * 0.3, deck + r + 1, [160, 146, 112]); });   // a ladder down to the water: its rungs' tops
-      if (hash01(i, 419) > 0.55) L.faced([0.3, 0], () => { for (let k = 0; k < 4; k++) L.px(x0 - 2 + k * 2, deck - 3, [150, 120, 90]); });   // a railing
-      if (hash01(i, 420) > 0.6) { const c0 = side > 0 ? lx - 2 : lx - 10, c1 = c0 + 13; L.rect(c0, g - 1, c1, g + 1, [96, 70, 50]);
-        L.rect(c0 + 1, g - 2, c1 - 1, g - 1, [124, 94, 66]); }   // a canoe moored below
-      L.material("lantern", () => L.rect(x - 1, deck - 7, x + 1, deck - 5, [255, 206, 130], "lamp"));   // a lantern by the door, lit at dusk
-    }
-  } else if (rg === "mycelium") {
-    for (const [x, i, a, b] of scatter(ctx, 46, ctx.seed + 420)) {
-      if (a < 0.2) continue;
-      main(x, (S, g, k, q) => {
-        genMushroom(S, x, g + 1, i * 7919 + ctx.seed, R.fol, { size: (1.3 + b * 0.9) * k, glow: true, frost: !!R.frost });
-      });
-    }
-  } else if (rg === "frostspire") {
-    for (const [x, i, a, b] of scatter(ctx, 22, ctx.seed + 430)) {
-      if (a < 0.3) continue;
-      if (a > 0.75) {
-        // (each shard its own lean and ridge, the cluster two to four: three upright alike in a row read as copies)
-        main(x, (S, g, k) => { const nn = 2 + Math.floor(hash01(i, 5) * 3); for (let kk = 0; kk < nn; kk++) crystal(S, Math.floor(x + (kk * 4 - nn * 2 + 2) * k), g + 1, (8 + hash01(i + kk, 3) * 14) * k, 2 + kk % 2, undefined, true,
-          { lean: (hash01(i * 3 + kk, 6) - 0.5) * 7 * k + (kk - (nn - 1) / 2) * 1.5 * k, split: (hash01(i * 5 + kk, 7) - 0.5) * 1.1 }); });
-      } else {
-        L.treeN = (L.treeN || 0) + 1;                     // (genTree steps out by itself; counted here)
-        genTree(L, x, g, i * 7919 + ctx.seed, [R.pine || [40, 76, 84]], 1, "summer",
-          { kind: b > 0.4 ? "pine" : "spruce", size: 1.0 + b * 0.5, snow: R.pinesnow ?? true });
-      }
-    }
-  } else if (rg === "skyreach") {                       // the Builders' pillars: this country's trees (TREES)
-    L.rigid = true;                                      // stone: nothing here sways in the wind
-    treesOf(L, ctx, R, lights, 440);
   } else if (rg === "saltglass") {
     for (const [x, i, a, b] of scatter(ctx, 26, ctx.seed + 450)) {     // salt pillars and driftwood
       if (a < 0.35) continue;
@@ -3415,26 +3001,6 @@ function near(L, ctx, R, lights) {
         saltPillar(S, Math.round(px), g, h, hw, i * 31 + kk, ctx.x0, snowy); px += (hw * 2 + 2 + hash01(i * 3 + kk, 4) * 9 * k);
       } });
     }
-  } else if (rg === "bramblemoor") {
-    for (const [x, i, a, b] of scatter(ctx, 34, ctx.seed + 460)) {
-      if (a < 0.3) continue;
-      if (a > 0.76) {                                   // a thorn: may blossom in spring, haws in autumn
-        L.treeN = (L.treeN || 0) + 1;
-        genTree(L, x, g, i * 7919 + ctx.seed, R.fol, 1, snowy ? "winter" : ctx.season,
-          { kind: "twisted", size: 0.8 + b * 0.4, bark: [60, 50, 50], snow: snowy, blossom: snowy ? null : R.blossom || (landTurned(ctx, i) ? [170, 40, 44] : null) });   // (haws on a tree that has turned)
-      } else if (a > 0.66) {                            // a rowan: slender, red with berries from high summer
-        L.treeN = (L.treeN || 0) + 1;
-        genTree(L, x, g, i * 7919 + ctx.seed, landTurned(ctx, i) ? [[206, 96, 50], [224, 140, 56]] : R.fol, 1, snowy ? "winter" : ctx.season,
-          { kind: "birch", size: 0.6 + b * 0.3, bark: [112, 100, 96], snow: snowy, blossom: snowy ? null : R.blossom || [214, 50, 44] });
-      } else if (a > 0.58) main(x, (S, g, k) => {       // standing stones: one alone, a pair, or a short row going down in height
-        const n = b > 0.7 ? 3 : b > 0.4 ? 2 : 1;
-        for (let m = 0; m < n; m++) menhir(S, x + m * 13 * k, g + 1, (20 + hash01(i * 5 + m, 463) * 16) * (1 - m * 0.22) * k, Math.max(2, (3.5 + hash01(i * 3 + m, 464) * 2) * k), i * 9 + m, R);
-      });
-      else main(x, (S, g, k) => {                       // gorse, in flower
-        PW.specimen(S,x,g,(10+b*4)*k,i,"gorse",[70,96,50],{snow:snowy,
-          bloom:R.gorse || landHighSummer(ctx)?[250,210,60]:[236,196,60]});
-      });
-    }
   } else if (rg === "tidewatch") {
     for (const [x, i, a, b] of scatter(ctx, 30, ctx.seed + 470)) {
       if (a < 0.35 || openAt(ctx, x) > 0.02) continue;   // (nothing set on the land that has fallen away to a beach: openingsOf)
@@ -3449,163 +3015,6 @@ function near(L, ctx, R, lights) {
           blade2(S, x + kk * 2, g, x + kk * 2 + (hash01(i + kk, 2) - 0.5) * 4 * k, g - (6 + hash01(i * 3 + kk, 3) * 10) * k, R.fol[0]);
       });
     }
-  } else if (rg === "cinderveil") {                   // crystals grown from the rock, geodes split open, stacks of columns, a terraced spring
-    L.rigid = true;                                     // stone and glass: nothing here sways in the wind
-    treesOf(L, ctx, R, lights, 480);                    // the crystals: this country's trees (TREES)
-    for (const [x, i, a, b] of scatter(ctx, 120, ctx.seed + 481)) {   // and among them the other wonders, now and then
-      if (a < 0.3) continue;
-      const pick = hash01(i, 483), sd2 = i * 7919 + ctx.seed, onVerge = (draw) => L.stepOut && L.stepOut(x, g, draw);
-      if (pick < 0.28) {                                // a geode
-        const kind = hash01(i, 485) < 0.65 ? "amethyst" : "aquamarine", r0 = 10 + b * 8;
-        if (onVerge((S, foot, r) => geode(S, x, foot + 1, r0 * r, kind, sd2, lights, { foot, ax: x }))) continue;
-        geode(L, x, g + 1, r0, kind, sd2, lights);
-      } else if (pick < 0.68) {                         // organ pipes: a stack of columns rising to one side, as they break
-        const hw = 14 + a * 18, hmax = 34 + b * 46, side = hash01(i, 486) > 0.5 ? 1 : -1;
-        organPipes(L, x - hw, x + hw, g + 1, (px) => { const u = (px - x) / hw;
-          return hmax * (1 - Math.pow(Math.abs(u - side * 0.25) / 1.25, 2.2)) * (0.5 + 0.5 * fbm1((px + ctx.x0) / 10, sd2, 2)); }, sd2, { cw: 3, snow: snowy });
-      } else {                                          // a terraced spring, steaming gently
-        springTerraces(L, x, g + 1, 20 + b * 12, 4 + Math.floor(a * 2), 4, sd2, { snow: snowy });
-      }
-    }
-  } else if (rg === "jadestep") {
-    for (const [x, i, a, b] of scatter(ctx, 26, ctx.seed + 490)) {
-      if (a < 0.25) continue;
-      if (a > 0.85) { main(x, (S, g, k, q) => {             // a stone lantern shrine
-        S.facetRect(x - 4, g - 4, x + 0.5, g, [150, 150, 146], -0.6, 1.08, 0.9, 0); S.facetRect(x + 0.5, g - 4, x + 5, g, [150, 150, 146], 0.6, 1.08, 0.9, 0);   // a stone lantern: square, a face to the light
-        S.faced(cylAt(x, 2.5), () => S.rect(x - 2, g - 12, x + 3, g - 4, [170, 168, 160]));
-        S.faced((xx, yy) => [clamp((xx + 0.5 - x) / 5.5, -1, 1) * 0.6, yy < g - 14 ? -0.8 : -0.3], () => S.rect(x - 5, g - 15, x + 6, g - 12, [140, 140, 136]));
-        S.material("lantern", () => S.rect(x - 1, g - 10, x + 2, g - 7, [255, 230, 150], "lamp")); });
-        continue;
-      }
-      main(x, (S, g0, k) => {
-      // bamboo: a clump, not a fence (Jadestep). Culms come up from one spreading rhizome, close together,
-      // tallest in the middle and splaying outward, and some stand behind the others (a little up the ground, smaller
-      // and in the clump's shade), so a grove has depth inside it as well as between clumps. A big clump where the
-      // zone is dense (a), a few culms where it is thin.
-      const n = trunc(3 + b * 5 + (a > 0.7 ? 2 : 0)), offs = [];
-      // each clump its own: how tall it has grown, how far apart its nodes, which bamboo (fresh green, dark, golden) - one
-      // clump drawn over and over read as a fence of copies
-      const hs = 0.62 + 0.7 * hash01(i, 7), ns = 6 + Math.floor(hash01(i, 8) * 3), BAM = [[[100, 162, 88], [120, 170, 84]], [[78, 132, 80], [92, 146, 86]], [[150, 168, 80], [170, 176, 86]]][Math.floor(hash01(i, 9) * 2.99)];
-      let ox = 0;
-      for (let kk = 0; kk < n; kk++) { offs.push(ox); ox += 3 * k; }   // (touching: a gap between culms leaves slivers of what is behind - lone pixels, check 22)
-      const mid = ox / 2, order = offs.map((o, kk) => kk).sort((p, q) => (hash01(i * 23 + p, 6) < 0.35 ? 0 : 1) - (hash01(i * 23 + q, 6) < 0.35 ? 0 : 1));
-      for (const kk of order) {
-        const back = hash01(i * 23 + kk, 6) < 0.35, kb = back ? k * 0.82 : k, g = back ? g0 - Math.max(1, Math.round(2 * k)) : g0;
-        const u = (offs[kk] - mid) / Math.max(mid, 1);   // -1..1 across the clump
-        const bx = Math.round(x - mid + offs[kk]), h = (34 + (1 - u * u) * 26 + hash01(i * 11 + kk, 2) * 18) * kb * hs, lean = u * 0.07 + (hash01(i * 13 + kk, 3) - 0.5) * 0.06;
-        const culm0 = kk % 3 ? BAM[0] : BAM[1], culm = back ? mul(culm0, 0.82) : culm0, leaf = mul(culm, 1.05), leafD = mul(culm, 0.8);
-        for (let y = trunc(g - h); y < g; y++) {
-          const node = (g - y) % ns === 0, cx = bx + Math.round((g - y) * lean);
-          S.facetPx(cx, y, culm, -0.7, node ? 1.2 : 1.0, node ? 0.88 : 0.72); S.facetPx(cx + 1, y, culm, 0.7, node ? 1.2 : 1.0, node ? 0.88 : 0.72);   // each culm round: a side to the light
-          if (node) { S.facetPx(cx - 1, y, culm, -0.7, 1.2, 0.88); S.facetPx(cx + 2, y, culm, 0.7, 1.2, 0.88); }   // its node a ring of one tone each side (pairs, not lone pixels)
-          // leaves: short slanted strokes hanging from the upper nodes, alternating sides
-          if (node && g - y > h * 0.45) {
-            const side = ((g - y) / ns) % 2 ? 1 : -1, n = 3 + Math.floor(hash01(i * 17 + kk + y, 4) * 3);
-            S.faced([side * 0.5, -0.5], () => { for (let k = 0; k < n; k++) { const lx = cx + (side > 0 ? 2 : -1) + side * k, ly = y + Math.floor(k / 2) + 1;
-                S.px(lx, ly, k < 2 ? leaf : leafD); if (k < n - 1) S.px(lx, ly + 1, leafD); } });   // a leaf, its face up and out, its shaded underside a row below (a blade with body, not a stair of lone pixels)
-          }
-        }
-        const tx = bx + Math.round(h * lean), ty = trunc(g - h);
-        for (const [dx, dy] of [[-3, 2], [-2, 1], [-1, 0], [1, 0], [2, 1], [3, 2], [4, 3], [-4, 3]]) S.faced([dx * 0.15, -0.6 + dy * 0.2], () => { S.px(tx + dx, ty + dy, dy > 1 ? leafD : leaf);
-          S.px(tx + dx, ty + dy + 1, leafD); });   // the top fan (each frond with its underside)
-        if (R.snow) S.faced([0, -0.8], () => S.rect(tx - 2, ty - 1, tx + 4, ty + 1, [236, 240, 246]));
-      }
-      });
-      if (R.blossom && b > 0.6)
-        genTree(L, x + 14, g, i * 7919, [[240, 190, 210], [250, 210, 226]], 1, "spring", { kind: "twisted", size: 0.8, blossom: [255, 230, 240] });
-    }
-  } else if (rg === "rustfield") {                    // the old works given back: wheels and pylons grown over, young trees come up between them
-    const green = snowy ? [[70, 96, 80], [226, 232, 242]] : R.fol, iron = [150, 82, 58], dress = snowy ? null : R.dress;
-    // the old line's signals, still standing by it, their lamps still trimmed and lit after dusk - red or green (
-    // Rustfield's own light by night; someone keeps them, as the storks keep the stacks): a post, its arm, the lamp
-    for (const [x, i, a] of scatter(ctx, 340, ctx.seed + 520, 120)) if (a > 0.45) signalPost(L, x, g, i, lights, snowy);
-    for (const [x, i, a, b] of scatter(ctx, 44, ctx.seed + 501)) {             // birch and thorn, self-sown
-      if (a < 0.5) continue;
-      L.treeN = (L.treeN || 0) + 1;
-      genTree(L, x, g, i * 7919 + 5, R.fol, 1, ctx.season, { kind: ["birch", "birch", "bushy", "twisted", "poplar"][posmod(i, 5)], size: 0.6 + b * 0.5, blossom: R.blossom, snow: snowy });
-    }
-    for (const [x, i, a, b] of scatter(ctx, 60, ctx.seed + 500)) {
-      if (a < 0.3 || (a <= 0.8 && hash01(i, 511) < 0.75 * fbm1((x + ctx.x0) / 200, ctx.seed + 512, 2) + 0.15)) continue;   // (the pylons where the old line ran, none for long stretches: a row read as copies)
-      main(x, (S, g, k) => {
-      if (a > 0.8) {                                    // a great wheel, half sunk, ivy over its shoulder and flowers at its foot: a toothed gear of green copper,
-        const r = (12 + b * 14) * k, gy = g - r * 0.6, fly = posmod(i, 2) === 1, rim = fly ? 0.8 : 0.55;   // or an iron flywheel, thin-rimmed and six-spoked
-        const shape = fly ? (ang, rr) => (rr < r + 1 && rr > r * rim) || rr < r * 0.2 || (rr < r * rim && Math.abs(Math.sin(ang * 3 + i)) < 0.07 + 0.6 / Math.max(2, rr))
-          : (ang, rr) => (rr < r + 3 * (Math.sin(ang * 10) > 0 ? 1 : 0) && rr > r * rim) || rr < r * 0.25 || (rr < r * 0.6 && Math.abs(Math.sin(ang * 3 + i)) < 0.2);
-        const tones = fly ? [[206, 124, 86], [116, 62, 48], [160, 90, 62]] : [[140, 206, 186], [66, 122, 112], [92, 158, 140]];
-        gear(S, x, gy, r, shape, (ang, rr, y) => {
-          if (rr > r * rim) return [tones[2], Math.cos(ang) * 0.95, Math.sin(ang) * 0.95];              // the rim: round, lit toward the light (Layer.domePx)
-          return fly ? (rr < r * 0.2 ? [96, 158, 140] : [136, 78, 56]) : rr < r * 0.25 ? [150, 92, 66] : [126, 80, 60];   // spokes and boss: flat, facing us
-        }, g);
-        overgrow(S, x - r * 0.45, Math.round(gy - r - 3), g, r * 0.7, green, i * 29 + 502, { dens: 0.42, fall: 0.8, dress });
-        if (!snowy) for (let k = -3; k <= 3; k++) { const fx = Math.round(x + k * r * 0.33 + (hash01(i + k, 503) - 0.5) * 3), fh = 2 + Math.floor(hash01(i * 3 + k, 504) * 4);   // tall flowers round its foot
-          S.faced([0.3, 0], () => { for (let q = 0; q < fh; q++) S.px(fx, g - q, ramp(R.fol[0], q ? 1.0 : 0.8)); });
-          S.facetPx(fx, g - fh, dress[posmod(i + k, dress.length)], -0.5, 1.0, 1.0, -0.5);
-          S.facetPx(fx + 1, g - fh, dress[posmod(i + k, dress.length)], 0.5, 1.0, 0.86, -0.5); }
-      } else {                                          // a lattice pylon: two legs braced crosswise, a crossarm, creepers to its waist; a stork's nest on some
-        // (some broken off: the lattice ends ragged part way up, no arm - the top long since cut down for scrap)
-        const broke = hash01(i, 513) < 0.3, H0 = Math.round((24 + Math.pow(b, 1.3) * 42) * k), h = broke ? Math.round(H0 * (0.35 + hash01(i, 514) * 0.3)) : H0;
-        const lit = ramp(iron, 1.3), dk = ramp(iron, 0.74), hw = (y) => 1 + 6 * (1 - (g - y) / H0);
-        const id0 = S.matId; S.matId = PW.matId("rust");   // rusted iron: a little shine
-        for (let k = 0; k < 5; k++) { const y0 = g - h * k / 5, y1 = g - h * (k + 1) / 5, w0 = hw(y0), w1 = hw(y1);
-          S.faced(PW.segFacing(x - w0, y0, x + w1, y1, 0.5), () => S.line(x - w0, y0, x + w1, y1, dk));
-          S.faced(PW.segFacing(x + w0, y0, x - w1, y1, 0.5), () => S.line(x + w0, y0, x - w1, y1, dk));   // the braces, set back in the lattice
-          S.faced([0, -0.5], () => S.line(x - w1, y1, x + w1 + 1, y1, iron)); }
-        for (let y = g; y >= g - h; y--) { const w = Math.round(hw(y));   // the legs, two wide: angle iron, a face to each side
-          S.facetPx(x - w, y, iron, -0.8, 1.3, 0.74, 0); S.faced([-0.3, 0], () => S.px(x - w + 1, y, iron)); S.facetPx(x + w, y, iron, 0.8, 1.3, 0.74, 0);
-          S.faced([0.3, 0], () => S.px(x + w - 1, y, iron)); }
-        // its crossarms: one or two, of their own spans, one end fallen on some (all alike, a row of pylons read as copies:)
-        const arms = broke ? [] : hash01(i, 508) > 0.55 ? [0.82, 0.64] : [0.82], fallen = hash01(i, 509) > 0.7;
-        arms.forEach((f, ai) => { const ay = g - Math.round(h * f), sp = Math.round((9 - ai * 2) * (0.8 + 0.4 * hash01(i + ai, 510))), droop = fallen && ai === 0 ? 1 : 0;
-          for (let dx = -sp; dx <= sp; dx++) { const yy = ay + (droop && dx > 2 ? Math.round((dx - 2) * 0.6) : 0);
-            S.faced([0, -0.8], () => S.px(x + dx, yy, lit)); S.faced([0, 0.7], () => S.px(x + dx, yy + 1, dk)); }   // the crossarm: its top, its underside
-          for (const dx of [-sp + 1, sp - 1]) { if (droop && dx > 0) continue; S.material("glass", () => S.faced(cylAt(x + dx, 0.5), () => { S.px(x + dx, ay + 2, [214, 222, 226]);
-            S.px(x + dx, ay + 3, [150, 166, 176]); })); } });   // the insulators, glass
-        S.matId = id0; overgrow(S, x, Math.round(g - h * (0.45 + 0.4 * hash01(i, 505))), g, hw, green, i * 23 + 506, { dens: 1.1, fall: 1.0, dress });
-        if (broke) S.faced([0, -0.8], () => { const w = Math.round(hw(g - h)); S.px(x - w, g - h - 1, lit); S.px(x + w, g - h - 2, lit); });   // its legs' ragged ends
-        else if (hash01(i, 507) > 0.8) nest(S, x, g - h - 1, R); else S.faced([0, -0.8], () => S.rect(x - 1, g - h - 2, x + 1, g - h, lit));
-      }
-      });
-    }
-  } else if (rg === "applewick") {                    // orchard rows, haystacks, a farmhouse and its barn now and then
-    for (const [x, i, a, b] of scatter(ctx, 700, ctx.seed + 452, 100)) {
-      if (a < 0.55 || snowy && a < 0.7) continue;
-      PW.planks(L, x + 30, g - 22, x + 64, g + 1, [168, 62, 48]); PW.roof(L, x + 47, g - 22, 20, 12, [92, 96, 110], "slate", i);   // the red barn
-      L.faced([0, 0], () => { L.rect(x + 42, g - 12, x + 52, g + 1, [70, 40, 34]); L.line(x + 42, g - 12, x + 52, g, [210, 196, 170]);
-        L.line(x + 52, g - 12, x + 42, g, [210, 196, 170]); });   // the door, flat in the wall
-      PW.house(L, x - 6, g + 1, 30, { seed: i + 400, kind: "thatch", style: b > 0.5 ? "timber" : "plaster" });
-    }
-    for (const [x, i, a, b] of scatter(ctx, 26, ctx.seed + 453)) {
-      if (a < 0.3) continue;
-      if (a > 0.86 && a <= 0.9 && !snowy) { main(x, (S, g) => {   // a scarecrow keeping watch over the rows
-        S.faced([0.3, 0], () => S.rect(x, g - 18, x + 1, g + 1, [110, 84, 60])); S.faced([0, -0.4], () => S.rect(x - 6, g - 13, x + 7, g - 12, [110, 84, 60]));   // the pole and the crosspiece
-        S.faced(cylAt(x + 0.5, 2.5), () => S.rect(x - 2, g - 14, x + 2, g - 6, [150, 70, 60]));
-        S.facetRect(x + 2, g - 14, x + 3, g - 6, [150, 70, 60], 0.8, 1.2, 0.85, 0);   // the coat, round, lit down one side
-        S.faced(cylAt(x, 2), () => S.rect(x - 2, g - 18, x + 2, g - 14, [226, 200, 140]));
-        S.faced([0, -0.8], () => { S.rect(x - 3, g - 19, x + 4, g - 18, [120, 96, 60]); S.rect(x - 1, g - 21, x + 2, g - 19, [120, 96, 60]); });   // the face, the hat
-        S.faced([0, -0.3], () => { for (const dx of [-6, 6]) S.px(x + dx, g - 12, [222, 196, 112]); }); });
-        continue;
-      }
-      if (a > 0.9 && !snowy) { main(x, (S, g, k) => {       // a haystack, its straw lit on the right
-        const hay = R.wheat, r = (7 + b * 4) * k;
-        S.material("hay", () => { for (let yy = 0; yy < r * 1.4; yy++) for (let dx = -r; dx <= r; dx++) {
-          const f = dx / r, up = yy / (r * 1.4), ww = Math.sqrt(Math.max(0, 1 - up * up)) * r;
-          if (Math.abs(dx) > ww) continue;
-          S.facet3Px(x + dx, g - yy, hay, f, 1.12, (yy + dx * 3) % 5 === 0 ? 0.88 : 1, 0.74, 0.35, -0.4, -0.3);   // its round, lit and shaded by where the light is
-        } }); });
-        continue;
-      }
-      L.treeN = (L.treeN || 0) + 1;
-      genTree(L, x, g + 1, i * 7919 + ctx.seed, R.fol, 1, snowy ? "winter" : ctx.season,
-        { kind: posmod(i, 3) ? "bushy" : "oak", size: posmod(i, 3) ? 1.5 + b * 0.4 : 1.0 + b * 0.3, blossom: R.blossom, snow: snowy });
-      if (R.fruit) for (let k = 0; k < 16; k++) {        // fruit among the leaves
-        const fx = Math.round(x + (hash01(i * 7 + k, 454) - 0.5) * 30), fy = Math.round(g - 10 - hash01(i * 5 + k, 455) * 26);
-        const j = fy * L.W + fx;
-        if (fx < 0 || fx >= L.W || fy < 0 || !L.a[j] || L.rgb[j * 3 + 1] < L.rgb[j * 3]) continue;   // only on leaves
-        L.faced([0, -0.5], () => L.put(j, R.fruit)); if (fy + 1 < L.H) L.occluded(0.35, () => L.faced([0, 0.6], () => L.put(j + L.W, R.fruit)));   // a round fruit: its top lit, its underside dark
-      }
-    }
-  } else if (rg === "reedwater") {                    // the far bank: willows trailing, poplars standing
-    treesOf(L, ctx, R, lights, 451, { spacing: 34, least: 0.28, size: [1.1, 0.6] });
   } else {                                              // greenmere: the trees every other country's are measured by (TREES, TREE)
     treesOf(L, ctx, R, lights, 450);
   }

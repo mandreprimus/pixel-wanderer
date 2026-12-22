@@ -67,7 +67,6 @@ function shapeFacings(kind, w, h, alpha, nrec, nhas) {
     nrec[i * 2] = f[0]; nrec[i * 2 + 1] = f[1]; nhas[i] = 1;
   }
 }
-PW.propShapeOf = shapeOf;
 /* The selective outline's pixels (sprites.js seloutRGBA) take the facing of the pixel of the prop they border. */
 function outlineFacings(a) {
   const { w, h, rgba, nrec, nhas } = a;
