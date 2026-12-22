@@ -327,7 +327,7 @@ PW.CATALOG.push(
       const w = E.world; if (!w.piece) return false;
       if (!E.critterImgs.salamander) E.critterImgs.salamander = PW.critterFrames("salamander");
       const px = w.piece.x - w.camX, u = e.t / e.dur, up = e.v === 2 ? Math.min(1, u * 4) : Math.sin(Math.PI * u);
-      const run = e.v === 2 ? Math.max(0, u - 0.25) * 160 : 0, fi = Math.floor((up * 10 + run) / 2) % 2, src = E.critterImgs.salamander[fi];   // a step per 2 px it moves
+      const run = e.v === 2 ? Math.max(0, u - 0.25) * 160 : 0, fi = PW.beastStep((up * 10 + run) / 2, E.critterImgs.salamander.length), src = E.critterImgs.salamander[fi];   // a step per 2 px it moves
       EV.stand(E, "crit|salamander|" + fi, src, px + up * 10 + run, Math.round(FEET_Y - 6 - up * 4 + (run ? 4 : 0)) - 1, LS);
       if (e.v === 1) { const up2 = Math.sin(Math.PI * Math.max(0, u - 0.15) / 0.85); EV.stand(E, "crit|salamander|" + fi, src, px - up2 * 9, Math.round(FEET_Y - 5 - up2 * 3) - 1, LS, true); }
       E.emit(Math.round(px + up * 10 + run) - 1, FEET_Y - 9, 2, 1, [255, 128, 51], 0.6);   // the glow along its back, its own light
@@ -453,18 +453,18 @@ PW.CATALOG.push(
       for (let k = 0; k < e.n + e.lambs; k++) {
         const lamb = k >= e.n, kind = lamb ? "lamb" : k === e.black ? "black-sheep" : "sheep", fr = E.critterImgs[kind];
         const stop = Math.max(0, Math.sin(e.t * 0.5 + k * 2.3) - 0.75) * 4;   // a mouthful of grass now and then
-        const q = p - k * 5 - stop, y = Math.round(G0 + 6 + q);
+        const q = p - k * 6 - stop, y = Math.round(G0 + 6 + q);
         if (y <= G0 + 4 || y >= H + 10) continue;
-        const moving = stop < 0.05, fi = moving ? Math.floor((q * 1.17 + k * 1.7) / 3) & 1 : 0;
+        const moving = stop < 0.05, fi = moving ? PW.beastStep(q * 1.17 + k * 1.7, fr.length) : 1;
         const s = E.sprite("crit|" + kind + "|" + fi + "|L", fr[fi], LS, E.hazeOfRow(LS, y), true);
         // (over a ford in file, each on the ford's own line as the ground recedes; else three abreast on a slant)
-        const bx = e.ford ? E.groundX(e.x - w.camX, y) + (k % 2) * 5 - 2 - s.width / 2 : sx + (k % 3) * 9 - 10 - q * slant + Math.sin(k * 1.9) * 3;
-        items.push([y, s, bx, y - s.height + (moving && fi ? -1 : 0)]);
+        const bx = e.ford ? E.groundX(e.x - w.camX, y) + (k % 2) * 5 - 2 - s.width / 2 : sx + (k % 3) * 13 - 14 - q * slant + Math.sin(k * 1.9) * 3;
+        items.push([y, s, bx, y - s.height]);
       }
       for (let dg = 0; dg < e.dogs; dg++) {
-      const dq = p - 22 - dg * 9 - (e.n - 7) * 2, dogX = sx + 14 - dq * slant + Math.sin(e.t * 0.9) * 16, dir = Math.cos(e.t * 0.9), dfi = Math.floor(e.t * 7) & 1;
+      const dq = p - 22 - dg * 9 - (e.n - 7) * 2, dogX = sx + 14 - dq * slant + Math.sin(e.t * 0.9) * 16, dir = Math.cos(e.t * 0.9), dfi = PW.beastStep(e.t * 20, E.critterImgs.collie.length);
       const ds = E.sprite("crit|collie|" + dfi + (dir < 0 ? "|L" : ""), E.critterImgs.collie[dfi], LS, E.hazeOfRow(LS, G0 + 10 + dq), dir < 0), dy = Math.round(G0 + 10 + dq);
-      if (dy > G0 + 4 && dy < H + 10) items.push([dy, ds, e.ford ? E.groundX(e.x - w.camX, dy) + 8 + dg * 6 - ds.width / 2 : dogX + dg * 14, dy - ds.height + (dfi ? -1 : 0)]);
+      if (dy > G0 + 4 && dy < H + 10) items.push([dy, ds, e.ford ? E.groundX(e.x - w.camX, dy) + 8 + dg * 6 - ds.width / 2 : dogX + dg * 14, dy - ds.height]);
       }
       const hq = p - 38 - (e.n - 7) * 4, hy = Math.round(G0 + 12 + hq), frames = (E.charFrames[e.herder] || PW.npcFrames(e.herder)).walk;
       const hfi = PW.walkFrame(Math.max(0, hq) * 1.17, frames.length), hs = E.sprite("char|" + e.herder + "|walk|" + hfi + "|L", frames[hfi], LS, E.hazeOfRow(LS, hy), true);

@@ -167,5 +167,5 @@ const YAWS = { walk: 0.82, stand: 0.62, sit: 0.78, lie: 0 };
 function townsperson(L, x, gy, o) {
   const F = localOf(o.region, o.seed), pose = o.sit ? "sit" : "stand", yaw = YAWS[pose] * (o.flip ? -1 : 1) * (0.6 + 0.8 * PX.hash01(o.seed, 4402)); return PX.drawSolid(L, x, gy, folkModel(F, { yaw, [pose]: true }), { size: (o.h || 24) / 1.6, yaw, detail: 2, line: 1, ss: 2, key: ["folk", o.region, o.seed % 24, pose, F.k].join() });
 }
-Object.assign(PW, { FOLK, FOLK_STUFF: STUFF, FOLK_YAW: YAWS, folkModel, townsperson, folkLocal: localOf, DRESS });
+Object.assign(PW, { folkKit: { reachOf, fluffy, eyes, dye, S }, FOLK, FOLK_STUFF: STUFF, FOLK_YAW: YAWS, folkModel, townsperson, folkLocal: localOf, DRESS });
 })(typeof self !== "undefined" ? self : this);

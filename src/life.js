@@ -622,7 +622,10 @@ class Life {
     // and dies by its own damping (the material's stiffness, density and thickness: PX.swayFreq - ~0.5 Hz for grass half a
     // metre tall), lags the gust, overshoots and springs back.
     const dt = Math.min(0.1, this.dt || 0); this.airC = (this.airC || 0) + this.U * 0.28 * PW.CAM.pxPerM(1) * dt;
-    const GH = PW.material ? PW.material("grass").height ?? 0.5 : 0.5, SW = PW.swayFreq ? PW.swayFreq("grass") : { f: 0.5, damping: 0.2 }, om = 2 * Math.PI * SW.f, ze = SW.damping, nsub = Math.max(1, Math.ceil(dt / 0.03)), h = dt / nsub, CW3 = 3, N = 1024;
+    const GH = PW.material ? PW.material("grass").height ?? 0.5 : 0.5, SW = PW.swayFreq ? PW.swayFreq("grass") : { f: 0.5, damping: 0.2 }, om = 2 * Math.PI * SW.f, ze = SW.damping, dt2 = Math.min(0.2, dt * 2), nsub = Math.max(1, Math.ceil(dt2 / 0.034)), h = dt2 / nsub, CW3 = 3, N = 1024;
+    // (every other row a frame, the rest the next: grass sways at half a beat a second, and nobody sees a row a thirtieth late. All of
+    // them when the view has jumped)
+    const jumped = !(Math.abs(cam - (this.leanCam ?? 1e9)) < 3), turn = (this.leanTurn = (this.leanTurn || 0) + 1) & 1; this.leanCam = cam; let gBase = 0, gEnd = -1, gRow = -9;
     const SP = this.grassSprings || (this.grassSprings = new Map());
     // (every row of the ground, the road's too: which pixels lean is said by what each is made of, on the chip - gpass lean -
     // so paving, a street's stone, a track's earth stay still and the grass between them moves)
@@ -633,13 +636,14 @@ class Life {
     const K = PW.windResponse ? PW.windResponse("grass", GH, 1).raw * 0.25 : 0.05, M = N - 1, WS = 5;
     const FW = this.grassPush || (this.grassPush = new Float32Array(N));
     for (let y = G0 + 2; y < H; y++) {
+      if (!jumped && ((y ^ turn) & 1)) continue;
       const sc = E.groundScale(y), dep = 40 / sc;                    // (the row's depth, in the field's units)
       const par = E.groundPar(y);                                      // (its pace: where the solved wind is read)
       let R = SP.get(y); if (!R) SP.set(y, R = { id: new Float64Array(N).fill(NaN), d: new Float32Array(N), v: new Float32Array(N) });
       const wx0 = cam + W / 2 - W / 2 / sc, i0 = Math.floor(wx0 / CW3) - 1, i1 = Math.ceil((cam + W / 2 + W / 2 / sc) / CW3) + 1;
       // the wind along the row, read every metre or so (the grid's cells are 4 m: between two readings it runs straight)
       const g0 = Math.floor(i0 / WS), g1 = Math.floor(i1 / WS) + 1;
-      for (let q = g0; q <= g1; q++) { const vw = this.velocity3At(W / 2 + ((q * WS + 0.5) * CW3 - cam - W / 2) * sc, par, GH * 0.5); FW[q - g0] = Math.hypot(vw[0], vw[2]); }
+      if (y - gRow > 5 || g0 < gBase || g1 > gEnd) { gRow = y; gBase = g0; gEnd = g1; for (let q = g0; q <= g1; q++) { const vw = this.velocity3At(W / 2 + ((q * WS + 0.5) * CW3 - cam - W / 2) * sc, par, GH * 0.5); FW[q - g0] = Math.hypot(vw[0], vw[2]); } }   // (and every sixth row: the rows between lie in the same cells of the wind)
       // the finer gusts the grid cannot hold, carried on at the canopy's pace as a smaller share (noise, its two columns kept)
       const nv = dep / 4 + t * 0.01, iv = Math.floor(nv), fv = sm(nv - iv), col = (iu) => H2(iu, iv, 611) * (1 - fv) + H2(iu, iv + 1, 611) * fv;
       let nu = NaN, n0 = 0, n1 = 0;
@@ -647,7 +651,7 @@ class Life {
       for (let i = i0; i <= i1; i++) {                               // the springs on this row in view: driven, stepped
         const j = i & M, un = ((i + 0.5) * CW3 + this.airC) / 70 * 2.3 + 5.1, iu = Math.floor(un);
         if (iu !== nu) { n0 = iu === nu + 1 ? n1 : col(iu); n1 = col(iu + 1); nu = iu; }
-        const gi = Math.floor(i / WS), a = FW[gi - g0], sp = a + (FW[gi - g0 + 1] - a) * (i / WS - gi), raw = K * sp * sp, n = n0 + (n1 - n0) * sm(un - iu);
+        const gi = Math.floor(i / WS), a = FW[gi - gBase], sp = a + (FW[gi - gBase + 1] - a) * (i / WS - gi), raw = K * sp * sp, n = n0 + (n1 - n0) * sm(un - iu);
         const F = raw / (1 + raw) * (0.75 + 0.5 * n) * 1.4;
         if (id[j] !== i) { id[j] = i; D[j] = F; V[j] = 0; }          // (a spring come into view starts settled under its gust)
         let d = D[j], v = V[j];

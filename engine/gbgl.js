@@ -225,7 +225,8 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   end(pack = false) {   // pack: the frame's G-buffer is whole: packed and read back for the processor (late; this.cam: the camera it was made under, LateGB)
     this.flush(); const gl = this.gl, g = this.g2d;
     const free = this.ring.find((r) => !r.fence);
-    if (pack && free && !(PX.off && PX.off.has("gbread"))) {   // (all three still out: this frame's is not asked for; PX.off "gbread": none, to measure it)
+    if (pack && free && (this.asks = (this.asks || 0) + 1) % 2 && !(PX.off && PX.off.has("gbread"))) {   // (every other frame: a read-back costs the Pi some 4 ms, and what the processor asks of it is reprojected by the camera's move anyway - LateGB)
+        // (all three still out: this frame's is not asked for; PX.off "gbread": none, to measure it)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbP); gl.viewport(0, 0, this.W, this.H); gl.useProgram(this.packProg); gl.bindVertexArray(this.noVao);
       gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[0]); gl.bindTexture(gl.TEXTURE_2D, this.tN); gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[1]); gl.bindTexture(gl.TEXTURE_2D, this.tZ); gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[2]); gl.bindTexture(gl.TEXTURE_2D, this.tA);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -590,7 +590,7 @@ const CATALOG = [
     draw(e, E, LS) {
       e.x -= 2 * (E.dtLast ?? 1 / 30) / 2; e.dist = (e.dist || 0) + 2 * (E.dtLast ?? 1 / 30) / 2;
       for (let k = 0; k < 5; k++) {
-        const y = Math.floor(H * 0.82), x = E.groundX(e.x + k * 20 - E.world.camX, y), fi = Math.floor(e.dist / 1.5 + k * 0.5) % 2;   // the foot's wave, a step per 1.5 px
+        const y = Math.floor(H * 0.82), x = E.groundX(e.x + k * 20 - E.world.camX, y), fi = PW.beastStep(e.dist / 1.5 + k * 0.5, E.critterImgs.snail.length);   // the foot's wave, a step per 1.5 px
         stand(E, "crit|snail|" + fi, E.critterImgs.snail[fi], x, y, LS, true);
         blitArt(E, "snailhouse", x + 1, y - 5, LS);
       }

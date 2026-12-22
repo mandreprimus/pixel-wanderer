@@ -1156,9 +1156,10 @@ class Stage {
         if (again) { st.tinted = this.lit(st, LS, h, false, true, true, st.shade || null, 0, st.tinted, LS.rimeLie); st.tk = tk; } }
       // (its shadow is the ground's: baked with the piece it falls on, engine.groundShadow)
       const rects=st.branch && this.env.sway?.(st,left,this.groundScale(st.foot),st.y);
-      if(rects) this.env.drawBoughs(st.tinted,left,st.y,rects);
+      if(rects) { if (!st.boughs.some((b) => b.wood)) this.g.drawImage(st.tinted, this.snap(left), st.y); this.env.drawBoughs(st.tinted,left,st.y,rects); }   // (a crown whose wood stands still swings over itself at rest)
       else this.g.drawImage(st.tinted, this.snap(left), st.y);
       if (st.glints) this.glints(st.glints, this.snap(left), st.foot * 131, LS, 1, st.y);
+      if (st.smoke) this.hearthSmoke(st.smoke, left, st.y);
       if (st.anim) this.chunkAnims(st.anim, this.snap(left), st.y, LS, h, 1);   // what hangs or bends on it, live
     }
   }
@@ -1520,6 +1521,11 @@ class Stage {
     g.globalAlpha = 1;
   }
 
+  /* Smoke from a standing thing's chimneys, into the one air over the road: list [x, y, size] in its picture, which lies at (x0, y0). */
+  hearthSmoke(list, x0, y0) {
+    if (!this.env || !this.env.air || (PX.off && PX.off.has("smoke")) || ["rain", "storm"].includes(this.world.weather)) return;
+    for (const [sx, sy, sz] of list) { const x = x0 + sx; if (x > -20 && x < W + 20) this.env.air.add("smoke", x + Math.random() - 0.5, y0 + sy - 1, 4 * (sz || 1) * (this.dtLast ?? 1 / 30)); }
+  }
   chimneySmoke(list, x, LS, alpha, kind = "smoke") {   // (kind: "steam" off a hot spring or a kettle)
     // size 1: a chimney's thread; 3: a vent's column; 6: a volcano's column of ash. Each puff rises, swells, leans with the
     // one air (life.airAt) and thins as it goes, drawn in the air field's own three steps (air.js shades), so the

@@ -29,18 +29,18 @@ PX.landBand = function (b) {
   return B;
 };
 const VS = `#version 300 es
-in vec3 a;                                   // column, ring, row
-uniform float SH[${RINGS}]; uniform int RN[${RINGS}]; uniform vec4 T; uniform vec2 R; uniform float FY;
+in vec3 a;                                   // column, ring, row (ring j of piece K begins at K RN[j] + AT[j])
+uniform float AT[${RINGS}]; uniform int RN[${RINGS}]; uniform float K; uniform vec4 T; uniform vec2 R; uniform float FY;
 out float vj; out float vx;
-void main() { int j = int(a.y); float x = SH[j] + a.x * float(RN[j]) / ${COLS}.0; vj = a.y; vx = x;
+void main() { int j = int(a.y); float x = K * float(RN[j]) + AT[j] + a.x * float(RN[j]) / ${COLS}.0; vj = a.y; vx = x;
   gl_Position = vec4((x * T.x + T.y) / R.x * 2.0 - 1.0, FY * ((a.z * T.z + T.w) / R.y * 2.0 - 1.0), 0.0, 1.0); }`;
 const HEAD = `#version 300 es
 precision highp float; precision highp int;
 in float vj; in float vx;
-uniform float RP[${RINGS}], SH[${RINGS}]; uniform int RN[${RINGS}]; uniform float CELLS;
+uniform float RP[${RINGS}], AT[${RINGS}]; uniform int RN[${RINGS}]; uniform float K, CELLS;
 ivec2 texel(out float p) {
   int j = clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1}); p = RP[j];
-  int i = clamp(int(floor((floor(vx * CELLS) + 0.5) / CELLS - SH[j])), 0, RN[j] - 1);   // (a pixel on the join of two pieces is whichever drew it)
+  int i = clamp(int(floor((floor(vx * CELLS) + 0.5) / CELLS - K * float(RN[j]) - AT[j])), 0, RN[j] - 1);   // (a pixel on the join of two pieces is whichever drew it)
   return ivec2(i, j);
 }
 `;
@@ -74,13 +74,13 @@ class LandMesh {
     return (c.mesh = { o: this, vao, b });
   }
   forget(c) { this.lit.delete(c); if (c.mesh && c.mesh.o === this) { this.gl.deleteVertexArray(c.mesh.vao); this.gl.deleteBuffer(c.mesh.b); c.mesh = null; } }
-  tex(unit, t) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
+  tex(unit, t) { if (this.on && this.on[unit] === t) return; if (this.on) this.on[unit] = t; const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
   /* Where each ring of piece k lies on the screen: its first texel's x, on the screen's own grid - a ring moves whole, so
    * nothing drawn on it ever changes against its neighbours. */
-  shifts(b, k) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, sh = new Float32Array(RINGS); for (let j = 0; j < RINGS; j++) sh[j] = k * B.n[j] - Math.round((C * B.p[j] - PX.W / 2) * S) / S; return sh; }
-  band(P, b, grid) { if (P.b === b) return; P.b = b; const gl = this.gl, B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
+  shifts(b) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, at = new Float32Array(RINGS); for (let j = 0; j < RINGS; j++) at[j] = -Math.round((C * B.p[j] - PX.W / 2) * S) / S; return at; }   // (piece k's: k n_j more)
+  band(P, b, grid, at) { const gl = this.gl; if (P.at !== at) { P.at = at; gl.uniform1fv(P.u.AT, at); } if (P.b === b) return; P.b = b; const B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
   /* Whether any of rings j0..j1 comes into view: what lies off the screen is not sent. */
-  inView(b, sh, j0, j1) { const B = PX.landBand(b); for (let j = j0; j <= j1; j++) if (sh[j] < PX.W && sh[j] + B.n[j] > 0) return true; return false; }
+  inView(b, at, k, j0, j1) { const B = PX.landBand(b); for (let j = j0; j <= j1; j++) if (k * B.n[j] + at[j] < PX.W && (k + 1) * B.n[j] + at[j] > 0) return true; return false; }
   strip(j0, j1) { const gl = this.gl; gl.drawElements(gl.TRIANGLES, (j1 - j0) * COLS * 6, gl.UNSIGNED_SHORT, j0 * COLS * 12); }
 
   /* ---- the picture. scene [country, land]; alpha; LS the light's state */
@@ -109,20 +109,20 @@ class LandMesh {
       if (!c.lsh || (c.lsh.k !== sk && (E.profBudget = (E.profBudget ?? 3) - 1) >= 0)) c.lsh = { k: sk, v: (c.lsh ? c.lsh.v : 0) + 1, a: this.shadows(c, b, sd) };
       E.chipPiece(c, CP.P, tk + "|" + c.lsh.v, c.lsh.a, c.lsh.v, 0, D, on);
       this.lit.add(c); if (!c.keyed) { c.keyed = true; (c.standers || []).forEach((t, i) => t.key = b + "|" + k + "|" + i); }
-      if (on && c.tinted) vis.push([c, cam + W / 2 - k * B.CW, this.shifts(b, k)]);
+      if (on && c.tinted) vis.push([c, cam + W / 2 - k * B.CW, k]);
     }
     if (!D.done && vis.every(([c]) => (c.rb && c.rb.k === D.dk) || (c.rbNext && c.rbNext.k === D.dk))) D.done = true;
     // strip by strip, what stands on each before the next one nearer
-    const gl = this.gl, g = E.g, clip = E.gbClip, keys = new Map();
-    for (let j = 0; j < RINGS - 1; j += STEP) {
-      const j1 = Math.min(RINGS - 1, j + STEP);
+    const gl = this.gl, g = E.g, clip = E.gbClip, keys = new Map(), at = this.shifts(b), step = b < 2 ? STEP * 2 : STEP;   // (far bands in longer strips: less to send, and no eye tells there which of two rings a hedge stands on)
+    for (let j = 0; j < RINGS - 1; j += step) {
+      const j1 = Math.min(RINGS - 1, j + step);
       g.flush(); gl.useProgram(this.scr.pr); gl.enable(gl.BLEND); const s = g.st, u = this.scr.u; g.applyClip(s.clip); g.setBlend("source-over");
       gl.uniform4f(u.T, s.a, s.e, s.d, s.f); gl.uniform2f(u.R, g.W, g.H); gl.uniform1f(u.FY, g.into ? 1 : -1); gl.uniform1f(u.AL, alpha);
-      this.band(this.scr, b, E.S);
-      for (const [c, , sh] of vis) { if (!this.inView(b, sh, j, j1)) continue; gl.uniform1fv(u.SH, sh); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
+      this.band(this.scr, b, E.S, at); this.on = [];
+      for (const [c, , k] of vis) { if (!this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
         gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
       gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend(s.op);
-      if (alpha >= 0.5) E.gb.rec.push([PX.GB_REC.LAND, vis, b, j, j1, clip]);
+      if (alpha >= 0.5) E.gb.rec.push([PX.GB_REC.LAND, vis, b, j, j1, clip, at]);
       const st = []; for (const [c, off] of vis) if (c.standers) for (const t of c.standers) if (t.ring >= j && t.ring < j1) st.push([t, off]);
       st.sort((m, n) => m[0].ring - n[0].ring); g.globalAlpha = alpha;
       for (const [t, off] of st) this.stander(t, off, B, LS, sk, sd, keys);
@@ -137,10 +137,11 @@ class LandMesh {
     if (t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, null, 0, t.tinted, LS.rimeLie); t.tk = tk; }
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
     if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? E.lampOn : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
-    const was = E.gbPar; E.gbPar = p + 0.0005; const X = E.snap(x);
-    if (t.bits) { for (const [bx, by, bw, bh] of t.bits) if (X + bx < W && X + bx + bw > 0) E.g.drawImage(t.tinted, bx, by, bw, bh, X + bx, t.y + by, bw, bh); }   // (bits: only where its things are, when its builder says)
+    const was = E.gbPar; E.gbPar = p + 0.0005; const X = E.snap(x), rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null;   // (a tree large enough to have boughs bends by them)
+    if (rects) { E.g.drawImage(t.tinted, X, t.y); E.env.drawBoughs(t.tinted, x, t.y, rects); }   // (over itself at rest: where a bough swings off, the leaves behind it show, not the sky)
+    else if (t.bits) { for (const [bx, by, bw, bh] of t.bits) if (X + bx < W && X + bx + bw > 0) E.g.drawImage(t.tinted, bx, by, bw, bh, X + bx, t.y + by, bw, bh); }   // (bits: only where its things are, when its builder says)
     else E.g.drawImage(t.tinted, X, t.y);
-    E.gbPar = was;
+    E.gbPar = was; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y);
   }
   /* The shade the standing things lay on a piece of the land: each crown and trunk thrown along the sun's ray onto the
    * level at its foot. ax, ay: how far a shadow runs across and toward the eye for each unit of its caster's height. */
@@ -157,11 +158,11 @@ class LandMesh {
   }
   /* ---- the same strips into the G-buffer (between C.begin and C.end) */
   note(rec) {
-    const [, vis, b, j, j1, clip] = rec, C = this.E.gbGL, gl = this.gl, P = this.gbp, u = P.u; C.flush();
+    const [, vis, b, j, j1, clip, at] = rec, C = this.E.gbGL, gl = this.gl, P = this.gbp, u = P.u; C.flush();
     gl.useProgram(P.pr); gl.uniform4f(u.T, 1, 0, 1, 0); gl.uniform2f(u.R, C.W, C.H); gl.uniform1f(u.FY, 1); gl.uniform1f(u.ST, PX.GB_STAGE_ID.near);
-    this.band(P, b, C.GX);
+    this.band(P, b, C.GX, at); this.on = [];
     if (clip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, clip[0]) * C.GX, 0, Math.max(0, Math.min(C.W, clip[1]) - Math.max(0, clip[0])) * C.GX, C.H * C.GY); }
-    for (const [c, , sh] of vis) { const M = c.chipM, t = c.tinted && c.tinted.chip; if (!M || !t || !t.t || !this.inView(b, sh, j, j1)) continue; gl.uniform1fv(u.SH, sh);
+    for (const [c, , k] of vis) { const M = c.chipM, t = c.tinted && c.tinted.chip; if (!M || !t || !t.t || !this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k);
       this.tex(U.PIC, t.t); this.tex(U.NRM, M.nrm); this.tex(U.BASE, M.base); this.tex(U.AUX, M.aux); gl.uniform2i(u.PO, t.ox, t.oy); gl.uniform2i(u.SO, M.sx, M.sy);
       gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
     gl.disable(gl.SCISSOR_TEST); gl.useProgram(C.prog); gl.bindVertexArray(C.vao);

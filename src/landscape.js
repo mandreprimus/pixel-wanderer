@@ -34,34 +34,34 @@ const roadBend = (region, seed, U) => 9.5 * clamp((fbm1(U / 230, seed + 2192, 2)
  * in it, [kind, m high, m apart, rows deep]), what parts them (edge: bushes, a dry-stone wall, or nothing; edges: how many have it), the trees
  * (trees; high up; where it is wet; near, by the road; left in the hedges), the houses of its farms, byres and cottages. mere: still water lying in its
  * hollows (share, m across), reeds at its edge; terrace: hillsides cut in steps, m high; seams: fire showing in cracks. own:KIND - one of the country's own
- * things that stand where another has trees (regions.js TREES). */
+ * things that stand where another has trees (regions.js TREES). herd: the animals in its fields. */
 const LANDSCAPE = PW.LANDSCAPE = {
-  greenmere: { swell: 5, downs: 34, hills: 120, field: 40, slant: 16,
+  greenmere: { herd: ["sheep", "sheep", "pony"], swell: 5, downs: 34, hills: 120, field: 40, slant: 16,
     crops: [["grass", 0.56], ["hay", 0.16], ["crop", 0.14], ["wood", 0.14]],
     fields: { hay: { col: [204, 184, 98], rows: true }, crop: { col: [104, 146, 70], rows: true } }, farms: ["limestone", "thatched", "limestone", "timbered"], byre: "barn", cottages: ["thatched", "limestone", "thatched", "timbered"], trees: ["oak", "beech", "oak", "birch", "beech", "lime", "thorn", "oak", "gnarl", "birch", "poplar"], high: ["pine", "pine", "spruce", "beech"], wet: ["willow", "willow", "birch"] },
-  applewick: { swell: 6, downs: 30, hills: 70, field: 44, slant: -12,
+  applewick: { herd: ["pony", "goat"], swell: 6, downs: 30, hills: 70, field: 44, slant: -12,
     crops: [["orchard", 0.34], ["wheat", 0.28], ["grass", 0.26], ["crop", 0.06], ["wood", 0.06]], fields: { orchard: { col: null, stand: ["apple", 5.2, 7.5, 4] }, wheat: { col: "wheat", rows: true }, crop: { col: [128, 158, 74], rows: true } },
     farms: ["gabled", "timbered", "gabled"], byre: "barn", cottages: ["gabled", "timbered"], trees: ["apple", "lime", "oak", "apple", "chestnut", "lime"], high: ["oak", "chestnut", "spruce"], wet: ["willow", "poplar"], near: ["apple", "apple", "thorn"], hedge: ["lime", "apple", "chestnut", "oak"] },
-  bramblemoor: { swell: 9, downs: 46, hills: 170, field: 70, slant: 30, edge: "wall", edges: 0.42,
+  bramblemoor: { herd: ["sheep", "sheep", "black-sheep", "elk"], swell: 9, downs: 46, hills: 170, field: 70, slant: 30, edge: "wall", edges: 0.42,
     crops: [["grass", 0.88], ["pasture", 0.09], ["wood", 0.03]], fields: { pasture: { col: [132, 156, 84] } }, farms: ["longhouse"], byre: "fieldbarn", cottages: ["longhouse"], farmed: 0.07,
     trees: ["rowan", "thorn", "birch", "gnarl"], high: ["thorn", "pine"], wet: ["birch", "willow"], near: ["thorn", "gnarl", "rowan"], hedge: ["thorn", "rowan"], sparse: 0.35, bushes: 1.6, rocks: true },
-  emberwood: { swell: 7, downs: 44, hills: 150, field: 34, slant: 20, edge: "none",
+  emberwood: { herd: ["elk", "goat"], swell: 7, downs: 44, hills: 150, field: 34, slant: 20, edge: "none",
     crops: [["wood", 0.52], ["grass", 0.26], ["vine", 0.12], ["paddy", 0.10]], fields: { vine: { col: [150, 112, 72], rows: true, stand: ["vine", 1.7, 3.2, 7] }, paddy: { col: [206, 170, 88], rows: true } }, farms: ["minka", "minka", "villa"], byre: "storehouse", cottages: ["minka"],
     trees: ["maple", "maple", "chestnut", "maple", "oak", "maple"], high: ["cypress", "pine", "maple", "cypress"], wet: ["maple", "willow"], near: ["maple"], hedge: ["maple", "cypress"], sparse: 3.2 },
-  rustfield: { swell: 5, downs: 26, hills: 60, field: 38, slant: 8, edges: 0.4,
+  rustfield: { herd: ["pony", "goat", "rabbit"], swell: 5, downs: 26, hills: 60, field: 38, slant: 8, edges: 0.4,
     crops: [["grass", 0.62], ["hay", 0.16], ["plots", 0.12], ["wood", 0.10]], fields: { hay: { col: [206, 186, 104], rows: false }, plots: { col: [120, 100, 72], rows: true, stand: ["bush", 1.0, 4, 5] } }, farms: ["terrace", "shed"], byre: "shed", cottages: ["terrace", "shed"],
     trees: ["birch", "birch", "alder", "poplar", "thorn"], high: ["birch", "pine"], wet: ["willow", "alder"], near: ["birch", "thorn"], hedge: ["birch", "thorn"] },
-  reedwater: { swell: 3, downs: 14, hills: 60, field: 40, slant: 6, edges: 0.5, mere: [0.40, 34],
+  reedwater: { herd: ["heron", "crane", "pony"], swell: 3, downs: 14, hills: 60, field: 40, slant: 6, edges: 0.5, mere: [0.40, 34],
     crops: [["grass", 0.70], ["hay", 0.14], ["crop", 0.08], ["wood", 0.08]], fields: { hay: { col: [198, 184, 122], rows: true }, crop: { col: [128, 158, 104], rows: true } }, farms: ["stepgable"], byre: "barn", cottages: ["stepgable"], farmed: 0.1,
     trees: ["willow", "poplar", "alder", "willow", "oak"], high: ["oak", "lime"], wet: ["willow", "alder"], near: ["willow", "alder"], hedge: ["poplar", "willow"] },
-  glimmerfen: { swell: 1.6, downs: 6, hills: 34, field: 36, slant: 14, edge: "none", mere: [0.50, 22],
+  glimmerfen: { herd: ["heron", "crane", "heron"], swell: 1.6, downs: 6, hills: 34, field: 36, slant: 14, edge: "none", mere: [0.50, 22],
     crops: [["grass", 0.80], ["berry", 0.10], ["wood", 0.10]], fields: { berry: { col: [150, 74, 78] } }, farms: ["stilt"], byre: "stilt", cottages: ["stilt"], farmed: 0.08, trees: ["alder", "willow", "birch", "alder"], wet: ["alder", "willow"], near: ["alder", "willow"], bushes: 1.6 },
-  jadestep: { swell: 5, downs: 34, hills: 130, field: 46, slant: 10, edge: "none", terrace: 2.6, mere: [0.30, 24],
+  jadestep: { herd: ["crane", "crane", "goat"], swell: 5, downs: 34, hills: 130, field: 46, slant: 10, edge: "none", terrace: 2.6, mere: [0.30, 24],
     crops: [["paddy", 0.44], ["flood", 0.18], ["tea", 0.16], ["grass", 0.12], ["wood", 0.10]], fields: { paddy: { col: [122, 186, 96], rows: true }, flood: { col: "water" }, tea: { col: [74, 134, 88], rows: true } }, farms: ["horsehead"], byre: "horsehead", cottages: ["horsehead"], farmed: 0.1,
     trees: ["bamboo", "bamboo", "maple", "bamboo"], high: ["pine", "bamboo"], wet: ["bamboo", "willow"], near: ["bamboo"], sparse: 1.8 },
-  frostspire: { swell: 9, downs: 60, hills: 260, field: 60, slant: 24, edge: "none", mere: [0.20, 50],
+  frostspire: { herd: ["goat", "elk", "goat"], swell: 7, downs: 38, hills: 150, field: 60, slant: 24, edge: "none", mere: [0.20, 50],
     crops: [["grass", 0.70], ["wood", 0.30]], fields: {}, farms: ["chalet"], byre: "chalet", cottages: ["chalet"], farmed: 0.08, trees: ["spruce", "spruce", "larch", "pine", "spruce"], high: ["spruce", "pine"], near: ["spruce", "larch"], rocks: true, sparse: 1.8 },
-  skyreach: { swell: 8, downs: 44, hills: 200, field: 60, slant: 18, edge: "wall", edges: 0.16,
+  skyreach: { herd: ["goat", "sheep"], swell: 8, downs: 44, hills: 200, field: 60, slant: 18, edge: "wall", edges: 0.16,
     crops: [["grass", 0.93], ["barley", 0.07]], fields: { barley: { col: [222, 196, 118], rows: true } }, farms: ["monastery"], byre: "monastery", cottages: ["monastery"], farmed: 0.05,
     trees: ["own:column", "own:broken", "own:stump", "thorn", "own:obelisk", "own:stele", "cypress"], high: ["own:obelisk", "own:column", "cypress"], near: ["own:broken", "thorn", "own:stump"], hedge: ["thorn"], sparse: 0.8, bushes: 1.4, rocks: true },
   cinderveil: { swell: 8, downs: 50, hills: 210, field: 60, slant: 30, edge: "none", seams: true,
@@ -147,6 +147,11 @@ const FORM = {                                         // breadth, where the cro
 };
 const THINGS = new Set(["bush", "farm", "cottage", "wall", "rock", "bamboo", "toadstool", "reeds"]), formOf = (k) => FORM[k] || OWN;   // (what is no tree)
 const bareNow = (kind, seed, season) => { const o = formOf(kind)[5] || {}; return formOf(kind) !== OWN && !THINGS.has(kind) && !o.evergreen && !!PW.treeBare && PW.treeBare(seed, season, false, o.early ? "birch" : undefined); };
+/* An animal out in the fields (beasts.js), most with their heads down. */
+function beastAt(L, x, gy, h, kind, seed) {
+  const F = PW.BEASTS[kind], yaw = (hash01(seed, 2208) > 0.5 ? 1 : -1) * (0.8 + 0.7 * hash01(seed, 2209)), graze = hash01(seed, 2210) > 0.35, size = Math.pow(1.13, Math.round(Math.log(h / (F.h / 15)) / Math.log(1.13)));
+  PW.drawSolid(L, x, gy, PW.folkModel(F, { yaw, graze }), { size, yaw: Math.round(yaw * 5) / 5, line: size > 7 ? 1 : 0, detail: 2, key: ["beast", kind, graze].join() });
+}
 /* One of the country's own things that stand (regions.js TREES), h pixels high: each kind's height at its own scale found once. */
 const ownHigh = new Map();
 function ownThing(L, x, gy, h, kind, seed, o) {
@@ -174,6 +179,7 @@ function stones(L, x, gy, h, kind, seed, o) {
   if (o.snow) L.material("snow", () => { for (let X = -w; X <= w; X++) { const Y = hh - 1; if (hash01((x + X) >> 1, seed + 9) > 0.25) L.hit(x + X, gy - Y, 1, 0, -0.85, [232, 238, 248]); } });
 }
 function crown(L, x, gy, h, kind, seed, fol, o = {}) {
+  if (kind.startsWith("beast:")) return beastAt(L, x, gy, h, kind.slice(6), seed);
   if (kind.startsWith("own:")) return ownThing(L, x, gy, h, kind.slice(4), seed, o);
   if (kind === "bamboo") return bamboo(L, Math.round(x), Math.round(gy), h, seed, fol); if (kind === "reeds") return reeds(L, Math.round(x), Math.round(gy), h, seed, o);
   if (kind === "toadstool") { const s = Math.pow(1.13, Math.round(Math.log(h / 6.4) / Math.log(1.13))); PW.home(L, x, gy, "toadstool", { size: s, yaw: 0, seed: seed % 17, line: h > 30 ? 1 : 0, snow: !!o.snow }); return; }
@@ -205,7 +211,12 @@ function crown(L, x, gy, h, kind, seed, fol, o = {}) {
   // (a country's foliage lists its trees one by one, the turned and the bare among them - regions.js seasonReg: this one takes its own, a leafy one)
   const ph = PW.curLand; let fi = Math.floor(r(9) * fol.length); for (let t = 0; ph && fol.length === 16 && t < 16 && hash01(fi, 7719) < ph.fall - 0.01; t++) fi = (fi + 1) % 16;
   const fruit = own.fruit && h > 11 ? (own.fruit === true ? o.fruit : own.fruit) : null, base = own.tint ? fol[fi].map((v, k) => Math.min(255, v * own.tint[k])) : fol[fi], tone = 0.94 + 0.14 * r(10);
-  const put = (X, Y, z, nx, ny, col) => L.hit(X, Y, z, nx, ny, col);
+  // what bends in the wind bends by the bough (life.js sway): its lobes in a few boughs, each pixel of leaf in the one that bears it
+  const nb = h > 34 && !own.tiers && L.liveOK !== false ? Math.min(6, Math.max(2, Math.round(h / 16))) : 0, first = nb ? (L.boughs || (L.boughs = [])).length : 0, boughOf = [];
+  if (nb) { const order = lobes.map((q, k) => [Math.atan2(q[1] - (gy - h * 0.55), q[0] - x), k]).sort((a, b) => a[0] - b[0]); order.forEach(([, k], n) => { boughOf[k] = Math.floor(n / order.length * nb); });
+    for (let b = 0; b < nb; b++) { const own_ = lobes.filter((q, k) => boughOf[k] === b), mx = own_.reduce((s, q) => s + q[0], 0) / own_.length, my = own_.reduce((s, q) => s + q[1], 0) / own_.length; L.boughs.push({ x: mx, y: my, root: gy, travel: clamp(h * 0.030 * (0.6 + (gy - my) / h) * (own.hang || own.airy ? 1.7 : 1), 0.8, 5), omega: clamp(9 - h * 0.035, 3.4, 8) * (0.88 + 0.24 * r(b + 90)), wood: false }); }
+    if (!L.branch) L.branch = new Uint16Array(L.W * L.H); }
+  const put = (X, Y, z, nx, ny, col, k) => { L.hit(X, Y, z, nx, ny, col); if (nb && X >= 0 && Y >= 0 && X < L.W && Y < L.H) L.branch[Y * L.W + X] = first + boughOf[k] + 1; };
   L.material("foliage", () => { for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
     const gu = (X + (hash2(X, Y, seed + 23) - 0.5) * 1.3) / cw, gv = (Y + (hash2(X, Y, seed + 24) - 0.5) * 1.1) / ch, iu = Math.floor(gu), iv = Math.floor(gv); let cd = 9, cell = iu, row = iv, ku = 0, kv = 0;
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const cu = iu + a, cv = iv + b, du = gu - cu - 0.15 - 0.7 * hash2(cu, cv, seed + 1), dv = gv - cv - 0.15 - 0.7 * hash2(cu, cv, seed + 21), sl = (hash2(cu, cv, seed + 22) - 0.5) * 1.5, u = du + sl * dv * 0.5, v = dv - sl * du * 0.5, e = own.stroke ? u * u * 2.2 + v * v * 0.5 : u * u * 0.8 + v * v * 1.15; if (e < cd) { cd = e; cell = cu; row = cv; ku = u; kv = v; } }
@@ -218,7 +229,7 @@ function crown(L, x, gy, h, kind, seed, fol, o = {}) {
     let nx = 0.52 * mx + 0.40 * bx + j1 * 0.26 + ku * 0.34, ny = 0.52 * my + 0.40 * by + j2 * 0.26 + kv * 0.52 - 0.08; const nl = Math.hypot(nx, ny); if (nl > 0.96) { nx *= 0.96 / nl; ny *= 0.96 / nl; }
     // the leaf clump it lies in: irregular, each its own slant, lit on its top and dark beneath (a grid of cells reads as bricks)
     const lob = hash01(bk, seed + 8), k0 = tone * (0.90 + 0.14 * cn + 0.12 * lob), c0 = base;
-    put(X, Y, bz * 0.6, nx, ny, fruit && hash2(X, Y, seed + 41) > 0.945 ? fruit : ramp(c0, k0)); if (over && L.occluded) markOcc(L, X, Y, Math.min(0.78, 0.26 * over));
+    put(X, Y, bz * 0.6, nx, ny, fruit && hash2(X, Y, seed + 41) > 0.945 ? fruit : ramp(c0, k0), bk); if (over && L.occluded) markOcc(L, X, Y, Math.min(0.78, 0.26 * over));
   } });
 }
 const markOcc = (L, x, y, v) => { if (x < 0 || y < 0 || x >= L.W || y >= L.H) return; (L.occ || (L.occ = new Uint8Array(L.W * L.H)))[y * L.W + x] = Math.round(v * 255); };
@@ -293,6 +304,11 @@ function standing(S, seed, U0, U1, p0, p1) {
     for (let i = Math.floor(X0 + sh) - 2; i <= Math.ceil(X1 + sh) + 2; i++) { let v = hash2(i, j, seed + 2124), kd = "grass"; for (const [k, s] of S.crops) { if (v < s) { kd = k; break; } v -= s; } const st = S.fields[kd] && S.fields[kd].stand; if (!st || farmIn(S, seed, i, j)) continue;
       const [kind, high, apart, deep] = st, n = Math.floor(S.field / apart) + 1; for (let b = -1; b <= deep; b++) for (let a = -1; a <= n; a++) { const q = (j + (b + 0.5) / deep) * 0.52, U = ((i + (a + 0.5) / n - sh) * S.field - S.slant * q) * 15 + (hash2(a, b, seed + i) - 0.5) * 9; if (U < U0 || U >= U1) continue; const p = CAM.lens.parOf(NEAR * Math.exp(q)); if (p < p0 || p >= p1) continue;
         const f = fieldAt(S, seed, U, p); if (f.i !== i || f.j !== j || !clearOf(S, seed, U, p, 2)) continue; const sd = i * 977 + j * 131 + a * 17 + b; out.push([U, p, high * (0.85 + 0.3 * hash01(sd, 2174)), kind, Math.abs(sd)]); } } } }
+  // herds: a few of the country's animals together in one grass field in eight
+  if (S.herd) { const jA = Math.floor((q0 - 0.4) / 0.52) - 1, jB = Math.ceil((q1 + 0.4) / 0.52) + 1; for (let j = Math.max(1, jA); j <= Math.min(jB, 4); j++) { const sh = hash01(j, seed + 2123), qm = (j + 0.5) * 0.52, X0 = (U0 / 15 + S.slant * qm) / S.field, X1 = (U1 / 15 + S.slant * qm) / S.field;
+    for (let i = Math.floor(X0 + sh) - 1; i <= Math.ceil(X1 + sh) + 1; i++) { if (hash2(i, j, seed + 2211) > 0.16 || farmIn(S, seed, i, j)) continue; const kd = S.herd[Math.floor(hash2(i, j, seed + 2212) * S.herd.length)], n = 3 + Math.floor(5 * hash2(i, j, seed + 2213));
+      for (let a = 0; a < n; a++) { const sd = i * 311 + j * 57 + a * 7919, q = (j + 0.2 + 0.6 * hash01(sd, 2214)) * 0.52, U = ((i + 0.15 + 0.7 * hash01(sd, 2215) - sh) * S.field - S.slant * q) * 15, p = CAM.lens.parOf(NEAR * Math.exp(q)); if (U < U0 || U >= U1 || p < p0 || p >= p1) continue;
+        if (fieldAt(S, seed, U, p).kind !== "grass" || laneAt(S, seed, U, p) < 3) continue; out.push([U, p, PW.BEASTS[kd].h / 15, "beast:" + kd, Math.abs(sd)]); } } } }
   // farms: in the middle of a meadow here and there, two or three poplars by the house
   const jA = Math.floor((q0 - 0.4) / 0.52) - 1, jB = Math.ceil((q1 + 0.4) / 0.52) + 1;
   for (let j = Math.max(1, jA); j <= jB; j++) { const q = (j + 0.5) * 0.52, X0 = (U0 / 15 + S.slant * q) / S.field, X1 = (U1 / 15 + S.slant * q) / S.field, sh = hash01(j, seed + 2123);
@@ -321,7 +337,7 @@ function openIn(vistas, seed, U, p) {
 function bitsOf(t) {
   const { w, h, rgba: a, emit: e } = t, out = []; let b = null, air = 0;
   for (let x = 0; x < w; x++) { let y0 = h, y1 = -1; for (let y = 0; y < h; y++) if (a[(y * w + x) * 4 + 3] > 0 || (e && e[y * w + x] > 0)) { if (y < y0) y0 = y; y1 = y; }
-    if (y1 < 0) { if (b && ++air > 3) { out.push(b); b = null; } continue; }
+    if (y1 < 0) { if (b && ++air > 9) { out.push(b); b = null; } continue; }
     air = 0; if (!b) b = [x, y0, x, y1]; else { b[1] = Math.min(b[1], y0); b[2] = x; b[3] = Math.max(b[3], y1); } }
   if (b) out.push(b); return out.map(([x0, y0, x1, y1]) => [x0, y0, x1 - x0 + 1, y1 - y0 + 1]);
 }

@@ -926,15 +926,15 @@ class Engine extends PW.Stage {
         continue;
       }
       const frames = this.critterImgs[c.kind];
-      let fi = c.vx ? Math.trunc(c.dist / 3) % frames.length : 0, lift = 0;   // a step per 3 px covered: the feet stay put on the ground, never sliding
+      let fi = c.vx ? PW.beastStep(c.dist, frames.length) : 0, lift = 0;   // a frame a pixel covered: the feet stay put on the ground, never sliding
       if (!c.vx) {                                     // standing about: every few seconds a small action of its own - a hop, a peck or nibble, a turn
         if (c.next == null) { c.next = 1 + (c.x * 7.3 % 3); c.act = null; }
         if (!c.act && c.t > c.next) { const hops = ["songbird", "rabbit", "hare", "frog"].includes(c.kind), r = (c.x * 13.7 + c.t * 3.1) % 1;
           c.act = hops && r < 0.4 ? "hop" : r < 0.8 ? "peck" : "turn"; c.a0 = c.t; c.hx = (r < 0.2 ? -1 : 1) * 4; }
         if (c.act) {
-          const u = (c.t - c.a0) / (c.act === "hop" ? 0.35 : 0.7);
-          if (c.act === "hop") { lift = Math.round(Math.sin(Math.min(1, u) * Math.PI) * 3); fi = frames.length > 1 ? 1 : 0; if (u >= 1) { c.x += c.hx; c.flip = c.hx < 0; } }
-          else if (c.act === "peck") { lift = u < 1 ? (Math.floor(u * 4) % 2 ? -1 : 0) : 0; fi = frames.length > 1 && Math.floor(u * 4) % 2 ? 1 : 0; }
+          const u = (c.t - c.a0) / (c.act === "hop" ? 0.35 : c.act === "peck" ? 2.4 : 0.7);
+          if (c.act === "hop") { lift = Math.round(Math.sin(Math.min(1, u) * Math.PI) * 3); fi = u < 1 ? frames.length - 1 : 0; if (u >= 1) { c.x += c.hx; c.flip = c.hx < 0; } }
+          else if (c.act === "peck") { fi = u < 1 ? 1 : 0; }
           else if (c.act === "turn" && u >= 0.5 && !c.turned) { c.flip = !c.flip; c.turned = true; }
           if (u >= 1) { c.act = null; c.turned = false; c.next = c.t + 1.5 + ((c.x * 3.3 + c.t) % 4); }
         }
