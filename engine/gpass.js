@@ -766,10 +766,18 @@ vec2 at() { return SCREEN == 1 ? vec2((gl_FragCoord.x - OX) / S, (DR.y - gl_Frag
 float snapS(float v) { return floor(v * S + 0.5) / S; }
 ` + HASH;
 // engine.flushGlows: A (x, y, r, strength), B (colour 0..255, kind: 0 a glow with its body, 1 without, 2 an emitting
-// pixel at level A.w): rgb what it adds (the tint), alpha how much it brightens - summed by the blend
+// pixel at level A.w; below 0 a halo in the air, -1 less its lamp's own depth, 0 where it is not known): rgb what it adds (the tint), alpha how much it brightens - summed by the blend
 const FS_GLOW = Q_HEAD + `
+uniform highp sampler2D gZ;
+// how much of a lamp is seen from here: its depth against what is drawn over it, at it and just round it (a farm's window
+// behind a wood or a nearer roof has no halo before them; one half hid by leaves, half of one)
+float seen(vec2 at, float z) {
+  if (z <= 0.0) return 1.0; float n = 0.0; ivec2 q = ivec2(floor(at)), hi = ivec2(${W - 1}, ${H - 1});
+  for (int i = 0; i < 5; i++) { ivec2 d = i == 0 ? ivec2(0) : i == 1 ? ivec2(2, 0) : i == 2 ? ivec2(-2, 0) : i == 3 ? ivec2(0, 2) : ivec2(0, -2); if (texelFetch(gZ, clamp(q + d, ivec2(0), hi), 0).x <= z * 1.05 + 0.004) n += i == 0 ? 2.0 : 1.0; }
+  return n / 6.0;
+}
 void main() {
-  int kind = int(B.w + 0.5);
+  int kind = B.w < 0.0 ? 3 : int(B.w + 0.5);
   if (kind == 2) { o = vec4(B.rgb * A.w / 255.0, 0.0); return; }
   vec2 ctr = vec2(snapS(A.x), snapS(A.y)), p = at() - ctr; ivec2 c = ivec2(floor(p + 64.0));   // (from its own snapped middle)
   // kind 3: a light's glow in the air round it (mist, rain, a damp night: its light scattered toward the eye) - light added,
@@ -779,7 +787,7 @@ void main() {
   // round a lamp - its steps broken by the dither where they meet; (1 - d)^2 in five even steps ended in a flat faint ring
   // with a hard edge, a disc laid on the night)
   if (kind == 3) { float d3 = length(p) / (A.z + 0.5);
-    if (d3 >= 1.0) discard; float g = (1.0 - d3) * (1.0 - d3) / (1.0 + 12.0 * d3 * d3); g = floor(g * 6.0 + (bayer(c.y, c.x) - 0.5) * 0.9 + 0.5) / 6.0; if (g <= 0.0) discard;
+    if (d3 >= 1.0) discard; float g = (1.0 - d3) * (1.0 - d3) / (1.0 + 12.0 * d3 * d3); g = floor(g * 6.0 + (bayer(c.y, c.x) - 0.5) * 0.9 + 0.5) / 6.0; if (g <= 0.0) discard; g *= seen(A.xy, -B.w - 1.0); if (g <= 0.0) discard;
     o = vec4(B.rgb * g * A.w / 255.0, 0.0); return; }
   float d = length(p) / (A.z + 0.5) + (bayer(c.y, c.x) - 0.5) * 0.12;
   float f = d < 0.22 ? 0.9 : d < 0.5 ? 0.45 : d < 0.85 ? 0.18 : 0.0; if (f == 0.0) discard;
@@ -1049,7 +1057,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
    * screen as brighten does. q: [x, y, r, colour 0..255, strength, body?]; pq: [x, y, w, h, colour, level]; box [x0, y0, x1, y1]. */
   glows(q, pq, box) {
     const gl = this.gl, g = this.g2d, [x0, y0, x1, y1] = box, list = [];
-    for (const [x, y, r, col, s, body = true] of q) list.push([Math.max(x0, Math.floor(x - r - 1)), Math.max(y0, Math.floor(y - r - 1)), Math.min(x1, Math.ceil(x + r + 1)) + 1, Math.min(y1, Math.ceil(y + r + 1)) + 1, x, y, r, s, col[0], col[1], col[2], body === "air" ? 3 : body ? 0 : 1]);
+    for (const [x, y, r, col, s, body = true, z = 0] of q) list.push([Math.max(x0, Math.floor(x - r - 1)), Math.max(y0, Math.floor(y - r - 1)), Math.min(x1, Math.ceil(x + r + 1)) + 1, Math.min(y1, Math.ceil(y + r + 1)) + 1, x, y, r, s, col[0], col[1], col[2], body === "air" ? -1 - z : body ? 0 : 1]);
     for (const [x, y, w, h, col, lv] of pq) list.push([Math.max(x0, x), Math.max(y0, y), Math.min(x1, x + w - 1) + 1, Math.min(y1, y + h - 1) + 1, 0, 0, 0, lv, col[0], col[1], col[2], 2]);
     g.flush();
     const S = this.E.S; gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbGl); gl.viewport(0, 0, W * S, H * S); gl.disable(gl.STENCIL_TEST);

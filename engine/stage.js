@@ -2013,7 +2013,7 @@ class Stage {
       if (hk > 0.08 && !(PX.off && PX.off.has("glows"))) for (let i = 0; i < halo.length; i++) { const l = halo[i];
         // (as light added to the air, glow kind "air": a halo brightening what is behind it was nothing against the dark)
         if ((l[4] ?? 1) < 0.3 || l[3] < 8 || l.sky) continue; const r0 = l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), r = l.ext ? Math.hypot(r0, l.ext) : r0;   // (a light standing for a lit area - a block of a lava flow, l.ext its half-size, px - scatters from all of it: its halo the area's, so neighbouring blocks' halos join into one glow, not a grid of dots)
-          this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * hk * Math.min(1, r0 / r + 0.35)), "air"]); } }
+          this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * hk * Math.min(1, r0 / r + 0.35)), "air", l.z || 0]); } }
     this.litDone = true; this.afterLight(LS);
     // effects, at twice the art's resolution
     this.hi();

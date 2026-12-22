@@ -13,7 +13,7 @@ const ENGINE = [
   // the facings, the one light, the one land
   "normals.js", "lighting.js", "heightfield.js",
   // what things are made of (read by the chip's light), the picture on the graphics chip: the G-buffer, the WebGL2 context, light, shadow, reflection, shafts, falling water
-  "materials.js", "gbuffer.js", "emit.js", "gl2d.js", "chiplight.js", "gbgl.js", "gpass.js", "shadow.js", "light.js", "reflect.js", "shafts.js", "falls.js", "landmesh.js",
+  "materials.js", "gbuffer.js", "emit.js", "solid.js", "gl2d.js", "chiplight.js", "gbgl.js", "gpass.js", "shadow.js", "light.js", "reflect.js", "shafts.js", "falls.js", "landmesh.js",
   // water that answers: the wave field under ponds, streams, puddles and open water (P4: the engine's)
   "water.js",
   // things in the world as entities with components, hand-made art brought in, animation, collision, scripts and hot reload, levels, the editor, pixel UI and text, input, grid and turns, saving; the frame: streaming the pieces, drawing the layers, the

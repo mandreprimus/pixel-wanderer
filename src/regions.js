@@ -1049,6 +1049,9 @@ PW.townHouse=townHouse;
 function townHouse(L,x,gy,w,storeys,rg,seed,lights,waterfront=false,yaw){
   if(!TOWN_STYLE[rg]) return;
   yaw ??= (hash01(seed,7107)<.5?-1:1)*(.24+.77*hash01(seed,7108));
+  // (made in the round where the people's houses are: homes.js; the others' from their fronts, below)
+  if(PW.houseKinds && !waterfront){ const kinds=PW.houseKinds(rg,storeys); if(kinds){ const kind=kinds[Math.floor(hash01(seed,7109)*kinds.length)], wide=PW.homeModel(kind,seed).r*1.42;
+    PW.home(L,x+w/2,gy,kind,{size:w/wide,yaw:-yaw*.8,seed}); return {yaw}; } }
   const s=Math.sin(yaw), c=Math.cos(yaw), sign=Math.sign(s)||1, u=personAt(gy);
   const depth=Math.min(w*.58,u*2.6), run=Math.abs(s)*depth;
   const width=Math.max(10,Math.round((w-run)/c)), pad=24;
@@ -4558,7 +4561,7 @@ function ground(L, ctx, R) {
       if (verge[i] && hash2(wx, y, ctx.seed + 88) > 0.9982 && fbm2(wx / 70.0, y / 10.0, ctx.seed + 89, 2) > 0.5) L.material("glowcap", () => L.set(i, ...C([196, 255, 120]), true)); }
   // the trees on this side of the land: a thing cut by a piece's edge is drawn by both, its halves placed by the one root
   if (open) for (const [U, p, hm, kind, sd] of PW.vergeTrees(rg, ctx.seed, ctx.x0 - 190, ctx.x0 + Wd + 190)) { const gy = Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * p), h = hm * CAM.F / CAM.lens.dOf(p), x = Math.round(U - ctx.x0);
-    if (x > -h * 0.7 && x < Wd + h * 0.7) L.stand(gy, (S) => PW.crown(S, x, gy, h, kind, sd, R.fol, { bare: PW.landBare(kind, sd, ctx.season), snow: snowy }), x); }
+    if (x > -h * 0.7 && x < Wd + h * 0.7) L.stand(gy, (S) => kind === "cottage" ? PW.cottage(S, x, gy, h / hm, sd, snowy, R.grass) : PW.crown(S, x, gy, h, kind, sd, R.fol, { bare: PW.landBare(kind, sd, ctx.season), snow: snowy }), x); }
   // props in the band behind the path
   const ROCK = { saltglass: [236, 232, 240], cinderveil: ramp(BASALT, 0.8), rustfield: [150, 86, 62] };
   for (const [x, i, a, b] of scatter(ctx, 24, ctx.seed + 80)) {
