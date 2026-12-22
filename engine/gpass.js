@@ -881,11 +881,11 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); return t;
   }
   /* A box [x0, x1] x [y0, y1] of rows of a staging buffer (W wide, RGBA8 or R8) into its texture. */
-  upload(t, buf, x0, y0, x1, y1, rg = false) {
+  upload(t, buf, x0, y0, x1, y1, rg = false) {   // rg: two bytes a pixel, or gl.RED: one
     const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + UNIT.A); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, W); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
     if (rg) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1, rg ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1, rg === true ? gl.RG : rg || gl.RGBA, gl.UNSIGNED_BYTE, buf);
     if (rg) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   }
@@ -968,13 +968,13 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     g.setBlend(g.blend === "brighten" ? g.st.op : g.blend); g.applyClip(g.clipOn || 0);
     this.E.low(); const st = g.st, op = st.op, al = st.alpha; for (const f of L) f(); st.op = op; st.alpha = al;
   }
-  /* ---- the lean (FS_LEAN): o { buf (W x H RGBA8, r: the step), y0, y1 (its rows), lv (8 factors) }, after the ground's
+  /* ---- the lean (FS_LEAN): o { buf (W x H bytes, the step), lv (8 factors) }, after the ground's
    * passes, once the G-buffer says what each pixel is made of. */
   lean(o) {
     const gl = this.gl, g = this.g2d;
-    if (!this.leanProg) { this.leanProg = this.program(FS_LEAN, true); this.tLeanF = this.texture(gl.RGBA8, W, H); this.tLean = this.texture(gl.RGBA8, this.GW, this.GH); this.fbLean = this.fbo(this.tLean);
+    if (!this.leanProg) { this.leanProg = this.program(FS_LEAN, true); this.tLeanF = this.texture(gl.R8, W, H); this.tLean = this.texture(gl.RGBA8, this.GW, this.GH); this.fbLean = this.fbo(this.tLean);
       gl.useProgram(this.leanProg.pr); gl.uniform1i(this.leanProg.u.LEANF, UNIT.LEAN); gl.useProgram(g.prog); }
-    g.flush(); this.upload(this.tLeanF, o.buf, 0, 0, W - 1, H - 1);
+    g.flush(); this.upload(this.tLeanF, o.buf, 0, G0 + 2, W - 1, H - 1, gl.RED);
     const u = this.offscreen(this.fbLean, this.GW, this.GH, this.leanProg); this.bindTex(UNIT.GM, this.gbgl.tA); this.bindTex(UNIT.LEAN, this.tLeanF);
     const y0 = G0 + 2, ky = this.GS[1];                // (the ground's rows alone: nothing above them is asked)
     gl.disable(gl.BLEND); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0 * ky, this.GW, (H - y0) * ky);

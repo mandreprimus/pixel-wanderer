@@ -78,7 +78,9 @@ class LandMesh {
   /* Where each ring of piece k lies on the screen: its first texel's x, on the screen's own grid - a ring moves whole, so
    * nothing drawn on it ever changes against its neighbours. */
   shifts(b, k) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, sh = new Float32Array(RINGS); for (let j = 0; j < RINGS; j++) sh[j] = k * B.n[j] - Math.round((C * B.p[j] - PX.W / 2) * S) / S; return sh; }
-  band(P, b, grid) { const gl = this.gl, B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
+  band(P, b, grid) { if (P.b === b) return; P.b = b; const gl = this.gl, B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
+  /* Whether any of rings j0..j1 comes into view: what lies off the screen is not sent. */
+  inView(b, sh, j0, j1) { const B = PX.landBand(b); for (let j = j0; j <= j1; j++) if (sh[j] < PX.W && sh[j] + B.n[j] > 0) return true; return false; }
   strip(j0, j1) { const gl = this.gl; gl.drawElements(gl.TRIANGLES, (j1 - j0) * COLS * 6, gl.UNSIGNED_SHORT, j0 * COLS * 12); }
 
   /* ---- the picture. scene [country, land]; alpha; LS the light's state */
@@ -111,31 +113,34 @@ class LandMesh {
     }
     if (!D.done && vis.every(([c]) => (c.rb && c.rb.k === D.dk) || (c.rbNext && c.rbNext.k === D.dk))) D.done = true;
     // strip by strip, what stands on each before the next one nearer
-    const gl = this.gl, g = E.g, clip = E.gbClip;
+    const gl = this.gl, g = E.g, clip = E.gbClip, keys = new Map();
     for (let j = 0; j < RINGS - 1; j += STEP) {
       const j1 = Math.min(RINGS - 1, j + STEP);
       g.flush(); gl.useProgram(this.scr.pr); gl.enable(gl.BLEND); const s = g.st, u = this.scr.u; g.applyClip(s.clip); g.setBlend("source-over");
       gl.uniform4f(u.T, s.a, s.e, s.d, s.f); gl.uniform2f(u.R, g.W, g.H); gl.uniform1f(u.FY, g.into ? 1 : -1); gl.uniform1f(u.AL, alpha);
       this.band(this.scr, b, E.S);
-      for (const [c, , sh] of vis) { gl.uniform1fv(u.SH, sh); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
+      for (const [c, , sh] of vis) { if (!this.inView(b, sh, j, j1)) continue; gl.uniform1fv(u.SH, sh); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
         gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
       gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend(s.op);
       if (alpha >= 0.5) E.gb.rec.push([PX.GB_REC.LAND, vis, b, j, j1, clip]);
       const st = []; for (const [c, off] of vis) if (c.standers) for (const t of c.standers) if (t.ring >= j && t.ring < j1) st.push([t, off]);
       st.sort((m, n) => m[0].ring - n[0].ring); g.globalAlpha = alpha;
-      for (const [t, off] of st) this.stander(t, off, B, LS, sk, sd, dk);
+      for (const [t, off] of st) this.stander(t, off, B, LS, sk, sd, keys);
       g.globalAlpha = 1;
     }
   }
   /* One standing thing: lit by its own distance's air, drawn at its ring's pace; noted for the G-buffer by the watched context. */
-  stander(t, off, B, LS, sk, sd) {
+  stander(t, off, B, LS, sk, sd, keys) {   // keys: the light's keys by haze, worked out once a band
     const E = this.E, W = PX.W, p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x > W || x + t.w < 0) return;
-    const h = Math.round(PX.CAM.lens.hazeOf(LS, p) * 64) / 64, tk = E.lightKeyOf(LS, h) + "|" + sk + (LS.rimeLie ? "|" + LS.rimeLie.snow : ""); t.gfootOff = t.foot - t.y;
+    const h = Math.round(PX.CAM.lens.hazeOf(LS, p) * 64) / 64; let tk = keys.get(h); if (!tk) keys.set(h, tk = E.lightKeyOf(LS, h) + "|" + sk + (LS.rimeLie ? "|" + LS.rimeLie.snow : "")); t.gfootOff = t.foot - t.y;
     if (t.tinted && t.tinted.isLit && !t.tinted.chip.t) t.tk = null;
     if (t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, null, 0, t.tinted, LS.rimeLie); t.tk = tk; }
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
-    if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const L = [x + lx, t.y + ly, col, rad, kind === "lamp" ? E.lampOn : 1]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; if (L[4] > 0.02) E.lights.push(L); }
-    const was = E.gbPar; E.gbPar = p + 0.0005; E.g.drawImage(t.tinted, E.snap(x), t.y); E.gbPar = was;
+    if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? E.lampOn : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
+    const was = E.gbPar; E.gbPar = p + 0.0005; const X = E.snap(x);
+    if (t.bits) { for (const [bx, by, bw, bh] of t.bits) if (X + bx < W && X + bx + bw > 0) E.g.drawImage(t.tinted, bx, by, bw, bh, X + bx, t.y + by, bw, bh); }   // (bits: only where its things are, when its builder says)
+    else E.g.drawImage(t.tinted, X, t.y);
+    E.gbPar = was;
   }
   /* The shade the standing things lay on a piece of the land: each crown and trunk thrown along the sun's ray onto the
    * level at its foot. ax, ay: how far a shadow runs across and toward the eye for each unit of its caster's height. */
@@ -156,7 +161,7 @@ class LandMesh {
     gl.useProgram(P.pr); gl.uniform4f(u.T, 1, 0, 1, 0); gl.uniform2f(u.R, C.W, C.H); gl.uniform1f(u.FY, 1); gl.uniform1f(u.ST, PX.GB_STAGE_ID.near);
     this.band(P, b, C.GX);
     if (clip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, clip[0]) * C.GX, 0, Math.max(0, Math.min(C.W, clip[1]) - Math.max(0, clip[0])) * C.GX, C.H * C.GY); }
-    for (const [c, , sh] of vis) { const M = c.chipM, t = c.tinted && c.tinted.chip; if (!M || !t || !t.t) continue; gl.uniform1fv(u.SH, sh);
+    for (const [c, , sh] of vis) { const M = c.chipM, t = c.tinted && c.tinted.chip; if (!M || !t || !t.t || !this.inView(b, sh, j, j1)) continue; gl.uniform1fv(u.SH, sh);
       this.tex(U.PIC, t.t); this.tex(U.NRM, M.nrm); this.tex(U.BASE, M.base); this.tex(U.AUX, M.aux); gl.uniform2i(u.PO, t.ox, t.oy); gl.uniform2i(u.SO, M.sx, M.sy);
       gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
     gl.disable(gl.SCISSOR_TEST); gl.useProgram(C.prog); gl.bindVertexArray(C.vao);

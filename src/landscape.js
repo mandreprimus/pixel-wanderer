@@ -226,6 +226,15 @@ function openIn(vistas, seed, U, p) {
   for (const [a, b] of vistas) { const un = (a + b) / 2 - V.sit, x = SW / 2 + (U - un / PN - SW / 2) * p, w = (fbm1(U * p / 37, seed + 2181, 2) - 0.5) * 20; o = Math.max(o, sm(-46, 40, Math.min(x - (a - un), b - un - x) + w)); }
   return o;
 }
+/* Where a picture's things are: the boxes round each run of columns that holds any, so that drawing it does not draw the air between
+ * them (a row of hedges as wide as its piece is six parts in seven air). */
+function bitsOf(t) {
+  const { w, h, rgba: a, emit: e } = t, out = []; let b = null, air = 0;
+  for (let x = 0; x < w; x++) { let y0 = h, y1 = -1; for (let y = 0; y < h; y++) if (a[(y * w + x) * 4 + 3] > 0 || (e && e[y * w + x] > 0)) { if (y < y0) y0 = y; y1 = y; }
+    if (y1 < 0) { if (b && ++air > 3) { out.push(b); b = null; } continue; }
+    air = 0; if (!b) b = [x, y0, x, y1]; else { b[1] = Math.min(b[1], y0); b[2] = x; b[3] = Math.max(b[3], y1); } }
+  if (b) out.push(b); return out.map(([x0, y0, x1, y1]) => [x0, y0, x1 - x0 + 1, y1 - y0 + 1]);
+}
 function piece(region, season, key, b, k, seed, vistas) {
   const S = LANDSCAPE[region]; if (!S) return null;
   const R = PW.seasonReg(region, key), B = PW.landBand(b), W = K.TEX, J = K.RINGS, M = K.COLS, U0 = k * B.CW, L = new Layer(W, J), snowy = !!R.snow;
@@ -275,7 +284,7 @@ function piece(region, season, key, b, k, seed, vistas) {
     G.sort((a, c) => a.row - c.row); const foot = G[G.length - 1].row - Y0;
     T.stand(foot, (Q) => { for (const o of G) if (o.kind === "farm") farm(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o.h / 6.4, o.sd, snowy, R.grass); else if (o.kind === "cottage") cottage(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o.h / 8, o.sd, snowy, R.grass); else crown(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, Math.max(2.5, o.h), o.kind, o.sd, R.fol, { bare: o.bare, snow: snowy }); }, 0);
     const st = T.standers && T.standers[0]; if (!st) continue;
-    st.root = -(st.x + X0); st.y += Y0; st.foot += Y0; st.U = 0; st.pace = pc; st.ring = Math.max(...G.map((o) => o.ring)); out.standers.push(st);
+    st.root = -(st.x + X0); st.y += Y0; st.foot += Y0; st.U = 0; st.pace = pc; st.ring = Math.max(...G.map((o) => o.ring)); st.bits = bitsOf(st); out.standers.push(st);
     if (G.some((o) => o.kind === "farm" || o.kind === "cottage")) { st.emitListed = true; st.lit = PW.emitLights(st, 0, 0, 1 / mPx(pc), []); }   // (its windows, lights by night)
   }
   out.trees = [out.standers.length, 0]; out.empty = false; out.guessed = 0;

@@ -626,7 +626,7 @@ class Life {
     const SP = this.grassSprings || (this.grassSprings = new Map());
     // (every row of the ground, the road's too: which pixels lean is said by what each is made of, on the chip - gpass lean -
     // so paving, a street's stone, a track's earth stay still and the grass between them moves)
-    const buf = this.leanBuf || (this.leanBuf = new Uint8Array(W * H * 4)); buf.fill(0);
+    const buf = this.leanBuf || (this.leanBuf = new Uint8Array(W * H));
     // the push on the grass: the solved wind among it (wind.js, at the blades' mid-height, its own gusts and eddies), through
     // the grass's own bending (reactions.js windResponse: a blade's lean as its height cubed over stiffness x thickness
     // cubed, softly capped - it lies down, it does not fold; it goes as the wind squared, so one number of the grass says it)
@@ -655,7 +655,7 @@ class Life {
         D[j] = d; V[j] = v;
       }
       let ba = NaN, bb = NaN, blade = 0;
-      for (let x = 0, o = y * W * 4; x < W; x++, o += 4) {
+      for (let x = 0, o = y * W; x < W; x++, o++) {
         const wx = cam + W / 2 + (x - W / 2) / sc, fi = wx / CW3 - 0.5, i = Math.floor(fi), a0 = D[i & M];
         const bend = a0 + (D[(i + 1) & M] - a0) * (fi - i);          // the lean under this pixel, between its two springs
         const ka = Math.floor(wx / 3), kb = Math.floor(wx * 0.37);   // each blade its own stiffness: streaks along the wind

@@ -1620,10 +1620,11 @@ class Stage {
     let s = this.spriteCache.get(ck);
     if (!s || (s.isLit && !s.chip.t)) {                 // (on the chip, a picture let go is lit again)
       s = this.lit(src, sl ? LS : Object.assign({}, LS, { sunL: null }), h, flip, !!sl, land && !!sl);
-      if (this.spriteCache.size > 1500) { if (this.chip) for (const v of this.spriteCache.values()) this.chip.drop(v); this.spriteCache.clear(); }
       this.spriteCache.set(ck, s);
+      // (each is of one light: once that has passed it is not asked for again. What none has asked for in ninety frames goes)
+      const f = this.g.frameNo; if (this.spriteCache.size > 200 && !(f - this.spriteSwept < 60)) { this.spriteSwept = f; for (const [k, v] of this.spriteCache) if (!(v.asked >= f - 90) && v !== s) { if (this.chip) this.chip.drop(v); this.spriteCache.delete(k); } }
     }
-    return s;
+    s.asked = this.g.frameNo; return s;
   }
   /* An image lit by the scene (lighting.js: light, haze, grade, split tone, the sun on its facings, gloss), on the chip
    * (chiplight.js), from its base for the light's direction, into its own picture there (into: the picture it had, lit
