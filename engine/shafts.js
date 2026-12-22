@@ -47,7 +47,7 @@ class Shafts {
     const hg = (c) => (1 - g * g) / Math.pow(1 + g * g - 2 * g * c, 1.5), ph = hg(cosA) / hg(0);   // (relative to a sun off to the side)
     // (the air's scattering: climate.js airState, the one air - its haze, mist, fog, dust and ash; none in clear air)
     const sigma = (LS.air ? LS.air.scat : 0.6) + (E.env && E.env.air && E.env.air.dustCol ? E.env.strength * 0.8 : 0);
-    const scat = Math.min(1.6, sigma * Math.min(2.5, ph) * 0.62);
+    const scat = Math.min(1.6, sigma * Math.min(2.5, ph));
     // on the chip (gpass.js beams): each beam a quad
     const sd = E.sdFrame, k = Math.min(1, sl.k * 2.2) * scat, lean = Math.max(-0.9, Math.min(0.9, -sl.x / Math.max(0.25, -sl.y))), amb = Math.max(0.3, (LS.mult[0] + LS.mult[1] + LS.mult[2]) / 3), out = [];
     for (const [gx, gy, gw, wx, kind, sx, sy, cbot, wgt = 1] of list) {

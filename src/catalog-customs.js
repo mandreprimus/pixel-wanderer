@@ -6,14 +6,6 @@ const {day,dawn,dusk,night,midday,startBack,backX}=PW.EV;
 const {sin,cos,round,abs,PI}=Math, tau=2*PI;
 const white=[241,230,204],red=[188,52,42],gold=[232,171,68],wood=[133,84,51],
   dark=[56,46,50],iron=[82,77,84],green=[76,127,58],pink=[255,183,183],blue=[62,95,140];
-const dress=PW.workDress={
-  glimmerfen:[[109,139,137],[204,195,160]],
-  saltglass:[white,blue],cinderveil:[dark,[201,117,65]],applewick:[blue,red],
-  deepwood:[green,[53,77,46]],rustfield:[wood,iron],reedwater:[gold,wood],
-  emberwood:[red,white],mycelium:[[111,69,151],[61,187,164]],frostspire:[white,red],
-  skyreach:[[130,42,54],gold],jadestep:[blue,gold],bramblemoor:[[168,150,125],white],
-  tidewatch:[blue,white],greenmere:[white,gold]
-};
 const fair=w=>day(w)&&!["rain","storm"].includes(w.weather);
 const evening=w=>dusk(w)||night(w);
 function date(season,n,test=fair){
@@ -171,12 +163,7 @@ function setting(id,{L,X,Y,beam,oval,line,lamp,garland}){
       for(let j=0;j<5;j++)line(x+j*3,-80,x-7+j*6,0,wood);
     }
   }
-  function barn(){
-    PW.masonry(L,X-18,Y-28,X+18,Y,white,{seed:12});
-    beam(-12,-24,24,24,dark);
-    for(let j=0;j<14;j++)beam(-8-j,j-42,16+j*2,1,wood);
-    beam(-22,-29,44,2,gold);
-  }
+  const barn=()=>PW.home(L,X,Y,"barn",{size:6.2,yaw:.5,seed:3,line:1});
   function stair(){
     for(let i=0;i<15;i++)beam(-53+i*6,-3*i-2,6,3*i+2,[149,134,119],"stone");
   }
@@ -316,38 +303,17 @@ function play(id,r,x,e,E,LS){
       mirror:water?{rows,wind,phase:2*t+Math.floor(a/9)}:null});
   };
   cast(id,184,88,0,0,k=>setting(id,k));
-  const [coat,trim]=dress[r];
+  const TOOL={"salt-raking":"rake","reed-harvest":"scythe","peat-cutting":"spade","basalt-cutters":"spade","allotments":"spade","apple-harvest":"basket","vent-eggs":"basket","transplanting":"basket","glass-growers":"rake"};
+  const H=14, walked=e.walked||(e.walked=new Map());   // (a person at this distance: PAR.near)
+  // Steps by the ground covered: the way someone moved since the last frame turns them and moves their feet.
+  const step=(key,a)=>{const w=walked.get(key)||{a,d:0,left:false};walked.set(key,w);const v=a-w.a;if(Math.abs(v)>.001&&Math.abs(v)<20){w.d+=Math.abs(v);w.left=v<0;}w.a=a;return w;};
+  // One of the country's own people (folk.js), at work with the tool of it, sitting, walking, playing or standing about.
   function person(a,b,i=0,action="stand"){
-    const phase=t*(action==="walk"?4:1.9)+i*2.4, stride=round(sin(phase)*2);
-    const bend=action==="work"?round(2-2*cos(phase)):action==="sit"?3:0;
-    const step=action==="walk"?stride:0;
-    const reach=action==="work"||action==="play"?stride:0;
-    cast([r,i%3,step,bend,reach,action,action==="work"?id:""].join("-"),18,18,a,b,({L,X,Y,beam,oval,line})=>{
-      const body=PW.ramp(coat,.8+.14*(i%3)),h=-10+bend+(abs(step)===2?1:0),lean=round(.8*bend);
-      for(const s of [-1,1]){
-        line(s,-4+bend,s*(1+step),-1,dark);
-        beam(s*(1+step),-1,2,2,dark,"cloth");
-      }
-      oval(0,h+5,2,2,body);oval(lean,h+3,2,2,body);
-      line(lean-1,h+3,4+lean,h+4+reach,trim);
-      oval(lean,h,1,1,[227,172,124],"skin");
-      if(r==="jadestep")for(let j=0;j<4;j++)line(lean-j,h-4+j,lean+j,h-4+j,gold);
-      else if(r==="deepwood"){oval(lean-1,h-1,2,2,trim);line(lean+1,h,lean+1,h,[233,173,119]);}
-      else if(r==="frostspire")for(const s of [-1,1])line(s,h+2,s,h+5,red);
-      else if(id==="gantry-bees"){oval(lean,h,2,2,white);line(lean-1,h,lean+1,h,iron);}
-      else {
-        oval(lean,h-1,2,1,trim);
-        if(r==="greenmere"||r==="reedwater")line(lean-4,h-1,lean+4,h-1,trim);
-        if(r==="applewick"||r==="saltglass")line(lean-2,h,lean-3,h+3,trim);
-        if(r==="cinderveil")line(lean,h+2,lean+1,h+2,trim);
-      }
-      if(action==="play"){oval(3,h+2,2,1,wood);line(1,h+4+reach,6,h-2+reach,white);}
-      if(action==="work"){
-        if(id==="salt-raking"){line(lean,h+3,7,0,wood);line(4,0,8,0,dark);}
-        if(id==="reed-harvest"){line(4,h+4,7,h+2,white);line(7,h+2,6,h,iron);}
-        if(id==="basalt-cutters"){line(3,h+4,5,h+reach,wood);beam(3,h+reach,5,2,iron,"metal");}
-      }
-    });
+    const seed=(i*7+3)%24, tool=action==="work"?TOOL[id]:action==="play"?"fiddle":null;
+    const w=action==="walk"?step("p"+i,a):null, f=w?Math.floor(w.d/(H/24)): null;
+    const turn=action==="work"||action==="play"?(Math.sin(t*1.9+i*2.4)>0?.35:.85)*(i%2?-1:1):null;   // (bending to it, and up)
+    const phase=f==null?(turn??""):((f%10)+10)%10;
+    cast(["folk",r,seed,action,tool,phase].join("-"),26,24,a,b,({L,X,Y})=>PW.townsperson(L,X,Y,{h:H,region:r,seed,tool,sit:action==="sit",f:f==null?undefined:phase,turn:turn??undefined}),!!(w&&w.left));
   }
   function lantern(a,b){
     cast("lantern",6,6,a,b,({beam,lamp})=>{beam(-2,-5,5,6,red);lamp(0,-1);});
@@ -390,27 +356,14 @@ function play(id,r,x,e,E,LS){
       });
     }
   }
+  // An animal of the fields (beasts.js), its feet by the ground it covers; a caravan's under its load, a herd's in its flowers.
   function animal(a,b,i,kind,flip=false){
-    const cow=kind==="cow",deer=kind==="hind"||kind==="fawn",small=kind==="fawn"||kind==="sheep";
-    // Phase follows ground distance. Planted feet travel back by the
-    // distance the shoulders advance, then clear the ground on return.
-    const ph=PW.posmod(round((a*(flip?-1:1)+i*4)*8/12),8);
-    cast(kind+ph+id,32,25,a,b,({L,oval,line,beam,garland})=>{
-      const h=small?6:cow?10:9,w=small?5:cow?10:8,c=kind==="sheep"?white:cow?[158,81,44]:[174,118,74];
-      for(let j=0;j<4;j++){
-        const f=ph*PI/4+j*PI/2,u=(j<2?-1:1)*(w-2);
-        const cycle=(f/tau)%1,foot=u+round(3-12*Math.min(cycle,1-cycle)),lift=round(2*Math.max(0,-sin(f)));
-        line(u,-h,u+round(cos(f)),-3,c);line(u+round(cos(f)),-3,foot,-lift,dark);
-      }
-      const y=-h-round(abs(sin(ph*PI/4)));
-      oval(0,y,w,cow?5:small?3:4,c,"fur");
-      oval(w-1,y-3,2,small?3:5,c,"fur");oval(w+1,y-(small?5:7),3,2,kind==="sheep"?dark:c,"fur");
-      line(w+2,y-(small?5:7),w+2,y-(small?5:7),dark);
-      if(!small)L.material(cow?"horn":"fur",()=>{for(const s of [-1,1])line(w,y-8,w+s*2,y-(cow||kind==="mule"?11:9),cow?white:wood);});
-      if(cow){oval(-3,y,3,3,white);garland(-8,7,y-4);if(id==="cows-down")for(let j=-7;j<=6;j+=3)oval(j,y-3,2,1,j%2?red:gold,"leaf");oval(w,y,2,2,gold,"metal");}
-      if(kind==="mule"){beam(-5,y-8,9,9,white,"cloth");beam(-2,y-8,2,9,blue,"cloth");}
-      if(deer)oval(-w+1,y-1,1,2,white);
-    },flip);
+    const w=step(kind+i,a), F=PW.BEASTS[kind==="fawn"?"hind":kind], size=(kind==="fawn"?.62:1)*H/1.6, f=Math.floor(w.d/(H/24))%F.cycle;
+    cast(["beast",kind,f,id].join("-"),52,34,a,b,({L,X,Y,beam,oval,garland})=>{
+      PW.figureOn(L,X,Y,F,{yaw:1.2,f,cycle:F.cycle},size,["beast",kind,f].join());
+      if(kind==="cow"){garland(3,8,-9,2);if(id==="cows-down")for(let j=-6;j<=5;j+=3)oval(j,-13,1,1,j%2?red:gold,"leaf");oval(6,-6,1,1,gold,"metal");}
+      if(kind==="mule"){beam(-5,-15,9,8,white,"salt");beam(-2,-15,2,8,blue,"cloth");}
+    },w.d?w.left:flip);
   }
   function boat(a,b,i){
     const race=id==="dragon-boats",raft=id==="cormorants",bless=id==="boat-blessing",w=race?30:17;
@@ -434,7 +387,7 @@ function play(id,r,x,e,E,LS){
     });
     person(a-5,b-4,i,"sit");
     if(race){
-      person(a+13,b-5,i,"play");
+      person(a+13,b-5,i,"stand");
       for(let j=-3;j<=1;j++)person(a+j*6,b-3,j+4,"sit");
     }
   }

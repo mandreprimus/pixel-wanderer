@@ -7,7 +7,7 @@
 "use strict";
 const PW = G.PW;
 const { W, H, G0, HW, Rng, EV, prop, blitProp, mul, npcOnto } = PW;
-const { day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, fade, ahead, fixed, FEET_Y, calm, midday } = EV;
+const { SET_Y, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, fade, ahead, fixed, FEET_Y, calm, midday } = EV;
 const any = null;
 const BACK_Y = G0 + 1, VERGE_Y = Math.floor(H * 0.83), HORIZON_Y = Math.round(PW.HORIZON), RAIL_Y = Math.round(H * (0.835 + 0.09 * 0.26)) + 1;   // (the old line's far rail: regions.js rails)
 const ramp = PW.ramp;
@@ -27,74 +27,8 @@ const inTown = (w) => !!(PW.inTown && PW.inTown(w));
 const FARMS = ["greenmere", "applewick", "bramblemoor", "reedwater", "emberwood", "jadestep"];
 
 /* ---- the props, drawn in neutral light (the scene lights them) */
-const STONE = [150, 144, 134];
-for (let f = 0; f < 3; f++) prop("wallcat" + f, 30, 13, (L) => {          // a stretch of drystone wall, a cat sitting on its top
-  for (let r = 0; r < 3; r++) for (let x = 1 + (r % 2) * 2; x < 29; x += 5) {   // coursed stones, each its own small shape: faces toward us, tops up
-    const c = ramp(STONE, 0.85 + PW.hash01(x * 7 + r, 41) * 0.3), y = 12 - r * 2 - 1;
-    L.faced([0, 0.1], () => L.rect(x, y - 1, Math.min(29, x + 4), y + 1, c)); L.faced([0, -0.75], () => L.rect(x, y - 1, Math.min(29, x + 4), y, ramp(c, 1.15))); }
-  L.faced([0, -0.85], () => L.rect(1, 5, 29, 6, ramp(STONE, 1.1)));        // the cope along the top
-  const k = [64, 60, 70], hi = [104, 100, 116], cx = 17;                   // the cat: sitting up, ears, its tail hung down the wall - a small round body
-  L.faced([-0.45, -0.1], () => { L.rect(cx, 1, cx + 3, 5, k); L.px(cx, 0, k); L.px(cx + 2, 0, k); L.rect(cx - 1, 3, cx + 1, 5, k); });
-  L.faced([0.55, -0.3], () => L.rect(cx + 2, 1, cx + 3, 4, hi));
-  L.faced([0, 0], () => L.px(cx + 1, 2, [230, 210, 90]));
-  const tail = [[[cx - 2, 5], [cx - 2, 6], [cx - 3, 7]], [[cx - 2, 5], [cx - 3, 6], [cx - 3, 7]], [[cx - 2, 5], [cx - 2, 6], [cx - 2, 7]]][f];
-  L.faced([-0.3, 0.2], () => { for (const [x, y] of tail) L.px(x, y, k); });
-});
-const CLOTH = [[236, 232, 220], [190, 80, 70], [90, 130, 180], [220, 200, 120], [150, 170, 120]];
-for (let f = 0; f < 3; f++) prop("washing" + f, 44, 20, (L) => {         // a line between two posts, the wash on it lifting in the wind
-  const wood = [118, 88, 62];
-  L.faced([0.2, -0.05], () => { L.rect(1, 2, 2, 20, wood); L.rect(41, 2, 42, 20, wood); });   // the posts, round and upright
-  const sag = (x) => 3 + Math.round(Math.sin(Math.PI * (x - 2) / 39) * 2);
-  L.faced([0, -0.5], () => { for (let x = 2; x < 41; x++) L.px(x, sag(x), [200, 196, 186]); });
-  const lift = f;                                                           // 0 hanging, 1 and 2 lifting downwind
-  let x = 5;
-  for (let k = 0; k < 5; k++) {
-    const c = CLOTH[(k * 3 + 1) % 5], wdt = k % 2 ? 4 : 6, ht = k % 2 ? 6 : 8, y0 = sag(x + 1) + 1;
-    for (let r = 0; r < ht; r++) { const off = Math.round((r / ht) * lift * 1.5);   // the cloth hangs flat toward us, its fold over the line catching the sky, its hem turning under
-      L.faced([0.1 * lift, r === 0 ? -0.6 : r === ht - 1 ? 0.45 : 0], () => L.rect(x + off, y0 + r, x + off + wdt, y0 + r + 1, r === 0 ? ramp(c, 1.15) : r === ht - 1 ? ramp(c, 0.8) : c)); }
-    L.faced([0, -0.4], () => { L.px(x, y0 - 1, [150, 120, 90]); L.px(x + wdt - 1, y0 - 1, [150, 120, 90]); });   // the pegs
-    x += wdt + 2;
-  }
-});
-for (let f = 0; f < 2; f++) prop("hedgehog" + f, 9, 5, (L) => {           // a hedgehog trundling: a dome of spines, a pointed snout
-  const sp = [110, 90, 70], tip = [180, 160, 130];
-  L.rect(1, 1, 6, 4, sp); for (let x = 1; x < 6; x += 2) L.px(x + (f ? 1 : 0), 0, tip); L.rect(2, 1, 5, 2, ramp(sp, 1.2));
-  L.rect(6, 2, 8, 4, [170, 140, 110]); L.px(8, 3, [30, 26, 24]);
-  L.px(2 + f, 4, [90, 70, 56]); L.px(5 - f, 4, [90, 70, 56]);
-}, false);
-prop("snail", 5, 4, (L) => {                                                // a garden snail out after the rain
-  const sh = [176, 130, 80]; L.rect(1, 0, 4, 3, sh); L.px(2, 1, ramp(sh, 0.7)); L.px(3, 0, ramp(sh, 1.2));
-  L.rect(0, 3, 5, 4, [150, 140, 120]); L.px(4, 2, [150, 140, 120]); L.px(4, 1, [150, 140, 120]);
-}, false);
 
 /* ---- the stories' props */
-const NEST_BUSH = (L, stage) => {                      // a hawthorn by the road (the world's own tree generator), the nest in a fork, open to us
-  PW.genTree(L, 20, 39, 7331, [[86, 134, 70], [104, 150, 80]], 1, "summer", { kind: "bushy", size: 0.62 });
-  if (stage >= 0) { L.rect(15, 21, 25, 24, [130, 104, 74]); L.rect(15, 21, 25, 22, [164, 134, 96]); L.rect(16, 24, 24, 25, [104, 82, 60]); }   // the nest, its rim lit
-  if (stage === 0) for (const [x, y] of [[13, 20], [26, 19], [12, 23]]) L.px(x, y, [150, 120, 84]);       // twigs still being added
-  if (stage === 1) { L.rect(17, 19, 24, 21, [110, 90, 70]); L.px(23, 18, [110, 90, 70]); L.px(24, 18, [230, 160, 60]); }   // the bird sitting
-  if (stage === 2) for (const x of [17, 20, 23]) { L.px(x, 20, [236, 190, 90]); L.px(x + 1, 20, [236, 190, 90]); L.px(x, 19, [240, 120, 90]); }   // gapes up
-  if (stage === 3) { L.rect(16, 19, 19, 21, [130, 110, 90]); L.rect(23, 17, 26, 19, [130, 110, 90]); L.px(26, 17, [60, 50, 40]); }   // fledglings on the rim, one on a twig
-};
-for (let s = 0; s < 5; s++) prop("story-nest" + s, 40, 40, (L) => NEST_BUSH(L, s === 4 ? -1 : s));
-const BRIDGE = (L, stage) => {                         // a footbridge going up over a beck, stage by stage
-  const wood = [150, 112, 76], dk = [104, 76, 52], stone = [150, 146, 138];
-  // the beck: a wandering band of dark water between earth banks, grass on their lips, a glint or two - drawn as a straight
-  // pale band between two square blocks it read as a grey bench on the verge (the)
-  const bank = [118, 98, 70], lip = [104, 146, 70], lipD = [78, 112, 56];
-  for (let x = 0; x < 64; x++) { const t0 = 19 + Math.round(Math.sin(x / 6.5) * 0.8 + (((x * 7) % 5) === 0 ? 0.5 : 0)), t1 = t0 + 3 + ((x * 3) % 7 === 0 ? 1 : 0);
-    L.faced([0, -0.8], () => { L.px(x, t0 - 2, lip); L.px(x, t0 - 1, bank); L.px(x, t1 + 1, lipD); if ((x * 5) % 9 < 4) L.px(x, t1 + 2, lipD); });   // the banks
-    L.material("water", () => L.faced([0, -1], () => { for (let y = t0; y <= t1; y++) L.px(x, y, y === t0 ? [70, 104, 126] : (x * 13 + y * 7) % 23 === 0 ? [150, 186, 204] : [52, 84, 104]); })); }
-  for (const [a, b2, dir] of [[2, 12, 1], [52, 62, -1]]) for (let y = 14; y < 25; y++) {   // the abutments: dressed stone sloping into the banks
-    const inset = Math.round((24 - y) / 4), x0 = dir > 0 ? a + inset : a, x1 = dir > 0 ? b2 : b2 - inset;
-    L.faced([dir * -0.4, y === 14 ? -0.8 : 0], () => L.rect(x0, y, x1, y + 1, y === 14 ? ramp(stone, 1.15) : (y + x0) % 4 === 0 ? mul(stone, 0.85) : stone)); }
-  if (stage === 0) for (let k = 0; k < 4; k++) L.rect(0, 26 - k, 18 - k * 2, 27 - k, k % 2 ? wood : ramp(wood, 1.15));   // timber stacked on the bank
-  if (stage >= 1) { L.rect(8, 13, 56, 15, dk); }                                                        // the beams across
-  if (stage >= 2) for (let x = 8; x < (stage === 2 ? 32 : 56); x += 3) L.rect(x, 12, x + 2, 13, x % 6 ? wood : ramp(wood, 1.2));   // the deck, plank by plank
-  if (stage >= 3) { for (const x of [9, 20, 32, 44, 55]) L.rect(x, 5, x + 1, 12, dk); L.rect(9, 5, 56, 6, wood); }   // posts and rail
-  if (stage === 4) { L.px(32, 4, [220, 80, 80]); L.px(33, 4, [230, 200, 80]); L.px(34, 5, [80, 140, 200]); }   // ribbons tied to the middle post: opened
-};
-for (let s = 0; s < 5; s++) prop("story-bridge" + s, 64, 28, (L) => BRIDGE(L, s));
 /* The field through the year: one field, met again about once a week, in the state of its month - ploughed, sown,
  * green, tall, gold, in stooks, stubble, ploughed again - its scarecrow and gate always the same, so it is known. */
 const FIELD = (L, m, snow) => {                         // seen across at the road's height: the field is a thin band lying on the land, its
@@ -118,19 +52,7 @@ const FIELD = (L, m, snow) => {                         // seen across at the ro
 };
 for (let m = 0; m < 12; m++) for (const s of [0, 1]) prop("story-field" + m + (s ? "s" : ""), 126, 23, (L) => FIELD(L, m, s));
 // (a folded paper boat, its peak and its hull - at 5 x 4 a speck on the stream)
-prop("paperboat", 7, 5, (L) => { const P = [246, 242, 234], S = [214, 208, 196]; L.px(3, 0, P); L.rect(2, 1, 4, 2, P); L.px(4, 1, S); L.rect(1, 2, 5, 3, P); L.px(5, 2, S);
-  L.rect(0, 3, 7, 4, P); L.rect(1, 4, 6, 5, S); }, false);
-prop("story-boatagain", 16, 18, (L) => { npcOnto(L, "child", 8, 17); L.rect(10, 9, 15, 11, [240, 236, 226]); L.rect(11, 7, 13, 9, [246, 242, 234]); }, false);
-prop("story-doghome", 30, 18, (L) => { npcOnto(L, "child", 8, 17, { pose: "sit" }); L.rect(14, 12, 21, 15, [60, 50, 40]); L.rect(20, 10, 23, 13, [60, 50, 40]);
-  L.rect(14, 12, 18, 14, [240, 236, 226]); for (const x of [14, 16, 19, 21]) L.rect(x, 15, x + 1, 17, [60, 50, 40]); L.line(12, 10, 14, 12, [60, 50, 40]); });
 
-prop("handcar", 26, 16, (L) => {                         // a pump trolley on the old line, two at the see-saw handle
-  const iron = [90, 80, 78], wood = [150, 112, 76];
-  L.rect(2, 10, 24, 12, wood); L.rect(2, 10, 24, 11, ramp(wood, 1.2));
-  for (const x of [6, 19]) { L.rect(x - 2, 12, x + 3, 15, iron); L.px(x, 13, [150, 140, 130]); }
-  L.rect(12, 3, 13, 10, iron); L.line(6, 2, 20, 4, iron);
-  npcOnto(L, "woodcutter", 7, 10); npcOnto(L, "shepherd", 19, 10, { flip: true });
-});
 prop("night-crystal", 14, 18, (L) => {                   // a lone crystal by the road, a column of amethyst
   PW.gemCluster(L, 7, 17, 7, "amethyst", 41, null, { n: 2, bare: true });
 });
@@ -187,7 +109,7 @@ PW.CATALOG.push(
       const g = E.g;
       for (const [tx, tt] of e.trail) { const a = Math.max(0, 1 - (e.t - tt) / 200); if (a <= 0) continue;     // the silver trail catches the sky, then dries off
         g.fillStyle = PW.litCss([200, 206, 216], LS, 0.6 * a); g.fillRect(E.groundX(tx - 3 - E.world.camX, e.row), e.row, 1, 1); }
-      return fixed(E, e, "snail", e.row, LS);
+      return fixed(E, e, "snail@" + (2 + Math.floor(e.t * 0.7) % 2), e.row, LS);
     } },
   /* ---- Uncommon */
   /* Thistledown through a valley: late summer and autumn, on a breeze, a drift of seeds crossing on the one wind, in a
@@ -401,22 +323,19 @@ PW.CATALOG.push(
     draw(e, E, LS) { return fixed(E, e, "story-boatagain", VERGE_Y, LS); } },
   /* A nest through the weeks: in spring a pair building in a hawthorn by the road; met again a couple of days on,
    * sitting; then gapes; then fledglings on the rim; then the empty nest. Starts again the next spring. */
-  { id: "nest", name: "A nest through the weeks", tier: "arc", regions: FARMS.concat(["deepwood", "tidewatch"]), dur: 400, layer: "back",
+  { id: "nest", name: "A nest through the weeks", tier: "arc", regions: FARMS.concat(["deepwood", "tidewatch"]), dur: 400, layer: "road",
     when: (w) => { const n = w.arcs.nest, yr = new Date(w.now).getFullYear(); if (!day(w) || w.piece || wetSky(w.weather)) return false;
       if (!n || n.year !== yr) return breeding(w); return n.stage < 4 && w.now - n.at > 1.5 * 86400e3; },
     init(e, E) { const w = E.world, yr = new Date(w.now).getFullYear(), a = w.arcs; if (!a.nest || a.nest.year !== yr) a.nest = { year: yr, stage: -1, at: 0 };
-      a.nest.stage++; a.nest.at = w.now; e.stage = a.nest.stage; e.x = EV.startBack(E, 40); },
-    draw(e, E, LS) { const x = EV.backX(E, e); blitProp(E, "story-nest" + e.stage, x, BACK_Y, LS); return x > -40; } },
+      a.nest.stage++; a.nest.at = w.now; e.stage = a.nest.stage; e.x = ahead(E, 40, SET_Y); },
+    draw(e, E, LS) { return fixed(E, e, "story-nest" + e.stage, SET_Y, LS); } },
   /* A bridge built over a week: met about once a day, the footbridge over a beck goes up - timber stacked, beams across,
    * the deck laid, the rail on, ribbons on the day it opens; then it stands (the last stage stays in the world). */
-  { id: "bridge-build", name: "A bridge built over a week", tier: "arc", regions: ["greenmere", "applewick", "bramblemoor", "reedwater", "emberwood", "glimmerfen"], dur: 400, layer: "back",
+  { id: "bridge-build", name: "A bridge built over a week", tier: "arc", regions: ["greenmere", "applewick", "bramblemoor", "reedwater", "emberwood", "glimmerfen"], dur: 400, layer: "road",
     when: (w) => { const b = w.arcs.bridge; if (!day(w) || w.piece) return false; if (!b) return !w.arcs.bridgeDone; return b.stage < 4 && w.now - b.at > 20 * 3600e3 && w.region === b.region; },
     init(e, E) { const a = E.world.arcs; if (!a.bridge) a.bridge = { stage: -1, at: 0, region: E.world.region }; a.bridge.stage++; a.bridge.at = E.world.now;
-      e.stage = a.bridge.stage; if (e.stage >= 4) { a.bridgeDone = E.world.now; delete a.bridge; } e.x = EV.startBack(E, 40); },
-    draw(e, E, LS) { const x = EV.backX(E, e); blitProp(E, "story-bridge" + e.stage, x, BACK_Y, LS);   // (on its own bit of verge: props.js blitProp, as everything on the near line)
-      if (e.stage < 4 && e.t < e.dur) { const f = Math.floor(e.t * 2) % 2; E.g.fillStyle = PW.litCss([80, 96, 120], LS);
-        E.g.fillRect(Math.round(x) - 10 + f, BACK_Y - 18, 2, 6); }   // someone at work on it
-      return x > -40; } },
+      e.stage = a.bridge.stage; if (e.stage >= 4) { a.bridgeDone = E.world.now; delete a.bridge; } e.x = ahead(E, 50, SET_Y); },
+    draw(e, E, LS) { return fixed(E, e, "story-bridge" + e.stage, SET_Y, LS); } },
   /* A field through the year: the same field, met about once a week in farm country, in its month's state. */
   { id: "year-field", name: "A field through the year", tier: "arc", regions: FARMS, dur: 400, layer: "back",
     when: (w) => { const f = w.arcs.field; return day(w) && !w.piece && !(PW.inTown && PW.inTown(w)) && (!f || w.now - f.at > 5 * 86400e3); },
@@ -437,17 +356,17 @@ PW.CATALOG.push(
       blitProp(E, "collie@" + (go ? PW.beastStep(e.x, 8) : e.join < 0 ? 0 : 1), sx, FEET_Y, LS, { flip: target < e.x });
       return !leaving || sx > -20 && sx < W + 20;
     } },
-  { id: "lost-dog-home", name: "The lost dog, home", tier: "arc", regions: any, dur: 300, layer: "back",
-    when: (w) => { const d = w.arcs.lostDog; return d && !d.home && w.now - d.at > 3 * 3600e3 && w.region !== d.region && day(w) && !w.piece; },
-    init(e, E) { E.world.arcs.lostDog.home = E.world.now; e.x = EV.startBack(E, 40); },
-    draw(e, E, LS) { const x = EV.backX(E, e); blitProp(E, "story-doghome", x, BACK_Y, LS); return x > -40; } },
+  { id: "lost-dog-home", name: "The lost dog, home", tier: "arc", regions: any, dur: 300, layer: "road",
+    when: (w) => { const d = w.arcs.lostDog; return d && !d.home && w.now - d.at > 3 * 3600e3 && w.region !== d.region && day(w) && !w.piece && inTown(w); },
+    init(e, E) { E.world.arcs.lostDog.home = E.world.now; e.x = ahead(E, 40, SET_Y); },
+    draw(e, E, LS) { return fixed(E, e, "story-doghome", SET_Y, LS); } },
 
   /* ---- Rustfield's own */
   /* The handcar: two of the line's keepers pumping a trolley along the far rail of the old line, past the travelers,
    * the handle see-sawing; a wave as they go by (the old line is kept: the signals are theirs). */
   { id: "handcar", variants: 2, name: "Handcar on the old line", tier: "uncommon", regions: ["rustfield"], when: (w) => day(w) && !wetSky(w.weather), dur: 120, layer: "road",
     init(e, E) { e.x = ahead(E, 40, RAIL_Y); },
-    draw(e, E, LS) { e.x -= 9 * (E.dtLast ?? 1 / 30); return fixed(E, e, "handcar", RAIL_Y, LS); } },
+    draw(e, E, LS) { e.x -= 9 * (E.dtLast ?? 1 / 30); return fixed(E, e, PW.gait("handcar", e.t * 0.7), RAIL_Y, LS); } },
   /* Storks on a thermal: on a warm still noon the storks from the stacks rise in a slow spiral over the works, white and
    * black, a turn every half minute, drifting downwind, until they are specks. */
   { id: "stork-thermal", name: "Storks on a thermal", tier: "uncommon", regions: ["rustfield"], when: (w) => midday(w) && warm(16)(w) && w.weather === "clear", dur: 240, layer: "sky",

@@ -643,9 +643,7 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
     when: (w) => { const a = new Date(w.firstStart), d = w.date(); return d.getFullYear() > a.getFullYear() && d.getMonth() === a.getMonth() && d.getDate() === a.getDate(); },
     dur: 3600 * 24, layer: "road",
     // the cairn they built where the journey began, a year ago today, its flag flying on the one wind
-    init(e, E) { e.x = E.world.camX + W + 30;
-      prop("start-cairn", 16, 22, (L) => { for (let k = 0; k < 4; k++) L.rect(4 + k * 0.5, 20 - k * 3, 12 - k * 0.5, 22 - k * 3, [150, 146, 140]);
-        L.rect(8, 0, 9, 12, [110, 80, 56]); }); },
+    init(e, E) { e.x = E.world.camX + W + 30; },
     draw(e, E, LS) {
       const y = Math.floor(H * 0.83), sx = E.groundX(e.x - E.world.camX, y); if (sx < -30 || sx > W + 30) return true;
       blitProp(E, "start-cairn", sx, y, LS);
@@ -660,7 +658,6 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
     when: (w) => w.arcs.stranger && w.arcs.stranger.seen >= 3 && w.arcs.stranger.day === PW.dayOrdinal(w.now) && w.piece && w.piece.kind === "camp", dur: 600, layer: "ground",
     draw(e, E, LS) {                                  // finally met at a campfire, where they share a meal
       const w = E.world; if (!w.piece) { if (w.arcs.stranger) w.arcs.stranger.seen = 99; return false; }
-      prop("stranger-sit", 16, 18, (L) => PW.npcOnto(L, "stranger", 8, 17, { pose: "sit" }));
       blitProp(E, "stranger-sit", w.piece.x - w.camX + 16, FEET_Y, LS, { flip: true });
     } },
 );

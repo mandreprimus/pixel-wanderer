@@ -206,23 +206,13 @@ class Lakes {
         else if (wetAt(d.wx - d.face * 3, d.r)) d.face = -d.face; else d.pause = 3; }   // the shore turns it; hemmed in both ways (the water drawn back), it rests, never turning on the spot
       const y = axis + d.r, x = E.groundX(d.wx - sx, y); if (!onWater(x, y)) continue;
       const bob = Math.round(F.at(Math.round(d.wx), d.r)), face = d.face;   // (riding the water's own ripples and swell, as the boats do)
-      const drake = PW.hash01(i, 824) > 0.5, body = drake ? [236, 232, 220] : [150, 116, 84], head = drake ? [40, 110, 70] : [120, 92, 66];
+      const drake = PW.hash01(i, 824) > 0.5;
       const fwx = d.wx, moving = d.pause <= 0;   // where it is on the water itself
-      const put = (rx, ry, rw, rh) => { for (let yy = ry; yy < ry + rh; yy++) for (let xx = rx; xx < rx + rw; xx++) if (onWater(xx, Math.max(y - 4, Math.min(yy, y + 1)))) g.fillRect(xx, yy, 1, 1); };   // (only over its water: the bank in front hides it. Never by putting a function on g: binding the context's own fillRect and setting it back left a bound copy each duck, every frame, a layer deeper - every fill in the picture slowed for as long as ducks swam, Reedwater to 5 fps)
       if (moving && sim) F.poke(fwx - face * 2, y + 1 - axis, 0.1);       // paddling: its wake is the water's own answer
       // now and then a duck dabbles: tips forward, head under, tail straight up, a ring spreading where it went in
       const dab = Math.sin(E.t * 0.23 + i * 3.7) > 0.93;
       if (dab && !this.dabbed[i]) F.poke(fwx + face * 2, y + 1 - axis, 1.4); this.dabbed[i] = dab;
-      if (dab) {
-        g.fillStyle = col(body); put(x - 1, y - 1, 3, 2); put(x - face * 2 + (face > 0 ? -1 : 0), y - 3, 1, 2);   // body tipped, tail up
-        g.fillStyle = col(PW.mul(body, 0.7)); put(x - 1, y, 3, 1);
-        g.fillStyle = col([240, 246, 255], 0.35); put(x + face * 2 - 1, y + 1, 3, 1);
-      } else {
-        g.fillStyle = col(body); put(x - 2, y - 1 + bob, 4, 2);
-        g.fillStyle = col(PW.mul(body, 0.7)); put(x - 2, y + bob, 4, 1);
-        g.fillStyle = col(head); put(x + face * 1 + (face > 0 ? 0 : -1), y - 3 + bob, 2, 2);
-        g.fillStyle = col([230, 150, 50]); put(x + face * 3 - (face > 0 ? 0 : 1), y - 2 + bob, 1, 1);
-      }
+      if (onWater(x - 3, y) && onWater(x + 3, y)) PW.blitProp(E, dab ? "duckdown" : drake ? "drake" : "duck", x, y + bob, LS, { flip: face < 0, shadow: false });   // (whole, or behind the bank)
     }
     for (const k of D.keys()) if (!seenD.has(k) && D.size > 40) D.delete(k);
     // on the river, boats: a punt poled along, a little sail, drifting with the current; a lantern at night
@@ -327,31 +317,18 @@ class Lakes {
       // its column: somewhere in the pond's middle half, by world position; it stands at the near shore of that column
       const c = cols[R0 + Math.floor(n * (0.25 + 0.5 * PW.hash01(key, 852)))], wx = c[3];
       if (pick < 0.38) {                                // a grey heron in the shallows, side-on, neck folded or out
-        const y = c[2] - 2, u = unit(y), s = Math.max(5, Math.round(u * 0.55)), x = E.groundX(wx - sx, y), face = PW.hash01(key, 853) > 0.5 ? 1 : -1;
+        const y = c[2] - 2, x = E.groundX(wx - sx, y), face = PW.hash01(key, 853) > 0.5 ? 1 : -1;
         if (!onWater(x, y)) continue;
-        const per = 14 + PW.hash01(key, 854) * 10, ph = (E.t + key * 0.37) % per, strike = ph > per - 0.6, alert = ph > per - 3;
-        const grey = [150, 158, 170], dk = PW.mul(grey, 0.66), white = [226, 228, 230], blk = [44, 42, 50], bill = [220, 184, 80];
-        const legH = Math.max(1, Math.round(s * 0.25)), bodyY = y - legH, bw = Math.max(3, Math.round(s * 0.55)), neckH = alert ? Math.round(s * 0.45) : Math.round(s * 0.25);
-        g.fillStyle = col(dk); g.fillRect(x, y - legH, 1, legH);                                   // the leg, the rest under the water
-        g.fillStyle = col(grey); g.fillRect(x - Math.floor(bw / 2) - face, bodyY - 2, bw, 2);       // the folded wings, lit on top
-        g.fillStyle = col(dk); g.fillRect(x - Math.floor(bw / 2) - face, bodyY - 1, bw, 1);
-        g.fillRect(x - Math.floor(bw / 2) - face * 2 + (face > 0 ? 0 : bw), bodyY - 1, 1, 1);         // the tail's tip
-        const nx = x + face * (strike ? 2 : 1), ny = bodyY - 2 - neckH;
-        g.fillStyle = col(white); g.fillRect(Math.min(x, nx), ny + 1, 1, neckH + 1);                 // the white neck
-        g.fillStyle = col(white); g.fillRect(nx, ny, 2, 1); g.fillStyle = col(blk); g.fillRect(nx - face, ny, 1, 1);   // the head, its black crest behind
-        g.fillStyle = col(bill); if (strike) g.fillRect(nx + face * 2, y - 1, 1, 2); else g.fillRect(nx + (face > 0 ? 2 : -1), ny, 1, 1);
+        const per = 14 + PW.hash01(key, 854) * 10, ph = (E.t + key * 0.37) % per, strike = ph > per - 0.6;
+        PW.blitProp(E, "pondheron" + (strike ? 1 : 0), x, y, LS, { flip: face < 0, shadow: false });
         if (strike && !this.struck[key]) F.poke(wx + face * 3, y - axis, 1.2);
         this.struck[key] = strike;
       } else if (c[2] - c[1] >= 4) {                    // a kingfisher on a stick at the near edge; now and then a dive
         const y = c[2] - 1, u = unit(y), x = E.groundX(wx - sx, y), stick = Math.max(3, Math.round(u * 0.35)), face = PW.hash01(key, 855) > 0.5 ? 1 : -1;
-        g.fillStyle = col([110, 84, 60]); g.fillRect(x, y - stick, 1, stick + 1); g.fillRect(x - face, y - stick, 1, 1);   // the stick, a twig off it
         const per = 18 + PW.hash01(key, 856) * 14, ph = (E.t + key * 0.53) % per, dive = ph > per - 1.2;
         const bx = dive ? x + face * Math.round(Math.sin((ph - per + 1.2) / 1.2 * Math.PI) * 4) : x, by = dive ? y - stick - 1 + Math.round(Math.sin((ph - per + 1.2) / 1.2 * Math.PI) * (stick + 1)) : y - stick - 1;
-        if (by < y - 1 || !dive) {
-          g.fillStyle = col([40, 140, 200]); g.fillRect(bx - (face > 0 ? 1 : 0), by - 1, 2, 1);      // the blue back
-          g.fillStyle = col([220, 120, 50]); g.fillRect(bx - (face > 0 ? 1 : 0), by, 2, 1);         // the orange breast
-          g.fillStyle = col([30, 30, 36]); g.fillRect(bx + (face > 0 ? 1 : -1), by - 1, 1, 1);     // the bill
-        }
+        if (!dive) PW.blitProp(E, "kingfisher", x, y, LS, { flip: face < 0, shadow: false });
+        else if (by < y - 1) { g.fillStyle = col([84, 134, 196]); g.fillRect(bx - 1, by - 1, 3, 1); g.fillStyle = col([232, 128, 80]); g.fillRect(bx, by, 2, 1); }   // (a streak of blue, down and back)
         const inW = dive && by >= y - 1;
         if (inW && !this.struck[key]) F.poke(wx + face * 2, y - 1 - axis, 1.0);
         this.struck[key] = inW;

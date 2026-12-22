@@ -644,6 +644,8 @@ const xi = (L, x) => clamp(trunc(x), 0, L.W - 1);
 /* The height of a line of land (fillRidge's tops, a drawn crest) at x - beyond the piece's edges too, from the ridge it
  * came from (its .ext), so a thing standing just past the edge stands at its own height in both pieces it shows in
  * (clamped to the edge column, it stood at the wrong height in one of them, and the two halves did not meet). */
+/* Where a far thing w wide (half) rests: the lowest of the land's line under it, so on a slope its foot is in the hill and never hangs off it. */
+const restAt = (L, t, x, w) => { let y = -1e9; for (let d = -w; d <= w; d += 2) y = Math.max(y, topAt(L, t, x + d)); return Math.trunc(y); };
 const topAt = (L, t, x) => { x = Math.floor(x); return t.ext && (x < 0 || x >= L.W) ? t.ext(x) : t[xi(L, x)]; };
 
 /* Cells of a cracked crust (salt flats, cooled lava): distance to the edge between the nearest two
@@ -1477,7 +1479,7 @@ function far(L, ctx, R, lights, stones) {
       const gy = topAt(L, tops, x) + 1, h = 6 + Math.pow(b, 1.3) * 18, leaf = R.fol[posmod(i, R.fol.length)].map((v, q) => v * 0.4 + R.far[q] * 0.6);
       farTree(L, x, gy, h, leaf, i * 7 + 3, { trunk: mul(R.far, 0.62), scrub: mul(leaf, 0.86), sky: R.sky[1], bare: snowy ? true : undefined });
     }
-    for (const [x, , a] of scatter(ctx, 420, ctx.seed + regionSalt(ctx.region) + 918, 60)) if (a > 0.5) sunkenTower(L, x, trunc(topAt(L, tops, x)) + 2, R, lights);
+    for (const [x, , a] of scatter(ctx, 420, ctx.seed + regionSalt(ctx.region) + 918, 60)) if (a > 0.5) sunkenTower(L, x, restAt(L, tops, x, 5) + 2, R, lights);
   } else if (rg === "skyreach") {
     fillRidge(L, ctx, H * 0.66, H * 0.2, 60, sd, R.far, mul(R.far, 0.8), { oct: 3, mesa: true, strata: true });
     for (const [x, , a] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 910, 140)) if (a > 0.5) giantArch(L, x, H * 0.62, R);
@@ -1497,22 +1499,15 @@ function far(L, ctx, R, lights, stones) {
     }
   } else if (rg === "emberwood") {
     const tops = fillRidge(L, ctx, H * 0.58, H * 0.26, 50, sd, R.far, mul(R.far, 0.8), { snow: snowy ? H * 0.5 : null });
-    for (const [x, i, a] of scatter(ctx, 480, ctx.seed + regionSalt(ctx.region) + 911, 100)) if (a > 0.5) templeRoofs(L, x, (xx) => topAt(L, tops, xx) + 3, R, lights);
+    for (const [x, i, a] of scatter(ctx, 480, ctx.seed + regionSalt(ctx.region) + 911, 100)) if (a > 0.5) templeRoofs(L, x, (xx) => restAt(L, tops, xx, 4) + 3, R, lights);
   } else if (rg === "saltglass") {
     const tops = fillRidge(L, ctx, H * 0.64, H * 0.12, 80, sd, R.far, mul(R.far, 0.86), { oct: 3 });
-    for (const [x, , a] of scatter(ctx, 380, ctx.seed + regionSalt(ctx.region) + 912, 80)) if (a > 0.45) crystalSpires(L, x, trunc(topAt(L, tops, x)) + 3, R);
+    for (const [x, , a] of scatter(ctx, 380, ctx.seed + regionSalt(ctx.region) + 912, 80)) if (a > 0.45) crystalSpires(L, x, restAt(L, tops, x, 8) + 3, R);
   } else if (rg === "bramblemoor") {
     const tops = fillRidge(L, ctx, H * 0.61, H * 0.22, 90, sd, R.far, mul(R.far, 0.82), { oct: 4, snow: snowy ? H * 0.6 : null, snowDepth: 12, soft: true });   // (big moor hills; in winter the snow down their upper slopes, not a rim)
-    for (const [x, i, a] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 913, 100)) if (a > 0.55) keepOnCrag(L, x, trunc(topAt(L, tops, x)) + 4, R);
-    else if (a > 0.3) standingStones(L, x, trunc(topAt(L, tops, x)) + 2, R);
-    for (const [x, , a] of scatter(ctx, 170, ctx.seed + regionSalt(ctx.region) + 929, 60)) if (a > 0.5) bothy(L, x, trunc(topAt(L, tops, x)) + 3, R, lights, snowy);
-    for (const [x, i, a, b] of scatter(ctx, 130, ctx.seed + regionSalt(ctx.region) + 920, 40)) {          // granite tors on the tops: rounded blocks piled, lit on the right
-      if (a < 0.45) continue;
-      const gy = trunc(topAt(L, tops, x)) + 2;
-      for (let k = 0; k < 2 + Math.floor(b * 3); k++) { const bw = 4 + hash01(i * 5 + k, 921) * 4, bh = 2 + hash01(i * 3 + k, 922) * 2, bx = x + (hash01(i + k, 923) - 0.5) * 6, by = gy - k * 2.5;
-        L.facetRect(bx - bw / 2, by - bh, bx, by, R.far, -0.5, 1.08, 0.86); L.facetRect(bx, by - bh, bx + bw / 2, by, R.far, 0.5, 1.08, 0.86); }   // each block's two sides
-    }
-    for (const [x, i, a, b] of scatter(ctx, 300, ctx.seed + regionSalt(ctx.region) + 927, 90)) if (a > 0.45) tor(L, x, trunc(topAt(L, tops, x)) + 3, 24 + b * 12, i, R.far, snowy);   // and now and then a great one, seen for miles
+    for (const [x, i, a] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 913, 100)) if (a > 0.55) keepOnCrag(L, x, restAt(L, tops, x, 14) + 4, R);
+    else if (a > 0.3) standingStones(L, x, restAt(L, tops, x, 13) + 2, R);
+    for (const [x, , a] of scatter(ctx, 170, ctx.seed + regionSalt(ctx.region) + 929, 60)) if (a > 0.5) bothy(L, x, restAt(L, tops, x, 5) + 3, R, lights, snowy);
   } else if (rg === "tidewatch") {
     const sea = R.sea || [44, 130, 170], sky = R.sky[1], mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
     // (the sea itself is not painted here: it is the live plane of water behind this layer, engine.drawSea - this layer
@@ -1600,7 +1595,7 @@ function far(L, ctx, R, lights, stones) {
   } else if (rg === "reedwater") {                    // a wide flat valley: the viaduct striding over it, and Lombardy poplars in lines
     // along the far river - tall dark columns, the country's mark from far off
     const tops = fillRidge(L, ctx, H * 0.655, H * 0.05, 120, sd, R.far, mul(R.far, 0.9), { oct: 2, snow: snowy ? H * 0.64 : null, soft: true });
-    for (const [x, , a] of scatter(ctx, 600, ctx.seed + regionSalt(ctx.region) + 919, 100)) if (a > 0.5) viaduct(L, x, trunc(topAt(L, tops, x)) + 14, R, 90);
+    for (const [x, , a] of scatter(ctx, 600, ctx.seed + regionSalt(ctx.region) + 919, 100)) if (a > 0.5) viaduct(L, x, restAt(L, tops, x, 10) + 14, R, 90);
     // Reedwater's own light after dark: eel-fishers out on the far river in punts, each with its lantern hung at the stern
     // (warm points low on the valley floor, a few in view at a time - not the hills' or the road's lights)
     for (const [x, , a] of scatter(ctx, 170, ctx.seed + regionSalt(ctx.region) + 941, 60)) if (a > 0.45) punt(L, Math.round(x), trunc(topAt(L, tops, x)) + 12, R, lights);
@@ -1617,7 +1612,7 @@ function far(L, ctx, R, lights, stones) {
     const tops = hillsOf(L, ctx, R, 0, H * 0.6, sd) && L.ridgeTops || fillRidge(L, ctx, H * 0.62, H * 0.12, 70, sd, R.far, mul(R.far, 0.88), { oct: 3, snow: snowy ? H * 0.6 : null, soft: true });
     for (const [x, i, a] of scatter(ctx, 600, ctx.seed + regionSalt(ctx.region) + 919, 100)) {
       if (a < 0.5) continue;
-      hillTown(L, x, trunc(topAt(L, tops, x)) + 4, R, i, lights);
+      hillTown(L, x, restAt(L, tops, x, 16) + 4, R, i, lights);
     }
     for (const [x, , a, b] of scatter(ctx, 80, ctx.seed + regionSalt(ctx.region) + 330)) {      // windmills on the ridge
       if (a < 0.45) continue;
@@ -1781,26 +1776,6 @@ function keepOnCrag(L, x, gy, R) {                     // a ruined keep on a roc
     for (const k of [-5, -1, 3]) L.rect(x + k, gy - 37, x + k + 2, gy - 34, c);
     L.rect(x - 1, gy - 28, x, gy - 25, ramp(R.far, 0.7)); L.rect(x + 7, gy - 22, x + 10, gy - 13, c); });   // a slit, a broken wall
   for (let y = gy - 34; y < gy - 13; y++) L.facetPx(x + 4, y, R.far, 0.7, 1.25, 1.02, 0);   // the keep's lit side
-}
-/* A granite tor: two or three stacks of weathered slabs side by side, each slab wider or narrower than the one under it,
- * a joint between, the sunny end of every slab lit; a clitter of fallen blocks at the foot. w: its width. */
-function tor(L, x, gy, w, seed, col, snowy) {
-  const r = (k) => hash01(seed * 13 + k, 928), n = 2 + (r(0) > 0.5 ? 1 : 0);
-  for (let s = 0; s < n; s++) {
-    const cx = x + (s - (n - 1) / 2) * w * 0.42 + (r(s + 1) - 0.5) * 3, slabs = 1 + Math.floor(r(s + 4) * 2) + (s === Math.floor(r(50) * n) ? 1 : 0);
-    // (low and broad, a pile of weathered slabs: six narrow slabs high, a far tor read as a tower block)
-    //
-    let y = gy, sw = w * (0.56 - 0.06 * Math.abs(s - (n - 1) / 2));
-    for (let k = 0; k < slabs; k++) {
-      const hh = 3 + Math.floor(r(s * 7 + k + 8) * 3), ww = sw * (0.8 + r(s * 5 + k + 20) * 0.35) * (1 - k * 0.16), ox = (r(s * 3 + k + 30) - 0.5) * 5;
-      L.facetRect(cx + ox - ww / 2, y - hh, cx + ox + ww * 0.15, y, col, -0.5, 1.1, 0.96); L.facetRect(cx + ox + ww * 0.15, y - hh, cx + ox + ww / 2, y, col, 0.5, 1.1, 0.96);
-      if (k) L.facetRect(cx + ox - ww / 2 + 1, y - 1, cx + ox + ww * 0.15, y, col, -0.5, 1.0, 0.9, 0.5);   // the joint under it, on the shaded side only
-      if (snowy && k === slabs - 1) L.faced([0, -0.8], () => L.rect(cx + ox - ww / 2, y - hh - 1, cx + ox + ww / 2, y - hh, [236, 240, 250]));
-      y -= hh;
-    }
-  }
-  for (let k = 0; k < 4; k++) { const bx = x + (r(40 + k) - 0.5) * w * 1.5, bw = 2 + r(44 + k) * 3;
-    L.facetRect(bx - bw / 2, gy - 1, bx, gy + 1, col, -0.5, 1.1, 0.96); L.facetRect(bx, gy - 1, bx + bw / 2, gy + 1, col, 0.5, 1.1, 0.96); }
 }
 function standingStones(L, x, gy, R) {
   for (let k = 0; k < 5; k++) { const sx = x - 12 + k * 6, h = 4 + trunc(hash01(Math.round(x + L.x0) + k, 902) * 4);
@@ -3279,8 +3254,7 @@ function ground(L, ctx, R) {
     for (let y = G0 + 4; y < H; y++) for (let x = 0; x < Wd; x++) { const i = y * Wd + x, wx = x + ctx.x0;
       if (verge[i] && hash2(wx, y, ctx.seed + 88) > 0.9982 && fbm2(wx / 70.0, y / 10.0, ctx.seed + 89, 2) > 0.5) L.material("glowcap", () => L.set(i, ...C([196, 255, 120]), true)); }
   // the trees on this side of the land: a thing cut by a piece's edge is drawn by both, its halves placed by the one root
-  if (open) for (const [U, p, hm, kind, sd] of PW.vergeTrees(rg, ctx.seed, ctx.x0 - 190, ctx.x0 + Wd + 190)) { const gy = Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * p), h = hm * CAM.F / CAM.lens.dOf(p), x = Math.round(U - ctx.x0);
-    if (x > -h * 0.7 && x < Wd + h * 0.7) L.stand(gy, (S) => kind === "cottage" ? PW.cottage(S, x, gy, h / hm, sd, snowy, R.grass, rg) : PW.crown(S, x, gy, h, kind, sd, R.fol, { bare: PW.landBare(kind, sd, ctx.season), snow: snowy, fruit: R.fruit, stone: R.wallStone, region: rg, R, season: ctx.season }), x); }
+  if (open) PW.raiseVerge(L, ctx.x0, Wd, ctx.seed, rg, ctx.season, R, snowy);
   // props in the band behind the path
   const ROCK = { saltglass: [236, 232, 240], cinderveil: ramp(BASALT, 0.8), rustfield: [150, 86, 62] };
   for (const [x, i, a, b] of scatter(ctx, 24, ctx.seed + 80)) {
@@ -3902,31 +3876,6 @@ function farFalls(L, ctx, R) {
     L.fall(x, t + 2, 1, len - 2, { foot: 1 });
   }
 }
-// A short clear run on the far verge, or on the paved side of the street.
-// Ground projection and town membership use the same coordinates as townGround.
-function workSites(L,ctx) {
-  const mid=PW.W/2, y=Math.round(H*.835)-1;
-  for(let cell=0;cell<L.W;cell+=128) {
-    const seed=hash01(ctx.x0+cell,ctx.seed+6921);
-    for(let attempt=0;attempt<5;attempt++) {
-      const x=cell+8+Math.floor((seed*88+attempt*19)%88);
-      if(x+18>=L.W) continue;
-      const u=mid+(ctx.x0+x-mid)*PAR.near/PAR.ground;
-      const town=!!townSpan(ctx.region,u,ctx.seed);
-      if(!town && cell>=128) break;
-      const foot=town?y:y-3, end=x+(town?8:17);
-      let clear=true;
-      for(let i=x-4;i<=end;i++) {
-        if((L.lake && foot>=L.lake[2*i] && foot<L.lake[2*i+1]) ||
-            L.a[foot*L.W+i]<.9) {clear=false;break;}
-      }
-      if(!clear || L.standers?.some(s=>s.foot>=foot-2 && s.x<end && s.x+s.w>x-4)) continue;
-      L.live(["work",x,foot,ctx.region,seed,town]);
-      break;
-    }
-  }
-}
-PW.workSites=workSites;
 const BUILDERS = { skyfar, far: (L, ctx, R, lights, stones) => { far(L, ctx, R, lights, stones); farFalls(L, ctx, R); },
   mid: (L, ctx, R, lights) => { mid(L, ctx, R, lights); openCut(L, ctx, lights); }, water, fg,   // (a bay, a vista's valley: openingsOf)
   near: (L, ctx, R, lights) => { if (!PW.recedes(ctx.region)) near(L, ctx, R, lights); townNear(L, ctx, R, lights); openCut(L, ctx, lights); },   // and where a town is, its back row
@@ -3934,7 +3883,7 @@ const BUILDERS = { skyfar, far: (L, ctx, R, lights, stones) => { far(L, ctx, R, 
   // sand, setts, flowers, roots lying flat, the water of a stream - records that facing as it is painted; things with a
   // shape of their own (a bank, a rock, a bridge's edge) record theirs inside, and things standing on it (Layer.stand)
   // are drawn into their own layer and record their own
-  ground: (L, ctx, R, lights) => L.faced(GROUND_UP, () => { ground(L, ctx, R); townGround(L, ctx, R, lights); beachGround(L, ctx, R); workSites(L,ctx); }) };
+  ground: (L, ctx, R, lights) => L.faced(GROUND_UP, () => { ground(L, ctx, R); townGround(L, ctx, R, lights); beachGround(L, ctx, R); }) };
 /* The ground plane's facing (up, tipped a little toward us, as landFacing gave it), and that of a thing's flat top. */
 const GROUND_UP = [0, -0.85];
 

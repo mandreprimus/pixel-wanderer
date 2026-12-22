@@ -15,7 +15,7 @@
 "use strict";
 const PW = G.PW;
 const { W, H, G0, EV, prop, blitProp, npcOnto, mul } = PW;
-const { day, fade, backX, startBack, ahead, fixed } = EV;
+const { day, fade, backX, startBack, ahead, fixed, SET_Y } = EV;
 const any = null;
 const BACK_Y = G0 + 1, VERGE_Y = Math.floor(H * 0.83), HOUR = 3600e3, DAY = 24 * HOUR;
 const WOODED = ["deepwood", "greenmere", "emberwood", "bramblemoor", "applewick", "reedwater", "glimmerfen", "mycelium", "jadestep", "frostspire"];
@@ -60,7 +60,6 @@ function fallenProp(stage, region, season) {
   });
   return id;
 }
-prop("story-sawyer0", 14, 22, (L) => npcOnto(L, "woodcutter", 7, 21, { pose: "stand" }));
 
 const fallenTree = { id: "fallen-tree", name: "The storm's fallen tree", tier: "arc", regions: WOODED, dur: 400, layer: "road",
   // stage 0 comes within two days of a storm; each later stage needs an hour and a half since the last
@@ -94,42 +93,24 @@ function picture(g, E, x0, y0, home, season, LS) {        // 10 x 7, framed: the
   const R = PW.seasonReg(home, season);
   PW.drawn(E, "painting|" + [R.sky[0], R.sky[1], R.grass, R.fol && R.fol[0], 5, "full"].join("|"), 12, 9, x0 + 5, y0 + 7, LS, PW.paintedPicture(R, 5, "full"), { ground: 0 });
 }
-prop("story-gallery", 76, 46, (L) => {
-  PW.house(L, 2, 45, 38, { seed: 11, kind: "tile", style: "timber" });
-  const post = [110, 84, 60], board = [150, 118, 84];
-  L.rect(48, 26, 50, 46, post); L.rect(64, 26, 66, 46, post);              // a notice board on two posts
-  L.rect(46, 24, 68, 36, board); L.rect(46, 24, 68, 25, mul(board, 1.2)); L.rect(45, 23, 69, 24, mul(post, 0.9));
-  for (const [x, y] of [[48, 27], [61, 31], [49, 33]]) L.rect(x, y, x + 3, y + 2, [236, 230, 214]);   // other notices
-  npcOnto(L, "child", 72, 45, { flip: true });                            // someone stopped to look
-});
-const paintingHung = { id: "painting-hung", name: "The painter's picture, hung in a town", tier: "arc", regions: any, dur: 900, layer: "back",
-  when: (w) => { const h = w.arcs.hang; return h && !h.shown && w.now - h.at > 6 * HOUR && w.region !== h.home && (day(w) || w.hour() < 22) && !w.piece; },
-  init(e, E) { const w = E.world, h = w.arcs.hang || { home: w.rhythm.home(w), season: w.season }; h.shown = true; e.home = h.home; e.season = h.season; e.x = startBack(E, 80); },
+const paintingHung = { id: "painting-hung", name: "The painter's picture, hung in a town", tier: "arc", regions: any, dur: 900, layer: "road",
+  when: (w) => { const h = w.arcs.hang; return h && PW.inTown(w) && !h.shown && w.now - h.at > 6 * HOUR && w.region !== h.home && (day(w) || w.hour() < 22) && !w.piece; },
+  init(e, E) { const w = E.world, h = w.arcs.hang || { home: w.rhythm.home(w), season: w.season }; h.shown = true; e.home = h.home; e.season = h.season; e.x = ahead(E, 80, SET_Y); },
   draw(e, E, LS) {
-    const x = backX(E, e);
-    blitProp(E, "story-gallery", x, BACK_Y, LS);
-    picture(E.g, E, Math.round(x - 38 + 52), BACK_Y - 46 + 1 + 26, e.home, e.season, LS);
-    return x > -80;
+    const on = fixed(E, e, "story-gallery", SET_Y, LS), x = E.groundX(e.x - E.world.camX, SET_Y);
+    picture(E.g, E, Math.round(x) - 7, SET_Y - 24, e.home, e.season, LS);   // (in its gilt frame: tableaux.js)
+    return on;
   } };
 
 /* ---- the letter the courier was carrying */
-prop("story-letter", 60, 42, (L) => {
-  PW.house(L, 2, 41, 34, { seed: 23, kind: "thatch", style: "plaster" });
-  npcOnto(L, "tealady", 44, 41);
-  L.rect(46, 30, 49, 33, [246, 244, 236]); L.px(47, 31, [150, 150, 170]); L.px(48, 32, [150, 150, 170]);   // the letter, held up, written on
-  L.rect(50, 39, 53, 41, [226, 214, 190]);                                // its envelope, dropped at the step
-});
-const letterRead = { id: "letter-read", name: "A letter arrives", tier: "arc", regions: any, dur: 900, layer: "back",
-  when: (w) => { const l = w.arcs.letter; return l && w.now - l.at > 40 * 60e3 && w.region !== l.region && w.hour() > 7 && w.hour() < 21 && !w.piece; },
-  init(e, E) { delete E.world.arcs.letter; e.x = startBack(E, 80); },
+const letterRead = { id: "letter-read", name: "A letter arrives", tier: "arc", regions: any, dur: 900, layer: "road",
+  when: (w) => { const l = w.arcs.letter; return l && PW.inTown(w) && w.now - l.at > 40 * 60e3 && w.region !== l.region && w.hour() > 7 && w.hour() < 21 && !w.piece; },
+  init(e, E) { delete E.world.arcs.letter; e.x = ahead(E, 80, SET_Y); },
   draw(e, E, LS) {
-    const x = backX(E, e);
-    blitProp(E, "story-letter", x, BACK_Y, LS);
-    return x > -70;
+    return fixed(E, e, "story-letter", SET_Y, LS);
   } };
 
 /* ---- the stranger's camp, nearer each day you have met: far hills, middle slopes, behind the road */
-prop("story-stranger-sit", 16, 18, (L) => npcOnto(L, "stranger", 8, 17, { pose: "sit" }));
 // one fire, drawn in the layer it stands in: the far hills and middle slopes, or just behind the road
 const fireWhen = (near) => (w) => { const a = w.arcs, n = Math.min(3, a.strangerDays || 0);
   return n >= 1 && (n === 3) === near && a.fireDay !== PW.dayOrdinal(w.now) && w.night && !["rain", "storm", "snow"].includes(w.weather); };

@@ -4,188 +4,19 @@
 "use strict";
 const PW = G.PW;
 const { W, H, HORIZON, G0, HW, HH, Rng, EV, prop, blitProp, person, npcOnto, mul } = PW;
-const { day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, windy, walker, FEET_Y, fade, midday, fixed, ahead, backX, startBack } = EV;
+const { day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, windy, walker, FEET_Y, fade, midday, fixed, ahead, backX, startBack, SET_Y } = EV;
 const any = null;
 const BACK_Y = G0 + 1;                        // standing on the near layer's ground line (feet at +3 sank into the ground layer drawn after)                       // the foot of things standing just behind the road
 const VERGE_Y = Math.floor(H * 0.83);        // the far edge of the path
+const WATER_Y = G0 - 3;                      // where a boat lies on the open water beyond the bank
 
 /* Something standing still in the world: e.x is its world x (ground parallax); false once passed. */
 /* A thing at the near layer's depth (moves at 0.55 of the road). */
 
 /* ---- the props */
-const H4 = (L, x, gy, col) => L.madeOf("fur",()=>{   // a horse or mule, facing right, 16 wide: a lit back, a cool belly, legs lit on one side
-  const hi = PW.ramp(col, 1.2), lo = PW.ramp(col, 0.72), dk = PW.ramp(col, 0.55);
-  L.rect(x - 7, gy - 9, x + 6, gy - 4, col); L.rect(x - 6, gy - 9, x + 6, gy - 8, hi); L.rect(x - 7, gy - 5, x + 6, gy - 4, lo);
-  L.rect(x + 4, gy - 13, x + 7, gy - 7, col); L.rect(x + 6, gy - 13, x + 9, gy - 10, col); L.rect(x + 5, gy - 13, x + 9, gy - 12, hi);
-  L.px(x + 7, gy - 12, [24, 20, 20]); L.hang(x+4,gy-13,()=>L.panel("fur",1,()=>L.rect(x+3,gy-13,x+5,gy-8,dk)),"fur");                  // eye, mane
-  for (const lx of [x - 6, x - 3, x + 2, x + 5]) { L.rect(lx, gy - 4, lx + 1, gy, lo); L.px(lx + 1, gy - 4, col); L.px(lx + 1, gy - 3, col); L.px(lx, gy - 1, dk); L.px(lx + 1, gy - 1, dk); }
-  L.hang(x-8,gy-9,()=>L.panel("fur",1,()=>L.rect(x-9,gy-9,x-7,gy-3,dk)),"fur");
-});
-prop("mule", 30, 26, (L) => {
-  H4(L, 14, 25, [120, 100, 84]);
-  const packs = [[200, 80, 60], [90, 140, 180], [220, 190, 90], [140, 110, 80], [120, 160, 90]];
-  L.madeOf("cloth",()=>{
-  packs.forEach((c, k) => { const x0 = 5 + (k % 3) * 5, y0 = 13 - Math.floor(k / 3) * 5 - (k % 2) * 2, y1 = 17 - Math.floor(k / 3) * 5;   // bundles, lit on top, shaded below, tied
-    L.rect(x0, y0, x0 + 6, y1, c); L.rect(x0, y0, x0 + 6, y0 + 1, PW.ramp(c, 1.25)); L.rect(x0, y1 - 1, x0 + 6, y1, PW.ramp(c, 0.7)); L.rect(x0 + 3, y0, x0 + 4, y1, PW.ramp(c, 0.6)); });
-  });
-  L.panel("rope",1,()=>L.line(3,6,24,8,[90,70,60]));
-  L.material("unglazed pottery",()=>{
-    for(let y=2;y<7;y++) {
-      const r=[1,1,2,2,1][y-2];
-      for(let dx=-r;dx<=r;dx++) {
-        const nx=dx/(r+.5);
-        L.hit(22+dx,y,r*Math.sqrt(1-nx*nx),nx,(y-4)*.24,[180,105,71]);
-      }
-    }
-  });       // a pot, a ladder, a rolled rug...
-});
-prop("knight", 22, 24, (L) => { H4(L, 11, 23, [236, 232, 224]); person(L, 10, 15, { body: [170, 176, 190], head: [200, 204, 214], h: 9, arm: "out" });
-  L.line(13, 8, 20, 2, [200, 200, 210]); L.rect(19, 1, 21, 3, [200, 60, 60]); });
-prop("knight2", 22, 24, (L) => { H4(L, 11, 23, [236, 232, 224]); L.rect(3, 19, 4, 23, [200, 196, 190]);
-  person(L, 10, 15, { body: [170, 176, 190], head: [200, 204, 214], h: 9, arm: "out" }); L.line(13, 8, 20, 2, [200, 200, 210]);
-  L.rect(19, 1, 21, 3, [200, 60, 60]); });
-prop("shepherd", 22, 24, (L) => { npcOnto(L, "shepherd", 8, 23); L.line(14, 23, 15, 4, [110, 80, 50]); L.line(15, 4, 17, 2, [110, 80, 50]); L.px(18, 3, [110, 80, 50]); });
-prop("boat", 30, 24, (L) => {
-  const hull = [[184, 138, 96], [146, 104, 70], [118, 82, 58], [86, 58, 42]];               // the rim lit, the planks darkening toward the keel
-  for (let r = 0; r < 4; r++) { L.rect(2 + r, 19 + r, 28 - r, 20 + r, hull[r]); if (r === 2) for (let x = 6; x < 25; x += 5) L.px(x, 21, [96, 66, 48]); }
-  L.rect(3, 23, 27, 24, [200, 226, 240]); for (let x = 4; x < 27; x += 4) L.px(x, 23, [240, 250, 255]);   // where it sits on the water
-  person(L, 14, 19, { body: [80, 110, 150], hat: [200, 180, 120], sit: true, arm: "out" });
-  L.line(18, 13, 28, 3, [120, 90, 60]); L.line(28, 3, 29, 20, [210, 210, 210]);
-  L.material("lantern", () => L.rect(3, 15, 5, 18, [255, 220, 130], "lamp"));          // the bow lantern, lit after dusk
-});
-prop("painter", 30, 24, (L) => { npcOnto(L, "painter", 7, 23); L.line(17, 23, 19, 9, [120, 90, 60]); L.line(24, 23, 22, 9, [120, 90, 60]);
-  L.rect(15, 6, 27, 15, [150, 116, 80]); L.rect(16, 7, 26, 14, [240, 236, 226]); });
-prop("picnic", 44, 20, (L) => {
-  for (let y = 14; y < 20; y++) for (let x = 2; x < 38; x++) L.px(x + (19 - y), y, ((x >> 2) + (y >> 1)) % 2 ? (y === 19 ? [180, 56, 54] : [220, 70, 66]) : (y === 19 ? [210, 202, 190] : [244, 236, 222]));   // a checked blanket, foreshortened, its near edge in shade
-  PW.npcOnto(L, "tealady", 12, 15, { pose: "sit" }); PW.npcOnto(L, "child", 26, 15, { pose: "sit", flip: true }); PW.npcOnto(L, "shepherd", 35, 15, { pose: "sit", flip: true });
-  L.rect(17, 13, 22, 17, [170, 120, 70]); L.rect(17, 13, 22, 14, [200, 150, 90]); L.line(17, 13, 19, 10, [140, 100, 60]); L.line(19, 10, 22, 13, [140, 100, 60]);   // the basket
-  L.px(26, 16, [250, 240, 200]); L.px(27, 16, [240, 90, 90]); L.px(8, 18, [250, 210, 80]);
-});
-/* The uncommon meetings seen most days, each in two or three shapes. */
-prop("sleeper2", 30, 24, (L) => {                     // dozing against a stump, a book open face-down on the chest
-  L.rect(20, 10, 28, 23, [110, 80, 56]); L.rect(20, 10, 28, 12, [176, 146, 104]); L.rect(26, 12, 28, 23, [136, 100, 70]); L.px(23, 11, [140, 110, 80]);   // the stump, its cut top pale
-  PW.npcOnto(L, "painter", 15, 23, { pose: "sit" });
-  L.rect(12, 15, 17, 17, [180, 60, 54]); L.px(14, 15, [230, 220, 200]);                       // the book
-});
-prop("hammock", 52, 30, (L) => {                     // a hammock slung between two trees, someone asleep in it
-  for (const tx of [4, 46]) { L.rect(tx, 2, tx + 3, 30, [110, 80, 56]); L.rect(tx + 2, 2, tx + 3, 30, [140, 104, 72]); PW.leafBundle(L, tx + 1, 2, 6, 4, [90, 140, 70], { seed: tx }); }
-  for (let x = 7; x < 46; x++) { const y = Math.round(12 + Math.sin(Math.PI * (x - 7) / 39) * 7); L.px(x, y, [200, 180, 140]); L.px(x, y + 1, [170, 150, 110]); }
-  L.rect(18, 14, 34, 18, [80, 110, 150]); L.rect(32, 13, 36, 17, [232, 190, 150]); L.rect(31, 12, 37, 13, [200, 170, 110]);   // the sleeper, hat tipped
-});
-prop("kite-box", 6, 9, (L) => { L.rect(0, 0, 6, 3, [240, 200, 70]); L.rect(0, 6, 6, 9, [240, 200, 70]); L.line(0, 3, 0, 6, [120, 90, 60]);
-  L.line(5, 3, 5, 6, [120, 90, 60]); L.rect(0, 0, 3, 3, [255, 230, 120]); });
-prop("punt", 42, 30, (L) => {                         // a long flat punt, the fisher standing at the stern with the pole
-  const hull = [[170, 128, 88], [128, 92, 62], [92, 64, 46]];
-  for (let r = 0; r < 3; r++) L.rect(3 + r, 25 + r, 38 - r, 26 + r, hull[r]);
-  L.rect(4, 28, 37, 29, [200, 226, 240]); for (let x = 5; x < 37; x += 4) L.px(x, 28, [240, 250, 255]);
-  person(L, 33, 25, { body: [110, 90, 70], hat: [70, 60, 50], arm: "up" });
-  L.line(36, 2, 28, 29, [140, 110, 76]); L.px(36, 1, [170, 140, 100]);
-  L.rect(8, 21, 13, 25, [120, 150, 110]); L.rect(8, 21, 13, 22, [150, 180, 130]);     // a creel
-  L.line(10, 21, 4, 12, [120, 90, 60]); L.line(4, 12, 1, 25, [210, 210, 210]);       // a rod propped at the bow
-});
-prop("dinghy", 30, 32, (L) => {                       // a little sailing dinghy, the sail lit on one side
-  const hull = [[200, 200, 196], [150, 150, 150], [100, 104, 110]];
-  for (let r = 0; r < 3; r++) L.rect(4 + r, 27 + r, 25 - r * 2, 28 + r, hull[r]);
-  L.rect(5, 30, 24, 31, [200, 226, 240]);
-  L.rect(14, 3, 15, 27, [110, 86, 60]);                                                 // the mast
-  for (let y = 4; y < 25; y++) { const w = Math.round((y - 4) * 0.48); L.rect(15, y, 15 + w, y + 1, y > 20 ? [214, 206, 190] : [246, 240, 226]);
-    if (w > 2) L.px(15 + w, y, [210, 200, 184]); }   // the mainsail
-  for (let y = 9; y < 25; y++) { const w = Math.round((y - 9) * 0.3); if (w) L.rect(14 - w, y, 14, y + 1, [226, 120, 96]); }   // the jib
-  person(L, 8, 27, { body: [200, 90, 70], hat: [230, 220, 180], sit: true });
-});
-prop("sawyers", 44, 24, (L) => sawyers(L, 0));
-prop("sawyers2", 44, 24, (L) => sawyers(L, 2));
-function sawyers(L, o) {                              // two at a crosscut saw over a log on its trestle
-  for (const x of [12, 30]) { L.line(x - 3, 23, x, 15, [110, 80, 56]); L.line(x + 3, 23, x, 15, [110, 80, 56]); }
-  L.rect(4, 12, 38, 16, [128, 92, 62]); L.rect(4, 12, 38, 13, [160, 120, 80]); L.rect(37, 12, 39, 16, [210, 180, 130]); L.px(38, 14, [170, 130, 90]);   // the log, its cut end pale
-  npcOnto(L, "woodcutter", 7, 23); npcOnto(L, "hermit", 37, 23, { flip: true });
-  L.rect(11 + o, 9, 33 + o, 10, [190, 190, 200]); L.rect(11 + o, 10, 33 + o, 11, [150, 150, 160]);   // the blade, drawn back and forth
-  L.px(10 + o, 9, [120, 90, 60]); L.px(34 + o, 9, [120, 90, 60]);
-  for (let k = 0; k < 4; k++) L.px(20 + k * 2 + (k & 1), 22, [220, 196, 150]);         // sawdust
-}
-prop("logcart", 48, 26, (L) => {                      // the horse resting in the shafts, the cart piled with logs
-  H4(L, 38, 25, [110, 84, 64]);
-  L.madeOf("wood",()=>{
-  for (let a = 0; a < 20; a++) { const t = a / 20 * Math.PI * 2; L.px(14 + Math.cos(t) * 5, 20 + Math.sin(t) * 5, [80, 58, 42]); }
-  L.line(14, 15, 14, 25, [120, 90, 60]); L.line(9, 20, 19, 20, [120, 90, 60]);
-  L.rect(3, 14, 29, 16, [128, 92, 62]); L.line(29, 15, 32, 17, [96, 70, 50]);
-  for (let r = 0; r < 3; r++) for (let k = 0; k < 4 - r; k++) { const lx = 5 + r * 3 + k * 6, ly = 10 - r * 3; L.rect(lx, ly, lx + 5, ly + 3, [150, 108, 70]);
-    L.rect(lx + 4, ly, lx + 6, ly + 3, [214, 184, 132]); L.px(lx + 5, ly + 1, [176, 140, 96]); }   // logs, ends out
-  });
-  npcOnto(L, "woodcutter", 6, 25);
-});
-prop("picnic2", 44, 30, (L) => {                     // a couple under a parasol on a striped blanket
-  for (let y = 24; y < 30; y++) for (let x = 2; x < 36; x++) L.px(x + (29 - y), y, (x >> 1) % 3 === 0 ? [70, 120, 190] : y === 29 ? [210, 210, 220] : [240, 240, 246]);
-  L.line(22, 26, 22, 6, [120, 100, 80]);
-  for (let r = 0; r < 6; r++) { const w = 3 + r * 2; for (let dx = -w; dx <= w; dx++) L.px(22 + dx, 4 + r, Math.floor((dx + 20) / 3) % 2 ? [240, 236, 226] : [220, 90, 100]); }   // the canopy, striped
-  for (let dx = -13; dx <= 13; dx += 2) L.px(22 + dx, 10, [190, 70, 80]);               // its scalloped hem
-  PW.npcOnto(L, "tealady", 15, 25, { pose: "sit" }); PW.npcOnto(L, "painter", 29, 25, { pose: "sit", flip: true });
-  L.rect(20, 23, 24, 25, [250, 250, 250]); L.px(21, 22, [200, 60, 60]); L.px(23, 22, [240, 200, 80]);   // cups and a cake
-});
-prop("picnic3", 44, 20, (L) => {                     // someone reading on a tartan rug, the dog asleep, the hamper open
-  for (let y = 14; y < 20; y++) for (let x = 2; x < 38; x++) L.px(x + (19 - y), y, (x % 6 < 2 || y % 3 === 0) ? (y === 19 ? [40, 80, 54] : [60, 110, 70]) : (y === 19 ? [150, 60, 50] : [180, 70, 60]));
-  PW.npcOnto(L, "hermit", 13, 15, { pose: "sit" });
-  L.rect(15, 9, 19, 11, [244, 240, 228]); L.px(17, 9, [150, 140, 130]);                  // the open book
-  L.rect(24, 13, 30, 16, [96, 76, 60]); L.rect(24, 13, 30, 14, [130, 100, 80]); L.rect(27, 14, 29, 16, [240, 236, 226]);   // the dog asleep, curled
-  L.rect(32, 11, 38, 15, [170, 120, 70]); L.rect(32, 11, 38, 12, [200, 150, 90]); L.rect(31, 8, 35, 11, [180, 130, 76]);    // the hamper, its lid up
-  L.px(34, 10, [200, 60, 60]); L.px(36, 10, [240, 220, 120]);
-});
-for (let f = 0; f < 2; f++) prop("bicycle" + f, 20, 22, (L) => {   // the courier on a bicycle, pedals turning
-  const Y = 4;
-  for (const cx of [4, 15]) for (let a = 0; a < 18; a++) { const t = a / 18 * Math.PI * 2; L.px(cx + Math.cos(t) * 3.5, Y + 13 + Math.sin(t) * 3.5, [50, 46, 46]); }
-  L.line(4, Y + 13, 9, Y + 13, [170, 60, 50]); L.line(9, Y + 13, 13, Y + 7, [170, 60, 50]); L.line(6, Y + 8, 13, Y + 8, [170, 60, 50]);
-  L.line(6, Y + 8, 4, Y + 13, [170, 60, 50]); L.line(13, Y + 7, 15, Y + 13, [170, 60, 50]);
-  L.rect(12, Y + 6, 15, Y + 7, [60, 56, 56]);                                            // the handlebar
-  L.rect(5, Y + 1, 9, Y + 6, [60, 110, 170]); L.rect(6, Y - 2, 9, Y + 1, [232, 190, 150]); L.rect(5, Y - 3, 10, Y - 2, [200, 60, 60]);   // the rider, cap
-  L.line(9, Y + 3, 12, Y + 6, [60, 110, 170]);
-  const p = f ? 1 : -1; L.line(7, Y + 6, 9 + p, Y + 11, [40, 60, 100]); L.line(7, Y + 6, 9 - p, Y + 14, [40, 60, 100]);   // legs on the pedals
-  L.rect(1, Y + 6, 5, Y + 9, [170, 130, 80]);                                            // the mailbag
-});
-prop("rider", 26, 26, (L) => {                        // the courier on horseback
-  H4(L, 12, 25, [150, 110, 70]);
-  L.rect(9, 7, 13, 13, [60, 110, 170]); L.rect(10, 4, 13, 7, [232, 190, 150]); L.rect(9, 3, 14, 4, [200, 60, 60]);
-  L.rect(10, 13, 12, 18, [40, 60, 100]); L.line(13, 9, 17, 11, [60, 110, 170]); L.rect(5, 10, 9, 14, [170, 130, 80]);
-});
-/* A stack of split logs, end grain out: each a lit rim, a ring, bark at the shaded lower left. */
-function logPile(L, x0, gy) {
-  for (let r = 0; r < 3; r++) for (let k = 0; k < 4 - r; k++) {
-    const cx = x0 + 2 + k * 4 + r * 2, cy = gy - 2 - r * 3;
-    L.rect(cx - 2, cy - 1, cx + 2, cy + 2, [212, 178, 128]); L.rect(cx - 1, cy - 2, cx + 1, cy + 3, [212, 178, 128]);
-    L.px(cx, cy, [170, 132, 88]); L.px(cx - 2, cy + 1, [96, 66, 46]); L.px(cx - 1, cy + 2, [96, 66, 46]); L.px(cx + 1, cy - 1, [236, 210, 160]);
-  }
-}
-prop("cartographer", 30, 24, (L) => {                  // a surveyor's tripod: legs two pixels wide, lit on one side; a brass instrument
-  npcOnto(L, "cartographer", 7, 23);
-  for (const xb of [17, 22, 26]) for (let y = 11; y <= 23; y++) { const x = Math.round(22 + (xb - 22) * (y - 11) / 12); L.px(x, y, [86, 72, 60]); L.px(x + 1, y, [140, 118, 96]); }
-  L.rect(19, 8, 27, 11, [176, 150, 60]); L.rect(19, 8, 27, 9, [230, 204, 110]); L.rect(19, 10, 27, 11, [120, 96, 40]); L.px(26, 9, [230, 236, 250]);
-});
-prop("charcoal-mound", 20, 9, (L) => {               // turf over the stack, smoking at the top: lit on the upper right, cool at its foot
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 20; x++) { const dx = (x - 10) / 9.5, dy = (8 - y) / 8; if (dx * dx + dy * dy > 1) continue;
-    const lit = dx * 0.6 - (y - 4) * 0.12; L.put(y * 20 + x, lit > 0.35 ? [118, 106, 92] : lit < -0.3 ? [52, 46, 44] : [80, 70, 64]); }
-  L.px(10, 0, [150, 140, 130]); L.px(12, 1, [100, 140, 70]); L.px(6, 3, [100, 140, 70]); L.rect(0, 8, 20, 9, [44, 38, 36]);
-});
-prop("woodcutter", 40, 24, (L) => { npcOnto(L, "woodcutter", 8, 23); L.line(12, 10, 16, 3, [120, 90, 60]); L.rect(15, 2, 19, 5, [170, 170, 180]); logPile(L, 21, 23); });
-prop("woodcutter2", 40, 24, (L) => { npcOnto(L, "woodcutter", 8, 23); L.line(12, 12, 17, 17, [120, 90, 60]); L.rect(16, 16, 20, 19, [170, 170, 180]); logPile(L, 21, 23); });
-prop("hermit", 40, 52, (L) => {                        // the hermit's tree: a great hollow trunk, round, flaring to its roots, bark in furrows, a door
-  const bark = [96, 74, 56], hw = (y) => (y > 44 ? 11 + (y - 44) * 0.7 : y < 16 ? 10 + (16 - y) * 0.35 : 10 + Math.abs(y - 30) * 0.07);   // in the hollow, a lit window, leaves over
-  for (let y = 8; y < 52; y++) { const w = Math.round(hw(y));
-    for (let dx = -w; dx <= w; dx++) L.facet3Px(20 + dx, y, bark, dx / (w + 0.5), 1.16, 1.0, 0.72, 0.45, -0.4); }   // (it was a brown rectangle under a green slab)
-  for (const fx of [-7, -3, 2, 6]) for (let y = 12 + ((fx * 5) & 3); y < 48; y++) if ((y * 7 + fx * 3) % 13 > 2) L.px(20 + fx + (y > 40 ? Math.sign(fx) : 0), y, PW.ramp(bark, 0.74));   // furrows, broken, following the flare
-  for (const [rx, ry] of [[4, 51], [5, 50], [36, 51], [35, 50], [3, 51], [37, 51]]) L.px(rx, ry, PW.ramp(bark, rx < 20 ? 0.74 : 1.1));                                     // root toes
-  for (let y = 33; y < 52; y++) { const w = y < 36 ? y - 32 : 4; L.rect(21 - w, y, 21 + w + 1, y + 1, [40, 28, 22]); }                                                   // the hollow, arched
-  L.rect(16, 36, 17, 52, PW.ramp(bark, 0.6)); L.rect(26, 36, 27, 52, PW.ramp(bark, 1.2));                                                                               // its lips: one in shade, one lit
-  L.rect(22, 19, 27, 24, PW.ramp(bark, 0.6)); L.material("lamp glass", () => L.rect(23, 20, 26, 23, [255, 214, 130], "lamp")); L.rect(24, 20, 25, 23, PW.ramp(bark, 0.6));                                // the window: a frame, a bar, lit
-  for (const [cx, cy, rx, ry, k, sd] of [[9, 9, 9, 6, 0.86, 3], [31, 9, 9, 6, 0.92, 5], [20, 11, 10, 5, 0.9, 7], [14, 6, 9, 6, 1, 9], [27, 6, 9, 6, 1.06, 11], [20, 4, 9, 5, 1.1, 13]])   // the crown: bundles, back and low ones darker, the upper ones lit
-    PW.leafBundle(L, cx, cy, rx, ry, PW.ramp([80, 124, 62], k), { seed: sd });
-  npcOnto(L, "hermit", 21, 51);
-});
 prop("dragon-rider", 80, 40, (L) => {
   PW.drawDragon(L, 44, 30, 0.95, "down", [90, 70, 64]);
   npcOnto(L, "hermit", 14, 39, { pose: "sit" });
-});
-prop("sleeper", 26, 16, (L) => {                     // hat over the face: a brim lit along its top, the crown in shade
-  npcOnto(L, "peddler", 12, 15, { pose: "lie" });
-  L.rect(1, 10, 9, 12, [120, 84, 52]); L.rect(1, 10, 9, 11, [162, 120, 80]); L.rect(3, 6, 7, 10, [104, 72, 46]); L.rect(6, 6, 7, 10, [142, 104, 70]); L.rect(3, 9, 7, 10, [70, 46, 34]);
 });
 prop("turtle", 120, 44, (L) => {
   // a shell of plates, each a little dome lit on its upper right, under a coat of moss and saplings
@@ -204,11 +35,6 @@ prop("turtle", 120, 44, (L) => {
   for (const lx of [16, 80]) { L.rect(lx, 38, lx + 10, 44, [100, 110, 84]); L.rect(lx + 8, 38, lx + 10, 44, [124, 134, 104]); }
   for (let k = 0; k < 7; k++) PW.blob(L, 18 + k * 13, 13 + (k % 2) * 4, 5, 3, [74, 136, 62], { seed: k });
   for (const [tx, h] of [[34, 10], [62, 14]]) { PW.limb(L, tx, 14, tx, 14 - h, 2, [96, 72, 54], 1); PW.blob(L, tx, 14 - h - 4, 6, 5, [96, 156, 76], { seed: tx }); }
-});
-prop("stilt", 14, 44, (L) => {                         // a stilt-walker: a dancer up on two poles, two pixels wide and lit on one side
-  for (const [x0, x1] of [[4, 3], [8, 9]]) for (let y = 21; y < 44; y++) { const x = Math.round(x0 + (x1 - x0) * (y - 21) / 22); L.px(x, y, [70, 54, 44]); L.px(x + 1, y, [130, 100, 74]); }
-  L.rect(2, 42, 6, 44, [60, 46, 38]); L.rect(7, 42, 11, 44, [60, 46, 38]);
-  npcOnto(L, "dancer", 7, 22);
 });
 prop("ghost", 16, 20, (L) => npcOnto(L, "ghost", 8, 19), false);
 prop("stranger", 16, 20, (L) => npcOnto(L, "stranger", 8, 19));
@@ -267,10 +93,10 @@ PW.CATALOG.push(
       blitProp(E, e.burst ? "puff1" : "puff0", sx, FEET_Y - 1, LS);
       return sx > -30;
     } },
-  { id: "stilt-walkers", name: "Stilt-walkers", tier: "rare", regions: ["glimmerfen"], when: dusk, dur: 300, layer: "back",
-    init(e, E) { e.x = startBack(E); },
-    draw(e, E, LS) { const x = backX(E, e) - e.t * 2;
-      for (let k = 0; k < 3; k++) blitProp(E, PW.gait("stilt", e.t * 2 / 16 + k * 0.33, 0.55), x + k * 20, G0 - 2 + (k % 2), LS);
+  { id: "stilt-walkers", name: "Stilt-walkers", tier: "rare", regions: ["glimmerfen"], when: dusk, dur: 300, layer: "road",
+    init(e, E) { e.x = ahead(E, 60, 204); e.dist = 0; },
+    draw(e, E, LS) { const v = 6 * (E.dtLast ?? 1 / 30); e.x -= v; e.dist += v; const x = E.groundX(e.x - E.world.camX, 204);
+      for (let k = 0; k < 3; k++) blitProp(E, PW.gait("stilt", e.dist / 13 + k * 0.33), x + k * 21, 203 + (k % 2) * 2, LS, { flip: true });
       return x > -60; } },
   { id: "glass-deer", name: "Glass deer", tier: "rare", regions: ["frostspire"], when: all(day, is("clear")), dur: 120, layer: "road",
     init(e, E) { e.x = ahead(E); },
@@ -374,7 +200,7 @@ PW.CATALOG.push(
       const px = e.x - E.world.camX;
       if (e.carry === "pack") blitProp(E, "bigpack", px + 4, FEET_Y - 3 + (Math.floor(e.dist / 3) % 2), LS);   // on his back, bobbing with the step
       const alive = walker(E, e, LS, -10, FEET_Y + 5);
-      if (e.carry === "mule") blitProp(E, PW.gait("mule", e.dist / 14), px + 16, FEET_Y + 5, LS, { flip: true });
+      if (e.carry === "mule") blitProp(E, PW.gait("mule", e.dist / 10), px + 16, FEET_Y + 5, LS, { flip: true });
       else if (e.carry === "cart") blitProp(E, "handcart", px + 13, FEET_Y + 5 + (Math.floor(e.dist / 5) % 2 ? 0 : -1), LS);
       const lead = E.world.lead;
       if (!e.traded && lead && Math.abs(lead.x - e.x) < 20) {        // the traveler trades, and walks on with something new on the pack
@@ -442,11 +268,11 @@ PW.CATALOG.push(
       }
       return sx > -40 || hx > -40;
     } },
-  { id: "fisher", variants: 3, name: "Fisher in a boat", tier: "uncommon", regions: ["glimmerfen", "tidewatch"], when: (w) => dawn(w) || dusk(w), dur: 300, layer: "back",
+  { id: "fisher", variants: 3, name: "Fisher in a boat", tier: "uncommon", regions: ["glimmerfen", "tidewatch"], when: (w) => dawn(w) || dusk(w), dur: 300, layer: "road",
     // a rowing boat with a bow lantern, a punt poled from the stern, or a little sailing dinghy
-    init(e, E) { e.x = startBack(E); e.boat = ["boat", "punt", "dinghy"][new Rng(e.seed + 5).integers(3)]; },
+    init(e, E) { e.x = ahead(E, 60, WATER_Y); e.boat = ["boat", "punt", "dinghy"][new Rng(e.seed + 5).integers(3)]; },
     draw(e, E, LS) {
-      const x = backX(E, e), y0 = G0 + (e.boat === "punt" ? 4 : e.boat === "dinghy" ? 6 : 0), dy = Math.round(E.waterLift(x, y0));   // (riding the open water's own swell: engine waterLift)
+      const x = E.groundX(e.x - E.world.camX, WATER_Y), y0 = WATER_Y, dy = Math.round(E.waterLift(x, y0));   // (riding the open water's own swell: engine waterLift)
       blitProp(E, e.boat, x, y0 + dy, LS);
       return x > -40;
     } },
@@ -495,29 +321,27 @@ PW.CATALOG.push(
       if (!loose) E.pxLine(E.snap(sx + 10), VERGE_Y - 9, E.snap(kx), ky + 2, PW.litCss([226, 226, 222], LS));
       return sx > -60;
     } },
-  { id: "woodcutter", variants: 3, name: "Woodcutter", tier: "uncommon", regions: ["emberwood"], when: day, dur: 200, layer: "back",
+  { id: "woodcutter", variants: 3, name: "Woodcutter", tier: "uncommon", regions: ["emberwood"], when: day, dur: 200, layer: "road",
     // splitting logs by the charcoal mound, two at a crosscut saw, or the log cart loaded and the horse resting
-    init(e, E) { e.x = startBack(E); e.smoke = []; e.v = new Rng(e.seed + 5).integers(3); },
+    init(e, E) { e.x = ahead(E, 60, SET_Y); e.v = new Rng(e.seed + 5).integers(3); },
     draw(e, E, LS) {
-      const x = backX(E, e);
-      if (e.v === 1) { blitProp(E, Math.floor(E.t * 1.4) % 2 ? "sawyers" : "sawyers2", x, BACK_Y, LS); return x > -60; }
-      if (e.v === 2) { blitProp(E, "logcart", x, BACK_Y, LS); return x > -60; }
-      blitProp(E, Math.floor(E.t * 1.6) % 2 ? "woodcutter" : "woodcutter2", x, BACK_Y, LS);
-      blitProp(E, "charcoal-mound", x + 34, BACK_Y, LS);   // the charcoal mound
-      E.chimneySmoke([[34, BACK_Y - 8, 2]], x, LS, 1);                                // the charcoal mound's smoke, puffing and leaning downwind
-      return x > -60;
+      if (e.v) return fixed(E, e, e.v === 2 ? "logcart" : Math.floor(E.t * 1.4) % 2 ? "sawyers" : "sawyers2", SET_Y, LS);
+      const up = fixed(E, e, Math.floor(E.t * 0.8) % 2 ? "woodcutter" : "woodcutter2", SET_Y, LS), x = E.groundX(e.x - E.world.camX, SET_Y);
+      blitProp(E, "charcoal-mound", x + 38, SET_Y - 2, LS);   // the charcoal mound
+      E.chimneySmoke([[38, SET_Y - 16, 2]], x, LS, 1);                                // the charcoal mound's smoke, puffing and leaning downwind
+      return up;
     } },
-  { id: "knight", name: "Knight on a quest", tier: "rare", regions: any, when: day, dur: 20, layer: "ground",
-    init(e, E) { e.back = !!E.world.arcs.knightBack; if (!e.back) E.world.arcs.knightBack = E.world.now + 3600e3; else delete E.world.arcs.knightBack; },
-    draw(e, E, LS) {
-      const x = e.back ? W + 30 - e.t * 60 : -30 + e.t * 60, f = PW.gait("knight", e.t * 60 / 18);   // the horse's legs, a stride per 18 px ridden
-      blitProp(E, f, x, FEET_Y + 6, LS, { flip: e.back }); return x > -40 && x < W + 40;
+  { id: "knight", name: "Knight on a quest", tier: "rare", regions: any, when: day, dur: 90, layer: "ground",
+    init(e, E) { e.back = !!E.world.arcs.knightBack; if (!e.back) E.world.arcs.knightBack = E.world.now + 3600e3; else delete E.world.arcs.knightBack; e.x = e.back ? ahead(E, 40, FEET_Y + 5) : E.world.camX - 40; e.dist = 0; },
+    draw(e, E, LS) {                                  // at a walk: overtaking them on the way out, passing them on the way home
+      const v = (e.back ? -13 : 24) * (E.dtLast ?? 1 / 30); e.x += v; e.dist += Math.abs(v); const x = E.groundX(e.x - E.world.camX, FEET_Y + 5);
+      blitProp(E, PW.gait("knight", e.dist / 12), x, FEET_Y + 5, LS, { flip: e.back }); return e.back ? x > -40 : x < W + 40;
     } },
   { id: "knight-return", name: "Knight on a quest, riding back", tier: "arc", regions: any, when: (w) => w.arcs.knightBack && w.now > w.arcs.knightBack, dur: 1, layer: "none",
     init(e, E) { E.events.force("knight"); } },
-  { id: "hermit", name: "Hermit", tier: "rare", regions: ["emberwood", "mycelium"], when: () => true, dur: 300, layer: "back",
-    init(e, E) { e.x = startBack(E); },
-    draw(e, E, LS) { const x = backX(E, e); blitProp(E, "hermit", x, BACK_Y, LS); return x > -50; } },
+  { id: "hermit", name: "Hermit", tier: "rare", regions: ["emberwood", "mycelium"], when: () => true, dur: 300, layer: "road",
+    init(e, E) { e.x = ahead(E, 60, SET_Y); },
+    draw(e, E, LS) { return fixed(E, e, "hermit", SET_Y, LS); } },
   { id: "lost-sprite", name: "Lost sprite", tier: "rare", regions: ["mycelium", "greenmere"], when: day, dur: 3 * 3600, layer: "ground",
     draw(e, E, LS) {                                  // walks with the traveler to the next village, where its family waits
       const w = E.world, lead = w.lead; if (!lead) return true;
@@ -582,28 +406,15 @@ PW.CATALOG.push(
 const FARMS = ["greenmere", "applewick", "bramblemoor", "reedwater", "jadestep", "emberwood"];
 // the harvest moon: the last wain of the harvest going home under it, along the lane behind the road - a horse stepping
 // (gait), the load of sheaves, the carter up on it, a lantern swinging from a pole on the one wind
-prop("harvest-wain", 46, 30, (L) => {
-  const gy = 29, wood = [124, 92, 64], sheaf = [222, 186, 102];
-  L.material("hay", () => { for (let r = 0; r < 4; r++) for (let c = 0; c < 6 - (r & 1); c++) { const x0 = 3 + c * 4 + (r & 1) * 2, y0 = gy - 12 - r * 3;   // sheaves stacked crosswise, ears out
-    L.rect(x0, y0, x0 + 4, y0 + 3, sheaf); L.rect(x0, y0, x0 + 4, y0 + 1, PW.ramp(sheaf, 1.18)); L.px(x0 + 3, y0 + 2, PW.ramp(sheaf, 0.72)); } });
-  L.madeOf("wood", () => {
-  L.rect(1, gy - 8, 28, gy - 5, wood); L.rect(1, gy - 8, 28, gy - 7, PW.ramp(wood, 1.2));                                // the bed
-  for (const wx of [6, 22]) { PW.blob(L, wx, gy - 3, 3.2, 3.2, [92, 70, 52], { seed: wx, rough: 0 }); L.px(wx, gy - 3, [150, 120, 90]); }   // the wheels
-  L.line(28, gy - 6, 32, gy - 6, wood);                                                                                     // the shafts
-  L.madeOf("cloth",()=>person(L, 14, gy - 21, { body: [110, 100, 80], head: [214, 176, 146], hat: [170, 140, 90], sit: true, arm: "out" }));       // the carter on top
-  L.rect(30, gy - 24, 31, gy - 8, mul(wood, 0.9));                                                                          // the lantern pole
-  });
-  H4(L, 38, gy, [132, 104, 80]);
-});
 const harvest = PW.CATALOG.find((c) => c.id === "harvest-moon");
-if (harvest) Object.assign(harvest, { layer: "back",
-  init(e, E) { e.x = startBack(E, 60); e.on = FARMS.includes(E.world.region); },
+if (harvest) Object.assign(harvest, { layer: "road",
+  init(e, E) { e.x = ahead(E, 60, SET_Y); e.dist = 0; e.on = FARMS.includes(E.world.region); },
   draw(e, E, LS) {
     if (!e.on) return true;                           // (the moon alone where nothing is harvested)
-    const x = backX(E, e) - e.t * 3, ph = e.t * 3 / 18;
+    const v = 7 * (E.dtLast ?? 1 / 30); e.x -= v; e.dist += v; const x = E.groundX(e.x - E.world.camX, SET_Y), ph = e.dist / 12;
     if (x < -60 || x > W + 60) return true;
-    blitProp(E, PW.gait("harvest-wain", ph, 0.15), x, BACK_Y, LS, { flip: true });
-    const sw = PW.inWind(E, e.lamp || (e.lamp = {}), x - 8, PW.PAR.near, 3, 3, "lamp glass"), lx = E.snap(x - 8 + sw.lean * 3), ly = BACK_Y - 27;   // the lantern, hung from the pole's end, swinging in the wind (motion.js inWind)
+    blitProp(E, PW.gait("harvest-wain", ph), x, SET_Y, LS, { flip: true });
+    const sw = PW.inWind(E, e.lamp || (e.lamp = {}), x - 8, PW.PAR.near, 3, 3, "lamp glass"), lx = E.snap(x - 8 + sw.lean * 3), ly = SET_Y - 27;   // the lantern, hung from the pole's end, swinging in the wind (motion.js inWind)
     E.g.fillStyle = PW.litCss([60, 50, 40], LS); E.g.fillRect(lx, ly - 2, 1, 2);
     E.g.fillStyle = PW.lampCss([255, 214, 130], [150, 130, 100], LS, E.lampOn || 0, "lantern"); E.g.fillRect(lx - 1, ly, 2, 2);   // (lit by the hour: its light its own)
     return true;
@@ -611,24 +422,19 @@ if (harvest) Object.assign(harvest, { layer: "back",
 
 // the spring equinox: in the meadow behind the road a blossom tree hung with ribbons, the ribbons streaming out on the
 // one wind, and a ring of dancers going round it hand in hand (walking frames, a step by the distance they go)
-prop("equinox-tree", 40, 44, (L) => {
-  PW.limb(L, 20, 43, 20, 18, 3, [104, 80, 62], 1);
-  for (const [x, y, ex, ey] of [[20, 26, 10, 16], [20, 24, 31, 14], [20, 20, 16, 8], [20, 20, 25, 7]]) PW.limb(L, x, y, ex, ey, 1.5, [104, 80, 62], 1);
-  for (let k = 0; k < 9; k++) PW.blob(L, 8 + (k % 5) * 6, 8 + Math.floor(k / 5) * 7 + (k % 2) * 2, 6, 4.5, k % 3 ? [250, 214, 226] : [255, 236, 240], { seed: 60 + k, rough: 0.35 });
-});
 const equinox = PW.CATALOG.find((c) => c.id === "spring-equinox");
 const RIBBON = [[230, 80, 90], [250, 200, 80], [110, 170, 230], [140, 200, 110], [250, 250, 240]];
-if (equinox) Object.assign(equinox, { layer: "back",
-  init(e, E) { e.x = startBack(E, 40); },
+if (equinox) Object.assign(equinox, { layer: "road",
+  init(e, E) { e.x = ahead(E, 60, SET_Y); },
   draw(e, E, LS) {
-    const x = backX(E, e), g = E.g; if (x < -70 || x > W + 70) return x > -70;
+    const x = E.groundX(e.x - E.world.camX, SET_Y), g = E.g; if (x < -70 || x > W + 70) return x > -70;
     const ring = (front) => { for (let k = 0; k < 8; k++) { const a = e.t * 0.35 + k * Math.PI / 4, s = Math.sin(a); if ((s >= 0) !== front) continue;   // the far half behind the tree, the near half before it
-      const dx = Math.cos(a) * 18, kind = ["dancer", "child", "tealady", "musician"][k % 4], steps = PW.npcFrames(kind).walk, f = PW.walkFrame(e.t * 0.35 * 18 + k * 3, steps.length);
+      const dx = Math.cos(a) * 24, kind = ["dancer", "child", "tealady", "musician"][k % 4], steps = PW.npcFrames(kind).walk, f = PW.walkFrame(e.t * 0.35 * 18 + k * 3, steps.length);
       const fr = steps[f];
-      EV.stand(E, `char|${kind}|walk|${f}`, fr, x + dx, BACK_Y + Math.round(s * 2), LS, Math.cos(a + Math.PI / 2) < 0); } };
+      EV.stand(E, `char|${kind}|walk|${f}`, fr, x + dx, SET_Y + Math.round(s * 4), LS, Math.cos(a + Math.PI / 2) < 0); } };
     ring(false);
-    blitProp(E, "equinox-tree", x, BACK_Y, LS);
-    for (let r = 0; r < 5; r++) { const ox = x - 8 + r * 4, oy = BACK_Y - 32 + (r % 2) * 3; g.fillStyle = PW.litCss(RIBBON[r], LS);   // ribbons off the boughs, blown downwind
+    blitProp(E, "equinox-tree", x, SET_Y, LS);
+    for (let r = 0; r < 5; r++) { const ox = x - 8 + r * 4, oy = SET_Y - 34 + (r % 2) * 3; g.fillStyle = PW.litCss(RIBBON[r], LS);   // ribbons off the boughs, blown downwind
       const c = PW.inWind(E, (e.rib || (e.rib = []))[r] || (e.rib[r] = {}), ox, PW.PAR.near, 4, 12);   // (cloth in the wind where it hangs: motion.js inWind)
       for (let j = 0; j < 9; j++) g.fillRect(E.snap(ox + c.lean * 1.3 * j + c.flap * Math.sin(c.ph - j * 0.8) * 0.8 * j / 9), Math.round(oy + j * (1.4 - Math.abs(c.lean) * 0.9)), 1, 1); }
     ring(true);

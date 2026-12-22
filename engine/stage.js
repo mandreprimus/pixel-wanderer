@@ -89,7 +89,7 @@ class Pool {
         const { id, out, err, tone } = e.data, cb = this.cbs.get(id);
         if (tone && out) out.tone = tone;                // (a base's rule tones ride beside it: lighting.js ruleBase)
         this.cbs.delete(id); this.load[i]--;
-        if (err) console.warn("wanderer worker:", err);
+        if (err) { console.warn("wanderer worker:", err); const F = PX.failures || (PX.failures = []); if (F.length < 20) F.push(String(err).split("\n").slice(0, 3).join(" ")); }   // (a piece that could not be built leaves a hole in the world: the checks hold the page to none, tests/run)
         if (cb) cb(err ? null : out);
       };
       this.ws.push(w); this.load.push(0);
@@ -1904,7 +1904,8 @@ class Stage {
     // land's own valleys at a low sun (LS.prof: horizonShade), the peaks' afterglow after sunset (LS.alpen)
     { const E = LS.src, byMoon = LS.raw && LS.raw.moonSun, [el, az] = byMoon ? [md.el, md.az] : [sel, saz], [px, py] = PX.skyXY(el, az);
       const noSh = PX.off && PX.off.has("envshadows");
-      this.crestTable(noSh || !(el > -1) ? null : px, py); E.D0 = E.D.slice();
+      this.crestTable(noSh || LS.canopy || !(el > -1) ? null : px, py);   // (not under a closed canopy: the far ranks' leaves are its roof, not a hill's crest, and what comes through its gaps is its openness - sky.js; else the whole wood stands in a hill's shade and has no beams)
+      E.D0 = E.D.slice();
       // Rise per projected horizontal pixel. A ray along the view
       // cannot reach the neighbouring column on either side.
       const east = -Math.sin(az * Math.PI / 180);

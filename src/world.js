@@ -66,6 +66,9 @@ const SHOWERS = [[1, 3], [1, 4], [4, 22], [4, 23], [5, 5], [5, 6], [8, 12], [8, 
 const CAST_COUNTS = [0, 1, 2, 3, 4], CAST_ODDS = [0.04, 0.58, 0.22, 0.11, 0.05];
 const STATE_KEY = "wanderer-world";
 const VISIT_MIN = 45, VISIT_MAX = 90;    // minutes in each region
+/* The one world: the same land, weather and walk wherever and whenever it is opened - a picture taken here is of the place someone else is watching. SEED what it all grows
+ * from; ROAD_FROM the moment its road is measured from. (What a player or a story leaves is each screen's own: load, save.) */
+const SEED = 7, ROAD_FROM = Date.UTC(2026, 11, 1);
 const WALK_EPOCH = 20758;                // the first day of the unbroken walk (a day number)
 const STEER = 3, STEER_NEW = 72 * 3600e3;   // the walk's lean toward the country left longest ago (dayVisits); one not yet seen counts as three days away
 const dayStart = (d) => { const u = new Date(d * DAY); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), 5).getTime(); };   // five in the morning of day number d
@@ -98,9 +101,9 @@ class World {
     this.pins = pins;                    // region / season / weather pinned, for testing
     this.sky = new Sky();
     const st = this.load();
-    this.seed = st.seed ?? Math.floor(Math.random() * (1 << 30));
+    this.seed = SEED;
     this.firstStart = st.firstStart ?? now;
-    this.epoch = this.sky.worldEpoch(this.firstStart);
+    this.epoch = this.sky.worldEpoch(ROAD_FROM);
     PW.climateClock = { epoch: this.epoch, pin: pins.season ? { season: pins.season } : null };   // (climate.js: the year whose temperatures these are)
     this.rhythm = new PW.Rhythm(this.seed);   // the week's and the day's shape (rhythm.js)
     // the world's day begins at five in the morning; kept with the rest, so a first look after five
@@ -108,7 +111,7 @@ class World {
     this.dayNow = st.dayNow ?? dayOrdinal(now) - 1;           // never seen a day yet: today is a new one
     this.rng = new Rng([this.seed, Math.floor(now / 1000)]);
     this.now = now;
-    this.branches = st.branches || [];   // where a player took the walk elsewhere (game.js): the clock goes on from each
+    this.branches = st.seed === SEED && st.branches || [];   // where a player took the walk elsewhere (game.js): the clock goes on from each
     // The journey is a function of the clock, not of how long the screen has been on: opened at any
     // moment, the travelers are where they would be had it run all along (nothing runs while closed).
     this.camX = this.roadAt(now);
@@ -164,7 +167,7 @@ class World {
   /* How far along the road, in ground px: the walking pace (less the stops along the way) times the time
    * since this world began, from a starting point of its own. */
   roadAt(t) { let off = 0; for (const b of this.branches) if (b.t <= t) off = b.off; else break; return this.roadBase(t) + off; }
-  roadBase(t) { return (this.seed % 1000003) + JOURNEY_PACE * (t - this.firstStart) / 1000; }
+  roadBase(t) { return (this.seed % 1000003) + JOURNEY_PACE * (t - ROAD_FROM) / 1000; }
   /* The rule between the clock and a player ): the clock decides while it is watched; where a
    * player takes the walk is remembered, and the clock goes on from there. A branch is that moment - the time, the country
    * the player was in, and how far along the road they stood - and the walk is the clock's walk from each branch on: the
@@ -352,12 +355,12 @@ class World {
     return out;
   }
   /* The sun: where the real one is (the viewer's sky), except its height above the horizon. At this latitude the winter sun
-   * hangs low all day and noon looked like morning (at noon it should stand near its height, with
-   * little shadow). So the day keeps its real sunrise, sunset and twilight - below the horizon nothing changes - and
-   * above it the height is scaled so that each day's noon reaches 72 degrees, as from a lower latitude. */
+   * hangs low all day and noon looked like morning (at noon it should stand near its height, as day). So the day keeps its real sunrise, sunset and twilight - below the horizon nothing changes - and
+   * above it the height is scaled so that each day's noon reaches 50 degrees at least, as from a lower latitude: plainly the middle of the day,
+   * and still low enough that what stands throws a shadow one sees. */
   sun() {
     const s = this.sky.sun(this.now); if (s[0] <= 0) return s;
-    const noon = 90 - Math.abs(PW.LAT - PW.solarDeclination(this.now)), k = Math.max(1, 72 / Math.max(1,noon));
+    const noon = 90 - Math.abs(PW.LAT - PW.solarDeclination(this.now)), k = Math.max(1, 50 / Math.max(1,noon));
     const out = s.slice(); out[0] = Math.min(88, s[0] * k); return out;
   }
   date() { return new Date(this.now); }

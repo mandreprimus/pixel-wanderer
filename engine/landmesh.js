@@ -114,8 +114,7 @@ class LandMesh {
       const key = E.key(scene, lname, k), c = E.chunks.get(key), on = k <= kB;
       if (!c) { E.request(key, E.pieceArgs(scene, key, lname, lname, k), on); if (on) E.missing++; continue; }
       c.used = E.t; if (c.empty) continue; if (on) E.shown(scene, lname, k);
-      if (!c.lsh || (c.lsh.k !== sk && (E.profBudget = (E.profBudget ?? 3) - 1) >= 0)) c.lsh = { k: sk, v: (c.lsh ? c.lsh.v : 0) + 1, a: this.shadows(c, b, sd) };
-      E.chipPiece(c, CP.P, tk + "|" + c.lsh.v, c.lsh.a, c.lsh.v, 0, D, on);
+      E.chipPiece(c, CP.P, tk, null, 0, 0, D, on);   // (what shades it: the sun's ray, gpass.js rayShade)
       this.lit.add(c); if (!c.keyed) { c.keyed = true; (c.standers || []).forEach((t, i) => t.key = b + "|" + k + "|" + i); }
       if (on && c.tinted) vis.push([c, cam + W / 2 - k * B.CW, k]);
     }
@@ -153,19 +152,6 @@ class LandMesh {
     else if (t.bits) { for (const [bx, by, bw, bh] of t.bits) if (X + bx < W && X + bx + bw > 0) E.g.drawImage(t.tinted, bx, by, bw, bh, X + bx, t.y + by, bw, bh); }   // (bits: only where its things are, when its builder says)
     else E.g.drawImage(t.tinted, X, t.y);
     E.gbPar = was; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y);
-  }
-  /* The shade the standing things lay on a piece of the land: each crown and trunk thrown along the sun's ray onto the
-   * level at its foot. ax, ay: how far a shadow runs across and toward the eye for each unit of its caster's height. */
-  shadows(c, b, sd) {
-    if (!sd || !c.casts || !c.casts.length) return null; const B = PX.landBand(b), a = new Uint8Array(c.w * c.h), C = PX.CAM, dp = (B.p[RINGS - 1] - B.p[0]) / (RINGS - 1);
-    for (const [U, p, h, r] of c.casts) {               // (its place along the road from the piece's start, its pace, its height and its crown's half breadth, in pixels there)
-      const cu = U + sd.ax * h * 0.58 / p, cp = p + sd.ay * h * 0.58 * p * C.lens.g / C.F, ru = r * 1.02 / p, rp = Math.max(dp * 0.8, p * C.lens.g * (r + Math.abs(sd.ay) * h * 0.30) / C.F);
-      const put = (U1, P1, R1, R2) => { const j0 = Math.max(0, Math.ceil((P1 - R2 - B.p[0]) / dp)), j1 = Math.min(RINGS - 1, Math.floor((P1 + R2 - B.p[0]) / dp));
-        for (let j = j0; j <= j1; j++) { const n = B.n[j], k = n / B.CW, v = (B.p[j] - P1) / R2, hw = R1 * Math.sqrt(Math.max(0, 1 - v * v)) * (0.86 + 0.28 * PX.hash2(j, Math.round(U1), 71)); const i0 = Math.max(0, Math.round((U1 - hw) * k)), i1 = Math.min(n, Math.round((U1 + hw) * k));
-          for (let i = i0; i < i1; i++) a[j * c.w + i] = 255; } };
-      put(cu, cp, ru, rp); for (let s = 0; s < 5; s++) put(U + sd.ax * h * 0.09 * s / p, p + (cp - p) * s / 6, Math.max(0.8, r * 0.1) / p, dp * 0.7);
-    }
-    return a;
   }
   /* ---- the same strips into the G-buffer (between C.begin and C.end) */
   note(rec) {

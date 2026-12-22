@@ -25,6 +25,7 @@ const reachOf = (P) => { if (P.f == null) return null; const L = P.cycle / 2, t 
 const swing = (P, lag = 0) => (P.f == null ? 0 : cos(2 * PI * (P.f / P.cycle - lag))), sway = (P, lag = 0) => (P.f == null ? 0 : sin(2 * PI * (P.f / P.cycle - lag)));
 const bob = (P) => (P.f == null ? (P.breathe ? 0.5 : 0) : -cos(4 * PI * (P.f + 0.5) / P.cycle) > 0 ? 0.5 : -0.5);   // (whole pixels: up over the planted foot, down as the next one lands)
 const legs = (P, x, hip, lift, mat, boot, r = 1.25, br = [1.45, 1.05, 2.0]) => { const at = reachOf(P), out = []; for (const s of [1, -1]) {
+  if (P.ride) { out.push([mat, cap([s * x, 2.2, 0.2], [s * x * 2.5, 0.6, 2.0], r, r)], [mat, cap([s * x * 2.5, 0.6, 2.0], [s * x * 2.6, -3.6, 0.6], r, r * 0.9)], [boot, ell([s * x * 2.6, -4.6, 1.3], br)]); continue; }   // (astride: knees out, feet down the flanks)
   if (P.sit) { out.push([mat, cap([s * x, 1.9, 0.4], [s * x * 1.25, 3.0, 3.4], r, r)], [mat, cap([s * x * 1.25, 3.0, 3.4], [s * x * 1.25, 1.4, 5.4], r, r * 0.9)], [boot, ell([s * x * 1.25, 1.0, 6.0], br)]); continue; }
   const [z, up] = at ? at(s) : [0.35 * s, 0], y = up * lift, k = at ? 0.5 : 1; out.push([mat, cap([s * x * 0.85, hip, 0], [s * x * k, 1.6 + y, z], r, r * 0.86), s < 0 ? null : () => -0.16], [boot, ell([s * x * k, 1.0 + y, z + 0.5], br), s < 0 ? null : () => -0.14]); } return out; };
 const arms = (P, sh, hand, r, sleeve, skin, hr = 1.05, reach = 1.7) => [1, -1].flatMap((s) => { const k = P.sit ? 1.6 : -(P.f == null ? 0 : (reachOf(P)(s)[0] / 3)) * reach, h = [s * hand[0], hand[1] + abs(k) * 0.2, hand[2] + k]; return [[sleeve, cap([s * sh[0], sh[1], sh[2]], h, r, r * 0.92), s < 0 ? null : () => -0.12], [skin, ell([h[0], h[1] - 1, h[2] + 0.35], [hr, hr, hr])]]; });
@@ -95,6 +96,7 @@ const HATS = {
   kerchief: (b, s) => [[s, cut(ell([0, 15.8 + b, -0.5], [4.5, 4.5, 4.4]), ell([0, 14.6 + b, 4.4], [3.6, 3.8, 4.0]))], [s, ell([0, 12.4 + b, -3.6], [1.2, 1.3, 0.9])]],
   wrap: (b, s) => [[s, cut(ell([0, 17.6 + b, -0.2], [4.8, 3.4, 4.7]), ell([0, 14.6 + b, 4.6], [3.9, 2.6, 3.6])), (p) => (fr((p[1] + p[0] * 0.35) / 1.5) < 0.3 ? -0.16 : 0)], [s, cap([-2.5, 14 + b, -3.4], [-2.8, 9.4 + b, -4.2], 1.0, 0.8)]],
   plume: (b, s) => [[s, ell([0, 18.4 + b, -0.2], [4.6, 1.9, 4.5])], ["trim", cap([2.4, 19.4 + b, -1.4], [4.0, 23 + b, -4.4], 0.9, 0.35)]],
+  helm: (b, s) => [[s, join(0.8, ell([0, 15.8 + b, 0], [4.6, 5.0, 4.7]), cap([0, 14.6 + b, 2.6], [0, 13.8 + b, 5.0], 2.0, 1.0)), (p) => (abs(p[1] - 16.2 - b) < 0.55 && p[2] > 1.4 ? ["ink", 0] : abs(p[0]) < 0.4 && p[2] > 0 && p[1] < 15 + b ? -0.24 : 0)], ["trim", join(0.8, cap([0, 20.4 + b, 0], [0, 23.4 + b, -2.4], 0.9, 1.5), cap([0, 23.4 + b, -2.4], [0, 20.4 + b, -6.4], 1.5, 0.5))]],
   bun: () => [], none: () => [],
 };
 const CARRY = {
@@ -105,6 +107,9 @@ const CARRY = {
   basket: (P, b) => ({ hand: [3.6, 7.4 + b, 3.2], parts: [["straw", box([3.7, 5.2 + b, 3.8], [1.9, 1.4, 2.1], 0.6), (p) => (fr(p[1] / 0.9) < 0.4 ? -0.16 : 0)], ["petal", ell([3.7, 6.7 + b, 3.8], [1.5, 0.8, 1.6])]] }),
   fiddle: (P, b) => ({ parts: P.lie ? [] : [["wood", join(0.5, ell([-0.6, 7.6 + b, -4.3], [2.3, 2.8, 1.2]), ell([0.2, 11 + b, -4.3], [1.7, 1.8, 1.1])), (p) => (hypot(p[0] + 0.6, p[1] - 7.8 - b) < 0.8 ? ["ink", 0] : 0.1)], ["ink", cap([0.4, 12 + b, -4.3], [1.8, 17 + b, -4.4], 0.5)]] }),
   tubes: (P, b) => ({ parts: P.lie ? [] : [["roll", cap([-2.6, 6 + b, -4], [2.2, 14.4 + b, -4.4], 1.1), (p) => (p[1] > 13.6 + b ? ["pack", 0] : 0)], ["pack", cap([-1, 5.6 + b, -4.2], [3.4, 13 + b, -4.6], 1.0)]] }),
+  rake: (P, b) => ({ hand: [3.8, 8.4 + b, 3.2], parts: [["wood", cap([4.6, 0.6, 7.6], [3.0, 20.5 + b, 0.4], 0.5)], ["wood", cap([1.8, 0.6, 7.8], [7.4, 0.6, 7.8], 0.55)], ...[2.2, 4.0, 5.8, 7.2].map((x) => ["wood", cap([x, 0.5, 7.8], [x, 0.1, 9.0], 0.3)])] }),
+  spade: (P, b) => ({ hand: [3.6, 8.2 + b, 3.4], parts: [["wood", cap([4.2, 3.2, 5.8], [3.2, 16.5 + b, 2.2], 0.55)], ["iron", box([4.4, 1.8, 6.2], [1.5, 2.2, 0.5], 0.3)]] }),
+  scythe: (P, b) => ({ hand: [3.8, 8.2 + b, 3.2], parts: [["wood", cap([5.4, 1.4, 7.4], [2.6, 21 + b, -0.6], 0.5)], ["iron", cap([5.2, 1.3, 7.8], [-3.2, 0.9, 10.4], 0.62, 0.2)]] }),
   palette: (P, b) => ({ hand: [3.7, 8.2 + b, 2.8], parts: [["wood", ell([4.0, 8.2 + b, 4.0], [0.6, 2.0, 2.3]), (p) => { const q = h2(floor(p[1] * 0.8 + 9), floor(p[2] * 0.8 + 9), 88); return q > 0.7 ? ["petal", 0] : q > 0.45 ? ["gold", 0] : q < 0.16 ? ["hood", 0] : 0.2; }]] }),
 };
 const human = (o) => ({ cycle: o.cycle || 10, h: o.tall || 24, k: o.k || 1, stuff: Object.assign({ coat: dye(o.coat), low: dye(o.trousers || [90, 76, 84]), hat: o.straw || (o.hat && o.hat[0] === "straw") || (o.hat && o.hat[0] === "cone") ? S("reed", (o.hat && o.hat[1]) || [232, 196, 116], [98, 62, 44]) : dye((o.hat && o.hat[1]) || o.coat), trim: dye(o.trim || [196, 74, 60]), skin2: S("skin", o.skin || [238, 188, 146], clr(o.skin || [238, 188, 146], 0.36)), nose: S("skin", clr(o.skin || [238, 188, 146], 1.05), clr(o.skin || [238, 188, 146], 0.36)), hairs: hairOf(o.hair || [104, 66, 42]), white: dye(o.apron || [240, 234, 222]) }, o.stuff),
@@ -133,6 +138,7 @@ Object.assign(FOLK, {
   tealady: human({ coat: [128, 84, 130], long: true, skirt: 4.2, hat: ["kerchief", [88, 130, 182]], trim: [164, 110, 160], apron: [244, 238, 228], carry: "basket", skin: [240, 200, 168] }),
   dancer: human({ coat: [178, 46, 74], long: true, skirt: 4.5, hat: ["plume", [178, 46, 74]], trim: [250, 208, 90], sash: true, face: true, cycle: 8, hair: [60, 40, 46] }),
   child: human({ coat: [96, 168, 208], trousers: [86, 84, 116], hair: [208, 126, 56], k: 0.72, cycle: 8, skin: [244, 202, 166] }),
+  knight: human({ coat: [176, 186, 206], trousers: [150, 158, 180], hat: ["helm", [198, 206, 224]], trim: [86, 130, 206], belt: true, dark: true, stuff: { coat: S("metal", [190, 198, 218], [54, 56, 84]), low: S("metal", [166, 174, 196], [48, 50, 78]), hat: S("metal", [206, 214, 230], [58, 60, 88]), boot: S("metal", [130, 134, 156], [40, 40, 64]) } }),
   ghost: human({ coat: [204, 218, 244], long: true, hat: ["hood", [204, 218, 244]], trim: [184, 200, 234], dark: true, stuff: { ink: dye([150, 170, 210]), boot: dye([190, 206, 238]) } }),
 });
 /* Each country's own dress: coats and what else varies from one to the next; hats. A townsperson is one of these by a seed. */
@@ -148,11 +154,11 @@ const DRESS = {
 };
 const SKINS = [[244, 202, 166], [236, 184, 142], [214, 158, 114], [174, 118, 82], [128, 84, 62]], HAIRS = [[104, 66, 42], [58, 42, 38], [178, 124, 66], [212, 176, 112], [206, 206, 212], [148, 76, 46]];
 const local = new Map();
-/* One of a country's own, by a seed: the same person each time. */
-function localOf(region, seed) {
-  const id = region + "|" + (seed % 24); let F = local.get(id); if (F) return F; const d = DRESS[region] || DRESS.greenmere, r = (k) => PX.hash01(seed % 24 * 7 + k, 4401), pick = (a, k) => a[floor(r(k) * a.length)], o = d.o, woman = r(1) > 0.5, hat = pick(d.hats, 2), crook = r(9) < (o.crook || 0), old = r(10) > 0.75;
+/* One of a country's own, by a seed: the same person each time; tool: what they are at work with (CARRY). */
+function localOf(region, seed, tool = null) {
+  const id = region + "|" + (seed % 24) + (tool ? "|" + tool : ""); let F = local.get(id); if (F) return F; const d = DRESS[region] || DRESS.greenmere, r = (k) => PX.hash01(seed % 24 * 7 + k, 4401), pick = (a, k) => a[floor(r(k) * a.length)], o = d.o, woman = r(1) > 0.5, hat = pick(d.hats, 2), crook = r(9) < (o.crook || 0), old = r(10) > 0.75;
   F = human({ coat: pick(d.coats, 3), trousers: o.trousers, long: r(4) < (o.long ?? (woman ? 0.8 : 0)), stout: r(5) > 0.72, hat, skin: SKINS[floor((o.skin ? 0.4 + 0.6 * r(6) : r(6) ** 1.4) * 4.99)], hair: old ? HAIRS[4] : pick(HAIRS, 7), beard: !woman && r(8) > 0.55 ? (old ? 2 : 1) : 0, braid: woman && r(8) > 0.6, bun: woman && hat[0] !== "hood" && r(8) < 0.4,
-    apron: r(11) < (o.apron || 0) ? [240, 232, 216] : null, sash: o.sash, scarf: o.scarf, belt: o.belt, buttons: o.buttons, trim: o.trim || [150, 90, 70], carry: crook ? "crook" : null, tall: crook ? 27 : 24, k: r(12) > 0.86 ? 0.74 : 0.94 + 0.1 * r(13) });
+    apron: r(11) < (o.apron || 0) ? [240, 232, 216] : null, sash: o.sash, scarf: o.scarf, belt: o.belt, buttons: o.buttons, trim: o.trim || [150, 90, 70], carry: tool || (crook ? "crook" : null), tall: crook ? 27 : 24, k: r(12) > 0.86 ? 0.74 : 0.94 + 0.1 * r(13) });
   local.set(id, F); return F;
 }
 /* ---- a pose as a solid the engine draws: in metres, lying down turned onto the back, head to the left */
@@ -164,8 +170,11 @@ function folkModel(F, P) {
 }
 const YAWS = { walk: 0.82, stand: 0.62, sit: 0.78, lie: 0 };
 /* Someone of a country standing in its street or field, their feet at (x, gy), h pixels tall: drawn by whoever builds the piece they stand on. */
-function townsperson(L, x, gy, o) {
-  const F = localOf(o.region, o.seed), pose = o.sit ? "sit" : "stand", yaw = YAWS[pose] * (o.flip ? -1 : 1) * (0.6 + 0.8 * PX.hash01(o.seed, 4402)); return PX.drawSolid(L, x, gy, folkModel(F, { yaw, [pose]: true }), { size: (o.h || 24) / 1.6, yaw, detail: 2, line: 1, ss: 2, key: ["folk", o.region, o.seed % 24, pose, F.k].join() });
+/* Anyone or any animal of the models here, drawn as it is asked for (small, far off, or in a dress of its own): P their pose { yaw, sit, lie, f and cycle a step of the walk, graze }, size pixels a metre. */
+const figureOn = (L, x, gy, F, P, size, key) => PX.drawSolid(L, x, gy, folkModel(F, P), { size, yaw: P.yaw, detail: 2, line: 1, ss: 2, key });
+function townsperson(L, x, gy, o) {   // (o: h, region, seed, tool; sit; f a step of their walk; turn: which way they look, else by their number; flip)
+  const F = localOf(o.region, o.seed, o.tool), pose = o.f != null ? "walk" : o.sit ? "sit" : "stand", yaw = o.turn ?? YAWS[pose] * (o.flip ? -1 : 1) * (pose === "walk" ? 1 : 0.6 + 0.8 * PX.hash01(o.seed, 4402)), P = pose === "walk" ? { yaw, f: ((Math.floor(o.f) % F.cycle) + F.cycle) % F.cycle, cycle: F.cycle } : { yaw, [pose]: true };
+  return figureOn(L, x, gy, F, P, (o.h || 24) / 1.6, ["folk", o.region, o.seed % 24, o.tool, pose, P.f, F.k].join());
 }
-Object.assign(PW, { folkKit: { reachOf, fluffy, eyes, dye, S }, FOLK, FOLK_STUFF: STUFF, FOLK_YAW: YAWS, folkModel, townsperson, folkLocal: localOf, DRESS });
+Object.assign(PW, { folkKit: { reachOf, fluffy, eyes, dye, S, U }, FOLK, FOLK_STUFF: STUFF, FOLK_YAW: YAWS, folkModel, figureOn, townsperson, folkLocal: localOf, DRESS });
 })(typeof self !== "undefined" ? self : this);

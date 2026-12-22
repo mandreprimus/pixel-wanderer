@@ -11,6 +11,7 @@
  * size, the default, a cell an art pixel). Nothing is read back. What the processor still decides (where the
  * moving shadows fall: shadow.js lays them; how wet the ground is; the water's slope where it moves) comes as small
  * textures, uploaded over the box they touch.
+ *   the ray   from each art pixel toward the sun through the depth: what stands in the way shades it (FS_RAY).
  *   shadows   (once engine.applyShadows) the moving shadows and the wet ground lit into whatever lies on the ground (or, for
  *             a cloud's shadow on the near layer, on it), from the G-buffer's own colour, as the baked shadows are.
  *   mirrors   (once reflect.pass) in two: the sky as drawn (the sky stage's pictures, again, at the art's size); and each
@@ -27,7 +28,7 @@ const { W, H, G0, PAR } = PX;
 const MATS = `uniform highp sampler2D MATT;   // the materials' properties by id (materials.js PX.materialTable, gbgl.js PX.materialTexture)
 vec4 matRow(float id, int row) { return texelFetch(MATT, ivec2(int(id), row), 0); }
 `;
-const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22, MAT: 23 };   // texture units of the passes (gl2d batches use 0-1, gbgl 0-15 and 24-25; the materials 27: gbgl.js PX.MAT_UNIT)
+const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22, MAT: 23, RAY: 26 };   // texture units of the passes (gl2d batches use 0-1, gbgl 0-15 and 24-25; the materials 27: gbgl.js PX.MAT_UNIT)
 const HW = W >> 1;
 /* A pass's source put on the G-buffer's lattice (see the head): every read of the G-buffer (and of the lamps' sum, LUM,
  * at its size too) by an art pixel q reads the cell q * GS + PH; the fragment's own art pixel c is gl_FragCoord / GS;
@@ -140,6 +141,42 @@ void main() {
   o = f >= 0.0 ? vec4(f, f, f, 1.0) : vec4(0.0, 0.0, 0.0, 1.0 + f);
 }`;
 // the ground's passes in one, at the art's size, a fragment a cell (rows from the top, as the G-buffer's): the moving shadows and over them the mirrors, one and then the other
+const FS_RAY = `#version 300 es
+precision highp float; precision highp int;
+uniform highp sampler2D gN, gZ, gMat; uniform vec4 GP, CAM; out vec4 o;
+float matAt(ivec2 c) { return floor(texelFetch(gMat, c, 0).a * 255.0 + 0.5); }
+` + MATS + `
+float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
+float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN, q, 0).b * 255.0 + 0.5) - 128.0) * 0.5 / CAM.x); }   // (a surface's depth as drawn: marchLevel)
+// The sun's ray itself: from the pixel's place in the world toward the sun (SUNR: a shadow's run sideways and toward the eye a metre of its caster's
+// height - stage.js shadowDir; z how much of the light is the sun's, 0 none), a pixel at a time and then in longer steps, asking the depth at each: whatever
+// is drawn there and stands across the ray keeps the sun off. A standing thing is as thick as it bulges toward us (its relief, gbgl.js) and a body's half metre more, about its own middle,
+// so it throws a body's shadow and not a card's - when the sun is square to the side too, when a card has none; land is solid behind its face (past what a ring of it is deep there: far off its distance is known only so closely). What is off
+// the picture is not known, and throws none. No list of what casts: what is drawn, casts.
+uniform vec4 SUNR, SUNL;
+float rayShade(ivec2 c, vec4 z) {
+  if (SUNR.z <= 0.0 || z.x < 0.12) return 0.0;
+  float F = CAM.x, d0 = CAM.y / z.x, u = d0 / F, lens = length(vec3(SUNR.x, 1.0, SUNR.y)); vec2 q = APOS(c);
+  vec4 n0 = texelFetch(gN, c, 0); float face = 1.0; bool stands = z.z >= 0.0;
+  if (stands) { vec2 nn = n0.xy * 2.0 - 1.0; float nz = sqrt(max(0.0, 1.0 - dot(nn, nn))); face = clamp(dot(vec3(nn, nz), SUNL.xyz) * 3.0 + 0.5, 0.0, 1.0); if (face <= 0.0) return 0.0; }   // (what is turned from the sun has none of it to lose)
+  float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = 0.0;
+  for (int i = 0; i < 27; i++) {
+    t += px * u / lens; px *= 1.13;
+    float d = d0 + SUNR.y * t; if (d < 4.0 || t > 16.0) break;
+    vec2 s = vec2(${W / 2}.0 + (X - SUNR.x * t) * F / d, CAM.w + (CAM.z - Y - t) * F / d); if (s.x < 0.0 || s.x >= ${W}.0 || s.y < 0.0) break; if (s.y >= ${H}.0) continue;
+    ivec2 k = ivec2(s); vec4 zk = texelFetch(gZ, k, 0); if (zk.x < 0.12 || abs(CAM.y / zk.x - d) > 14.0) continue;
+    if (abs(zk.x - groundPar(float(k.y) + 0.5)) <= 0.02) continue;             // (the ground at its own row: the ray is over it)
+    if (zk.z >= 0.0) {
+      vec4 nk = texelFetch(gN, k, 0); if (nk.a > 0.994) continue;               // (a flame, a lit pane: light, not a body)
+float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 128.0) * 0.5 * dc / F;
+      bool own = stands && abs(dc - c0) < 0.35 && abs(zk.z - z.z) < 1.5;        // (its own body: well under the skin of it, so that a face does not shade itself in stripes; a crown shades its trunk, eaves their wall)
+      if (own ? z.x < 0.3 || t < 0.4 || d < dc - rel + 0.35 || d > dc + rel * 0.85 : abs(d - dc) > rel + 0.45) continue;
+      kept = max(kept, 1.0 - 0.55 * matRow(matAt(k), 1).y); if (kept > 0.95) break; }
+    else if (t > 0.4) { float b = d - CAM.y / zk.x; if (b > 0.35 + 0.02 * t + 0.0012 * d * d && b < 9.0 + 0.1 * d) { kept = 1.0; break; } }
+  }
+  return kept * face;
+}
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); o = vec4(rayShade(c, texelFetch(gZ, c, 0))); }`;
 const FS_GROUND = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gC, gZ, A, SKY, BEND, CRT;
@@ -198,6 +235,8 @@ float sunPast(vec2 q, float pm) {
     acc *= 1.0 - air * clamp((SUNP.y + r - top) / (2.0 * r), 0.0, 1.0) * clamp((ft - SUNP.y + r) / (2.0 * r), 0.0, 1.0); }
   return acc;
 }
+float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN, q, 0).b * 255.0 + 0.5) - 128.0) * 0.5 / CAM.x); }   // (a surface's depth as drawn: marchLevel)
+uniform highp sampler2D RAYT;                             // how much of the sun what stands about keeps from each art pixel (FS_RAY)
 // the sky shut out where something stands on the ground (ambient occlusion from the depth, in place of a painted
 // oval at each thing's foot): of a few places above and beside a ground pixel, the share
 // held by something standing up (not lying on its own row) at about the pixel's own distance (from 2 m nearer to 0.6 m
@@ -224,7 +263,7 @@ vec4 shadowAt(ivec2 c) {
   // does - else a hill's shadow at a low sun takes the ground and leaves the sheep in it sunlit)
   bool stands = !lies && !land && abs(z.y - GSTAGE) < 0.5 && z.z >= 0.0;
   if (!land && !lies && !stands) return vec4(0.0);
-  if (stands) { float fy = z.z + 0.5, hz2 = 1.0 - sunPast(vec2(APOS(c).x, fy), groundPar(fy)); if (hz2 <= 0.0) return vec4(0.0);
+  if (stands) { float fy = z.z + 0.5, hz2 = 1.0 - sunPast(vec2(APOS(c).x, fy), groundPar(fy)) * (1.0 - texelFetch(RAYT, c, 0).r); if (hz2 <= 0.0) return vec4(0.0);
     float was2 = z.w / 255.0, t2 = max(was2, hz2); if (t2 <= was2) return vec4(0.0);
     vec3 k0s = 1.0 - was2 * (1.0 - Q), k1s = (1.0 - t2) * (1.0 - Q) + Q, zzs = ZS[clamp(st, 0, 7)], cvs = floor(col.rgb * 255.0 + 0.5);
     vec3 Ls = s2l(clamp((cvs - ADD * 255.0) / (GK * 255.0), 0.0, 1.0)), sfs = max(Ls - zzs, 0.0), nvs = (l2s(sfs * k1s / k0s + zzs) * GK + ADD) * 255.0;
@@ -233,7 +272,7 @@ vec4 shadowAt(ivec2 c) {
   float cl = NCL > 0 && z.x > 0.0 && (lies || abs(z.y - NEAR) < 0.5) ? cloudAt(APOS(c), z.x) : 0.0;   // (the clouds' shadows on the ground and the near layer)
   float hz = z.x > 0.0 ? 1.0 - sunPast(APOS(c), z.x) : 0.0;      // the land behind (in the same steps)
   // (smoothly: its edge fades, no steps and no dither - shadow.js shadeLevel)
-  float kept = 1.0 - (1.0 - cl * CLOUDK) * (1.0 - hz);
+  float kept = 1.0 - (1.0 - cl * CLOUDK) * (1.0 - hz) * (1.0 - texelFetch(RAYT, c, 0).r);
   cl = kept * 255.0;
   bool up = land;
   if (up && cl <= 0.0) return vec4(0.0);
@@ -289,7 +328,6 @@ const float WTILT = ${PX.WAVE_TILT};                                // (the stee
 // a surface's depth as drawn - its picture's, its relief taken back out (gbgl.js puts each pixel's relief into its depth):
 // what a mirror's ray is held to. Else a crown's dome bulging toward the eye lets the ray slip past half of it, and a tree's
 // reflection in a pond breaks into blocks
-float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN, q, 0).b * 255.0 + 0.5) - 128.0) * 0.5 / CAM.x); }
 float reachZ(float z) { return z * (1.0 + 64.0 / CAM.x); }   // (the most drawnZ can make of it, whatever its relief: asked first, the relief's own texel only where it could matter)
 float planeGV() { return GP.x - GP.y * (GP.w - GP.x) / (GP.z - GP.y); }   // the row the ground's plane vanishes at
 // the sky where a reflected ray of rise ry points: on the screen, as drawn; above it, the dome
@@ -829,6 +867,7 @@ class GPass {
     this.aTex = this.texture(gl.RGBA8, W, H); this.aBuf = new Uint8Array(W * H * 4);
     this.tCrest = this.texture(gl.R32F, W, 16); this.crestBuf = new Float32Array(W * 16);   // (the land layers' crests by stage: stage.js crestTable)
     // the ground's passes into one picture at the art's size; the mirrors' sky, column table, points landed (colour + the key as depth), the slope's bend
+    this.rayProg = this.program(FS_RAY, true, null, true); this.tRay = this.texture(gl.R8, W, H); this.fbRay = this.fbo(this.tRay);
     this.groundProg = this.program(FS_GROUND, true); this.tG = this.texture(gl.RGBA8, GW, GH); this.tGs = this.texture(gl.RGBA8, GW, GH); this.fbG = this.fbo(this.tG, null, this.tGs);
     // (LIGHT: the passes lay what they do to the light - a share kept, a light added - not a colour of their own; E.opts.passLight false: the older colour passes)
     this.light = E.opts.passLight !== false;
@@ -862,17 +901,17 @@ class GPass {
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (!ok) throw new Error("gpass: a target incomplete");
     return f;
   }
-  program(fs, full = false, vs = null) {   // full: a quad over its whole target (no attributes)
+  program(fs, full = false, vs = null, art = false) {   // full: a quad over its whole target (no attributes); art: a target of the art's size, each art pixel asked at its middle cell
     const gl = this.gl, sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
     if (full) vs = `#version 300 es
 void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0); gl_Position = vec4(q, 0.0, 1.0); }`;
-    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, lat(vs, this.GS, true))); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, lat(fs, this.GS)));
+    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, lat(vs, this.GS, true))); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, art ? lat(fs, this.GS).replace("(ivec2(gl_FragCoord.xy) / GS)", "ivec2(gl_FragCoord.xy)").replace("PH = ivec2(gl_FragCoord.xy) % GS;", "PH = GS / 2;") : lat(fs, this.GS)));
     gl.bindAttribLocation(pr, 0, "p"); gl.bindAttribLocation(pr, 1, "a"); gl.bindAttribLocation(pr, 2, "b"); gl.bindAttribLocation(pr, 3, "c"); gl.linkProgram(pr);
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr); const u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
-    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
+    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["RAYT", UNIT.RAY], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
     gl.useProgram(this.g2d.prog);
     return { pr, u };
   }
@@ -926,6 +965,11 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
         gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); if (lap) lap("dome"); }
       bent = this.bends(); if (lap) lap("bends");
     }
+    // the sun's ray from each art pixel (none under a closed canopy: its shade is its openness, sky.js)
+    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, on = sd && S && !LS.canopy && sd.alpha >= 0.03 && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray"))); u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
+      if (!on) { if (!this.rayOff) gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); this.rayOff = true; }
+      else { this.rayOff = false; gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd.ax, sd.ay, sd.alpha, 0); gl.uniform4f(u.SUNL, S.x, S.y, S.z, 0); gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+      this.bindTex(UNIT.RAY, this.tRay); if (lap) lap("sun ray"); }
     // the shadows and the mirrors into one picture
     u = this.offscreen(this.fbG, this.GW, this.GH, this.groundProg); gl.bindVertexArray(this.noVao); gl.disable(gl.BLEND);
     this.bindTex(UNIT.A, this.aTex); this.bindTex(UNIT.SKY, this.tSky); this.bindTex(UNIT.ENV, this.tEnv); this.bindTex(UNIT.BEND, this.tBend);

@@ -17,54 +17,6 @@ const TIER = { common: 8, uncommon: 0.35, rare: 0.05, legendary: 0.004 };   // p
 
 /* ---------------------------------------------------------------- small sprites */
 const ART = {   // hand-drawn; light from the upper right, cool shade beneath 
-  cat: [[
-    "..k...k...........",
-    "..kk.kk...........",
-    "..kkhkk..........t",
-    "..kYkYk.........tt",
-    "...kpk.khhhhhhhtt.",
-    "....kkkkkkkkkkk...",
-    "....dkkkkkkkkkd...",
-    "....kk.....kk.....",
-    "....k.......k.....",
-  ], { k: [62, 58, 68], h: [104, 100, 116], d: [36, 32, 40], Y: [236, 214, 90], p: [210, 140, 150], t: [62, 58, 68] }],
-  cat2: [[
-    "..k...k...........",
-    "..kk.kk...........",
-    "..kkhkk..........t",
-    "..kYkYk.........tt",
-    "...kpk.khhhhhhhtt.",
-    "....kkkkkkkkkkk...",
-    "....dkkkkkkkkkd...",
-    ".....kk.....kk....",
-    "......k......k....",
-  ], { k: [62, 58, 68], h: [104, 100, 116], d: [36, 32, 40], Y: [236, 214, 90], p: [210, 140, 150], t: [62, 58, 68] }],
-  chest: [["..hhhhhhhh..", ".GBBbBBbBBG.", ".GBBBBBBBBG.", ".GGGGYYGGGG.", ".GBBBYYBBBG.", ".GdBBBBBBdG.", ".GGGGGGGGGG.",
-    "..l..l.l..l.", ".l..l...l..l"], { G: [200, 160, 60], h: [246, 214, 120], B: [126, 80, 42], b: [150, 100, 56], d: [86, 52, 30], Y: [255, 230, 120], l: [190, 170, 140] }],
-  chest2: [["..hhhhhhhh..", ".GBBbBBbBBG.", ".GBBBBBBBBG.", ".GGGGYYGGGG.", ".GBBBYYBBBG.", ".GdBBBBBBdG.", ".GGGGGGGGGG.",
-    ".l..l..l..l.", "..l..l.l..l."], { G: [200, 160, 60], h: [246, 214, 120], B: [126, 80, 42], b: [150, 100, 56], d: [86, 52, 30], Y: [255, 230, 120], l: [190, 170, 140] }],
-  knight: [[
-    ".....hS..f",
-    "....SSSs.f",
-    "....sSSS.f",
-    "...RRRRr.f",
-    ".hhWWWWWWW",
-    "WWWWWWWWWWW",
-    ".sWWWWWWs..",
-    ".L.L...L.L.",
-    ".L..L..L..L",
-  ], { S: [196, 200, 212], h: [240, 244, 250], s: [120, 124, 140], f: [200, 60, 60], R: [184, 52, 50], r: [130, 36, 36], W: [232, 226, 214], L: [190, 184, 172] }],
-  knight2: [[
-    ".....hS..f",
-    "....SSSs.f",
-    "....sSSS.f",
-    "...RRRRr.f",
-    ".hhWWWWWWW",
-    "WWWWWWWWWWW",
-    ".sWWWWWWs..",
-    "..L.L.L.L..",
-    "...LL...LL.",
-  ], { S: [196, 200, 212], h: [240, 244, 250], s: [120, 124, 140], f: [200, 60, 60], R: [184, 52, 50], r: [130, 36, 36], W: [232, 226, 214], L: [190, 184, 172] }],
   pumpkin: [["....g....", "..OhgOO..", ".OhOOOOO.", "OOYOOOYOd", "OOOOOOOOd", "OOYYYYYOd", ".dOYOYOd.", "..ddddd.."],
     { g: [70, 110, 50], O: [230, 120, 30], h: [255, 170, 80], d: [170, 76, 24], Y: [255, 220, 110], _emit: "Y" }],
   // Christmas (light from the upper right, as the rest): a little fir dressed with coloured lights and a star (the bulbs and star shine of themselves), and a big one
@@ -179,7 +131,10 @@ const FAR_FIRE = [[255, 240, 190], [255, 196, 90], [238, 128, 46], [190, 70, 34]
 /* The far hills barely move (a pixel a second), so things there start in view, not beyond the edge. */
 const startFar = (E) => E.snap(E.world.camX * 0.08 + W * (0.55 + 0.3 * E.world.rng.random()));
 const ahead = (E, m = 40, y = FEET_Y) => E.offRight ? E.offRight(y, m) : E.world.camX + W + m;   // just past the edge at that row (the ground recedes)
-const fixed = (E, e, name, y, LS, o) => { const sx = E.groundX(e.x - E.world.camX, y); PW.blitProp(E, name, sx, y, LS, o); return sx > -80; };   // on the receding ground at its foot's row
+const SET_Y = 214;                                  // the row of a scene set back from the road (its models drawn at the scale of it: tableaux.js BACK)
+/* Something standing still on the receding ground, its foot on row y. Until it comes into view it keeps clear of the water there: a pond in its place, and it waits further on. */
+const dry = (E, e, y) => [-26, 0, 26].every((d) => { const q = E.lakes.at(E.world.scene, e.x - E.world.camX + d); return !q || y < q[0] - 1 || y > q[1] + 8; });
+const fixed = (E, e, name, y, LS, o) => { let sx = E.groundX(e.x - E.world.camX, y); for (let k = 0; k < 30 && sx > W + 24 && !dry(E, e, y); k++) { e.x += 12; sx = E.groundX(e.x - E.world.camX, y); } PW.blitProp(E, name, sx, y, LS, o); return sx > -80; };
 
 /* Something standing on the ground, drawn as the props are (props.js blitProp): its shadow (and a lamp's) first, lit by the
  * scene, shaded where a tree's shadow falls on it, and put into the depth and facing maps. src: {w, h, rgba, emit}; x, y
@@ -565,7 +520,7 @@ const CATALOG = [
       if (e.t > e.dur - 60) e.state = "bored";
       const sx = e.x - w.camX, moving = e.state !== "coming" && w.speed > 1;
       e.dist = (e.dist || 0) + (moving ? w.speed * (E.dtLast ?? 1 / 30) / 2 : 0);   // a step per 3 px it covers: its feet stay put on the road
-      blitArt(E, moving && Math.floor(e.dist / 3) % 2 ? "cat2" : "cat", sx, FEET_Y + 1, LS, e.state === "coming");
+      PW.blitProp(E, "cat@" + (moving ? PW.beastStep(e.dist, 6) : Math.floor(E.t / 5) % 3 ? 0 : 1), sx, FEET_Y + 1, LS, { flip: e.state === "coming" });   // (and washes, when they stop)
       return sx > -40;
     } },
   { id: "chest", name: "Scuttling chest", tier: "legendary", regions: any, when: () => true, dur: 120, layer: "road",
@@ -574,16 +529,16 @@ const CATALOG = [
       const sx = e.x - E.world.camX;
       if (sx < W * 0.7) e.v = Math.min(60, e.v + 2);     // it has been seen
       e.x += e.v * (E.dtLast ?? 1 / 30) / 2; e.dist = (e.dist || 0) + e.v * (E.dtLast ?? 1 / 30) / 2;
-      blitArt(E, e.v && Math.floor(e.dist / 2) % 2 ? "chest2" : "chest", sx, Math.floor(H * 0.8), LS);   // its little legs, a step per 2 px
+      PW.blitProp(E, e.v ? "chest@" + (1 + Math.floor(e.dist / 2) % 3) : "chest", sx, Math.floor(H * 0.8), LS);   // its little legs, a step per 2 px
       return sx < W + 60;
     } },
   { id: "rabbit-knights", name: "Rabbit knights", tier: "rare", regions: ["greenmere", "bramblemoor"], when: day, dur: 20, layer: "ground",
     draw(e, E, LS) {
       for (let k = 0; k < 3; k++) {
-        const x = -20 + e.t * 40 - k * 14, f = Math.floor((e.t * 40 + k * 3) / 4) % 2;   // a bound per 4 px covered
-        blitArt(E, f ? "knight2" : "knight", x, FEET_Y + 3 + (k % 2) * 2, LS);
+        const x = -20 + e.t * 40 - k * 30, f = Math.floor((e.t * 40 + k * 3) / 9) % 2;   // a bound per 18 px covered
+        PW.blitProp(E, "rabbit-knight@" + f, x, FEET_Y + 3 + (k % 2) * 2, LS);
       }
-      return e.t * 40 < W + 80;
+      return e.t * 40 < W + 110;
     } },
   { id: "snail-caravan", name: "Snail caravan", tier: "rare", regions: ["mycelium"], when: day, dur: 900, layer: "road",
     init(e, E) { e.x = E.world.camX + W + 20; if (!E.critterImgs.snail) E.critterImgs.snail = PW.critterFrames("snail"); },
@@ -629,8 +584,8 @@ const CATALOG = [
       if (e.v === 0) return walker(E, e, LS, E.world.speed + 46, FEET_Y + 5, true);
       const vx = E.world.speed + (e.v === 1 ? 60 : 80); e.x += vx * (E.dtLast ?? 1 / 30) / 2; e.dist += vx * (E.dtLast ?? 1 / 30) / 2;
       const sx = e.x - E.world.camX;
-      if (e.v === 1) PW.blitProp(E, "bicycle" + (Math.floor(e.dist / 6) % 2), sx, FEET_Y + 5, LS);
-      else PW.blitProp(E, PW.gait("rider", e.dist / 16), sx, FEET_Y + 5, LS);
+      if (e.v === 1) PW.blitProp(E, PW.gait("bicycle", e.dist / 30), sx, FEET_Y + 5, LS);
+      else PW.blitProp(E, PW.gait("rider", e.dist / 26), sx, FEET_Y + 5, LS);
       return sx < W + 40;
     } },
   { id: "lantern-pilgrims", name: "Lantern pilgrims", tier: "rare", regions: any, when: night, dur: 160, layer: "ground",
@@ -869,6 +824,6 @@ class Events {
 }
 
 PW.MOMENTS = PW.MOMENTS || []; PW.PIECES = PW.PIECES || {};
-PW.EV = { candle, art, blitArt, stand, drawn, diamondKite, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, FEET_Y, STAG };
+PW.EV = { candle, art, blitArt, stand, drawn, diamondKite, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, FEET_Y, SET_Y, STAG };
 Object.assign(PW, { CATALOG, Events, TIER });
 })(typeof self !== "undefined" ? self : this);

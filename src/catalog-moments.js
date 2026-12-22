@@ -20,33 +20,6 @@ const notes = (E, p, x, y, LS) => {
     const age = p.t - b * beat, nx = E.snap(x + Math.sin(age * 3 + b) * 2), ny = Math.round(y - age * 7); E.g.fillRect(nx, ny, 1, 2); E.g.fillRect(nx + 1, ny - 2, 1, 2); }
 };
 
-prop("fiddler", 20, 20, (L) => { L.rect(3, 14, 15, 19, [110, 80, 56]); L.rect(3, 14, 15, 15, [150, 116, 84]); PW.npcOnto(L, "musician", 9, 14, { pose: "sit" });
-  L.line(11, 5, 17, 9, [160, 110, 60]); L.line(12, 3, 18, 6, [220, 210, 190]); });
-prop("tea-stall", 40, 26, (L) => {                       // a striped awning over a plank counter, the kettle and cups out
-  PW.npcOnto(L, "tealady", 28, 21);
-  L.madeOf("wood",()=>{
-  PW.planks(L, 4, 17, 36, 26, [140, 100, 70]); L.rect(4, 17, 36, 18, PW.mul([140, 100, 70], 1.2));
-  L.rect(4, 6, 6, 26, [96, 70, 50]); L.rect(34, 6, 36, 26, [96, 70, 50]);
-  });
-  L.hang(20,2,()=>L.panel("cloth",1,()=>{
-  for (let r = 0; r < 5; r++) for (let dx = -3 + r; dx < 43 - r; dx++) L.px(dx, 2 + r, Math.floor((dx + 3) / 4) % 2 ? PW.mul([190, 70, 60], r < 2 ? 1.15 : 1) : [244, 236, 220]);
-  for (let dx = 0; dx < 40; dx++) if (dx % 4 !== 3) L.px(dx, 7, PW.mul([190, 70, 60], 0.8));
-  }),"cloth");
-  L.panel("metal",1,()=>{
-  L.rect(10, 13, 15, 17, [150, 150, 160]); L.rect(14, 14, 16, 15, [150, 150, 160]); L.rect(11, 12, 13, 13, [110, 110, 120]);   // the kettle
-  });
-  L.panel("unglazed pottery",1,()=>{
-  for (const cx of [18, 21]) { L.rect(cx, 15, cx + 2, 17, [240, 236, 226]); L.px(cx + 1, 15, [160, 110, 70]); }                   // cups of tea
-  });
-});
-prop("signpost", 16, 20, (L) => {                         // two arms, planed and lit along their tops, on a post with a shaded side
-  PW.limb(L, 8, 20, 8, 4, 3, [110, 80, 56], 1);
-  for (const [x0, x1, y, tip] of [[2, 14, 4, 15], [1, 12, 9, 0]]) {
-    PW.planks(L, x0, y, x1, y + 3, [176, 136, 94]); L.rect(x0, y, x1, y + 1, PW.mul([176, 136, 94], 1.15));
-    L.px(tip, y + 1, [176, 136, 94]);
-    for (let k = x0 + 2; k < x1 - 1; k += 3) L.px(k, y + 1, [120, 90, 64]);   // letters too small to read
-  }
-});
 prop("inn", 70, 46, (L) => {
   PW.house(L, 4, 45, 62, { seed: 99, style: "timber", kind: "tile", wall: [214, 196, 166], roof: [126, 74, 58], wallH: 18, door: true });
   L.rect(48, 4, 50, 18, [90, 70, 56]); L.rect(44, 6, 50, 7, [90, 70, 56]);                   // the sign on its bracket

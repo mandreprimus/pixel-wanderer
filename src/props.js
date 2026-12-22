@@ -13,7 +13,7 @@ const cache = new Map(), poses = new Set();
 PW.propCache = cache;
 
 /* Props made in the round (things.js, and an animal's frame as "fox@3": beasts.js), their pictures drawn from their models into travellers.js. */
-const made = (name) => { let a = cache.get(name); if (a) return a; const k = name.indexOf("@"), T = k > 0 ? PW.WILDLIFE[name.slice(0, k)] : PW.THINGS[name]; if (!T) return null; cache.set(name, a = PW.unpack(T.frames.all[k > 0 ? +name.slice(k + 1) : 0], T.inks)); return a; };
+const made = (name) => { let a = cache.get(name); if (a) return a; const k = name.indexOf("@"), T = k > 0 ? PW.THINGS[name.slice(0, k)] || PW.WILDLIFE[name.slice(0, k)] : PW.THINGS[name]; if (!T) return null; cache.set(name, a = PW.unpack(T.frames.all[k > 0 ? +name.slice(k + 1) : 0], T.inks)); return a; };
 /* Palette economy (claude-pxl's rule, and the 16-bit look): after a prop is drawn and shaded, near-identical
  * tones are merged into one palette, most-used colours first, each new colour kept only if it differs clearly
  * from every one already kept; the palette is capped by the prop's size. Pure white becomes a warm off-white
@@ -42,15 +42,15 @@ function economize(a) {
  * tree, a pack); flat - a panel square to us (a sign, a wall, a book); low - lying on the ground, its top to the sky
  * (a rug, a blanket, a rock shelf). By name or the start of one (made names: "fallen2|...", "knoll|..."). */
 const PROP_SHAPES = {
-  round: ["mule", "turtle", "dragon-rider", "logcart", "harvest-wain", "sawyers", "charcoal-mound",
-    "snowman", "puff", "handcart", "rider", "bicycle", "knight", "shepherd", "painter", "woodcutter", "ghost", "stranger", "dancer", "child", "story-sawyer",
-    "story-stranger", "stranger-sit", "fiddler", "sleeper", "cartographer", "boat", "punt", "dinghy", "fairy-ring", "oldtree-", "leviathan", "giant-stag",
-    "up-island", "moon-rock", "start-cairn", "sit-rock", "fallen", "knoll|", "hot-spring", "hedgehog", "snail", "paperboat",
-    "handcar", "story-boatagain", "story-doghome", "story-nest"],
-  upright: ["stilt", "signpost", "mushroom-homes", "treetop", "hermit", "watchtower", "forest-shrine", "lighthouse", "windmills",
-    "monastery", "observatory", "sky-castle", "hamlet", "circus", "watermill", "inn", "castle", "bridge-town", "viaduct", "stilt-village", "hammock", "story-bridge"],
-  flat: ["kite-box", "tea-stall", "market", "night-market", "fort", "amphitheater", "story-gallery", "story-letter"],
-  low: ["picnic", "story-field"],
+  round: ["turtle", "dragon-rider", 
+    "ghost", "stranger", "dancer", "child", 
+    "fairy-ring", "oldtree-", "leviathan", "giant-stag",
+    "up-island", "moon-rock", "sit-rock", "fallen", "knoll|", "hot-spring", 
+    ],
+  upright: ["mushroom-homes", "treetop", "watchtower", "forest-shrine", "lighthouse", "windmills",
+    "monastery", "observatory", "sky-castle", "hamlet", "circus", "watermill", "inn", "castle", "bridge-town", "viaduct", "stilt-village", ],
+  flat: ["market", "night-market", "fort", "amphitheater", ],
+  low: ["story-field"],
 };
 const shapeOf = (name) => { for (const [k, list] of Object.entries(PROP_SHAPES)) if (list.some((p) => name === p || name.startsWith(p))) return k; return null; };
 /* Facings for a prop's pixels that recorded none, from its declared shape over its silhouette: each pixel placed across the
@@ -141,6 +141,7 @@ function snowed(name, a) {
  * swung from the hip, the front half one way and the back half the other, more at the feet than at the hip,
  * and the body lifted a pixel on the passing frame. Returns the frame name for a phase (0..1 of a stride). */
 function gait(name, phase, legFrac = 0.3) {
+  const T = PW.THINGS[name], n = T && T.frames.all.length; if (n > 1) return name + "@" + (((Math.floor(phase * n) % n) + n) % n);   // (made in the round with its own steps: phase in strides)
   const f = Math.floor(phase * 4) & 3, key = name + "@" + f;
   if (cache.has(key)) return key;
   const a = cache.get(name);
@@ -181,7 +182,7 @@ function blitProp(E, name, x, y, LS, o = {}) {
   // what stands on the near line (G0 + 1: the story's places, the back layer) stands on the land there: a strip of the
   // country's own verge under its footprint, so it is grounded wherever it falls - in front of a mere or a pond the near
   // line is their bank (props stood in the water, on posts)
-  if (y === G0 + 1 && o.alpha == null) {
+  if (y === G0 + 1 && o.alpha == null && !PW.recedes(w.region)) {   // (land that recedes has its own ground there)
     if (a.foot == null) { let f0 = a.w, f1 = -1; for (let yy = Math.max(0, a.h - 2); yy < a.h; yy++) for (let xx = 0; xx < a.w; xx++) if (a.rgba[(yy * a.w + xx) * 4 + 3]) { f0 = Math.min(f0, xx); f1 = Math.max(f1, xx); } a.foot = [f0, f1]; }
     if (a.foot[1] >= 0) { const gc = PW.seasonReg(w.region, w.scene[1]).grass || [110, 160, 90], fx = Math.round(x - a.w / 2 + (o.flip ? a.w - 1 - a.foot[1] : a.foot[0])) - 3, fw = a.foot[1] - a.foot[0] + 7;
       E.g.fillStyle = PW.litCss(gc.map((v) => v * 0.9), LS); E.g.fillRect(fx, y - 1, fw, 3);
