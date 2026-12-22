@@ -53,6 +53,7 @@ PX.setup = function (o) {
   if (o.layers) for (const [n, p] of o.layers) { PX.LAYERS.push([n, p]); PX.PAR[n] = p; }
   if (o.stages) o.stages.forEach((n, i) => { PX.GB_STAGES.push(n); PX.GB_STAGE_ID[n] = i; });
   if (o.land) PX.LAND_LAYERS.push(...o.land);
+  if (o.landBands) { PX.landBandsGiven = o.landBands; PX.GB_STAGE_ID.land = PX.GB_STAGE_ID.near; }   // (the receding land's bands, far first: [pace far, pace near] - landmesh.js)
   if (o.camera) { Object.assign(PX.CAM, PX.makeCamera(o.camera)); for (const [n, p] of PX.LAYERS) PX.DEPTH[n] = 1 - PX.CAM.lens.airOf(p); }
   if (o.places) PX.PLACES = o.places;
   if (o.climate) Object.assign(PX.CLIMATES, o.climate);

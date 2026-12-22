@@ -75,17 +75,10 @@ function edt(f, idx, w, h) {
 }
 class Shadow {
   constructor(E) { this.E = E; this.moving = []; this.frame = null; this.pending = []; this.pendingUp = []; }
-  /* The same on an upright surface of the near layer (a cloud's shadow passing over the trees and houses behind the road). */
-  layUp(x, y, v) { const F = this.frame || (this.frame = { A: new Uint8Array(W * H) }), i = y * W + x; if (v <= F.A[i]) return; F.A[i] = v; this.pendingUp.push(x, y, v); }
   /* Screen pixel (x, y) of the ground kept from the sun this much (0..255) this frame: the most any shadow there keeps
    * stands (two shadows together, or one in a tree's baked shadow, never darken twice). Lit in at the frame's end
    * (engine.applyShadows), on whatever then lies on the ground there. */
   /* The sky shut out at screen pixel (x, y) of the ground this frame (0..255: a moving thing's contact), the most wins. */
-  /* lay (or layUp, up) for each pixel of row y in [x0, x1), in one loop. */
-  layRun(y, x0, x1, v, up) {
-    const F = this.frame || (this.frame = { A: new Uint8Array(W * H) }), A = F.A, P = up ? this.pendingUp : this.pending, o = y * W;
-    for (let x = x0; x < x1; x++) { const i = o + x; if (v <= A[i]) continue; A[i] = v; P.push(x, y, v); }
-  }
   lay(x, y, v) {
     const F = this.frame || (this.frame = { A: new Uint8Array(W * H) }), i = y * W + x;
     if (v <= F.A[i]) return; F.A[i] = v; this.pending.push(x, y, v);
@@ -210,12 +203,6 @@ class Shadow {
           const op = Lf && Lf[i] ? LO : 1; if (op > best[gx]) best[gx] = op; } }
       for (let gx = 0; gx < CW; gx++) if (best[gx] > 0) { sum[gx] += best[gx]; any = true; } }
     if (any) for (let gx = 0; gx < CW; gx++) if (sum[gx] > 0) to(gx, sum[gx] / m);
-  }
-  /* A near piece's crest, the highest of each eight columns (crestOf's rows), for passing over open sky at once. Kept. */
-  crestBlocks(n) {
-    if (n.crestB) return n.crestB; const cr = this.E.crestOf(n), B = new Int16Array(Math.ceil(CW / 8)).fill(H);
-    for (let x = 0; x < Math.min(CW, cr.length); x++) if (cr[x] < B[x >> 3]) B[x >> 3] = cr[x];
-    return (n.crestB = B);
   }
   /* The near layer's slices: its card (need 0) and two either side, nearer and further by up to NEAR_HW px of depth at its
    * distance - each its pace (PF), its foot's row (F) and its pixels' scale against the card's (r), and the half-width a

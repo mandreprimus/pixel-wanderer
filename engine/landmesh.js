@@ -1,0 +1,166 @@
+/* The land as one receding surface. The camera only moves sideways, so a point of the land never changes its row on the
+ * screen: it slides across at its own pace (camera.js: pace = D0 / distance). A piece of the land is therefore a picture
+ * whose rows are RINGS - lines of the land at one distance each, far to near - and whose columns are places along the
+ * road, about one a pixel at that ring's pace; with it goes the screen row of every point (its height through the lens).
+ * The chip draws it as a mesh, far to near, so a rise hides what lies behind it, and each pixel takes one texel whole:
+ * the marks are made once, in the world, and never blend, crawl or swim.
+ *
+ * A piece is lit, shaded and streamed as every other piece is (stage.js chipPiece, request): the light never knows it is
+ * a mesh. What stands on the land (trees, houses) are the piece's standers, each at its own ring, drawn between the
+ * strips of land behind and before it.
+ *
+ *   project's side: PX.setup({ landBands: [[pace far, pace near], ...] }), far band first, and builder pieces named
+ *     "land@B" for band B: { w, h: rings, ..., rowOf: Float32Array((COLS + 1) * h), standers: [{ ..., ring }] }
+ *   PX.LandMesh(stage).draw(scene, alpha, LS)      the whole land, far to near
+ *     .note(rec, st)                               the same strips into the G-buffer (stage.gbChip)
+ * Texel i of ring j in piece k stands at U = k CW + i CW / n_j, path pixels along the road, n_j the ring's texels. */
+(function (G) {
+"use strict";
+const PX = G.PX;
+const TEX = 256, RINGS = 64, COLS = 32, STEP = 8;      // a piece's texels across at its nearest ring, its rings, its mesh's columns, rings a strip
+PX.MESH = { TEX, RINGS, COLS, STEP, bands: [] };
+/* A band's numbers: the paces of its rings (even in pace: even in rows on level land), a piece's length along the road,
+ * and how many texels each ring has of it. */
+PX.landBand = function (b) {
+  if (!PX.MESH.bands.length && PX.landBandsGiven) PX.MESH.bands = PX.landBandsGiven.map((v) => v.slice());
+  const B = PX.MESH.bands[b]; if (B.p) return B;
+  const [p0, p1] = B; B.p = new Float32Array(RINGS); B.n = new Int32Array(RINGS); B.CW = Math.round(TEX / p1);
+  for (let j = 0; j < RINGS; j++) { B.n[j] = Math.min(TEX, Math.round(B.CW * (p0 + (p1 - p0) * j / (RINGS - 1)))); B.p[j] = B.n[j] / B.CW; }   // (its pace such that a texel is a pixel, exactly)
+  return B;
+};
+const VS = `#version 300 es
+in vec3 a;                                   // column, ring, row
+uniform float SH[${RINGS}]; uniform int RN[${RINGS}]; uniform vec4 T; uniform vec2 R; uniform float FY;
+out float vj; out float vx;
+void main() { int j = int(a.y); float x = SH[j] + a.x * float(RN[j]) / ${COLS}.0; vj = a.y; vx = x;
+  gl_Position = vec4((x * T.x + T.y) / R.x * 2.0 - 1.0, FY * ((a.z * T.z + T.w) / R.y * 2.0 - 1.0), 0.0, 1.0); }`;
+const HEAD = `#version 300 es
+precision highp float; precision highp int;
+in float vj; in float vx;
+uniform float RP[${RINGS}], SH[${RINGS}]; uniform int RN[${RINGS}]; uniform float CELLS;
+ivec2 texel(out float p) {
+  int j = clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1}); p = RP[j];
+  int i = clamp(int(floor((floor(vx * CELLS) + 0.5) / CELLS - SH[j])), 0, RN[j] - 1);   // (a pixel on the join of two pieces is whichever drew it)
+  return ivec2(i, j);
+}
+`;
+const FS = HEAD + `uniform highp sampler2D PIC; uniform ivec2 PO; uniform float AL; out vec4 o;
+void main() { float p; ivec2 t = texel(p); o = texelFetch(PIC, t + PO, 0) * AL; if (o.a == 0.0) discard; }`;
+const FSG = HEAD + `uniform highp sampler2D PIC, NRM, BASE, AUX; uniform ivec2 PO, SO; uniform float ST;
+layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
+void main() { float p; ivec2 t = texel(p); vec4 c = texelFetch(PIC, t + PO, 0), x = texelFetch(AUX, t + SO, 0), n = texelFetch(NRM, t + SO, 0); if (c.a < 0.5) discard;
+  oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; oZ = vec4(p, ST, -1.0, floor(x.g * 255.0 + 0.5)); oA = vec4(texelFetch(BASE, t + SO, 0).rgb, x.a); }`;
+const U = { PIC: 0, NRM: 1, BASE: 2, AUX: 3 };
+
+class LandMesh {
+  constructor(E) {
+    this.E = E; this.lit = new Set(); const gl = this.gl = E.g.gl;
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const make = (fs) => { const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.bindAttribLocation(pr, 0, "a"); gl.linkProgram(pr);
+      if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+      const u = {}; for (let i = 0, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i < n; i++) { const k = gl.getActiveUniform(pr, i).name.replace("[0]", ""); u[k] = gl.getUniformLocation(pr, k); }
+      gl.useProgram(pr); for (const k in U) if (u[k]) gl.uniform1i(u[k], U[k]); return { pr, u }; };
+    this.scr = make(FS); this.gbp = make(FSG); gl.useProgram(E.g.prog);
+    // every piece's strips in one order: far rings first, so the nearer land covers
+    const idx = new Uint16Array((RINGS - 1) * COLS * 6); let q = 0; const v = (m, j) => j * (COLS + 1) + m;
+    for (let j = 0; j < RINGS - 1; j++) for (let m = 0; m < COLS; m++) { idx.set([v(m, j), v(m + 1, j), v(m + 1, j + 1), v(m, j), v(m + 1, j + 1), v(m, j + 1)], q); q += 6; }
+    this.ibuf = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); gl.bindVertexArray(E.g.vao);
+  }
+  geo(c) {                                             // a piece's mesh, made once
+    if (c.mesh && c.mesh.o === this) return c.mesh; const gl = this.gl, V = new Float32Array(RINGS * (COLS + 1) * 3); let q = 0;
+    for (let j = 0; j < RINGS; j++) for (let m = 0; m <= COLS; m++) { V[q++] = m; V[q++] = j; V[q++] = c.rowOf[j * (COLS + 1) + m]; }
+    const vao = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, V, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibuf); gl.bindVertexArray(this.E.g.vao);
+    return (c.mesh = { o: this, vao, b });
+  }
+  forget(c) { this.lit.delete(c); if (c.mesh && c.mesh.o === this) { this.gl.deleteVertexArray(c.mesh.vao); this.gl.deleteBuffer(c.mesh.b); c.mesh = null; } }
+  tex(unit, t) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
+  /* Where each ring of piece k lies on the screen: its first texel's x, on the screen's own grid - a ring moves whole, so
+   * nothing drawn on it ever changes against its neighbours. */
+  shifts(b, k) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, sh = new Float32Array(RINGS); for (let j = 0; j < RINGS; j++) sh[j] = k * B.n[j] - Math.round((C * B.p[j] - PX.W / 2) * S) / S; return sh; }
+  band(P, b, grid) { const gl = this.gl, B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
+  strip(j0, j1) { const gl = this.gl; gl.drawElements(gl.TRIANGLES, (j1 - j0) * COLS * 6, gl.UNSIGNED_SHORT, j0 * COLS * 12); }
+
+  /* ---- the picture. scene [country, land]; alpha; LS the light's state */
+  draw(scene, alpha, LS) {
+    const E = this.E, g = E.g; if (PX.off && PX.off.has("land")) return;
+    for (let b = 0; b < PX.landBandsGiven.length; b++) this.drawBand(scene, b, alpha, LS);
+    // (a piece gone from view keeps what it is made of, and lets go of its lit pictures: hundreds of trees would lie lit on
+    // the chip behind the travelers, for as long as the pieces' cache holds them)
+    if ((this.n = (this.n || 0) + 1) % 60 === 0) for (const c of this.lit) if (c.used < E.t - 3) { this.lit.delete(c);
+      for (const t of c.standers || []) { E.chip.drop(t.tinted); E.chip.dropSrc(t); t.tinted = null; t.tk = null; } E.chip.drop(c.tinted); E.chip.dropSrc(c); c.tinted = null; c.tk = null; }
+  }
+  drawBand(scene, b, alpha, LS) {
+    const E = this.E, B = PX.landBand(b), cam = E.world.camXf, W = PX.W, lname = "land@" + b, r = E.drawSpan || [0, W], sp = E.drawSpan ? [0, W] : r;
+    // the pieces whose farthest ring - the widest look along the road - comes into view
+    const U0 = cam + W / 2 - W / 2 / B.p[0], U1 = cam + W / 2 + W / 2 / B.p[0], kA = Math.floor(U0 / B.CW), kB = Math.floor(U1 / B.CW), vis = [];
+    const h = [0, 1].map((e) => PX.CAM.lens.hazeOf(LS, B.p[e ? RINGS - 1 : 0])), tk = E.lightKeyOf(LS, h[1]) + "|" + h[0].toFixed(3) + (LS.rimeLie && LS.rimeLie.snow > 0 ? "|sn" + LS.rimeLie.snow : "");
+    const CL = E.chipL || (E.chipL = {}); let CP = CL[lname + "|P"];
+    if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h[1], true, true); if (LS.rimeLie && LS.rimeLie.snow > 0) Object.assign(P, LS.rimeLie); P.hFar = h[0];
+      if (LS.src && LS.src.D0) { const t = LS.tint || [1, 1, 1]; P.D = LS.src.D0.map((v, i) => v * t[i]); } CP = CL[lname + "|P"] = { tk, P }; }
+    const dk = E.dirKeyOf(CP.P); let D = CL[lname]; if (!D || D.dk !== dk) D = CL[lname] = { dk, done: false };
+    const sd = E.sdFrame && E.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? E.sdFrame : null, sk = sd ? Math.round(sd.ax * 16) + "," + Math.round(sd.ay * 16) : "-";
+    for (let k = kA; k <= kB + 1; k++) {
+      const key = E.key(scene, lname, k), c = E.chunks.get(key), on = k <= kB;
+      if (!c) { E.request(key, E.pieceArgs(scene, key, lname, lname, k), on); if (on) E.missing++; continue; }
+      c.used = E.t; if (c.empty) continue; if (on) E.shown(scene, lname, k);
+      if (!c.lsh || (c.lsh.k !== sk && (E.profBudget = (E.profBudget ?? 3) - 1) >= 0)) c.lsh = { k: sk, v: (c.lsh ? c.lsh.v : 0) + 1, a: this.shadows(c, b, sd) };
+      E.chipPiece(c, CP.P, tk + "|" + c.lsh.v, c.lsh.a, c.lsh.v, 0, D, on);
+      this.lit.add(c); if (!c.keyed) { c.keyed = true; (c.standers || []).forEach((t, i) => t.key = b + "|" + k + "|" + i); }
+      if (on && c.tinted) vis.push([c, cam + W / 2 - k * B.CW, this.shifts(b, k)]);
+    }
+    if (!D.done && vis.every(([c]) => (c.rb && c.rb.k === D.dk) || (c.rbNext && c.rbNext.k === D.dk))) D.done = true;
+    // strip by strip, what stands on each before the next one nearer
+    const gl = this.gl, g = E.g, clip = E.gbClip;
+    for (let j = 0; j < RINGS - 1; j += STEP) {
+      const j1 = Math.min(RINGS - 1, j + STEP);
+      g.flush(); gl.useProgram(this.scr.pr); gl.enable(gl.BLEND); const s = g.st, u = this.scr.u; g.applyClip(s.clip); g.setBlend("source-over");
+      gl.uniform4f(u.T, s.a, s.e, s.d, s.f); gl.uniform2f(u.R, g.W, g.H); gl.uniform1f(u.FY, g.into ? 1 : -1); gl.uniform1f(u.AL, alpha);
+      this.band(this.scr, b, E.S);
+      for (const [c, , sh] of vis) { gl.uniform1fv(u.SH, sh); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
+        gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
+      gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend(s.op);
+      if (alpha >= 0.5) E.gb.rec.push([PX.GB_REC.LAND, vis, b, j, j1, clip]);
+      const st = []; for (const [c, off] of vis) if (c.standers) for (const t of c.standers) if (t.ring >= j && t.ring < j1) st.push([t, off]);
+      st.sort((m, n) => m[0].ring - n[0].ring); g.globalAlpha = alpha;
+      for (const [t, off] of st) this.stander(t, off, B, LS, sk, sd, dk);
+      g.globalAlpha = 1;
+    }
+  }
+  /* One standing thing: lit by its own distance's air, drawn at its ring's pace; noted for the G-buffer by the watched context. */
+  stander(t, off, B, LS, sk, sd) {
+    const E = this.E, W = PX.W, p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x > W || x + t.w < 0) return;
+    const h = Math.round(PX.CAM.lens.hazeOf(LS, p) * 64) / 64, tk = E.lightKeyOf(LS, h) + "|" + sk + (LS.rimeLie ? "|" + LS.rimeLie.snow : ""); t.gfootOff = t.foot - t.y;
+    if (t.tinted && t.tinted.isLit && !t.tinted.chip.t) t.tk = null;
+    if (t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, null, 0, t.tinted, LS.rimeLie); t.tk = tk; }
+    // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
+    if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const L = [x + lx, t.y + ly, col, rad, kind === "lamp" ? E.lampOn : 1]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; if (L[4] > 0.02) E.lights.push(L); }
+    const was = E.gbPar; E.gbPar = p + 0.0005; E.g.drawImage(t.tinted, E.snap(x), t.y); E.gbPar = was;
+  }
+  /* The shade the standing things lay on a piece of the land: each crown and trunk thrown along the sun's ray onto the
+   * level at its foot. ax, ay: how far a shadow runs across and toward the eye for each unit of its caster's height. */
+  shadows(c, b, sd) {
+    if (!sd || !c.casts || !c.casts.length) return null; const B = PX.landBand(b), a = new Uint8Array(c.w * c.h), C = PX.CAM, dp = (B.p[RINGS - 1] - B.p[0]) / (RINGS - 1);
+    for (const [U, p, h, r] of c.casts) {               // (its place along the road from the piece's start, its pace, its height and its crown's half breadth, in pixels there)
+      const cu = U + sd.ax * h * 0.58 / p, cp = p + sd.ay * h * 0.58 * p * C.lens.g / C.F, ru = r * 1.02 / p, rp = Math.max(dp * 0.8, p * C.lens.g * (r + Math.abs(sd.ay) * h * 0.30) / C.F);
+      const put = (U1, P1, R1, R2) => { const j0 = Math.max(0, Math.ceil((P1 - R2 - B.p[0]) / dp)), j1 = Math.min(RINGS - 1, Math.floor((P1 + R2 - B.p[0]) / dp));
+        for (let j = j0; j <= j1; j++) { const n = B.n[j], k = n / B.CW, v = (B.p[j] - P1) / R2, hw = R1 * Math.sqrt(Math.max(0, 1 - v * v)) * (0.86 + 0.28 * PX.hash2(j, Math.round(U1), 71)); const i0 = Math.max(0, Math.round((U1 - hw) * k)), i1 = Math.min(n, Math.round((U1 + hw) * k));
+          for (let i = i0; i < i1; i++) a[j * c.w + i] = 255; } };
+      put(cu, cp, ru, rp); for (let s = 0; s < 5; s++) put(U + sd.ax * h * 0.09 * s / p, p + (cp - p) * s / 6, Math.max(0.8, r * 0.1) / p, dp * 0.7);
+    }
+    return a;
+  }
+  /* ---- the same strips into the G-buffer (between C.begin and C.end) */
+  note(rec) {
+    const [, vis, b, j, j1, clip] = rec, C = this.E.gbGL, gl = this.gl, P = this.gbp, u = P.u; C.flush();
+    gl.useProgram(P.pr); gl.uniform4f(u.T, 1, 0, 1, 0); gl.uniform2f(u.R, C.W, C.H); gl.uniform1f(u.FY, 1); gl.uniform1f(u.ST, PX.GB_STAGE_ID.near);
+    this.band(P, b, C.GX);
+    if (clip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, clip[0]) * C.GX, 0, Math.max(0, Math.min(C.W, clip[1]) - Math.max(0, clip[0])) * C.GX, C.H * C.GY); }
+    for (const [c, , sh] of vis) { const M = c.chipM, t = c.tinted && c.tinted.chip; if (!M || !t || !t.t) continue; gl.uniform1fv(u.SH, sh);
+      this.tex(U.PIC, t.t); this.tex(U.NRM, M.nrm); this.tex(U.BASE, M.base); this.tex(U.AUX, M.aux); gl.uniform2i(u.PO, t.ox, t.oy); gl.uniform2i(u.SO, M.sx, M.sy);
+      gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
+    gl.disable(gl.SCISSOR_TEST); gl.useProgram(C.prog); gl.bindVertexArray(C.vao);
+  }
+}
+PX.LandMesh = LandMesh;
+})(typeof self !== "undefined" ? self : this);

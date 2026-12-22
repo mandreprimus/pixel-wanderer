@@ -157,6 +157,7 @@ class Engine extends PW.Stage {
       if (sp) { this.vistaDone = sp.key; if (w.vistaOpens(sp)) { this.pendingVista = sp; this.events.force("vista"); } }
     }                 // (a vista's clearing and a beach's bay are in the land's own data: regions.js openingsOf)
   }
+  recedes(scene) { return PW.recedes(scene[0]); }
   drawLayerNow(name, LS, dtWorld) {
     const w = this.world;
     const terr = !w.prev && this.terrain.on(w.region) && (name === "far" || name === "mid" || name === "water");
@@ -384,12 +385,13 @@ class Engine extends PW.Stage {
    * world will open (world.vistaOpens). */
   opensOf(scene, name, k) {
     const none = { list: null, sfx: "" }, w = this.world;
-    if ((name !== "near" && name !== "mid" && name !== "ground") || scene[0] !== w.region || !w.vistaPlaces) return none;   // (the ground: what stands on the verge keeps out of the near land's clearing - Deepwood's trunks)
+    const band = name.startsWith("land@") ? PW.landBand(+name.slice(5)) : null;
+    if ((name !== "near" && name !== "mid" && name !== "ground" && !band) || scene[0] !== w.region || !w.vistaPlaces) return none;   // (the ground: what stands on the verge keeps out of the near land's clearing - Deepwood's trunks)
     const C = this.opensC || (this.opensC = new Map()), day = PW.dayOrdinal(w.now), ck = `${w.region}|${name}|${k}|${day}`;
     let o = C.get(ck); if (o) return o;
     const V = PW.VISTA, Pn = PAR.near, Pm = PAR.mid, len = V.len;
     const toN = (u) => W / 2 + (u - W / 2) * Pn / PAR.ground;   // (a ground position in the near layer's)
-    const [lo, hi] = name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : name === "ground" ? [toN(k * CW - 120), toN((k + 1) * CW + 120)] : [V.sit + (k * CW - V.mid[1] - 80) * Pn / Pm, V.sit + ((k + 1) * CW - V.mid[0] + 80) * Pn / Pm];
+    const [lo, hi] = band ? [toN(k * band.CW) - 240 * Pn / band.p[0], toN((k + 1) * band.CW) + 240 * Pn / band.p[0]] : name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : name === "ground" ? [toN(k * CW - 120), toN((k + 1) * CW + 120)] : [V.sit + (k * CW - V.mid[1] - 80) * Pn / Pm, V.sit + ((k + 1) * CW - V.mid[0] + 80) * Pn / Pm];
     const list = w.vistaPlaces(lo - len, hi + len).filter((v) => (name !== "mid" ? v.b > lo && v.a < hi : (v.a + v.b) / 2 > lo && (v.a + v.b) / 2 < hi) && w.vistaOpens(v));
     o = list.length ? { list: list.map((v) => [v.a, v.b]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
     if (C.size > 2000) C.clear(); C.set(ck, o); return o;

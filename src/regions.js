@@ -17,7 +17,9 @@ const trunc = Math.trunc;
 // nearer (2.4 km against 4) and drawn over them - the G-buffer
 // gives them a depth just nearer than the ranges'; on screen 0.07% of the islands' pixels were behind a range
 // (their chains' tips, measured over Skyreach's walk), so depth, scroll, haze and cover agree.
-const LAYERS = [["far", 0.08], ["skyfar", 0.10], ["mid", 0.25], ["water", 0.40],
+// land: the receding land (landscape.js), every distance from the verge to the far ranges in one; a country has it or the
+// cards of the middle distance, and what is drawn at mid and water stands on it.
+const LAYERS = [["far", 0.08], ["skyfar", 0.10], ["land", 0.33], ["mid", 0.25], ["water", 0.40],
   ["near", 0.55], ["ground", 1.0], ["fg", 1.35]];   // (no layer of blurred or transparent things at the eye)
 /* The one camera (camera.js, the engine's): F 450 px (a view about 56 degrees across the 480 px of art), D0 30 m: a
  * traveler's 24 px are 1.6 m, the eye (FEET_Y - HORIZON) * D0 / F = 4.3 m up. Its lens,
@@ -42,8 +44,8 @@ const { PAR, DEPTH, CAM } = PW;
 
 const REG = {
   greenmere: { name: "Greenmere Meadows", sky: [[84, 156, 228], [204, 234, 248]], night: [[8, 16, 40], [28, 46, 84]],
-    far: [130, 170, 200], mid: [104, 170, 84], fol: [[70, 150, 60], [96, 172, 70], [84, 160, 64]],
-    grass: [112, 184, 76], dirt: [196, 166, 116], fg: [46, 92, 38], path: "dirt",
+    far: [130, 170, 200], mid: [110, 156, 78], fol: [[88, 136, 54], [124, 158, 62], [76, 124, 60]],   // (olive and yellow greens: never a toy green)
+    grass: [128, 168, 74], dirt: [196, 166, 116], fg: [46, 92, 38], path: "dirt",
     dress: [[240, 230, 120], [236, 150, 170], [244, 240, 226]],
     particles: "petals", lantern: [255, 214, 140] },
   // (a clear autumn blue, not a red-brown that makes the whole picture one hue; far hills take the sky's blue)
@@ -164,7 +166,7 @@ const SEASONS = {
   reedwater: { spring: { fol: [[130, 190, 100], [160, 204, 110]], grass: [124, 180, 96], blossom: [250, 236, 210] },
     autumn: { fol: [[200, 160, 70], [214, 120, 60], [170, 150, 70]], grass: [150, 150, 90], mid: [140, 146, 96] },
     winter: { grass: [214, 226, 236], mid: [180, 198, 210], far: [168, 188, 206], snow: true, dirt: [140, 138, 146], fg: [176, 148, 96] } },   // (Reedwater: a cold damp blue, the reed beds tawny, the track frozen mud)
-  greenmere: { spring: { fol: [[140, 200, 96], [168, 212, 108]], grass: [122, 196, 86], blossom: [248, 206, 222] },
+  greenmere: { spring: { fol: [[136, 180, 80], [166, 196, 96], [112, 162, 74]], grass: [136, 180, 82], blossom: [248, 206, 222] },
     autumn: { fol: [[214, 140, 52], [232, 190, 70], [190, 96, 46]], grass: [168, 160, 82], mid: [150, 150, 84] },
     winter: { grass: [228, 234, 240], mid: [200, 212, 216], far: [178, 196, 212], snow: true, dirt: [150, 132, 112], fg: [176, 160, 112] } },   // (Greenmere: fields under snow, last year's straw standing through it, the cart track churned to mud)
   emberwood: { spring: { fol: [[242, 140, 152], [250, 190, 172], [226, 112, 124]], grass: [124, 112, 66], mid: [170, 80, 90], blossom: [255, 230, 236] },
@@ -554,6 +556,8 @@ function buildLayer(region, season, layer, k, cw, seed = 7, stones = 0, vistas =
   // season: a season's name, or a land key (climate.js landKey: the season and what the climate has done to it - the
   // trees in leaf, in blossom, turned and bare, the snow lying): ctx.season the season's name; PW.curLand the state, for
   // the trees to read each its own (gen.js treeBare, treeBloom) while this piece is built
+  if (layer.startsWith("land@")) return PW.landPiece ? PW.landPiece(region, season, layer, k, seed, vistas) : null;   // (the receding land: landscape.js)
+  if (PW.recedes && PW.recedes(region) && (layer === "mid" || layer === "water")) return null;   // (its middle distance is the receding land)
   const land = PW.parseLand ? PW.parseLand(season) : { season, ph: null }, key = season; season = land.season;
   const cl0 = PW.curLand; PW.curLand = land.ph;
   try { return buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas); } finally { PW.curLand = cl0; }
@@ -4313,6 +4317,7 @@ function ground(L, ctx, R) {
   const rg = ctx.region, snowy = !!R.snow, Wd = L.W;
   const gcol = C(R.grass), dcol = C(R.dirt), path = R.path;
   const inPath = new Uint8Array(Wd * H), onGround = new Uint8Array(Wd * H);
+  const open = PW.recedes && PW.recedes(rg);             // (its land beyond is the receding land: landscape.js; its lanes come down to the road over this verge)
   const snowTint = C([222, 228, 240]), PACKED = C([166, 182, 216]);
   // Grass after Slynyrd (Pixelblog 62): the far edge takes on the sky's haze, the near verge is the
   // warmest and richest; texture is clusters of blades that grow with nearness, in patches with quiet
@@ -4338,6 +4343,7 @@ function ground(L, ctx, R) {
     let p0 = H * 0.835 + (fbm1(wx / 50.0, ctx.seed + 72, 3) - 0.5) * 5;
     let p1 = H * 0.925 + (fbm1(wx / 40.0, ctx.seed + 73, 3) - 0.5) * 5;
     if (path === "boardwalk") { p0 = H * 0.845; p1 = H * 0.915; }
+    else if (open) { const bend = (fbm1(wx / 210.0, ctx.seed + 76, 2) - 0.5) * 7; p0 = H * 0.858 + bend + (fbm1(wx / 24.0, ctx.seed + 72, 2) - 0.5) * 3; p1 = H * 0.907 + bend + (fbm1(wx / 19.0, ctx.seed + 73, 2) - 0.5) * 3; }   // (a country road: a cart's breadth, wandering a little)
     let lt = 0, lb = 0;
     if (lake) {
       // a river all the way; ponds in the open stretches. A stream on a pond's way runs into it (stream(): the water does
@@ -4398,7 +4404,9 @@ function ground(L, ctx, R) {
         if (hash2(wx, Math.floor(y / 3), ctx.seed + 78) > 0.985 && fbm2(wx / 9.0, 1, ctx.seed + 79, 1) > 0.5) c = C([150, 130, 100]);
         if (R.thin && F !== fam0 && dr < 0.55) c = hash2(wx >> 1, y, ctx.seed + 82) > 0.8 ? F.lo : F.g;   // thin snow on a windswept moor: the heather and peat through it, where it did not drift
       } else if (fbm2(wx / 14.0, y / 5.0, ctx.seed + 77, 2) > 0.45 && hash2(bladeH === 1 ? wx >> 1 : wx, Math.floor(y / bladeH), ctx.seed + 78) > 0.86) c = (y % bladeH) === 0 ? F.hi : F.deep;   // (far off a blade is a cluster of two, never one pixel: Slynyrd)
-      if (y < p0) c = hazeOf(c, 0.2 * (1 - near) ** 1.5);
+      if (open && y < p0) { const pc = PAR.near + (PAR.ground - PAR.near) * (y - G0 - 2) / (PW.FEET_Y - G0 - 2), ln = PW.laneAt(rg, ctx.seed, wx + 0.5, pc) + (hash2(wx >> 1, y, ctx.seed + 87) - 0.5) * 0.3;
+        if (ln < 1 && !(ln < 0.2 && hash2(wx >> 1, y, ctx.seed + 88) > 0.35)) { inPath[i] = 1; const v = snowy ? PACKED : dirtAt(ln > 0.42 && ln < 0.72 ? 0.86 : 1); L.madeOf(snowy ? "snow" : "earth", () => L.set(i, ...v)); continue; } }
+      if (y < p0) c = hazeOf(c, (open ? 0 : 0.2) * (1 - near) ** 1.5);
       if (rg === "saltglass" || rg === "cinderveil") {          // a crust of polygons, foreshortened
         const e = crackle(wx, y, ctx.seed + 72), sx = rg === "saltglass";
         c = e.v < 0.5 ? gcol : sx ? gHi : gLo;                       // each plate a shade of its own
@@ -4572,7 +4580,8 @@ function ground(L, ctx, R) {
         L.faced([-0.2, -0.75], () => { for (let k = 0; k < dl; k++) { const hh = Math.round((1 - k / dl) * Math.min(2, w / 2));
             for (let r = 0; r <= hh; r++) L.px(x - w - k, gy - r, r === hh ? ramp(dc, 1.05) : dc); } }); }
     } else if (!snowy) {
-      L.stand(gy, (S) => blob(S, x, gy - 2, 3 + b * 3, 2.5 + b * 1.5, mul(R.fol[posmod(i, R.fol.length)], 0.85), { seed: i * 5 + 9 }), x);
+      if (open) { if (a > 0.66) L.stand(gy, (S) => PW.crown(S, x, gy, (5 + b * 7) * (0.8 + 0.5 * (gy - G0) / 26), "bush", i * 5 + 9, R.fol), x); }
+      else L.stand(gy, (S) => blob(S, x, gy - 2, 3 + b * 3, 2.5 + b * 1.5, mul(R.fol[posmod(i, R.fol.length)], 0.85), { seed: i * 5 + 9 }), x);
     }
   }
   // From the catalog: milestones marking distances to places you never reach, and roadside
@@ -4999,12 +5008,13 @@ function fg(L, ctx, R) {
   fgGround(L, ctx, R);
   for (const [x, i, a, b] of scatter(ctx, 9, ctx.seed + 90)) {
     if (a < 0.35) continue;
+    const clump = PW.recedes && PW.recedes(rg) ? fbm1((x + ctx.x0) / 46, ctx.seed + 98, 2) : 1; if (clump < 0.5) continue;   // (in clumps with the road open between them, not a fence along the frame)
     if (rg === "cinderveil" && a < 0.8 && hash01(i, 91) < 0.7) continue;   // little grows on the cooled lava: a few tufts of ash-grass between the crystals
     if (a > 0.8 && FG_ACCENT[rg]) { fgAccent(L, ctx, R, fgKindAt(rg, ctx, x, i), x, i, b); continue; }
     const n = trunc(3 + b * 4);                         // tall grass: blades two pixels wide, lit down one side,
     const lit = ramp(fgc, 1.35), dark = ramp(fgc, 0.8);  // bent from the root by the wind pose (ctx.lean: the tip's push at 24 px)
     for (let kk = 0; kk < n; kk++) {
-      const bx = x + kk * 3 - n * 1.5, hh = 6 + hash01(i * 31 + kk, 5) * (10 + 14 * a), lean = (hash01(i * 7 + kk, 6) - 0.5) * 6 + ctx.lean * hh / 24;
+      const bx = x + kk * 3 - n * 1.5, hh = (6 + hash01(i * 31 + kk, 5) * (10 + 14 * a)) * (clump < 1 ? 0.35 + clump * 0.6 : 1), lean = (hash01(i * 7 + kk, 6) - 0.5) * 6 + ctx.lean * hh / 24;
       for (let y = 0; y <= hh; y++) {
         const t = y / hh, px = Math.round(bx + lean * t * t), py = H - y;
         if (t > 0.85) L.faced([0, -0.3], () => L.px(px, py, fgc)); else L.facetPx(px, py, fgc, -0.6, 1.35, 0.8);   // a blade's two sides (facets), lit on whichever faces the light
@@ -5195,7 +5205,7 @@ function workSites(L,ctx) {
 PW.workSites=workSites;
 const BUILDERS = { skyfar, far: (L, ctx, R, lights, stones) => { far(L, ctx, R, lights, stones); farFalls(L, ctx, R); },
   mid: (L, ctx, R, lights) => { mid(L, ctx, R, lights); openCut(L, ctx, lights); }, water, fg,   // (a bay, a vista's valley: openingsOf)
-  near: (L, ctx, R, lights) => { near(L, ctx, R, lights); townNear(L, ctx, R, lights); openCut(L, ctx, lights); },   // and where a town is, its back row
+  near: (L, ctx, R, lights) => { if (!PW.recedes(ctx.region)) near(L, ctx, R, lights); townNear(L, ctx, R, lights); openCut(L, ctx, lights); },   // and where a town is, its back row
   // and its street, or its beach. The ground is a plane facing up: whatever is painted on it - turf, road,
   // sand, setts, flowers, roots lying flat, the water of a stream - records that facing as it is painted; things with a
   // shape of their own (a bank, a rock, a bridge's edge) record theirs inside, and things standing on it (Layer.stand)

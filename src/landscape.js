@@ -1,0 +1,217 @@
+/* Pixel Wanderer: the land beyond the verge as one receding country (the engine's landmesh.js draws it). A country listed
+ * in LANDSCAPE has no cards of hills between the road's verge and the far ranges: its fields, lanes, hedges, woods and
+ * houses lie on one land that rises and falls to the horizon, each at its own distance.
+ *
+ * Places. U: path pixels along the road (15 to a metre at the road). p: the pace, D0 / distance; d: the true distance, m
+ * (CAM.lens.dOf). X = U / 15; q = ln(d / near). A true metre at pace p spans F / d pixels. Everything here is a pure
+ * function of (U, p) and the seed, so pieces join whatever builds them, and the road's own ground asks the same lane. */
+(function (root) {
+"use strict";
+const PW = root.PW, { hash01, hash2, fbm1, fbm2, C, ramp, clamp, Layer, CAM } = PW;
+const K = PW.MESH, NEAR = CAM.lens.dNear, mPx = (p) => CAM.F / CAM.lens.dOf(p);   // pixels a true metre spans at pace p
+const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+PW.setup({ landBands: [[0.10, 0.19], [0.19, 0.33], [0.33, 0.55]] });
+const CARD = 24;                                       // the height under which a tree is drawn with its neighbours, px
+const BOT = 0.55;                                      // the pace where the road's own ground takes over (PAR.near)
+
+/* What each receding country's land is: relief (how high it stands: swells close by, downs, far hills, m), what the fields
+ * hold and how often, the trees. */
+const LANDSCAPE = PW.LANDSCAPE = {
+  greenmere: { swell: 5, downs: 34, hills: 120, field: 40, slant: 16,
+    crops: [["grass", 0.56], ["hay", 0.16], ["crop", 0.14], ["wood", 0.14]],
+    hay: [204, 184, 98], crop: [104, 146, 70], trees: ["oak", "oak", "beech", "lime", "oak", "thorn", "poplar"] },
+};
+PW.recedes = (region) => !!LANDSCAPE[region];
+
+/* The land's height above the plane it lies on (camera.js: the plane itself rises gently away), true metres. */
+function heightAt(S, seed, U, p) {
+  const X = U / 15, d = CAM.lens.dOf(p), q = Math.log(d / NEAR);
+  const swell = S.swell * (fbm2(X / 34 + 0.31 * q, q * 1.5 + 7, seed + 2101, 3) - 0.46) * 2 * sm(0, 0.45, q);
+  const r1 = fbm2(X / 60 + 0.5 * q, q * 0.9, seed + 2103, 3), downs = S.downs * sm(0.36, 0.72, r1) * sm(1.1, 2.3, q);
+  const r2 = fbm2(X / 95 - 0.3 * q, q * 0.8, seed + 2105, 3), hills = S.hills * sm(0.34, 0.74, r2) * sm(2.5, 3.6, q);
+  return swell + downs + hills;
+}
+const rowAt = (S, seed, U, p) => CAM.GV + (PW.FEET_Y - CAM.GV) * p - heightAt(S, seed, U, p) * mPx(p);
+
+/* The lanes: now and then one leaves the road and runs back over the land, bending. laneAt -> its distance from (U, p) in
+ * half breadths (under 1: on it), or 9. The road's ground asks it too (pace BOT..1). */
+const LANE = 1500;
+function laneU(seed, i, p) {
+  const q = Math.log(CAM.lens.dOf(Math.max(p, 0.02)) / 30), a = hash01(i, seed + 2111) - 0.5;
+  return (i + 0.2 + 0.6 * hash01(i, seed + 2110)) * LANE + 260 * a * q * q + 70 * Math.sin(q * 2.6 + a * 9) * Math.min(1, q * 1.4);
+}
+const laneEnd = (seed, i) => 1.3 + 1.6 * hash01(i, seed + 2113);   // (how far it is seen: ln of its length over the road's 30 m)
+function laneAt(S, seed, U, p) {
+  const i = Math.floor(U / LANE), q = Math.log(CAM.lens.dOf(p) / 30); let best = 9;
+  for (let k = i - 1; k <= i + 1; k++) { if (hash01(k, seed + 2112) < 0.25 || q > laneEnd(seed, k)) continue; const w = 1.25 * mPx(p) / p; best = Math.min(best, Math.abs(U - laneU(seed, k, p)) / w); }
+  return best;
+}
+/* The field a place lies in: its cell, what grows there, how near its edge (in the cell's own breadth). */
+function fieldAt(S, seed, U, p) {
+  const X = U / 15, q = Math.log(CAM.lens.dOf(p) / NEAR), wob = (fbm2(X / 26, q * 2, seed + 2121, 2) - 0.5) * 9;
+  const r = q / 0.52 + (fbm1(X / 48, seed + 2122, 2) - 0.5) * 0.9, j = Math.floor(r), a = (X + S.slant * q + wob) / S.field + hash01(j, seed + 2123), i = Math.floor(a);
+  let v = hash2(i, j, seed + 2124), kind = "grass"; for (const [k, s] of S.crops) { if (v < s) { kind = k; break; } v -= s; }
+  if (j < 1) kind = "grass";                            // (the meadow by the road is meadow)
+  return { i, j, kind, fa: a - i, fr: r - j, v: hash2(i, j, seed + 2125) };
+}
+
+/* ---------------------------------------------------------------- trees */
+/* A tree as lobes of leaf round its limbs, in the round, drawn with its foot at (x, gy), h pixels tall. Its facings are
+ * the crown's own first (one mass: a lit side and a shaded side) and its lobes' second; the leaves lie in clumps of a few
+ * pixels, each tipped its own way; what is under or behind other leaves sees less of the sky (occ). The light does the rest. */
+const FORM = {                                         // breadth, where the crown begins, lobes, lobe size, trunk
+  oak: [0.45, 0.34, 21, 0.150, 0.052], beech: [0.40, 0.26, 20, 0.150, 0.045], lime: [0.31, 0.24, 17, 0.140, 0.040],
+  thorn: [0.56, 0.24, 13, 0.170, 0.040], poplar: [0.13, 0.12, 12, 0.105, 0.030], bush: [0.62, 0.12, 8, 0.230, 0], farm: [1.05, 0, 0, 0, 0],
+};
+function crown(L, x, gy, h, kind, seed, fol, o = {}) {
+  const [wd, lo, n, ls, tk] = FORM[kind], r = (k) => hash01(seed * 13 + k, 2131), lobes = [], bare = o.bare;
+  for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, a = k * 2.4 + r(k) * 0.8;
+    if (kind === "poplar") { lobes.push([x + (r(k + 40) - 0.5) * 0.09 * h, gy - h * (lo + (0.90 - lo) * t), (r(k + 60) - 0.5) * 0.08 * h, h * (ls * Math.sin(Math.PI * (0.2 + 0.72 * t)) + 0.02)]); continue; }
+    const yy = lo + (0.86 - lo) * t + (r(k + 20) - 0.5) * 0.08, sp = wd * Math.sqrt(Math.max(0.03, 1 - ((yy - lo - 0.1) / (0.96 - lo)) ** 2)) * (0.45 + 0.4 * r(k + 40));
+    lobes.push([x + Math.cos(a) * sp * h, gy - yy * h, Math.sin(a) * sp * h * 0.75, h * ls * (1.12 - 0.3 * t) * (0.72 + 0.6 * r(k + 60))]); }
+  if (kind !== "poplar") lobes.push([x, gy - h * (lo + 0.26), 0, h * wd * 0.52]);
+  // wood: the trunk, flared at its foot, and limbs up into the lobes
+  const bark = o.bark || [112, 90, 72], limb = (ax, ay, bx, by, w0, w1, flare) => { const m = Math.max(1, Math.ceil(Math.max(Math.abs(ay - by), Math.abs(ax - bx))));
+    for (let s = 0; s <= m; s++) { const t = s / m, cx = ax + (bx - ax) * t, cy = Math.round(ay + (by - ay) * t), w = Math.max(1, w0 + (w1 - w0) * t + (flare ? w0 * 0.7 * Math.max(0, 1 - s / (w0 * 1.1 + 1)) : 0)), x0 = Math.round(cx - w / 2), nn = Math.max(1, Math.round(w));
+      for (let i = 0; i < nn; i++) { const u = nn > 1 ? ((i + 0.5) / nn) * 2 - 1 : 0, g = nn > 3 && hash2(x0 + i, cy >> 2, seed + 5) > 0.72; L.hit(x0 + i, cy, Math.sqrt(1 - u * u) * w / 2 - 1, u * 0.85, -0.1, g ? ramp(bark, 0.8) : bark); } } };
+  if (tk) L.material("bark", () => { const tw = Math.max(1, h * tk), top = gy - h * (kind === "poplar" ? 0.8 : lo + 0.26); limb(x, gy, x + h * 0.02 * (r(3) - 0.5), top, tw, tw * 0.45, tw > 2);
+    if (h > 26 && !bare) for (let k = 0; k < Math.min(lobes.length, 7); k++) { const q = lobes[k]; limb(x, gy - h * (lo * 0.7 + 0.2 * r(k + 80)), q[0], q[1], Math.max(1, tw * 0.42), 1); }
+    // in winter the whole of it shows: each limb forks, and each fork again, thinner and shorter, spreading as the crown did
+    if (bare) { const levels = h > 55 ? 4 : h > 30 ? 3 : h > 13 ? 2 : 1, wide = kind === "poplar" ? 0.32 : 0.62 + wd * 0.5;
+      const fork = (ax, ay, a, len, w, l, id) => { const bx = ax + Math.sin(a) * len, by = ay - Math.cos(a) * len; limb(ax, ay, bx, by, w, Math.max(1, w * 0.6)); if (l <= 0) return;
+        const nn = l > 1 && hash01(id, seed + 31) > 0.45 ? 3 : 2; for (let c = 0; c < nn; c++) fork(ax + (bx - ax) * (c === 0 ? 1 : 0.55 + 0.4 * hash01(id + c, seed + 32)), ay + (by - ay) * (c === 0 ? 1 : 0.55 + 0.4 * hash01(id + c, seed + 32)),
+          a * 0.8 + (c - (nn - 1) / 2) * wide * 1.1 + (hash01(id * 3 + c, seed + 33) - 0.5) * 0.35, len * (0.62 + 0.16 * hash01(id * 5 + c, seed + 34)), w * 0.6, l - 1, id * 4 + c + 1); };
+      const n1 = levels > 1 ? 5 : 3; for (let c = 0; c < n1; c++) { const t = c / (n1 - 1), y1 = gy - h * (lo * 0.8 + 0.34 * t); fork(x, y1, (c === n1 - 1 ? 0.05 : (c % 2 ? 1 : -1) * (1.05 - 0.6 * t)) * wide * 1.35, h * (0.30 - 0.08 * t) * (c === n1 - 1 ? 1.1 : 1), Math.max(1, tw * 0.5), levels - 1, c * 17 + 3); } }
+  });
+  if (bare) return;
+  const x0 = Math.floor(Math.min(...lobes.map((q) => q[0] - q[3] * 1.35))), x1 = Math.ceil(Math.max(...lobes.map((q) => q[0] + q[3] * 1.35))), y0 = Math.floor(Math.min(...lobes.map((q) => q[1] - q[3] * 1.35))), y1 = Math.min(gy, Math.ceil(Math.max(...lobes.map((q) => q[1] + q[3] * 1.35))));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ex = (x1 - x0) / 2, ey = (y1 - y0) / 2, big = clamp(h / 17, 1, 4), cw = Math.max(1, Math.round(big)), ch = Math.max(1, Math.round(big * 0.62));
+  // (a country's foliage lists its trees one by one, the turned and the bare among them - regions.js seasonReg: this one takes its own, a leafy one)
+  const ph = PW.curLand; let fi = Math.floor(r(9) * fol.length); for (let t = 0; ph && fol.length === 16 && t < 16 && hash01(fi, 7719) < ph.fall - 0.01; t++) fi = (fi + 1) % 16;
+  const base = fol[fi], tone = 0.94 + 0.14 * r(10);
+  const put = (X, Y, z, nx, ny, col) => L.hit(X, Y, z, nx, ny, col);
+  L.material("foliage", () => { for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
+    const row = Math.floor(Y / ch), cell = Math.floor((X + hash01(row, seed + 1) * cw) / cw), cn = hash2(cell, row, seed + 2), rag = 1 + 0.42 * (cn - 0.5) + 0.12 * (hash2(X >> 1, Y, seed + 3) - 0.5);
+    let bz = -1e9, bk = -1, bx = 0, by = 0, over = 0;
+    for (let k = 0; k < lobes.length; k++) { const q = lobes[k], R = q[3] * rag, dx = (X + 0.5 - q[0]) / R, dy = (Y + 0.5 - q[1]) / R, s = dx * dx + dy * dy; if (s >= 1) continue; const z = q[2] + Math.sqrt(1 - s) * q[3]; if (z > bz) { bz = z; bk = k; bx = dx; by = dy; } }
+    if (bk < 0) continue;
+    for (const q of lobes) if (q !== lobes[bk] && q[1] < Y - q[3] * 0.4) { const dx = (X - q[0]) / q[3], dz = (bz - q[2]) / q[3]; if (dx * dx + dz * dz < 1) over++; }
+    const mx = clamp((X - cx) / ex, -1, 1), my = clamp((Y - cy) / ey, -1, 1), j1 = hash2(cell, row, seed + 6) - 0.5, j2 = hash2(cell, row, seed + 7) - 0.5;
+    let nx = 0.56 * mx + 0.44 * bx + j1 * 0.42, ny = 0.56 * my + 0.44 * by + j2 * 0.42 - 0.08; const nl = Math.hypot(nx, ny); if (nl > 0.96) { nx *= 0.96 / nl; ny *= 0.96 / nl; }
+    const lob = hash01(bk, seed + 8), k0 = tone * (0.90 + 0.14 * cn + 0.12 * lob), c0 = base;
+    put(X, Y, bz * 0.6, nx, ny, ramp(c0, k0)); if (over && L.occluded) markOcc(L, X, Y, Math.min(0.78, 0.26 * over));
+  } });
+}
+const markOcc = (L, x, y, v) => { if (x < 0 || y < 0 || x >= L.W || y >= L.H) return; (L.occ || (L.occ = new Uint8Array(L.W * L.H)))[y * L.W + x] = Math.round(v * 255); };
+
+/* A farm, its foot at (x, gy), s pixels to the metre: a long house, its gable turned to us, and a lower byre against it. */
+function farm(L, x, gy, s, seed, snowy) {
+  const r = (k) => hash01(seed + k, 2161), dir = r(1) > 0.5 ? 1 : -1, wall = [[232, 222, 198], [214, 196, 160], [224, 206, 180]][Math.floor(r(2) * 3)], roof = snowy ? [226, 232, 242] : [[156, 92, 70], [128, 112, 98], [172, 142, 92]][Math.floor(r(3) * 3)];
+  const body = (x0, long, high, gab) => { const w = Math.max(3, Math.round(long * s)), h = Math.max(2, Math.round(high * s)), g = Math.max(2, Math.round(gab * s)), rf = Math.max(2, Math.round(high * 0.95 * s)), gx = dir > 0 ? x0 : x0 + w;   // (the gable on the side it is turned to)
+    L.material("plaster", () => { L.faced([0.1, 0], () => L.rect(x0, gy - h, x0 + w, gy + 1, wall));
+      L.faced([-0.75 * dir, 0], () => { for (let i = 0; i < g; i++) { const u = (i + 0.5) / g, up = h + rf * (1 - Math.abs(u * 2 - 1)); L.rect(gx - dir * (i + 1) + (dir > 0 ? 0 : -1) + (dir > 0 ? 0 : 1), Math.round(gy - up), gx - dir * (i + 1) + 1 + (dir > 0 ? 0 : 0), gy + 1, wall); } }); });
+    L.material(snowy ? "snow" : "tile", () => L.faced([0.1, -0.62], () => { for (let y = 0; y < rf; y++) { const sh = Math.round((1 - (y + 0.5) / rf) * g / 2); const a = dir > 0 ? x0 - (g >> 1) + (g >> 1) - sh : x0, b = dir > 0 ? x0 + w - sh : x0 + w + sh; L.rect(a, gy - h - rf + y, b + (dir > 0 ? 1 : 0), gy - h - rf + y + 1, s > 1.4 && y % 2 ? ramp(roof, 0.9) : roof); } }));
+    if (s > 0.9) for (let k = 0; k * 2.6 * s < w - 2 * s; k++) { const wx = Math.round(x0 + s * 1.1 + k * 2.6 * s), q = Math.max(1, Math.round(0.8 * s)); if (r(20 + k) < 0.2) continue; L.material("lamp glass", () => L.rect(wx, gy - Math.round(h * 0.72), wx + q, gy - Math.round(h * 0.72) + q, [255, 204, 128], r(30 + k) > 0.45 ? "lamp" : undefined)); }
+    if (s > 1.6) L.material("brick", () => L.faced([0.2, 0], () => L.rect(x0 + Math.round(w * 0.7), gy - h - rf - Math.round(1.1 * s), x0 + Math.round(w * 0.7) + Math.max(1, Math.round(0.8 * s)), gy - h - rf + 1, [150, 96, 78]))); };
+  body(Math.round(x - 6 * s), 10, 3.0, 5); body(Math.round(x + (dir > 0 ? 4 : -12) * s), 6.5, 2.1, 3.6);
+}
+/* Everything that stands on the land between two places along the road and two paces: [U, p, h m, kind, seed]. Specimen
+ * trees and groves in the meadows, hedges along the fields' edges (bushes, a tree left to grow here and there), woods. */
+function standing(S, seed, U0, U1, p0, p1) {
+  const out = [], q0 = Math.log(CAM.lens.dOf(p1) / NEAR), q1 = Math.log(CAM.lens.dOf(p0) / NEAR), dq = 0.055, clear = (U, p, m) => laneAt(S, seed, U, p) < m;
+  for (let j = Math.floor(q0 / dq) - 1; j <= Math.ceil(q1 / dq) + 1; j++) {
+    const qj = j * dq, pj = CAM.lens.parOf(NEAR * Math.exp(Math.max(0, qj))), px = mPx(pj) / pj, gap = Math.max(2.6 * px, 4.5 / pj);   // (a place every few metres, never closer than a few pixels)
+    for (let i = Math.floor(U0 / gap) - 1; i <= Math.ceil(U1 / gap) + 1; i++) {
+      const h1 = hash2(i, j, seed + 2141), h2 = hash2(i, j, seed + 2142), h3 = hash2(i, j, seed + 2143), U = (i + h1 * 0.9) * gap, q = qj + (h2 - 0.5) * dq * 0.9; if (q < 0.03) continue;
+      const p = CAM.lens.parOf(NEAR * Math.exp(q)); if (U < U0 || U >= U1 || p < p0 || p >= p1) continue;
+      const f = fieldAt(S, seed, U, p), edge = Math.min(f.fa, 1 - f.fa) * S.field * 15 / px, edgeR = Math.min(f.fr, 1 - f.fr) * 0.52 / dq, sd = Math.floor(h3 * 1e6);
+      if (farmIn(seed, f.i, f.j) && Math.abs(f.fa - 0.5) * S.field < 13 && Math.abs(f.fr - 0.5) < 0.3) continue;   // (the yard)
+      // the country opens and closes along the road: long stretches of open land, the distance in full view, then trees about it
+      const shut = sm(0.44, 0.60, fbm1(U / 15 / 90, seed + 2146, 2)), close = p > 0.27;
+      const hedge = f.j >= 1 && (edge < 1.7 || edgeR < 0.5) && hash2(f.i, f.j, seed + 2144) > 0.12;
+      if (hedge) { if (clear(U, p, 2) || h1 < 0.12) continue; out.push(h3 > (close ? 0.985 - 0.08 * shut : 0.93) ? [U, p, 8 + 6 * h2, h2 > 0.5 ? "oak" : "lime", sd] : [U, p, 1.8 + 1.3 * h2, "bush", sd]); continue; }
+      if (f.kind === "wood" && !close) { if (h1 < 0.75 && !clear(U, p, 3)) out.push([U, p, 9 + 6 * h2, h3 > 0.6 ? "beech" : "oak", sd]); continue; }
+      if (f.kind !== "grass" && f.kind !== "wood") continue;
+      const grove = fbm2(U / 15 / 19, q * 3.4, seed + 2145, 2);
+      if (h1 < (grove > 0.62 ? 0.11 : 0.007) * (close ? shut : 1) && !clear(U, p, 4)) out.push([U, p, 8.5 + 6.5 * h2, S.trees[sd % S.trees.length], sd]);
+      else if (h1 > 0.985 && !clear(U, p, 3)) out.push([U, p, 1.5 + h2, "bush", sd]);
+    }
+  }
+  // farms: in the middle of a meadow here and there, two or three poplars by the house
+  const jA = Math.floor((q0 - 0.4) / 0.52) - 1, jB = Math.ceil((q1 + 0.4) / 0.52) + 1;
+  for (let j = Math.max(1, jA); j <= jB; j++) { const q = (j + 0.5) * 0.52, X0 = (U0 / 15 + S.slant * q) / S.field, X1 = (U1 / 15 + S.slant * q) / S.field, sh = hash01(j, seed + 2123);
+    for (let i = Math.floor(X0 + sh) - 1; i <= Math.ceil(X1 + sh) + 1; i++) { if (!farmIn(seed, i, j)) continue;
+      const U = ((i + 0.5 - sh) * S.field - S.slant * q) * 15, p = CAM.lens.parOf(NEAR * Math.exp(q - 0.02)), sd = i * 131 + j * 17, add = (u, e, h, k) => { const pp = CAM.lens.parOf(NEAR * Math.exp(q + e)); if (u >= U0 && u < U1 && pp >= p0 && pp < p1) out.push([u, pp, h, k, sd + Math.round(u)]); };
+      if (fieldAt(S, seed, U, p).kind === "wood") continue; add(U, -0.02, 6.4, "farm"); const side = hash01(sd, 2171) > 0.5 ? 1 : -1, m = mPx(p) / p; for (let k = 0; k < 3; k++) add(U + side * (11 + 4 * k) * m, 0.02 + 0.012 * k, 12 + 4 * hash01(sd + k, 2172), "poplar"); } }
+  return out;
+}
+const farmIn = (seed, i, j) => j >= 1 && j <= 5 && hash2(i, j, seed + 2170) < 0.16;
+
+/* ---------------------------------------------------------------- a piece (landmesh.js: rows the rings, far to near) */
+PW.landPiece = function (region, season, name, k, seed, vistas = null) {
+  const land = PW.parseLand ? PW.parseLand(season) : { season, ph: null }, was = PW.curLand; PW.curLand = land.ph;
+  try { return piece(region, land.season, season, +name.split("@")[1], k, seed, (vistas || []).filter(Boolean)); } finally { PW.curLand = was; }
+};
+/* Where a vista opens the land (0 shut .. 1 open): what is seen between the clearing's two sides from the place the
+ * travelers stop, at every distance - the land falls away there, its ends banks going down into the view. */
+function openIn(vistas, seed, U, p) {
+  let o = 0; const SW = PW.W, PN = PW.PAR.near, V = PW.VISTA;
+  for (const [a, b] of vistas) { const un = (a + b) / 2 - V.sit, x = SW / 2 + (U - un / PN - SW / 2) * p, w = (fbm1(U * p / 37, seed + 2181, 2) - 0.5) * 20; o = Math.max(o, sm(-46, 40, Math.min(x - (a - un), b - un - x) + w)); }
+  return o;
+}
+function piece(region, season, key, b, k, seed, vistas) {
+  const S = LANDSCAPE[region]; if (!S) return null;
+  const R = PW.seasonReg(region, key), B = PW.landBand(b), W = K.TEX, J = K.RINGS, M = K.COLS, U0 = k * B.CW, L = new Layer(W, J), snowy = !!R.snow;
+  L.x0 = 0; if (snowy) { L.snowy = true; L.snowCol = R.grass; }
+  const rowOf = new Float32Array(J * (M + 1));
+  for (let j = 0; j < J; j++) for (let m = 0; m <= M; m++) rowOf[j * (M + 1) + m] = rowAt(S, seed, U0 + m * B.CW / M, B.p[j]) + (vistas.length ? 110 * openIn(vistas, seed, U0 + m * B.CW / M, B.p[j]) : 0);
+  if (B.p[J - 1] >= BOT - 1e-6) for (let m = 0; m <= M; m++) rowOf[(J - 1) * (M + 1) + m] += 6;   // (its last line runs on under the road's own ground)
+  const H1 = new Float32Array(W + 2), fams = {}; const fam = (n, c) => fams[n] || (fams[n] = { g: c, hi: ramp(c, 1.13), lo: ramp(c, 0.85), deep: ramp(c, 0.7) });
+  const grass = fam("grass", R.grass), dirt = R.dirt || [196, 166, 116];
+  L.madeOf(snowy ? "snow" : "grass", () => { for (let j = 0; j < J; j++) {
+    const p = B.p[j], n = B.n[j], d = CAM.lens.dOf(p), px = mPx(p), stepU = B.CW / n, pz = p * 0.985, dz = CAM.lens.dOf(pz) - d, q = Math.log(d / NEAR);
+    for (let i = -1; i <= n; i++) H1[i + 1] = heightAt(S, seed, U0 + (i + 0.5) * stepU, p);
+    const mX = stepU * p / px;                          // (true metres a texel spans across)
+    for (let i = 0; i < n; i++) {
+      const U = U0 + (i + 0.5) * stepU, wx = Math.round(U / stepU), hz = heightAt(S, seed, U, pz), sx = (H1[i + 2] - H1[i]) / (2 * mX), sz = (hz - H1[i + 1]) / dz;
+      const l = Math.hypot(sx, 1, sz) / 0.85, nx = -sx / l, ny = -1 / l;   // (level ground faces up as the road's does: GROUND_UP)
+      const f = fieldAt(S, seed, U, p), lane = laneAt(S, seed, U, p), X = U / 15, patch = fbm2(X / 8 + q * 3, q * 26, seed + 2151, 3), cl = hash2(wx >> 1, j, seed + 2152);
+      let F = grass, c, mat = null;
+      if (!snowy && f.kind === "hay") F = fam("hay", S.hay); else if (!snowy && f.kind === "crop") F = fam("crop", S.crop); else if (f.kind === "wood" && !snowy) F = fam("wood", ramp(R.grass, 0.78));
+      c = patch > 0.60 ? F.hi : patch < 0.38 ? F.lo : F.g;
+      if ((f.kind === "hay" || f.kind === "crop") && Math.floor((f.fa * S.field) / 1.5) % 2 === 0 && p > 0.16) c = c === F.lo ? F.deep : F.lo;   // (sown or cut in rows running back)
+      else if (cl > 0.88 && patch > 0.42) c = F.hi; else if (cl < 0.09 && patch < 0.56) c = F.deep;
+      if (lane < 1.05 + (cl - 0.5) * 0.4) { const mid = lane < 0.2 && cl > 0.3; if (!mid) { c = snowy ? [206, 212, 226] : lane > 0.42 && lane < 0.72 ? ramp(dirt, 0.84) : dirt; mat = snowy ? "snow" : "earth"; } }
+      L.material(mat, () => L.faced([nx, ny], () => L.px(i, j, c)));
+    }
+  } });
+  const n0 = W * J, rl = L.rule || (L.rule = new Uint8Array(n0)); for (let i = 0; i < n0; i++) if (L.a[i] > 0.03 && !rl[i]) rl[i] = 9;
+  const out = L.arrays(); out.rowOf = rowOf; out.lights = []; out.standers = []; out.casts = [];
+  // what stands on it; and what stands near enough to lay its shadow here
+  const pad = 700, pp = 0.05;
+  // (what is small - a hedge, a wood across the valley - is drawn together with all that stands within a few rings of it, one
+  // picture at their one pace: a thousand pictures a frame otherwise. What is large stands alone, at its own.)
+  const groups = new Map(), jOf = (p) => (p - B.p[0]) / (B.p[J - 1] - B.p[0]) * (J - 1);
+  for (const [U, p, hm, kind, sd] of standing(S, seed, U0 - pad, U0 + B.CW + pad, B.p[0] - pp, B.p[J - 1] + pp)) {
+    const h = hm * mPx(p), wd = FORM[kind][0] + FORM[kind][3] * 0.8, bare = kind !== "bush" && kind !== "farm" && PW.treeBare ? PW.treeBare(sd, season) : false;
+    out.casts.push([U - U0, p, h, h * wd * (bare ? 0.4 : 1)]);
+    if (U < U0 || U >= U0 + B.CW || p < B.p[0] || p >= B.p[J - 1]) continue;
+    if (vistas.length && openIn(vistas, seed, U, p) > 0.12) continue;
+    const ring = clamp(Math.floor(jOf(p)), 0, J - 2), it = { U, p, h, wd, kind, sd, bare, ring, row: Math.round(rowAt(S, seed, U, p)) + 1 };
+    const id = h >= CARD ? "own" + U : "r" + (ring >> 2); if (!groups.has(id)) groups.set(id, []); groups.get(id).push(it);
+  }
+  for (const [id, G] of groups) {
+    const own = id.startsWith("own"), pc = own ? G[0].p : B.p[Math.min(J - 2, (G[0].ring >> 2) * 4 + 2)], x0 = Math.min(...G.map((o) => (o.U - U0) * pc - o.h * o.wd * 1.5)) - 4, x1 = Math.max(...G.map((o) => (o.U - U0) * pc + o.h * o.wd * 1.5)) + 4;
+    const y0 = Math.min(...G.map((o) => o.row - o.h * 1.25)) - 4, y1 = Math.max(...G.map((o) => o.row)) + 3, X0 = Math.floor(x0), Y0 = Math.floor(y0), T = new Layer(Math.ceil(x1) - X0, Math.ceil(y1) - Y0);
+    G.sort((a, c) => a.row - c.row); const foot = G[G.length - 1].row - Y0;
+    T.stand(foot, (Q) => { for (const o of G) if (o.kind === "farm") farm(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o.h / 6.4, o.sd, snowy); else crown(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, Math.max(2.5, o.h), o.kind, o.sd, R.fol, { bare: o.bare, snow: snowy }); }, 0);
+    const st = T.standers && T.standers[0]; if (!st) continue;
+    st.root = -(st.x + X0); st.y += Y0; st.foot += Y0; st.U = 0; st.pace = pc; st.ring = Math.max(...G.map((o) => o.ring)); out.standers.push(st);
+    if (G.some((o) => o.kind === "farm")) { st.emitListed = true; st.lit = PW.emitLights(st, 0, 0, 1 / mPx(pc), []); }   // (its windows, lights by night)
+  }
+  out.trees = [out.standers.length, 0]; out.empty = false; out.guessed = 0;
+  return out;
+}
+Object.assign(PW, { landHeight: heightAt, landRowAt: (region, seed, U, p) => rowAt(LANDSCAPE[region], seed, U, p), laneAt: (region, seed, U, p) => LANDSCAPE[region] ? laneAt(LANDSCAPE[region], seed, U, p) : 9, crown });
+})(typeof self !== "undefined" ? self : this);

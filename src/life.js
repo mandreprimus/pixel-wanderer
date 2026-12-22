@@ -468,12 +468,6 @@ class Life {
       flush(W);
     }
   }
-  /* How cold last night was: the lowest of the hours before now since evening (world.js tempAt). */
-  nightLow() {
-    const w = this.E.world; if (this.nlT && Math.abs(w.now - this.nlT) < 60e3) return this.nl;
-    let m = 99; for (let k = 0; k < 16; k++) m = Math.min(m, PW.tempAt(w.region, w.now - k * 3600e3, w.seed));
-    this.nlT = w.now; return (this.nl = m);
-  }
   /* Insects drawn to light and flowers: on a mild night two or three moths at every lamp, window and fire,
    * looping round it - pale, lit by the lamp itself; on a warm day bees going from flower to flower in the grass, a
    * curving flight and a hover at each. Small, and only where the thing that draws them is. */
@@ -619,7 +613,7 @@ class Life {
       const sun = s ? Math.max(0, (nx * s.x + ny * s.y + nz * s.z) / (nl * sn)) : 0;
       return (0.45 * (0.5 - 0.5 * ny / nl) + sk * sun) * (1 + 0.4 * sa); };   // (x the blade's back: paler, waxy - more of it shown the further it leans)
     const l0 = light(0), LV = [];                                    // the factor for each lean step (0..7)
-    for (let k = 0; k < 8; k++) LV.push(Math.max(-0.2, Math.min(0.4, Math.round((light(k / 7 * 0.95) / l0 - 1) / 0.05) * 0.05)));
+    for (let k = 0; k < 8; k++) LV.push(Math.round((0.45 * Math.max(-0.2, Math.min(0.4, light(k / 7 * 0.95) / l0 - 1)) - 0.05) / 0.03) * 0.03);   // (a little darker upright, a little paler lying down: the waves pass and the meadow's own brightness stays)
     const H2 = PW.hash2, sm = (v) => v * v * (3 - 2 * v);
     // The gusts are carried by the air down among the grass, not at ten metres: the log profile at the canopy (~0.5 m)
     // gives a third of the ten-metre wind, and the eddies that make the waves travel at ~0.8 of that (Finnigan, "Turbulence

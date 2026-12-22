@@ -669,7 +669,7 @@ vec4 bounceAt(ivec2 c) {
   vec4 n = texelFetch(gN, c, 0); float ny = bt(n.g) / 127.5 - 1.0; if (ny < 0.15 - UNDER || bt(n.a) == 255.0) return vec4(0.0);
   float dith = (bayer(c.y, c.x) - 0.5) * 0.25; if (max(ny, UNDER) * K * 6.0 + dith <= 0.35) return vec4(0.0);
   vec4 z = texelFetch(gZ, c, 0); bool g = abs(z.y - SGROUND) < 0.5;
-  if (!g && abs(z.y - SNEAR) >= 0.5) return vec4(0.0);
+  if (!g && (abs(z.y - SNEAR) >= 0.5 || z.x < groundPar(float(${PX.G0}) + 2.0) * 0.95)) return vec4(0.0);   // (and not beyond the verge: what its grass sends up does not reach the far fields)
   if (g && openGround(c)) return vec4(0.0);
   int b = -1; for (int k = 1; k <= 40; k++) { int yy = c.y + k; if (yy >= ${H}) break; if (openGround(ivec2(c.x, yy))) { b = yy; break; } }
   if (b < 0) return vec4(0.0);

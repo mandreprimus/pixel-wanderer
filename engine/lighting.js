@@ -114,7 +114,8 @@ PX.facetTone = function (nx, t, h2, rlx) {
  * dithered gradients), in cells two pixels wide (horizontal clusters, never a checkerboard) anchored at the world's x
  * (ax: the piece's place; Lucas Pope found screen-fixed dither crawls as the camera moves). */
 const STEP = 0.07, EDGE = 0.36;
-PX.LIGHT_STEP = STEP; PX.LIGHT_EDGE = EDGE;   // (the chip's copy of the light: chiplight.js)
+const EASE = 0.35;                                     // how much of the light past the drawing's own still shows (takes)
+PX.LIGHT_EASE = EASE; PX.LIGHT_STEP = STEP; PX.LIGHT_EDGE = EDGE;   // (the chip's copy of the light: chiplight.js)
 /* An image lit, in two stages: ruleBase, the tones its drawing rules choose for the light's direction (only the
  * direction: the sun's x and y in the picture - it changes a few times a day), and lightBase, the light itself on that
  * (its colour, haze, grade, split, the sun on the facings, gloss, wet, shade - everything that changes from minute to
@@ -151,10 +152,10 @@ PX.ruleBase = function (w, ht, rgba, nrm, P, rule = null, post = null, form = nu
   // obstructed samples mean a thicker screen (a spray behind a spray).
   // Rule 8 has no painted tone, so its slot carries seven optical steps.
   const sl=P.sun, span=sl && Math.hypot(sl.x,sl.y);
-  if(span>.05 && sl.z>=0 && rule.includes(8)){
+  if(span>.05 && rule.includes(8)){
     const steps=[2,4,6,8,11,14,18,23,29,36];
     const dx=steps.map(t=>Math.round(rlx*t)), dy=steps.map(t=>Math.round(rly*t));
-    const dz=steps.map(t=>2*t*sl.z/span+1.5);
+    const dz=steps.map(t=>2*t*Math.max(.1,sl.z)/span+1.5);   // (the sun beyond the thing: its light comes over the top, grazing the face we see)
     for(let i=0;i<w*ht;i++){
       if(rule[i]!==8 || !rgba[4*i+3]) continue;
       const x=i%w,y=(i/w)|0,z=nrm[4*i+2];
@@ -210,10 +211,16 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
   const rampC = (r0, g0, b0, t) => { const key = (r0 << 16 | g0 << 8 | b0) + "|" + t; let c = rcache.get(key); if (!c) rcache.set(key, (c = PX.ramp([r0, g0, b0], t))); return c; };
   // the tone a pixel's facing gives it (below), for asking a neighbour whether it falls on the same step; null where the
   // neighbour is not lit by its facing (a ruled pixel, a light source)
+  // How much of the direct light a facing takes, against the one its drawing was made for; past that it eases off. The one
+  // answer to how lit a pixel is: its step along its ramp and its brightness both come of it.
+  const takes = (nx, ny, nz, ru, tr) => { const G = sun.g, R = sun.r, b0 = nx * R[0] + ny * R[1] + nz * R[2], b = ru >= 1 && ru <= 8 ? 0.579 : b0 + (0.579 - b0) * Math.min(1, 2 * tr);
+    const m = Math.min(1.5, Math.max(0, nx * G[0] + ny * G[1] + nz * G[2]) / Math.max(0.2, b)); return m > 1 ? 1 + (m - 1) * EASE : m; };
+  const stepOf = (nx, ny, nz, ru, tr, wr) => { let m = takes(nx, ny, nz, ru, tr) - 1; if (m < 0) m /= 1 + wr; return 1 + Math.max(relight ? -0.3 : -0.2, Math.min(0.2, m * sun.k)); };
   const tcAt = (j) => {
     const q = j * 4, mj = nrm[q + 3]; if (mj === 255 || mj === 254) return null; const wj = wrapOf(midAt(j, mj));
     const rj = rule ? rule[j] : 0; if (rj !== 8 && (relight ? rj !== 9 : rj)) return null;
     const nx = (nrm[q] / 127.5 - 1) * (flip ? -1 : 1), ny = nrm[q + 1] / 127.5 - 1, nz = PX.nzOf(nx, ny);   // (z's byte is the relief: normals.js)
+    if (sun.g) { const mij = midAt(j, mj); return stepOf(nx, ny, nz, rj, mij && MT ? MT[(256 + mij) * 4 + 1] : 0, wj); }
     let dd = rj === 8 ? nx * sun.x + ny * sun.y + nz * sun.z - 0.32 : relight ? nx * sun.x + ny * sun.y + nz * sun.z - (nx * 0.585 - ny * 0.585 + nz * 0.579) : nx * sun.x + ny * sun.y + nz * sun.z - sun.z, cap = relight ? 0.3 : 0.2;
     if (dd < 0) dd /= 1 + wj;
     return 1 + Math.max(-cap, Math.min(cap, dd * sun.kk * (relight ? 1.3 : 1)));
@@ -258,7 +265,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     let sr = r1, sg = g1, sb = b1, nr = r2, ng = g2, nb = b2;
     if (tn !== 100) { const c = rampC(Math.max(1, r2 | 0), Math.max(1, g2 | 0), Math.max(1, b2 | 0), 100 / tn); nr = c[0]; ng = c[1]; nb = c[2]; }
     const ny = nrm ? nrm[o + 1] / 127.5 - 1 : 0, up = (1 - ny) / 2;   // the facing's share of the dome (image y down: up is -1)
-    let nx = 0, nz = 1, lifted = false;
+    let nx = 0, nz = 1, lifted = false, stepped = 1;
     if (sun && nrm && (ru === 8 || (relight ? ru === 9 : !ru))) {     // model or neutral land; sprites: all (gentle lift)
       nx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1); nz = PX.nzOf(nx, nrm[o + 1] / 127.5 - 1); lifted = true;
       // how much more (or less) the pixel faces the light than a surface facing straight out, in steps. The land is drawn
@@ -268,7 +275,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
       // the light every rule reproduces); any other light is measured from there. Sprites: from a surface facing out.
       let dd = ru === 8 ? nx * sun.x + ny * sun.y + nz * sun.z - 0.32 : relight ? nx * sun.x + ny * sun.y + nz * sun.z - (nx * 0.585 - ny * 0.585 + nz * 0.579) : nx * sun.x + ny * sun.y + nz * sun.z - sun.z, cap = relight ? 0.3 : 0.2;
       if (dd < 0) dd /= 1 + wrapOf(mi);                 // (a soft material's turned-away side lit round: materials.js wrap)
-      const tc = 1 + Math.max(-cap, Math.min(cap, dd * sun.kk * (relight ? 1.3 : 1)));   // the tone its facing gives it in the direct light
+      const tc = sun.g ? stepOf(nx, nrm[o + 1] / 127.5 - 1, nz, ru, tr, wrapOf(mi)) : 1 + Math.max(-cap, Math.min(cap, dd * sun.kk * (relight ? 1.3 : 1)));   // the tone its facing gives it in the direct light
       // Where the facing is the same all round (a flat road, a wall facing us) the tone is the same over the whole surface:
       // there it takes the nearer step, whole. Dithered between a uniform surface's two steps it was a checkerboard over
       // the whole road, and the ground's perspective (blitGround: each row resampled at its own scale) beat that into
@@ -288,21 +295,23 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
         if (edge) { const e = Math.max(0, Math.min(1, (fr - 0.5) / EDGE + 0.5)); tt = lo + STEP * e * e * (3 - 2 * e); }
       }
       const tq = volume ? 1 : Math.round(tt * 100) / 100;
-      if (tq !== 1) { const c = rampC(Math.max(1, r1 | 0), Math.max(1, g1 | 0), Math.max(1, b1 | 0), tq); sr = c[0]; sg = c[1]; sb = c[2]; }
+      if (tq !== 1) { const c = rampC(Math.max(1, r1 | 0), Math.max(1, g1 | 0), Math.max(1, b1 | 0), tq); sr = c[0]; sg = c[1]; sb = c[2]; stepped = tq; }
     }
     // the sum (linear): the direct light on its colour, the sky (raised by the painter's fill) on the neutral one, each
     // family tinted its own way (warm light, cool shadow)
     let gk = 1;                                          // (the share of the direct light its facing takes at the sun's height: lightParams g)
-    if (sun && sun.g && nrm && !lamp) { const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), fz = PX.nzOf(fx, ny), a = fx * sun.g[0] + ny * sun.g[1] + fz * sun.g[2], b0 = fx * sun.r[0] + ny * sun.r[1] + fz * sun.r[2], b = ru===8 ? .579 : b0 + (.579 - b0) * Math.min(1, 2 * tr);   // (a sheet the light scatters through: by its incidence alone, chiplight.js the same)
-     
-      gk = Math.round(Math.max(0, Math.min(1.5, Math.max(0, a) / Math.max(0.2, b))) * 8) / 8; }   // (in eighths: painted steps)
+    if (sun && sun.g && nrm && !lamp) { const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1);
+      gk = Math.round(takes(fx, ny, PX.nzOf(fx, ny), ru, tr) * 8) / 8 / Math.pow(stepped, 2.2); }   // (in eighths: painted steps; what the ramp's step has given is not given twice)
     // Chord length to the light grows continuously over the terminator.
     // Diffuse return plus a forward lobe for sunlight passing toward us.
     if (volume && sun) {
       const mu = nx*sun.x + ny*sun.y + nz*sun.z;
       const chord = Math.sqrt(mu*mu+.25)-mu;
-      gk = medium.albedo * (1+medium.forward*mu)
+      const half = .5+.5*mu;                            // (leaves scatter: the light goes round a crown, falling off softly)
+      gk = medium.albedo * (.10+1.3*half*half)
          + tr * Math.exp(-chord) * (1-medium.forward*sun.z);
+      const tv = 1 + Math.floor(Math.max(-.24, Math.min(.16, (gk * V - .45) * .55)) / STEP + .5) * STEP;   // (its colour a step along its ramp by how lit it is: warm where the sun strikes, cool in the crown)
+      if (tv !== 1) { const c = rampC(Math.max(1, r1 | 0), Math.max(1, g1 | 0), Math.max(1, b1 | 0), tv); sr = c[0]; sg = c[1]; sb = c[2]; gk /= Math.pow(tv, 2.2); }
     }
     const su = [s2l(sr) * D[0] * V * gk, s2l(sg) * D[1] * V * gk, s2l(sb) * D[2] * V * gk], fl = pa.fill;
     if (!volume && tr > 0 && sun && nrm) {                          // light through it: a facing turned from the sun takes its share from behind (a leaf, paper, ice)

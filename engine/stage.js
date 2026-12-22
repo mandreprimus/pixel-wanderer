@@ -55,7 +55,7 @@ const { FEET_Y } = PX;   // (gen.js: the shared rows)
  *   [x, y, col 0..1, radius, beam, footRow, rootX]  (beam: a lighthouse's period, or 0; foot and root: a light on a
  *   standing thing goes with it), and the frame's lights (this.lights, what light.js lights by) are
  *   [x, y, col 0..1, radius, strength, beam]  with .z set when a held light has its own depth (held()). */
-const REC = PX.GB_REC = { PIECE: 0, IMAGE: 1, FILL: 2, SURFACE: 3 };
+const REC = PX.GB_REC = { PIECE: 0, IMAGE: 1, FILL: 2, SURFACE: 3, LAND: 4 };   // (LAND: a strip of the receding land, landmesh.js note)
 const CW = 256;                                         // chunk width
 
 const mkCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
@@ -224,6 +224,7 @@ class Stage {
     this.feetY = FEET_Y; this.lightSeen = new Set(); this.shadow = new PX.Shadow(this);   // the one shadow (shadow.js)
     this.reflect = new PX.Reflect(this); this.shafts = new PX.Shafts(this);                 // every mirror, one way (reflect.js)
     this.lamps = new PX.Light(this);   // the light of all that shines: points in the world (light.js)
+    this.landMesh = PX.LandMesh ? new PX.LandMesh(this) : null;   // the land as one receding surface (landmesh.js)
     this.falls = new PX.Falls(this);   // water leaving a lip, falling (falls.js)
     this.installGB();
   }
@@ -274,6 +275,7 @@ class Stage {
   groundSurface() {}
   layerAhead() {}
   /* A piece's opening (a clearing built into it): the spans, and a suffix for its key. None by default. */
+  recedes() { return false; }                            // (whether a place's land is the receding surface: the project's)
   opensOf() { return { list: null, sfx: "" }; }
   /* Depths laid before the frame's records (buildDepth): none by default. */
   depthFirst() { return null; }
@@ -541,7 +543,6 @@ class Stage {
       if (y1 > y0) this.g.drawImage(img, 0, y0, img.width, y1 - y0, this.snap(x) + dx, y0, img.width, y1 - y0);
     }
   }
-  /* An RGBA image to a canvas as it is, unlit. */
   static rawCanvas(src) {
     const c = mkCanvas(src.w, src.h);
     c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(src.rgba), src.w, src.h), 0, 0);
@@ -596,7 +597,10 @@ class Stage {
       }
     });
   }
+  lightKeyOf(LS, h) { return lightKey(LS, h); }
+  dirKeyOf(P) { return dirKey(P); }
   drawLayer(scene, name, alpha, LS, collectLights) {
+    if (name === "land") { if (this.landMesh && this.recedes(scene)) this.landMesh.draw(scene, alpha, LS); return; }
     if (PX.off && PX.off.has(name)) return;
     this.layerUnder(scene, name, alpha, LS);            // (the project's: what lies under this layer's pieces - Pixel Wanderer's ponds, open water)
     const sx = this.world.camX * PAR[name];
@@ -638,6 +642,9 @@ class Stage {
       // reaches, at this layer's true distance (the lens)
       if (LS.alpen && (name === "far" || name === "skyfar" || name === "mid")) { const dip = Math.max(0, -LS.sunEl - 0.57) * Math.PI / 180, hN = 6.371e6 * dip * dip / 2;
         P.alpen = LS.alpen; P.alpenY = PX.HORIZON - (hN - PX.CAM.HC) / PX.CAM.lens.size(PAR[name]); }
+      // (where the land recedes from the verge on, the verge stands in the same air as it does: each row at its own distance)
+      if (gnd && this.recedes(scene)) { const L = PX.CAM.lens, h0 = L.hazeOf(LS, PAR.near), h1 = L.hazeOf(LS, PAR.ground), s = (h1 - h0) / (FEET_Y - G0 - 2), e = Math.max(0.01, h1 + s * (H - 1 - FEET_Y));
+        const Q = PX.lightParams(LS, e, true, true); P.h = e; P.zl = Q.zl; P.mt = Q.mt; P.hFar = Math.min(1, h0 - s * (G0 + 2)); }
       CP = CL[name + "|P"] = { tk, P }; }
     const dk = dirKey(CP.P); let D = CL[name]; if (!D || D.dk !== dk) D = CL[name] = { dk, done: false };
     const svOf = (c) => sdG && c.gShadow ? c.gShadow.v : lOk(c) ? c.lShade.v : -1;
@@ -845,6 +852,7 @@ class Stage {
             if (s32) gb.relief(o + a0, o + a1, zc); } }   // (each pixel at its relief's depth, as the chip's: gbuffer.js)
         continue;
       }
+      if (r[0] === REC.LAND) continue;                           // (the chip's alone: landmesh.js)
       if (r[0] === REC.IMAGE) {                                  // a lit image: its own runs and facings, mirrored when drawn flipped
         const [, src, x0, y0, flip, sy0, sy1, name, sx0, sx1, graw, img, par] = r, st = SI[name] || 0, col = w32(graw || rawOf(img)); if (!src.rgba) continue;   // (its lit canvas's colours are as drawn: already turned over)
         const C0 = Math.max(X0, x0 + (flip ? src.w - sx1 : sx0)), C1 = Math.min(X1, x0 + (flip ? src.w - sx0 : sx1));   // the columns of it drawn
@@ -936,6 +944,7 @@ class Stage {
         } else for (const [ra, rb] of c.runs || [[0, c.h]]) C.quad(Math.max(L0, cx0), ra, Math.min(L1, cx0 + c.w), Math.min(rb, c.h, GH), o);   // (its painted rows only, as it is drawn: blitRuns)
         continue;
       }
+      if (r[0] === REC.LAND) { this.landMesh.note(r); continue; }
       if (r[0] === REC.IMAGE) {                                  // a lit image
         const [, src, xa, ya, flip, sy0, sy1, name, sx0, sx1, graw, img, par, xs, ys] = r, st = SI[name] || 0; if (!src.rgba) continue;
         const pic = C.picture(img), [cox, coy] = C.picOff; if (!pic) continue;
@@ -1086,16 +1095,6 @@ class Stage {
     const tr = this.g.getTransform(); this.gpass.glows(q, pq, [x0, y0, x1, y1]); q.length = 0; pq.length = 0; this.g.setTransform(tr);   // (gpass.js)
   }
   notePlane(pw) { if (!this.planesNow) this.planesNow = new Set(); if (!this.planesNow.has(pw)) { this.planesNow.add(pw); pw.spans = []; } }
-  /* Whether screen (x, y) shows open water of a plane in the finished G-buffer (water, in the far or water stage: not an
-   * island, a dune or a boat in front of it, nor a pond on the ground) - where its surface may be drawn. */
-  openWaterAt(x, y) { const q = this.gbAsk(), j = y * W + x, SI = PX.GB_STAGE_ID; if (!q) return false; const s = q.s(j); return PX.liquid(q.m(j)) && (s === SI.far || s === SI.water); }
-  /* How the water slopes at screen (x, y) (what bends a reflection, reflect.js): the ponds' field on the ground's rows, else a
-   * plane of water's that lies there this frame. */
-  waterSlope(x, y, field, axis) {
-    if (field && y >= axis) { const wx = Math.round(this.shadow.gw(x, y)); const sl = field.slope(wx, y - axis); if (sl) return sl; }
-    if (this.planesNow) for (const pw of this.planesNow) if (pw.base !== null && y >= pw.yW && y < pw.yW + pw.rows && x >= pw.x0 && x < pw.x1) return pw.F.slope(pw.colOf(x, y), y - pw.yW);
-    return 0;
-  }
   /* The ground is a plane receding from the eye (no reason the road should not recede): each row's parallax
    * - how fast it moves, how near it is - runs straight from the near trees' at their foot (G0 + 2) to the ground's at
    * the travelers' feet (FEET_Y), and on, nearer still, below them. Drawn row by row at that scale (groundScale,
@@ -1283,7 +1282,7 @@ class Stage {
    * (gpass sunPast: the same arithmetic). */
   crestTable(sx, sy) {
     const T = this.crestTab || (this.crestTab = { L: [], sun: null });
-    T.sun = sx == null ? null : { x: sx, y: sy, r: 7 }; T.L.length = 0; if (!T.sun) return T;
+    T.sun = sx == null ? null : { x: sx, y: sy, r: 7 }; T.L.length = 0; if (!T.sun || this.recedes(this.world.scene)) return T;   // (a receding land is no row of cards: each of its places has its own distance and height)
     for (const [name, par] of LAYERS) { if (name === "fg" || name === "water" || name === "ground" || name === "near" || PX.GB_STAGE_ID[name] == null) continue;
       const R = this.crestRows || (this.crestRows = {}), row = R[name] || (R[name] = new Float32Array(W)), foot = R[name + "|f"] || (R[name + "|f"] = new Float32Array(W));
       row.fill(H); foot.fill(0);                       // (a piece at a time: its columns on the screen; none built, none there)
@@ -1663,6 +1662,7 @@ class Stage {
   /* A piece forgotten (the cache of pieces is full): what it holds on the chip let go. */
   forget(c) {
     if (!c) return;
+    if (this.landMesh) this.landMesh.forget(c);
     this.chip.drop(c.tinted); this.chip.dropSrc(c); if (c.big && c.big.cv && c.big.cv.fbo) this.g.dropTarget(c.big.cv);
     if (c.flk) for (const f of c.flk.sets) if (f && f.isLit) this.chip.drop(f);
     if (c.standers) for (const st of c.standers) { this.chip.drop(st.tinted); this.chip.dropSrc(st); }

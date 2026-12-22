@@ -146,32 +146,6 @@ function hamlet(L, cx, gy, n, seed, roofs, spread = 26, s = 1) {
   }
   return out;
 }
-/* The one great tree (after catalog-places' old tree, larger and in the region's own leaves): roots, a trunk, boughs
- * tapering to twigs, a crown of leaf masses painted low to high. s: its size (1 = 120 wide, 96 tall). */
-function greatTree(L, cx, gy, s, fol, seed, bark = [92, 68, 54]) {
-  const X = (v) => cx + (v - 60) * s, Y = (v) => gy - (96 - v) * s;
-  for (const [rx, rl] of [[-14, 12], [12, 14], [-6, 8], [6, 9]]) PW.limb(L, X(60), Y(92), X(60 + rx * 1.6), Y(96), 4 * s, bark, 1);
-  PW.limb(L, X(60), Y(96), X(58), Y(44), 13 * s, bark, 1);
-  const tips = [];
-  for (const [x1, y1, w] of [[22, 30, 7], [98, 26, 7], [42, 12, 6], [82, 10, 6], [10, 46, 4], [110, 42, 4], [60, 6, 5]]) {
-    const x0 = 58 + (x1 - 60) * 0.15, y0 = 54, mx = x0 + (x1 - x0) * 0.55, my = y0 + (y1 - y0) * 0.6 - 3;
-    PW.limb(L, X(x0), Y(y0), X(mx), Y(my), w * s, bark, 1); PW.limb(L, X(mx), Y(my), X(x1), Y(y1), Math.max(2, w * 0.55 * s), bark, 1);
-    for (const t of [-1, 1]) { const tx = x1 + t * 6 + (x1 - 60) * 0.08, ty = y1 - 5; if (!fol) L.line(X(x1), Y(y1), X(tx), Y(ty), bark); tips.push([tx, ty]); }
-    tips.push([x1, y1]);
-  }
-  if (fol) {
-    // the crown: one colour family, many bundles of leaves layered by the light (the far and lower-left ones first and a
-    // notch darker, the near upper-right ones last and lighter), wide enough to carry the boughs' ends, a few hanging low
-    const masses = [];
-    for (let k = 0; k < 44; k++) { const a = hash01(k, seed + 71) * Math.PI, d = Math.sqrt(hash01(k, seed + 72));
-      masses.push([60 + Math.cos(a) * 60 * d, 36 - Math.sin(a) * 31 * d, 9 + hash01(k, seed + 73) * 7]); }
-    for (let k = 0; k < 9; k++) masses.push([14 + k * 11.5 + (hash01(k, seed + 74) - 0.5) * 6, 42 + hash01(k, seed + 75) * 7, 6 + hash01(k, seed + 76) * 3]);
-    const key = (m) => m[0] * 0.55 - m[1]; masses.sort((p, q) => key(p) - key(q));
-    masses.forEach(([x, y, r], k) => { const c = fol[PW.fbm2(x / 30, y / 22, seed + 77, 2) > 0.62 && fol.length > 1 ? 1 : 0];
-      PW.leafBundle(L, X(x), Y(y), r * s, r * 0.8 * s, PW.ramp(c, 0.84 + 0.3 * k / masses.length), { seed: k + 7 + seed }); });
-  } else for (const [x, y] of tips) { L.px(X(x), Y(y) - 1, [236, 240, 248]); L.px(X(x) + 1, Y(y) - 1, [236, 240, 248]); }
-}
-
 /* A giant tree, grown so (not an oversized version of a small tree, but
  * twisted and architectural). What only a giant has (references: Árbol del Tule's fluted trunk, the Major Oak's
  * low propped boughs, banyans' and kapoks' buttress roots, the camphor in Totoro): a trunk of many strands twisting round

@@ -80,7 +80,7 @@ const FS = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D uBase, uNrm, uAux; uniform ivec2 uSrc;   // uSrc: where the source lies in its textures (a small one shares an atlas page)   // aux: r the pixel's rule (0 none, 1..8 model visibility, 9 calibrated, else its tone x100), g its shade, b the sky shut out
 uniform ivec2 uSize, uOff; uniform bool uFlip; uniform int uAx;   // uOff: where the picture lies in its page
-uniform vec3 uZl, uAdd, uD, uHu, uHd; uniform float uK, uMt, uH, uWoodAir;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
+uniform vec3 uZl, uAdd, uD, uHu, uHd; uniform float uK, uMt, uH, uHFar, uWoodAir;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
 uniform vec3 uWarm, uCool, uNight, uSkyH; uniform float uFill, uTerm, uFlatS, uFlatD, uScot, uAerial;   // the painter (sky.js painterParams)
 uniform vec3 uAlpen; uniform float uAlpenY;   // the peaks' afterglow after sunset (engine step 7), by the pixel's height above the horizon
 uniform bool uSun, uRelight, uKeys; uniform vec3 uSunV, uSunH, uSunCol; uniform float uSunKK, uSunK;
@@ -108,7 +108,14 @@ float snowAt(int y, vec4 N, int mi, float vs) {
 }
 float pull(float t, float to, float amt) { float d = mod(to - t + 540.0, 360.0) - 180.0; return mod(t + sign(d) * min(abs(d), amt) + 360.0, 360.0); }
 `+ HARMONIZE + `vec3 nOf(vec4 n) { float x = b255(n.r) / 127.5 - 1.0, y = b255(n.g) / 127.5 - 1.0; return vec3(x * (uFlip ? -1.0 : 1.0), y, sqrt(max(0.0, 1.0 - x * x - y * y))); }   // (z from x, y: z's byte is the relief, normals.js)
-float tcOf(vec3 n, float wr, float rule) {   // the tone a facing gives in the direct light (lightBase tc); wr: its material's wrap
+// How much of the direct light a facing takes, against the one its drawing was made for (lighting.js takes): past that, it
+// eases off as the eye does before a bright field, so no surface runs into the ceiling.
+float takes(vec3 n, float ru, float tr) {
+  float gb = (ru >= 1.0 && ru <= 8.0) ? 0.579 : mix(dot(n, uSunR), 0.579, min(1.0, 2.0 * tr)), m = min(1.5, max(0.0, dot(n, uSunG)) / max(0.2, gb));
+  return m > 1.0 ? 1.0 + (m - 1.0) * ${PX.LIGHT_EASE} : m;
+}
+float tcOf(vec3 n, float wr, float rule, float tr) {   // the tone a facing gives in the direct light (lightBase tc); wr: its material's wrap
+  if (uSunLow) { float m = takes(n, rule, tr) - 1.0; if (m < 0.0) m /= 1.0 + wr; return 1.0 + clamp(m * uSunK, -(uRelight ? 0.3 : 0.2), 0.2); }   // (one answer to how lit it is: the step along its ramp and its brightness both come of it)
   float dd = (rule >= 1.0 && rule <= 8.0) ? dot(n, uSunV) - 0.32 : uRelight ? dot(n, uSunV) - (n.x * 0.585 - n.y * 0.585 + n.z * 0.579) : dot(n, uSunV) - uSunV.z, cap = uRelight ? 0.3 : 0.2;
   if (dd < 0.0) dd /= 1.0 + wr;
   return 1.0 + clamp(dd * uSunKK * (uRelight ? 1.3 : 1.0), -cap, cap);
@@ -159,9 +166,10 @@ void main() {
       if (n > 0.0) { av /= n; c1 += (av - c0) * fd; c2 += (av - c0) * fs; } }
     vec3 cS = c1, cN = c2;   // the colour the direct light falls on (its facing's step), and the neutral one the sky lights (a rule's tone undone)
     if (ru >= 10.0 && ru != 100.0) cN = ramp(max(vec3(1.0), trunc(c2)), 100.0 / ru);
+    float step_ = 1.0;   // (the step its light has already moved its colour along its ramp)
     vec3 n = nOf(N); bool lifted = uSun && litByFacing(ru);
     if (lifted) {
-      float tc = tcOf(n, wrapOf(mi), ru);
+      float tc = tcOf(n, wrapOf(mi), ru, ML.y);
       float lo = 1.0 + floor((tc - 1.0) / STEP + 1e-6) * STEP, fr = (tc - lo) / STEP, t = fr >= 0.5 ? lo + STEP : lo;
       if (fr > 0.5 - EDGE / 2.0 && fr < 0.5 + EDGE / 2.0) {   // near a step's edge: broken by the dither where a neighbour falls on another step
         float k0 = floor((tc - 1.0) / STEP + 0.5); bool edge = false;
@@ -171,22 +179,23 @@ void main() {
           if (texelFetch(uBase, q + uSrc, 0).a == 0.0) continue;
           vec4 Nj = texelFetch(uNrm, q + uSrc, 0), Aj = texelFetch(uAux, q + uSrc, 0); float mj = b255(Nj.a);
           if (mj == 255.0 || mj == 254.0 || !litByFacing(b255(Aj.r))) continue;
-          float tj = tcOf(nOf(Nj), wrapOf(midOf(Aj, mj)), b255(Aj.r));
+          int mij = midOf(Aj, mj); float tj = tcOf(nOf(Nj), wrapOf(mij), b255(Aj.r), mij > 0 ? matRow(float(mij), 1).y : 0.0);
           if (floor((tj - 1.0) / STEP + 0.5) != k0) { edge = true; break; }
         }
         if (edge) { float e = clamp((fr - 0.5) / EDGE + 0.5, 0.0, 1.0); t = lo + STEP * e * e * (3.0 - 2.0 * e); }   // (each pixel its own tone across the edge: lighting.js)
       }
       float tq = floor(t * 100.0 + 0.5) / 100.0;
-      if (!volume && tq != 1.0) cS = ramp(max(vec3(1.0), trunc(c1)), tq);
+      if (!volume && tq != 1.0) { cS = ramp(max(vec3(1.0), trunc(c1)), tq); step_ = tq; }
     }
     float up = (1.0 - n.y) / 2.0;   // the facing's share of the dome (image y down: up is -1)
     float gk = 1.0;
-    if (uSun && uSunLow && !lamp) { float ga = dot(n, uSunG), gb = (ru >= 1.0 && ru <= 8.0) ? 0.579 : mix(dot(n, uSunR), 0.579, min(1.0, 2.0 * ML.y));   // (a sheet the light scatters through - a petal, a leaf - has no drawn side of its own: lit by its incidence alone, from either face)
-      gk = floor(clamp(max(0.0, ga) / max(0.2, gb), 0.0, 1.5) * 8.0 + 0.5) / 8.0; }
+    if (uSun && uSunLow && !lamp) gk = floor(takes(n, ru, ML.y) * 8.0 + 0.5) / 8.0 / pow(step_, 2.2);   // (in eighths: painted steps; what the ramp's step has given is not given twice)
     if (volume && uSun) {
       float mu = dot(n,uSunV), chord = sqrt(mu*mu+0.25)-mu;
-      gk = Med.y*(1.0+Med.z*mu) + ML.y*exp(-chord)*(1.0-Med.z*uSunV.z);
+      float hl = 0.5+0.5*mu;   // (leaves scatter: the light goes round a crown, falling off softly)
+      gk = Med.y*(0.10+1.3*hl*hl) + ML.y*exp(-chord)*(1.0-Med.z*uSunV.z);
     }
+    if (volume && uSun) { float tv = 1.0 + floor(clamp((gk * V - 0.45) * 0.55, -0.24, 0.16) / STEP + 0.5) * STEP; if (tv != 1.0) { cS = ramp(max(vec3(1.0), trunc(c1)), tv); gk /= pow(tv, 2.2); } }   // (and its colour a step along its ramp by how lit it is: warm where the sun strikes, cool in the crown)
     vec3 su = s2l(cS) * uD * V * gk;
     if (!volume && ML.y > 0.0 && uSun) { vec3 nb = nOf(N); su += s2l(cN) * uD * (min(1.5, max(0.0, -dot(nb, uSunV)) / 0.579) * ML.y * V); }   // light through it from behind, in the same measure as the light on its face (gk: 1 at the drawing's own incidence; lighting.js the same)
     vec3 sk = s2l(cN) * (uHd + (uHu - uHd) * up) * uFill * vs;
@@ -195,7 +204,9 @@ void main() {
     if (uTerm > 0.0) { float ls = dot(su, LW), lk = dot(sk, LW), wsh = lk / max(1e-9, ls + lk), tt = uTerm * (1.0 - abs(2.0 * wsh - 1.0)), Y = dot(L, LW); L = Y + (L - Y) * (1.0 + tt); }
     { float wy = clamp((uAlpenY - float(y)) / 6.0 + 0.5, 0.0, 1.0); if (wy > 0.0) L += s2l(cN) * uAlpen * wy; }   // the last sun on what stands high enough to see it (engine: alpenY)
     if (uScot > 0.0) { float Ys = dot(L, vec3(0.05, 0.62, 0.33)); L = L + (Ys * uNight - L) * uScot; }   // the rods' sight
-    float trans=uMt, air=1.0;
+    // (a piece that recedes - landmesh.js - stands deeper in the air toward its first row: uHFar there, uH at its last)
+    float hRow = uHFar >= 0.0 ? max(0.0, mix(uHFar, uH, float(y) / max(1.0, float(uSize.y - 1)))) : uH;
+    float trans = uHFar >= 0.0 ? 1.0 - hRow : uMt, air = uHFar >= 0.0 ? hRow / max(1e-4, uH) : 1.0;
     if(uWoodAir>0.0 && ru>=1.0 && ru<=8.0 && b255(N.b)<128.0) {
       trans*=exp(-uWoodAir*(128.0-b255(N.b))*0.5);
       air=(1.0-trans)/uH;
@@ -366,7 +377,7 @@ class ChipLight {
     gl.activeTexture(gl.TEXTURE0 + UNIT.NRM); gl.bindTexture(gl.TEXTURE_2D, M.nrm);
     gl.activeTexture(gl.TEXTURE0 + UNIT.AUX); gl.bindTexture(gl.TEXTURE_2D, M.aux);
     gl.uniform2i(u.uSize, w, h); gl.uniform2i(u.uSrc, M.sx, M.sy); gl.uniform1i(u.uFlip, flip ? 1 : 0); gl.uniform1i(u.uAx, (opts.ax || 0) | 0);
-    gl.uniform3fv(u.uZl, P.zl); gl.uniform3fv(u.uAdd, P.add); gl.uniform1f(u.uK, P.k); gl.uniform1f(u.uH, P.h || 0);
+    gl.uniform3fv(u.uZl, P.zl); gl.uniform3fv(u.uAdd, P.add); gl.uniform1f(u.uK, P.k); gl.uniform1f(u.uH, P.h || 0); gl.uniform1f(u.uHFar, P.hFar ?? -1);
     { const pa = P.paint; gl.uniform3fv(u.uWarm, pa.warm); gl.uniform3fv(u.uCool, pa.cool); gl.uniform3fv(u.uNight, pa.night); gl.uniform3fv(u.uSkyH, pa.sky);
       gl.uniform1f(u.uFill, pa.fill); gl.uniform1f(u.uTerm, pa.term); gl.uniform1f(u.uFlatS, pa.flatS); gl.uniform1f(u.uFlatD, pa.flatD); gl.uniform1f(u.uScot, pa.scot); gl.uniform1f(u.uAerial, pa.aerial); }
     gl.uniform3fv(u.uAlpen, P.alpen || [0, 0, 0]); gl.uniform1f(u.uAlpenY, P.alpenY ?? PX.HORIZON - 70);
