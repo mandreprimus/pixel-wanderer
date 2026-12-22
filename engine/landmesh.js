@@ -28,6 +28,8 @@ PX.landBand = function (b) {
   for (let j = 0; j < RINGS; j++) { B.n[j] = Math.min(TEX, Math.round(B.CW * (p0 + (p1 - p0) * j / (RINGS - 1)))); B.p[j] = B.n[j] / B.CW; }   // (its pace such that a texel is a pixel, exactly)
   return B;
 };
+/* How much of its true place between the screen's pixels a thing at pace p is given: all of it far off, where a step is long against how slowly it goes; none by the road, which stays crisp. */
+PX.glideAt = (p) => { if (PX.off && PX.off.has("glide")) return 0; const k = Math.max(0, Math.min(1, (0.8 - p) / 0.35)); return k * k * (3 - 2 * k); };
 const VS = `#version 300 es
 in vec3 a;                                   // column, ring, row (ring j of piece K0 + K begins at K RN[j] + AT[j])
 uniform float AT[${RINGS}]; uniform int RN[${RINGS}]; uniform float K; uniform vec4 T; uniform vec2 R; uniform float FY;
@@ -42,7 +44,7 @@ float h2(ivec2 q, int s) { uint n = uint(q.x) * 374761393u + uint(q.y) * 6682652
 /* Which texel of the land's picture a pixel shows: its ring's and its place along it. Where a slope faces the eye one ring is drawn over many rows, and
  * its texels would be pulled into streaks: there each clump of pixels (fixed to the land: a hillside does not rise or sink as it goes by) takes its
  * texel from a little up or down the slope and to one side, so what covers a hill keeps its own size on every face of it. */
-ivec2 texel(out float p) {
+ivec2 texel(float vx, out float p) {
   int j = clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1}); p = RP[j];
   int i = clamp(int(floor((floor(vx * CELLS) + 0.5) / CELLS - K * float(RN[j]) - AT[j])), 0, RN[j] - 1);   // (a pixel on the join of two pieces is whichever drew it)
   float tall = 1.0 / max(0.02, abs(dFdy(vj)) * CELLS);   // (rows to a ring)
@@ -51,11 +53,12 @@ ivec2 texel(out float p) {
   return ivec2(i, j);
 }
 `;
-const FS = HEAD + `uniform highp sampler2D PIC; uniform ivec2 PO; uniform float AL; out vec4 o;
-void main() { float p; ivec2 t = texel(p); o = texelFetch(PIC, t + PO, 0) * AL; if (o.a == 0.0) discard; }`;
+const FS = HEAD + `uniform highp sampler2D PIC; uniform ivec2 PO; uniform float AL, GL[${RINGS}]; out vec4 o;
+/* (a ring moves by whole steps of the screen's grid; what is left over - GL, in steps - is each pixel shared with the one beside it) */
+void main() { float p, g = GL[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]; o = texelFetch(PIC, texel(vx, p) + PO, 0); if (g != 0.0) { vec4 n = texelFetch(PIC, texel(vx - sign(g) / CELLS, p) + PO, 0); if (n.a > 0.0 && o.a > 0.0) o = mix(o, n, abs(g)); } o *= AL; if (o.a == 0.0) discard; }`;
 const FSG = HEAD + `uniform highp sampler2D PIC, NRM, BASE, AUX; uniform ivec2 PO, SO; uniform float ST;
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
-void main() { float p; ivec2 t = texel(p); vec4 c = texelFetch(PIC, t + PO, 0), x = texelFetch(AUX, t + SO, 0), n = texelFetch(NRM, t + SO, 0); if (c.a < 0.5) discard;
+void main() { float p; ivec2 t = texel(vx, p); vec4 c = texelFetch(PIC, t + PO, 0), x = texelFetch(AUX, t + SO, 0), n = texelFetch(NRM, t + SO, 0); if (c.a < 0.5) discard;
   oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; oZ = vec4(p, ST, -1.0, floor(x.g * 255.0 + 0.5)); oA = vec4(texelFetch(BASE, t + SO, 0).rgb, x.a); }`;
 const U = { PIC: 0, NRM: 1, BASE: 2, AUX: 3 };
 
@@ -85,8 +88,8 @@ class LandMesh {
   /* Where each ring of a piece lies on the screen: its first texel's x, on the screen's own grid - a ring moves whole, so nothing drawn on it ever changes against
    * its neighbours. Counted from the piece in view (at.k0), worked out here: along the road these are tens of thousands of pixels, and the chip has not the digits
    * to take one such number from another (it moved the land in steps of four and eight). Piece k's: (k - k0) n_j more. */
-  shifts(b) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, at = new Float32Array(RINGS); at.k0 = Math.floor(C / B.CW); for (let j = 0; j < RINGS; j++) at[j] = at.k0 * B.n[j] - Math.round((C * B.p[j] - PX.W / 2) * S) / S; return at; }
-  band(P, b, grid, at) { const gl = this.gl; if (P.at !== at) { P.at = at; gl.uniform1fv(P.u.AT, at); gl.uniform1i(P.u.K0, at.k0); } if (P.b === b) return; P.b = b; const B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
+  shifts(b) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, at = new Float32Array(RINGS); at.k0 = Math.floor(C / B.CW); at.over = new Float32Array(RINGS); for (let j = 0; j < RINGS; j++) { const v = (C * B.p[j] - PX.W / 2) * S, r = Math.round(v); at[j] = at.k0 * B.n[j] - r / S; at.over[j] = (r - v) * PX.glideAt(B.p[j]); } return at; }
+  band(P, b, grid, at) { const gl = this.gl; if (P.at !== at) { P.at = at; gl.uniform1fv(P.u.AT, at); if (P.u.GL) gl.uniform1fv(P.u.GL, at.over); gl.uniform1i(P.u.K0, at.k0); } if (P.b === b) return; P.b = b; const B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
   /* Whether any of rings j0..j1 comes into view: what lies off the screen is not sent. */
   inView(b, at, k, j0, j1) { const B = PX.landBand(b); for (let j = j0; j <= j1; j++) if ((k - at.k0) * B.n[j] + at[j] < PX.W && (k - at.k0 + 1) * B.n[j] + at[j] > 0) return true; return false; }
   strip(j0, j1) { const gl = this.gl; gl.drawElements(gl.TRIANGLES, (j1 - j0) * COLS * 6, gl.UNSIGNED_SHORT, j0 * COLS * 12); }
@@ -147,11 +150,12 @@ class LandMesh {
     if (t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, LS.rimeLie); t.tk = tk; }
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
     if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? E.lampOn : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
-    const was = E.gbPar; E.gbPar = p + 0.0005; const X = E.snap(x), rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null;   // (a tree large enough to have boughs bends by them)
+    const was = E.gbPar; E.gbPar = p + 0.0005; const sn = E.snap(x), gk = PX.glideAt(p), X = sn + (x - sn) * gk, rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null;   // (a tree large enough to have boughs bends by them)
+    E.g.glide = gk > 0;
     if (rects) { E.g.drawImage(t.tinted, X, t.y); E.env.drawBoughs(t.tinted, x, t.y, rects); }   // (over itself at rest: where a bough swings off, the leaves behind it show, not the sky)
     else if (t.bits) { for (const [bx, by, bw, bh] of t.bits) if (X + bx < W && X + bx + bw > 0) E.g.drawImage(t.tinted, bx, by, bw, bh, X + bx, t.y + by, bw, bh); }   // (bits: only where its things are, when its builder says)
     else E.g.drawImage(t.tinted, X, t.y);
-    E.gbPar = was; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y);
+    E.g.glide = false; E.gbPar = was; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y);
   }
   /* ---- the same strips into the G-buffer (between C.begin and C.end) */
   note(rec) {

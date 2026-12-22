@@ -58,7 +58,8 @@ function look(model, size, yaw, line, detail, key, ss) {
     const [X, Y, Z] = out[q], f = (a, b, c) => F(w, a, b, c); let nx = f(X + e, Y, Z) - f(X - e, Y, Z), ny = f(X, Y + e, Z) - f(X, Y - e, Z), nz = f(X, Y, Z + e) - f(X, Y, Z - e); const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     if (nz < 0) { nz = 0; }
     let s = P[w][0], step = 0, emit = false; const mp = [X * cs - Z * sn, Y, X * sn + Z * cs]; if (P[w][2]) { const r = P[w][2](mp, detail); if (Array.isArray(r)) { s = r[0]; step = r[1]; emit = r[2] || false; } else if (r) step = r; }
-    const C = col0(s); let c = step ? PX.ramp(C.col, 1 + cl(step, -0.4, 0.35)) : C.col;
+    const C = col0(s); if (!emit && step > -0.2 && PX.material(C.mat).glow > 0.7) emit = true;   // (a stuff that burns of itself shines wherever it shows; its ribs do not)
+    let c = step ? PX.ramp(C.col, 1 + cl(step, -0.4, 0.35)) : C.col;
     // where one part stands before another
     if (line) for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy, k = b * W + a; if (a >= 0 && b >= 0 && a < W && b < Ht && who[k] >= 0 && who[k] !== w && dep[k] - Z > 0.35 * K + 0.6 / size) { c = PX.mix3(C.col, C.dark, 0.72); emit = false; break; } }
     // the sky shut out by what stands over and round it

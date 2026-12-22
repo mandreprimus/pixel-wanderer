@@ -37,15 +37,19 @@ in vec2 p; in vec2 t; in vec4 c; in float u;
 uniform vec2 res; uniform float fy;      // fy: 1 on the screen, -1 into a picture of the chip's own (its first row is the top, as an uploaded picture's)
 out vec2 vt; out vec4 vc; flat out int vu;
 void main() { vt = t; vc = c; vu = int(u + 0.5); gl_Position = vec4(p.x / res.x * 2.0 - 1.0, fy * (1.0 - p.y / res.y * 2.0), 0.0, 1.0); }`;
-const FS = `#version 300 es
+const GLIDE = `/* a picture standing between two of the screen's pixels: whole texels, but for the one pixel across which each upright edge falls, shared by how much of it each side covers */
+vec4 glide() { ivec2 z = textureSize(T1, 0); highp float x = vt.x * float(z.x), b = floor(x + 0.5), k = clamp((x - b) / max(1e-4, abs(dFdx(x))) + 0.5, 0.0, 1.0); int y = int(vt.y * float(z.y));
+  return mix(texelFetch(T1, ivec2(int(b) - 1, y), 0), texelFetch(T1, ivec2(int(b), y), 0), k); }
+`;
+const FS = (G) => `#version 300 es
 precision mediump float;
 uniform sampler2D T0, T1;
 uniform int mode;                        // 0: picture x colour; 1: the picture's alpha as a grey (brighten's light); 2: the picture's colour (light by channel)
-in vec2 vt; in vec4 vc; flat in int vu; out vec4 o;
-void main() {
+in highp vec2 vt; in vec4 vc; flat in int vu; out vec4 o;
+${G[0] === "g" ? GLIDE : ""}void main() {
   // one picture a batch (T1) and the fills (slot 0, no picture): one lookup a pixel. A choice among eight pictures in one
   // batch cost every pixel all eight lookups on this chip (it runs every branch): 4-8 ms a frame (pw perf, Deepwood)
-  vec4 s = vu == 0 ? vec4(1.0) : texture(T1, vt);
+  vec4 s = vu == 0 ? vec4(1.0) : ${G};
   o = mode == 1 ? vec4(vec3(s.a * vc.a), 1.0) : mode == 2 ? vec4(s.rgb * vc.a, 1.0) : s * vc;
 }`;
 const UNITS = 2, FLOATS = 9, MAXQ = 8192;   // texture slots a batch (0: white, for fills; 1: the batch's one picture), floats a vertex, quads a batch
@@ -67,11 +71,12 @@ class GL2D {
     this.canvas = canvas; this.gl = gl; this.isGL = true;
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-    const pr = this.prog = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+    const link = (look) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS(look))); ["p", "t", "c", "u"].forEach((n, i) => gl.bindAttribLocation(p, i, n)); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); gl.useProgram(p); for (let i = 0; i < UNITS; i++) gl.uniform1i(gl.getUniformLocation(p, "T" + i), i); return p; };
+    const gp = link("glide()"), pr = this.prog = link("texture(T1, vt)"); this.gliding = false; this.rw = this.rh = this.rf = 1;
+    this.glideProg = { pr: gp, res: gl.getUniformLocation(gp, "res"), fy: gl.getUniformLocation(gp, "fy") };
     gl.useProgram(pr);
     this.uRes = gl.getUniformLocation(pr, "res"); this.uMode = gl.getUniformLocation(pr, "mode"); this.uFy = gl.getUniformLocation(pr, "fy"); gl.uniform1f(this.uFy, 1);
-    for (let i = 0; i < UNITS; i++) gl.uniform1i(gl.getUniformLocation(pr, "T" + i), i);
     this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
     this.vbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf); gl.bufferData(gl.ARRAY_BUFFER, MAXQ * 4 * FLOATS * 4, gl.DYNAMIC_DRAW);
     const at = (name, n, off) => { const l = gl.getAttribLocation(pr, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, off * 4); };
@@ -91,9 +96,9 @@ class GL2D {
     this.resize();
     this.st = this.fresh(); this.stack = []; this.path = [];
   }
-  fresh() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, alpha: 1, op: "source-over", fill: "#000000", fillRGBA: [0, 0, 0, 1], smooth: true, clip: 0 }; }   // clip: how many clips deep (the stencil's level)
+  fresh() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, alpha: 1, op: "source-over", fill: "#000000", fillRGBA: [0, 0, 0, 1], smooth: true, glide: false, clip: 0 }; }   // clip: how many clips deep (the stencil's level)
   resize() { const { gl, canvas } = this, T = this.into; this.W = T ? T.width : canvas.width; this.H = T ? T.height : canvas.height;   // (the screen, or the picture being drawn into)
-    if (T) gl.bindFramebuffer(gl.FRAMEBUFFER, T.fbo); gl.viewport(0, 0, this.W, this.H); gl.uniform2f(this.uRes, this.W, this.H); gl.uniform1f(this.uFy, T ? -1 : 1); }
+    if (T) gl.bindFramebuffer(gl.FRAMEBUFFER, T.fbo); gl.viewport(0, 0, this.W, this.H); gl.uniform2f(this.uRes, this.rw = this.W, this.rh = this.H); gl.uniform1f(this.uFy, this.rf = T ? -1 : 1); }
   param(t, smooth) { const gl = this.gl, f = smooth ? gl.LINEAR : gl.NEAREST; gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
@@ -104,6 +109,8 @@ class GL2D {
   get globalCompositeOperation() { return this.st.op; }
   set globalCompositeOperation(v) { if (v === "source-over" || v === "lighter" || v === "destination-in" || v === "destination-out" || v === "multiply" || v === "scale") this.st.op = v;
     else throw new Error("gl2d: composite " + v + " not taken"); }
+  get glide() { return this.st.glide; }   // pictures drawn between the screen's pixels, sideways (glide(): sharp but for the pixel an edge falls on)
+  set glide(v) { this.st.glide = !!v; }
   get imageSmoothingEnabled() { return this.st.smooth; }
   set imageSmoothingEnabled(v) { this.st.smooth = !!v; }
   get fillStyle() { return this.st.fill; }
@@ -188,6 +195,7 @@ class GL2D {
     if (sx < 0) { dx -= sx * dw / sw; dw += sx * dw / sw; sw += sx; sx = 0; } if (sy < 0) { dy -= sy * dh / sh; dh += sy * dh / sh; sh += sy; sy = 0; }   // (a source box past the picture's edge is cut to it, as the 2D canvas does)
     if (sx + sw > t.w) { dw *= (t.w - sx) / sw; sw = t.w - sx; } if (sy + sh > t.h) { dh *= (t.h - sy) / sh; sh = t.h - sy; }
     if (!(sw > 0 && sh > 0)) return;
+    if (this.st.glide && n < 9 && t.ox) { const q = dw / sw; dx -= q; dw += 2 * q; sx -= 1; sw += 2; }   // (its margin with it: its own edges are shared too)
     const k = this.st.alpha, TW = t.tw || t.w, TH = t.th || t.h, ox = t.ox || 0, oy = t.oy || 0;   // (a picture in a cell of a bigger texture: chiplight.js pages)
     this.quad(t.t, this.st.smooth, dx, dy, dw, dh, (sx + ox) / TW, (sy + oy) / TH, (sx + sw + ox) / TW, (sy + sh + oy) / TH, k, k, k, k, k, k, k, k);
   }
@@ -265,6 +273,7 @@ class GL2D {
     // browser shows the picture, or the last of it waited for the next frame's clear and was never seen (the game menu's
     // last row, a find's words)
     if (this.ended) { this.ended = false; queueMicrotask(() => this.flush()); }
+    const gd = s.glide && tex !== this.white && !this.mode; if (gd !== this.gliding) { if (this.nq) { this.why = "glide"; this.flush(); } this.gliding = gd; }   // (a program of its own: the lookups it needs are not paid for by every other pixel)
     let u = this.slots.indexOf(tex);
     if (u > 0 && this.slotFilter[u] !== smooth) { this.why = "filter"; this.flush(); u = -1; }   // (the same picture wanted sharp and smooth in one batch)
     if (u < 0) { if (this.nSlots >= UNITS) { this.why = "slots"; this.flush(); } u = this.nSlots++; this.slots[u] = tex; this.slotFilter[u] = smooth; }
@@ -293,7 +302,9 @@ class GL2D {
     // (the buffer given new storage each draw, not written over: writing into the one the last draw still reads makes the
     // driver end the chip's job and wait for it - Mesa's "Blocking on resource BO for bo map"; gbgl.js the same)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf); gl.bufferData(gl.ARRAY_BUFFER, this.verts, gl.STREAM_DRAW, 0, this.nq * 4 * FLOATS);
+    if (this.gliding) { const P = this.glideProg; gl.useProgram(P.pr); gl.uniform2f(P.res, this.rw, this.rh); gl.uniform1f(P.fy, this.rf); }
     gl.drawElements(gl.TRIANGLES, this.nq * 6, gl.UNSIGNED_SHORT, 0);
+    if (this.gliding) gl.useProgram(this.prog);
     this.draws++; this.nq = 0; this.nSlots = 1; for (let i = 1; i < UNITS; i++) this.slots[i] = null;
   }
   /* the end of a frame: everything drawn handed to the chip; old textures let go past the budget */

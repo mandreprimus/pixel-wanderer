@@ -19,23 +19,6 @@ const TIER = { common: 8, uncommon: 0.35, rare: 0.05, legendary: 0.004 };   // p
 const ART = {   // hand-drawn; light from the upper right, cool shade beneath 
   pumpkin: [["....g....", "..OhgOO..", ".OhOOOOO.", "OOYOOOYOd", "OOOOOOOOd", "OOYYYYYOd", ".dOYOYOd.", "..ddddd.."],
     { g: [70, 110, 50], O: [230, 120, 30], h: [255, 170, 80], d: [170, 76, 24], Y: [255, 220, 110], _emit: "Y" }],
-  // Christmas (light from the upper right, as the rest): a little fir dressed with coloured lights and a star (the bulbs and star shine of themselves), and a big one
-  fir: [["....S....", "....h....", "...gGh...", "..gGRGh..", "...gGh...", "..gBGGh..", ".gGGGYGh.", "..gGGGh..", ".gGGRGGh.",
-    "gGYGGGBGh", "....t....", "...ttt..."],
-    { S: [255, 230, 130], h: [92, 146, 96], G: [50, 104, 70], g: [34, 74, 54], R: [240, 70, 60], B: [90, 150, 250], Y: [255, 212, 90], t: [96, 66, 48], _emit: "SRBY" }],
-  bigfir: [["......S......", ".....SWS.....", "......S......", "......G......", ".....gGh.....", "....gGRGh....", ".....gGh.....",
-    "....gBGGh....", "...gGGGYGh...", "....gGGGh....", "...gGGRGGh...", "..gGYGGGBGh..", "...gGGGGGh...", "..gGBGGYGGh..",
-    ".gGRGGGGGRGh.", "gGGGGYGBGGGGh", ".....ttt.....", "....ppppp....", "....ppppp...."],
-    { S: [255, 230, 130], W: [255, 252, 236], h: [92, 146, 96], G: [50, 104, 70], g: [34, 74, 54], R: [240, 70, 60], B: [90, 150, 250],
-      Y: [255, 212, 90], t: [96, 66, 48], p: [140, 84, 52], _emit: "SWRBY" }],
-  balloon: [[".rrYYrr.", "rrYYYYhr", "rYYrrYYh", "rrYYYYrr", "drrYYrrr", ".drrrrr.", "..dddd..", "...ll...", "...ll...", "..bbbb..", "..dddd.."],
-    { r: [200, 70, 60], h: [246, 130, 110], d: [140, 44, 40], Y: [240, 200, 90], l: [90, 70, 60], b: [130, 90, 60] }],
-  balloon2: [["..wBBw..", ".wBBwwB.", "wwBBwwBB", "wwBBwwBB", "wwBBwwBB", ".wBBwwB.", ".wBBwwB.", "..wBBw..", "...dd...", "...ll...", "..bbbb..", "..dddd.."],   // tall, in vertical stripes
-    { w: [240, 238, 230], B: [60, 110, 190], d: [40, 70, 130], l: [90, 70, 60], b: [130, 90, 60] }],
-  balloon3: [["..GGGG..", ".GOOGOO.", "GOGGOGGO", "GGOOGOOG", "OGGOGGOG", ".OGOOGO.", "..dddd..", "...ll...", "..bbbb..", "..dddd.."],                 // round, in chevrons
-    { G: [80, 160, 90], O: [236, 150, 50], d: [50, 100, 60], l: [90, 70, 60], b: [130, 90, 60] }],
-  balloon4: [[".pYpRYp.", "YpRYpYRp", "RYpRYpRY", "pRYpRYpR", "YpRYpRYp", ".RYpRYp.", "..pddp..", "...ll...", "...ll...", "..bbbb.."],                 // patchwork
-    { p: [170, 90, 170], Y: [240, 210, 100], R: [210, 80, 70], d: [110, 60, 110], l: [90, 70, 60], b: [130, 90, 60] }],
   ferry: [[
     ".....m......",
     "....hwm.....",
@@ -72,7 +55,6 @@ const ART = {   // hand-drawn; light from the upper right, cool shade beneath
   frog: [[".hh..hh.", "hyGhhyG.", "GGGGGGGG", "sGGGGGGs", ".ss..ss."], { h: [160, 226, 120], G: [104, 182, 84], s: [56, 120, 70], y: [20, 20, 20] }],
 };
 // the lights' second state: each bulb takes the next colour, so they twinkle slowly in turn (Christmas, below)
-for (const k of ["fir", "bigfir"]) ART[k + "2"] = [ART[k][0].map((r) => r.replace(/[RBY]/g, (c) => ({ R: "B", B: "Y", Y: "R" })[c])), ART[k][1]];
 const sprites = {};
 const art = (name) => sprites[name] || (sprites[name] = gridToRGBA(ART[name][0], ART[name][1]));
 
@@ -152,9 +134,6 @@ function stand(E, key, src, x, y, LS, flip = false, par, ground, up, air = 1) { 
   if (ground == null && y > G0 && E.shadeStanding) E.shadeStanding(key, src, h, flip, s, x0, top, y, LS);
   return s;
 }
-/* A kite's cloth is bellied by the wind and leans well back, its face to the sky: turned out from its middle, toward the light on the lit side (facings, not painted tones). */
-const kiteCloth = (L, cx, cy, rx, ry, draw) => L.material("silk", () => L.faced((xx, yy) => [(xx + 0.5 - cx) / rx * 0.3, (yy + 0.5 - cy) / ry * 0.12 - 0.8], draw));
-const diamondKite = (c) => (L) => L.material("silk", () => { for (const [side, x0, x1] of [[-1, 0, 3], [1, 3, 5]]) L.faced([side * 0.4, side > 0 ? -0.85 : -0.6], () => { const k = side > 0 ? c : c.map((v) => v * 0.88 | 0); L.rect(Math.max(1, x0), 0, Math.min(4, x1), 5, k); L.rect(x0, 1, x1, 3, k); }); L.faced([0.1, -0.9], () => L.rect(2, 0, 3, 2, c.map((v) => Math.min(255, v * 1.2 + 24 | 0)))); });   // (its two halves bent back along the spine, one more to the light than the other, the far one in the shade of the spine)
 /* A solid thing the entry paints itself (a kite, a balloon, a sail, a cart), made once as a picture (props.js drawnPic) and drawn as
  * a figure is: lit by its facings, in its material, hazed, in the G-buffer, shadowed. x its centre, y its bottom row on screen; the
  * key carries what changes its shape; paint(L, w, h) draws it unlit. o: { flip, par, ground (the row under it when it is in the air),
@@ -162,6 +141,9 @@ const diamondKite = (c) => (L) => L.material("silk", () => { for (const [side, x
 function drawn(E, key, w, h, x, y, LS, paint, o = {}) { return stand(E, "dr|" + key, PW.drawnPic("dr|" + key, w, h, paint), x, y, LS, !!o.flip, o.par, o.ground, o.up, o.air); }
 PW.drawn = drawn;
 /* Draw a sprite tinted by the scene at low-res (x, y = feet, centre). */
+/* Something made in the round (tableaux.js) that hangs in the air: x its centre, y its bottom row. */
+function aloft(E, name, x, y, LS, o = {}) { return stand(E, "prop|" + name, PW.madePic(name), x, y, LS, !!o.flip, o.par, o.ground ?? G0, null, o.air); }
+PW.aloft = aloft;
 function blitArt(E, name, x, y, LS, flip = false, par) { return stand(E, "ev|" + name, art(name), x, y, LS, flip, par); }
 
 /* ---------------------------------------------------------------- the catalog */
@@ -293,44 +275,34 @@ const CATALOG = [
     } },
   { id: "kites", variants: 12, name: "Kites", tier: "uncommon", regions: ["greenmere", "tidewatch", "bramblemoor"], when: all(day, windy, is("clear", "overcast")), dur: 400, layer: "far",
     // (their colours the dye's own, the light comes after) four kinds of kite (diamond with bows, box kite, long snake, bird), each flown on a string from the ground
-    init(e) { const r = new Rng(e.seed);
-      e.kites = Array.from({ length: r.integers(1, 5) }, () => [r.uniform(60, W - 60), r.uniform(50, 110), [[224, 66, 60], [84, 138, 232], [250, 212, 92], [112, 206, 98], [214, 116, 208]][r.integers(5)], r.uniform(0, 6), r.integers(4)]); },
+    init(e) { const r = new Rng(e.seed), n = r.integers(2, 5), k0 = r.integers(4);
+      e.kites = Array.from({ length: n }, (_, i) => ({ x: W * (0.12 + 0.76 * (i + 0.2 + 0.6 * r.uniform(0, 1)) / n), y: r.uniform(46, 104), kind: (k0 + i) % 4, dye: r.integers(2), st: {} })); },   // (a different kite in each hand)
     draw(e, E, LS) {
       // each goes up from behind the hill where it is flown and is brought down again at the end (nothing appears out of
       // nowhere); it rides the one wind: pushed downwind and higher in a gust, sinking in a lull
-      const g = E.g, k = Math.min(1, e.t / 30, (e.dur - e.t) / 30), up = k * k * (3 - 2 * k);
-      for (let n = 0; n < e.kites.length; n++) { const [x0, y0, c, ph, kind] = e.kites[n];
-        const hand = x0 - e.t * 0.02, K = PW.kiteAt(E, (e.ks || (e.ks = []))[n] || (e.ks[n] = {}), hand, G0 + 4, (G0 + 4 - y0) * 1.15, 0.55);   // (flown on the one wind: motion.js kiteAt)
-        const x = E.snap(K.x), y = Math.round(G0 - 2 - (G0 - 2 - K.y) * up);
+      const g = E.g, k = Math.min(1, e.t / 30, (e.dur - e.t) / 30), up = k * k * (3 - 2 * k), par = E.groundPar(H * 0.83), O = { par };   // (flown by someone at the verge of the road: as near, and through as little air, as what stands there)
+      for (const q of e.kites) {
+        const hand = q.x - e.t * 0.02, K = PW.kiteAt(E, q.st, hand, G0 + 4, (G0 + 4 - q.y) * 1.15, 0.55), x = E.snap(K.x), y = Math.round(G0 - 2 - (G0 - 2 - K.y) * up), name = "kite-" + ["diamond", "box", "snake", "bird"][q.kind];
         if (y >= G0 - 1) continue;
         g.fillStyle = PW.litCss([210, 210, 206], LS);                              // the string, sagging down to someone out of sight: a broken line
-        for (let j = 0; j < 24; j += 2) { const t = j / 24; g.fillRect(E.snap(x + (hand - x) * t), Math.round(y + 3 + t * (G0 - 4 - y) + Math.sin(t * Math.PI) * 6), 1, 1); }
-        const near = E.groundPar(H * 0.83);   // (flown by someone at the verge of the road: as near, and through as little air, as what stands there)
-        const bit = (col, w, h, bx, by) => PW.drawn(E, `kbit|${col}|${w}|${h}`, w, h, bx + w / 2, by + h - 1, LS, (L) => L.material("silk", () => L.faced([0, -0.8], () => L.rect(0, 0, w, h, col))), { ground: 0, par: near });   // (its tail and bows: of its own cloth, in its own light)
-        const ck = c.join(","), O = { ground: G0 + 4, par: near };
-        const cloth = kiteCloth;
-        if (kind === 0) {                                                            // diamond, with bows down its tail
-          PW.drawn(E, "kite0|" + ck, 5, 5, x, y + 2, LS, diamondKite(c), O);
-          for (let j = 1; j < 7; j++) { const [dx, dy] = K.tail(j); bit([240, 240, 236], j % 2 ? 2 : 1, 1, E.snap(x + dx), Math.round(y + 2 + dy)); }
-        } else if (kind === 1) {                                                     // box kite: two open cells on struts
-          const wood = [190, 132, 66];   // split bamboo
-          PW.drawn(E, "kite1|" + ck, 5, 8, x, y + 3, LS, (L) => { cloth(L, 2.5, 4, 2.5, 4, () => { L.rect(0, 0, 5, 3, c); L.rect(0, 5, 5, 8, c); });
-            L.material("wood", () => L.faced([0, -0.8], () => { L.rect(0, 3, 1, 5, wood); L.rect(4, 3, 5, 5, wood); })); }, O);
-        } else if (kind === 2) {                                                     // snake: a head and a long rippling body
-          PW.drawn(E, "kite2|" + ck, 3, 3, x, y + 1, LS, (L) => cloth(L, 1.5, 1.5, 1.5, 1.5, () => L.rect(0, 0, 3, 3, c)), O);
-          for (let j = 1; j < 14; j++) { const [dx, dy] = K.tail(j); bit(j % 2 ? c.map((v) => v * 0.6 | 0) : c, 2, 2, E.snap(x + dx * 1.2 - K.dir * j * 0.4), Math.round(y + dy * 0.3)); }
-        } else {                                                                     // bird, wings out, the wingtips flexing
-          const f = K.tailSt.flap * Math.sin(K.tailSt.ph + ph) > 0.2 ? 1 : 0;   // (its wingtips flexing as its cloth flaps in the wind)
-          PW.drawn(E, "kite3|" + ck + "|" + f, 13, 5, x, y + 2, LS, (L) => L.material("silk", () => L.faced([0.1, -0.85], () => { L.rect(5, 1, 8, 3, c); L.rect(2, 1 - f, 5, 2 - f, c); L.rect(8, 1 - f, 11, 2 - f, c);
-            L.rect(0, 2 - f * 2, 2, 3 - f * 2, c); L.rect(11, 2 - f * 2, 13, 3 - f * 2, c); })), O);
-          bit(c.map((v) => v * 0.66 | 0), 1, 2, x, y + 1);   // its keel
-        }
+        for (let j = 0; j < 32; j += 2) { const t = j / 32; g.fillRect(E.snap(x + (hand - x) * t), Math.round(y - 5 + t * (G0 + 4 - y) + Math.sin(t * Math.PI) * 6), 1, 1); }
+        const dye = [[[232, 72, 60], [252, 210, 92]], [[84, 142, 226], [248, 242, 228]]][q.dye];   // (its silks' own: tableaux.js DYES)
+        const bit = (col, w, h, bx, by) => PW.drawn(E, `kbit|${col}|${w}|${h}`, w, h, bx + w / 2, by + h - 1, LS, (L) => L.material("silk", () => L.faced([0, -0.8], () => L.rect(0, 0, w, h, col))), { ground: 0, par });   // (its tail and bows: of its own cloth, in its own light)
+        if (q.kind === 0) for (let j = 1; j < 9; j++) { const [dx, dy] = K.tail(j); if (j % 2) bit(dye[(j >> 1) % 2], 3, 2, E.snap(x + dx * 1.4 - 1), Math.round(y + dy * 1.5)); else bit([210, 206, 196], 1, 2, E.snap(x + dx * 1.4), Math.round(y + dy * 1.5)); }   // (a ribbon with bows on it)
+        if (q.kind === 2) for (let j = 18; j > 0; j--) { const [dx, dy] = K.tail(j); bit(dye[j % 4 < 2 ? 0 : 1], 3, j < 12 ? 4 : j < 16 ? 3 : 2, E.snap(x + dx * 1.6 - K.dir * j * 0.7 - 1), Math.round(y - 4 + dy * 0.45)); }   // (a long body, rippling)
+        aloft(E, name + q.dye + (q.kind === 3 ? "@" + (K.tailSt.flap * Math.sin(K.tailSt.ph + q.x) > 0.2 ? 1 : 0) : ""), x, y, LS, O);   // (the bird's wingtips flex as its cloth flaps in the wind)
       }
     } },
   { id: "balloons", variants: 10, name: "Hot-air balloons", tier: "uncommon", regions: ["greenmere", "skyreach", "saltglass", "jadestep"], when: all(day, calm, is("clear")), dur: 900, layer: "far",
-    init(e) { const r = new Rng(e.seed);
-      e.b = Array.from({ length: r.integers(1, 5) }, () => [r.uniform(-40, W), r.uniform(40, 120), r.uniform(1, 3), ["balloon", "balloon2", "balloon3", "balloon4"][r.integers(4)]]); },
-    draw(e, E, LS) { for (const [x0, y, v, kind] of e.b) blitArt(E, kind, x0 + e.t * (v * 0.15 - E.world.speed * 0.08), y + Math.sin(E.t * 0.3 + x0) * 2, LS, false, PW.PAR.far); } },
+    // three to seven, near and far, each sewn its own way, all carried the same way by the one wind: the nearer the faster over the page. Now and then a burner roars, and its envelope glows
+    init(e) { const r = new Rng(e.seed), n = r.integers(3, 8);
+      e.b = Array.from({ length: n }, (_, i) => { const far = i ? Math.min(2, 1 + r.integers(2)) : 0; return { x: W * (0.06 + 0.88 * (i + r.uniform(0.2, 0.8)) / n), y: [r.uniform(76, 104), r.uniform(58, 100), r.uniform(70, 108)][far], far, sewn: (e.seed + i * 3 + (i >> 2)) % 4, ph: r.uniform(0, 40) }; }).sort((a, b) => b.far - a.far); },
+    draw(e, E, LS) { const dt = Math.min(0.1, E.dtLast ?? 1 / 30);
+      for (const b of e.b) { const par = [PW.PAR.mid, PW.PAR.far, PW.PAR.skyfar][b.far], u = E.life ? E.life.driftAt(Math.max(0, Math.min(W, b.x)), par, 60) : 0, burn = (e.t + b.ph) % 26 < 2.4;
+        b.v = b.v == null ? u : b.v + (u - b.v) * Math.min(1, dt / 8); b.x += (b.v * 0.35 - E.world.speed * par) * dt; b.up = (b.up || 0) + ((burn ? 1 : 0) - (b.up || 0)) * dt / 6;   // (it goes with the air; it lifts a little after each burn)
+        const x = b.x, y = b.y - b.up * 5 + Math.sin(E.t * 0.12 + b.ph) * 1.5, k = [0.92, 0.6, 0.38][b.far]; if (x < -30 || x > W + 30) continue;
+        aloft(E, "balloon" + b.sewn + "-" + b.far, x, Math.round(y), LS, { par });
+        if (burn) { const X = E.snap(x), h = Math.max(1, Math.round(4 * k)), f = 0.7 + 0.3 * Math.sin(E.t * 31 + b.ph); E.emit(X, Math.round(y - 11 * k) - h + 1, 1, h, [255, 196, 96], f, null, "flame"); } } } },
   { id: "sky-ferry", variants: 3, name: "Sky ferry", tier: "uncommon", regions: ["skyreach"], when: day, dur: 220, layer: "far",
     // one ferry crossing; two in convoy, the second higher and further off; or one crossing the other way, low
     init(e) { const r = new Rng(e.seed); e.y = r.uniform(50, 100); e.v = new Rng(e.seed + 5).integers(3); },
@@ -339,9 +311,12 @@ const CATALOG = [
       blitArt(E, "ferry", W + 20 - e.t * 2.4, e.y + Math.sin(E.t * 0.8) * 1.5, LS, true, PW.PAR.skyfar);
       if (e.v === 1) blitArt(E, "ferry", W + 70 - e.t * 2.1, e.y - 16 + Math.sin(E.t * 0.8 + 1) * 1.5, LS, true, PW.PAR.far);
     } },
-  { id: "ridge-lanterns", name: "Lantern procession on the ridge", tier: "rare", regions: any, when: night, dur: 500, layer: "fx",
-    init(e) { e.y = new Rng(e.seed).uniform(HORIZON * 2 - 30, HORIZON * 2 - 6); },
-    draw(e, E) { for (let k = 0; k < 9; k++) { const x = -60 + e.t * 2.2 - k * 12; E.fx.glow.draw(E.g, x, e.y + Math.sin(k * 1.7) * 2, 1, [255, 200, 120], candle(E, "proc" + k, Math.max(0, Math.min(W, x / 2)))); } } },   // (each its candle's own flame in the air there)
+  { id: "ridge-lanterns", name: "Lantern procession on the ridge", tier: "rare", regions: any, when: night, dur: 500, layer: "far",
+    // a string of small gold lights going up along the far crest, unhurried; now and then one stops, and closes the gap
+    init(e, E) { const r = new Rng(e.seed); e.x = E.world.camX * 0.08 + W * r.uniform(0.2, 0.5); e.p = Array.from({ length: 11 }, (_, k) => ({ at: -k * 7 - r.uniform(0, 3), v: 0, halt: r.uniform(20, 160) })); },
+    draw(e, E) { const dt = Math.min(0.1, E.dtLast ?? 1 / 30), x0 = farX(E, e);
+      e.p.forEach((p, k) => { p.halt -= dt; if (p.halt < -9) p.halt = 60 + (k * 37) % 90; const lead = k ? e.p[k - 1].at - 6.5 : 1e9, want = p.halt < 0 && k ? 0 : Math.min(1.5, lead - p.at > 3 ? 1.5 : Math.max(0, (lead - p.at) * 0.4 + 0.75)); p.v += (want - p.v) * dt; p.at = Math.min(lead, p.at + p.v * dt * 0.8);
+        const x = x0 + p.at; if (x < 1 || x > W - 2) return; const y = (E.topOf("far", x) ?? HORIZON - 5) - 1; E.emit(E.snap(x), Math.round(y), 1, 1, [255, 200, 120], (0.55 + 0.45 * candle(E, "proc" + k, x)) * fade(e, 20), null, "flame"); }); } },
   { id: "fire-festival", name: "Distant fire festival", tier: "rare", regions: ["emberwood", "greenmere", "bramblemoor"], when: night, dur: 1200, layer: "far",
     // a bonfire on the far hills (it stands there and scrolls with them; nearer things hide it): a flame of the fire
     // automaton (air.js Flame) fed up over the first minutes and let burn down at the end, leaning with the one air, its
@@ -592,7 +567,7 @@ const CATALOG = [
     init(e, E) { e.x = E.world.camX + W + 20; e.dist = 0; e.kind = "pilgrim"; },
     draw(e, E, LS) {
       let alive = false;
-      for (let k = 0; k < 5; k++) alive = walker(E, Object.assign({}, e, { x: e.x + k * 18, unique: true }), LS, 0, FEET_Y + 4) || alive;   // (one procession of pilgrims: not held to one of each person)
+      for (let k = 0; k < 9; k++) alive = walker(E, Object.assign({}, e, { x: e.x + k * 21 + ((k * 7) % 5) * 1.6, dist: e.dist + k * 3.7, unique: true }), LS, 0, FEET_Y + 4) || alive;   // (one procession of pilgrims: not held to one of each person)
       e.x -= 9 * (E.dtLast ?? 1 / 30) / 2; e.dist += 9 * (E.dtLast ?? 1 / 30) / 2;
       return alive;
     } },
@@ -615,13 +590,12 @@ const CATALOG = [
   // the Eve's night one high bright star
   { id: "christmas", name: "Christmas", tier: "calendar", regions: any, when: xmas, dur: 3600 * 24 * 5, layer: "road",
     draw(e, E, LS) {
-      const w = E.world, sp = 64, i0 = Math.floor(w.camX / sp) - 1, [, d] = md(w), keep = d >= 24 ? 0.5 : 0.62;
-      const tw = Math.floor(E.t / 2.2) % 2 ? "2" : "";   // (slowly: a peaceful screen)
-      for (let i = i0; i < i0 + W / sp + 3; i++) {
+      const w = E.world, sp = 92, i0 = Math.floor(w.camX / sp) - 1, [, d] = md(w), keep = d >= 24 ? 0.4 : 0.55, tw = Math.floor(E.t / 2.2) % 2;   // (slowly: a peaceful screen)
+      for (let i = i0; i < i0 + W / sp + 4; i++) {
         if (PW.hash01(i, 5151) < keep) continue;
-        const big = PW.hash01(i, 5152) > 0.86, y = Math.floor(H * 0.83) + Math.floor(PW.hash01(i, 5153) * 3), x = E.groundX(i * sp + PW.hash01(i, 5154) * 30 - w.camX, y);
-        blitArt(E, (big ? "bigfir" : "fir") + ((i & 1) ? tw : tw ? "" : "2"), x, y, LS);
-        if (E.lampOn > 0) E.emit(E.snap(x), y - (big ? 20 : 12), 1, 1, [255, 226, 140], E.lampOn * (big ? 0.9 : 0.6), null, "flame");   // the star's light at dusk
+        const big = PW.hash01(i, 5152) > 0.8, name = big ? "xmas-bigfir" : "xmas-fir", y = Math.floor(H * 0.83) + Math.floor(PW.hash01(i, 5153) * 3), x = E.groundX(i * sp + PW.hash01(i, 5154) * 40 - w.camX, y); if (x < -40 || x > W + 40) continue;
+        PW.blitProp(E, name + "@" + ((tw + i) & 1), x, y, LS);
+        if (E.lampOn > 0) { const X = E.snap(x), h = big ? 48 : 25; E.emit(X, y - h - 1, 1, 2, [255, 226, 140], E.lampOn * (big ? 1 : 0.7), null, "flame"); }   // the star's light at dusk
       }
       return true;
     } },
@@ -639,11 +613,10 @@ const CATALOG = [
     } },
   { id: "christmas-star", name: "The Christmas star", tier: "calendar", regions: any, layer: "sky", dur: 3600 * 14,
     when: (w) => { const [m, d] = md(w), hr = w.date().getHours(); return m === 12 && ((d === 24 && hr >= 12) || (d === 25 && hr < 7)) && w.sun()[0] < -6; },
-    draw(e, E, LS) {   // high in the east of the picture, a bright star with a short cross of light, faint arms
-      const g = E.g, x = Math.round(W * 0.72), y = Math.round(H * 0.11), k = fade(e, 60);
-      g.fillStyle = PW.glowCss([255, 250, 230], LS, k); g.fillRect(x, y, 1, 1);
-      g.fillStyle = PW.glowCss([255, 236, 190], LS, 0.7 * k); for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.fillRect(x + dx, y + dy, 1, 1);
-      g.fillStyle = PW.glowCss([255, 226, 170], LS, 0.3 * k); for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [0, 3]]) g.fillRect(x + dx, y + dy, 1, 1);
+    draw(e, E, LS) {   // high in the east of the picture, one star much brighter than the rest, a fine long cross of light through it, breathing slowly
+      const x = Math.round(W * 0.72), y = Math.round(H * 0.13), k = fade(e, 60) * (0.88 + 0.12 * Math.sin(E.t * 0.7)), g = E.g, dot = (dx, dy, c, a) => { g.fillStyle = PW.glowCss(c, LS, a * k); g.fillRect(x + dx, y + dy, 1, 1); };
+      for (let r = 11; r > 0; r--) { const a = 0.95 * (1 - r / 12) ** 1.7; for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1]]) if (r < 9) dot(dx * r, dy * r, [255, 232, 180], a); dot(0, r, [255, 232, 180], a); }
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) dot(dx, dy, [255, 236, 196], 0.5); dot(0, 0, [255, 252, 240], 1); for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) dot(dx, dy, [255, 244, 214], 0.95);
       return true;
     } },
   { id: "new-year", name: "New Year", tier: "calendar", regions: any, when: (w) => { const d = w.date(); return d.getMonth() === 0 && d.getDate() === 1 && d.getHours() === 0 && d.getMinutes() < 20; },
@@ -824,6 +797,6 @@ class Events {
 }
 
 PW.MOMENTS = PW.MOMENTS || []; PW.PIECES = PW.PIECES || {};
-PW.EV = { candle, art, blitArt, stand, drawn, diamondKite, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, FEET_Y, SET_Y, STAG };
+PW.EV = { candle, art, blitArt, stand, drawn, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, FEET_Y, SET_Y, STAG };
 Object.assign(PW, { CATALOG, Events, TIER });
 })(typeof self !== "undefined" ? self : this);

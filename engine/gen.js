@@ -298,7 +298,8 @@ class Layer {
    * stand's, for water stand could not see yet (pw artifacts "on water": bushes in Glimmerfen's and Jadestep's streams). */
   settleStanders() {
     if (!this.standers || !this.mid) return;
-    this.standers = this.standers.filter((o) => { if (o.wet || o.stone) return true;
+    this.standers = this.standers.filter((o) => { if (o.wet || o.stone || o.ax < 0 || o.ax >= this.W) return true;   // (its root in the next piece: that one says - stage.js standing)
+     
       const fy = o.foot, r = fy - o.y; if (fy < 0 || fy >= this.H || r < 0 || r >= o.h) return true;
       let n = 0, wet = 0; for (let u = 0; u < o.w; u++) { if (!o.rgba[(r * o.w + u) * 4 + 3]) continue; const x = o.x + u; if (x < 0 || x >= this.W) continue; n++; if (PX.liquid(this.mid[fy * this.W + x])) wet++; }
       return !(n && wet * 2 >= n); });

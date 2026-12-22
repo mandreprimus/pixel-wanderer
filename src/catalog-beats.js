@@ -210,21 +210,13 @@ PW.CATALOG.push(
   /* A balloon landing: one comes down over the next field, the basket touching and bumping, the envelope sinking slowly
    * on its side as the crew spill the air, then folded on the grass. Calm mornings only (as balloons fly). */
   { id: "balloon-landing", name: "Balloon landing", tier: "rare", regions: ["greenmere", "applewick", "jadestep", "saltglass", "reedwater"], when: (w) => dawn(w) || (day(w) && w.date().getHours() < 10) && w.wind < 9 && w.weather === "clear", dur: 400, layer: "back",
-    init(e, E) { e.x = EV.startBack(E, -W * 0.25); e.col = [[200, 70, 60], [240, 200, 90], [60, 110, 190], [80, 160, 90]][new Rng(e.seed).integers(4)]; },
+    init(e, E) { e.x = E.world.camX + W * new Rng(e.seed).uniform(0.45, 0.7); },
     draw(e, E, LS) {
-      const x = EV.backX(E, e), g = E.g, t = e.t, down = Math.min(1, t / 120), sag = Math.max(0, Math.min(1, (t - 170) / 120));
-      const by = Math.round(BACK_Y - 2 - (1 - down) * (1 - down) * 80 + (down >= 1 && t < 170 ? -Math.abs(Math.sin(t * 0.8)) * Math.max(0, 1 - (t - 120) / 30) * 2 : 0));
-      const c = e.col, rope = PW.litCss([90, 70, 60], LS), sg = Math.round(sag * 10) / 10, par = E.groundPar(BACK_Y), O = { ground: BACK_Y, par };   // (its sag in tenths: the pictures it makes are few)
-      const rx = 7, ry = Math.round(9 - sg * 5), cx = x + Math.round(sag * 9), cy = by - 6 - ry - Math.round((1 - sag) * 3), ew = Math.round(rx * (1 + sg * 0.6)) + 1;
-      PW.drawn(E, "balloon|" + c + "|" + sg, ew * 2, ry * 2 + 1, cx, cy + ry, LS, (L) => L.material("envelope", () => {   // the envelope: round, lit by its facings
-        for (let yy = -ry; yy <= ry; yy++) { const u = yy / (ry + 0.5), slack = 1 - sg;   // round over the crown, drawn in to the throat below; the throat gives as it sags
-          const half = Math.max(1, Math.round(rx * (u < 0.15 ? Math.sqrt(1 - ((u - 0.15) / 1.15) ** 2) : 1 - (0.35 + 0.4 * slack) * ((u - 0.15) / 0.85) ** 1.6) * (1 + sg * 0.6)));
-          L.faced((xx, y2) => [(xx + 0.5 - ew) / (half + 0.5) * 0.92, (y2 - ry) / (ry + 1) * 0.8], () => { for (let q = -half; q < half; q++) {   // sewn of upright gores, their seams closing on the crown: every other one undyed
-            const gore = Math.floor((Math.asin(Math.max(-1, Math.min(1, (q + 0.5) / half))) / Math.PI + 0.5) * 6.999); L.px(ew + q, ry + yy, gore % 2 ? [228, 208, 174] : c); } }); } }), O);
-      if (sag < 0.8) { g.fillStyle = rope; g.fillRect(x - 2, cy + ry, 1, by - 3 - cy - ry); g.fillRect(x + 2, cy + ry, 1, by - 3 - cy - ry); }
-      PW.drawn(E, "basket", 5, 3, x, by - 1, LS, (L) => L.material("thatch", () => { L.faced((xx) => [(xx - 2) / 2 * 0.5, -0.5], () => L.rect(0, 1, 5, 3, [140, 100, 60])); L.faced([0, -0.85], () => L.rect(0, 0, 5, 1, [176, 130, 80])); }), O);   // the basket
-      if (down >= 1) { g.fillStyle = PW.litCss([70, 80, 110], LS); for (const dx of [-6, 6]) g.fillRect(x + dx, BACK_Y - 5, 1, 4); }   // two of the crew, holding the lines
-      return x > -40;
+      const t = e.t, down = Math.min(1, t / 60), f = Math.max(0, Math.min(5, Math.floor((t - 110) / 9)));   // (it comes down for a minute, stands a while, and the air is let out of it)
+      let y = Math.round(H * 0.5); while (y < H * 0.8 && E.groundPar(y) < 0.42) y++;   // the row of the field its models are drawn at the scale of
+      const x = E.groundX(e.x - E.world.camX, y), by = Math.round(y - (1 - down) * (1 - down) * 110 - (down >= 1 && t < 70 ? Math.abs(Math.sin(t * 0.8)) * (70 - t) / 5 : 0));
+      if (down < 1 || by < y) PW.aloft(E, "balloon-up", x, by, LS, { par: E.groundPar(y), ground: y }); else PW.blitProp(E, "balloon-down@" + f, x, y, LS);
+      return x > -80;
     } },
   /* Ball lightning: in a storm's last minutes, a slow pale-violet orb drifts along the far side of the road at walking
    * height, lighting the verge round it, and goes out with a soft flash. A wonder, never a threat. */

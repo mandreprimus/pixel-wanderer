@@ -689,7 +689,7 @@ class Stage {
       if (g.globalAlpha >= 0.5) this.gb.rec.push([REC.PIECE, c, x, name, this.gbClip]);   // into the G-buffer, in the order drawn, only the span drawn (a clearing's sides)
       if (this.drawPiece(c, x, name, key, LS)) {}         // (a layer the project draws its own way: Pixel Wanderer's trees that sway, its grass that leans)
       else if (gnd) { this.blitGround(c.tinted, c.runs, x);   // (its shadows lit into it)
-        if (c.standers) standers.push([c, x]); this.groundPiece(c, x, LS); }   // (what the project lays on a piece of ground as it is drawn: its flowers close up)
+        if (c.standers) standers.push([{ standers: this.standing(scene, name, k, c) }, x]); this.groundPiece(c, x, LS); }   // (what the project lays on a piece of ground as it is drawn: its flowers close up)
       else if (smooth) this.blitSmooth(c, k * CW - this.world.camXf * PAR[name]);
       else this.blitRuns(c.tinted, c.runs, x);
       if (name === "near" && c.standers && first) (this.nearSt || (this.nearSt = [])).push([c, x, scene]);   // its trees standing out on the verge (drawn with the ground's)
@@ -723,7 +723,7 @@ class Stage {
     }
     if (gnd && this.nearSt) {                           // the near layer's trees on the verge: each root from the near layer's place to the ground's
       const k = PAR.ground / PAR.near, sxN = this.world.camX * PAR.near, sxG = this.world.camX * PAR.ground;
-      for (const [c, xn, sc] of this.nearSt) if (sc === scene) for (const st of c.standers) {   // this country's (at a crossing each span of the ground draws its own, clipped to itself)
+      for (const [c, xn, sc] of this.nearSt) if (sc === scene) for (const st of this.standing(scene, "near", c.k, c)) {   // this country's (at a crossing each span of the ground draws its own, clipped to itself)
         const sx = xn + st.ax;
         const xu = W / 2 + (sx + sxN - W / 2) * k - sxG, ug = xu + sxG, kg = Math.floor(ug / CW), gc = this.chunks.get(this.key(scene, "ground", kg));
         if (gc && gc.lake) { const col = Math.floor(ug - kg * CW); if (gc.lake[col * 2 + 1] && st.foot >= gc.lake[col * 2] - 3) continue; }   // never standing in a pond
@@ -1127,6 +1127,13 @@ class Stage {
       if (x0 > W || x1 < 0) continue;
       g.drawImage(img, 0, y, w, 1, x0, y, x1 - x0, 1);
     }
+  }
+  /* What of a piece's standing things is really there. A thing drawn across a piece's edge is made in both, each its own part; the piece its
+   * root is in decides whether it stands (not on a pond, a stream, a street, where the land opens), and the other draws its part only if that
+   * one kept it - so nothing is ever sliced. A piece not made yet says nothing: its neighbour's parts are drawn. */
+  standing(scene, name, k, c) {
+    return c.standers.filter((st) => { const d = Math.floor(st.ax / CW); if (!d) return true; const o = this.chunks.get(this.key(scene, name, k + d)); if (!o || o === c) return true;
+      const ax = st.ax - d * CW; return !!o.standers && o.standers.some((t) => Math.abs(t.ax - ax) < 0.6 && t.foot === st.foot); });
   }
   /* The things standing on the ground (Layer.stand): each moves with the row its foot is on, lit as land is, and goes
    * into the depth map at its foot's depth, as a traveler does. */

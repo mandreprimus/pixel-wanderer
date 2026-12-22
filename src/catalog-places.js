@@ -319,10 +319,8 @@ const festivalLanterns = { id: "festival-lanterns", name: "Festival lanterns", t
         const c = cols[(((i * 3 + k) % cols.length) + cols.length) % cols.length];
         g.fillStyle = PW.lampCss(c, c, LS, E.lampOn || 0, "lantern");                     // (lit by the hour; what it gives off is its own: emit.js)
         const X = E.snap(x), Y = Math.round(y);
-        if (kind === 0) { g.fillRect(X - 1, Y, 3, 2); g.fillRect(X, Y + 2, 1, 1); }   // a paper globe
-        else if (kind === 1) { g.fillRect(X, Y, 1, 3); g.fillStyle = PW.litCss([50, 44, 40], LS); g.fillRect(X - 1, Y - 1, 3, 1); }   // a tall glass lamp under its cap
-        else if (kind === 2) g.fillRect(X, Y + 1, 1, 1);                         // a bulb
-        else { g.fillRect(X, Y + 1, 2, 2); }                                     // a candle in a jar
+        if (kind === 2) g.fillRect(X, Y + 1, 1, 1);                              // a bulb
+        else { const name = ["lantern-globe", "lantern-tall", 0, "lantern-jar"][kind]; PW.aloft(E, name, X, Y + PW.madePic(name).h - 1, LS, { ground: BACK_Y, par: E.groundPar(BACK_Y) }); }   // a paper globe, a glass lamp under its cap, a candle in a jar
       }
     }
     return true;
@@ -544,14 +542,15 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
       return x > -120;
     } },
   { id: "lake-lanterns", name: "Lake lanterns", tier: "rare", regions: ["glimmerfen"], when: night, dur: 900, layer: "fx",
-    init(e) { const r = new Rng(e.seed); e.l = Array.from({ length: 16 }, () => [r.uniform(0, HW), r.uniform(H * 0.67 * 2, (G0 - 2) * 2), r.uniform(0, 6)]); },
-    // (each floating, blown along by the wind where it is: a sail on a raft drifts at the leeway of air on water - the drag
+    init(e, E) { const r = new Rng(e.seed); e.l = Array.from({ length: 26 }, () => ({ x: E.world.camX + r.uniform(-W * 0.3, W * 1.6), f: r.uniform(0.12, 0.9), ph: r.uniform(0, 6) })).sort((a, b) => a.f - b.f); },
+    // (each floating on the water there is, blown along by the wind where it is: a sail on a raft drifts at the leeway of air on water - the drag
     // balance of the two, sqrt(air density / water density x sail area / wetted area), its paper about as tall as its raft is
-    // deep, so some 3% of the wind - rocking on the water's swell; 960-space, as the glows are)
-    draw(e, E) { const dt = Math.min(0.1, E.dtLast ?? 1 / 30), lee = Math.sqrt(PW.material("air").density / PW.material("water").density * 1.5);
-      for (const l of e.l) { const ax = Math.max(0, Math.min(W, l[0] / 2)), u = E.life ? E.life.driftAt(ax, E.groundPar(l[1] / 2), 0.2) : 0;
-      l[0] += u * lee * 2 * dt; if (l[0] < -20) l[0] += HW + 40; if (l[0] > HW + 20) l[0] -= HW + 40;
-      E.fx.glow.draw(E.g, l[0], l[1] + E.waterLift(l[0] / 2, l[1] / 2) * 2, 1, [255, 200, 120], 0.8 * fade(e, 30)); } } },
+    // deep, so some 3% of the wind - rocking on the water's swell)
+    draw(e, E, LS) { const dt = Math.min(0.1, E.dtLast ?? 1 / 30), lee = Math.sqrt(PW.material("air").density / PW.material("water").density * 1.5);
+      for (const l of e.l) { const sx = l.x - E.world.camX; if (sx < -20 || sx > W + 20) continue;
+        const q = E.lakes.at(E.world.scene, sx); if (!q || q[1] - q[0] < 4) continue;
+        const y = q[0] + (q[1] - q[0]) * l.f, par = E.groundPar(y); l.x += (E.life ? E.life.driftAt(Math.max(0, Math.min(W, sx)), par, 0.2) : 0) * lee * dt;
+        const Y = Math.round(y + E.waterLift(sx, y)); PW.aloft(E, "lantern-afloat" + (par > 0.5 ? 0 : 1), sx, Y, LS, { ground: Y, par }); } } },
   { id: "moon-fragment", name: "Fallen moon fragment", tier: "legendary", regions: ["frostspire", "mycelium"], when: night, dur: 300, layer: "back",
     init(e, E) { e.x = startBack(E); prop("moon-rock", 40, 16, (L) => { for (let r = 0; r < 3; r++) L.rect(4 + r * 2, 13 + r, 36 - r * 2, 14 + r, [90, 86, 96]);
         PW.blob(L, 20, 9, 7, 5, [226, 230, 240], { seed: 4, rough: 0.3, emit: true });

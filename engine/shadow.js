@@ -108,10 +108,10 @@ class Shadow {
         else if (n.empty || !n.rgba) n = null; out.near.set(kn, n); } return n; };
     out.nearAt = nearAt;
     for (let kc = k - 3; kc <= k + 3; kc++) { const g2 = E.chunks.get(E.key(scene, "ground", kc)); if (!g2) { if (Math.abs(kc - k) <= 1) out.done = false; continue; }
-      if (g2.standers) for (const st of g2.standers) out.list.push(this.caster(st, kc * CW + st.ax, st.foot, st.ax - st.x, st.y)); }
+      if (g2.standers) for (const st of E.standing(scene, "ground", kc, g2)) out.list.push(this.caster(st, kc * CW + st.ax, st.foot, st.ax - st.x, st.y)); }
     const nw0 = W / 2 + ((k - 3) * CW - W / 2) * Pn / Pg, nw1 = W / 2 + ((k + 4) * CW - W / 2) * Pn / Pg;
     for (let kn = Math.floor(nw0 / CW); kn <= Math.floor(nw1 / CW); kn++) { const n = E.chunks.get(E.key(scene, "near", kn)); if (!n || !n.standers) continue;
-      for (const st of n.standers) { const rootG = W / 2 + (kn * CW + st.ax - W / 2) * Pg / Pn, kg = Math.floor(rootG / CW), gc = E.chunks.get(E.key(scene, "ground", kg));
+      for (const st of E.standing(scene, "near", kn, n)) { const rootG = W / 2 + (kn * CW + st.ax - W / 2) * Pg / Pn, kg = Math.floor(rootG / CW), gc = E.chunks.get(E.key(scene, "ground", kg));
         if (gc && gc.lake) { const col = Math.floor(rootG - kg * CW); if (gc.lake[col * 2 + 1] && st.foot >= gc.lake[col * 2] - 3) continue; }   // (never standing in a pond: not drawn, so no shadow)
         out.list.push(this.caster(st, rootG, st.foot, st.ax - st.x, st.y)); } }
     return out;

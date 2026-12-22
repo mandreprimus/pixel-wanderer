@@ -314,8 +314,8 @@ PW.CATALOG.push(
       if (loose) { const dt = E.dtLast ?? 1 / 30; e.lx = (e.lx ?? K.x - sx) + (E.life ? E.life.driftAt(Math.max(0, Math.min(W, sx + e.lx)), 1, 20) : 6) * dt; e.ly = (e.ly ?? K.y) - 3 * dt; }
       const kx = loose ? sx + e.lx : K.x, ky = loose ? e.ly : K.y;
       const g = E.g;
-      if (e.v === 1) blitProp(E, "kite-box", kx, ky + 5, LS);
-      else { const kc = e.v === 2 ? [84, 138, 232] : [224, 66, 60]; PW.drawn(E, "kite0|" + kc.join(","), 5, 5, E.snap(kx), Math.round(ky) + 2, LS, EV.diamondKite(kc), { ground: VERGE_Y }); }
+      if (e.v === 1) PW.aloft(E, "kite-box0", kx, Math.round(ky) + 7, LS, { ground: VERGE_Y });
+      else PW.aloft(E, "kite-diamond" + (e.v === 2 ? 1 : 0), kx, Math.round(ky) + 6, LS, { ground: VERGE_Y });
       if (e.v === 2) for (let j = 1; j < 12; j++) { g.fillStyle = PW.litCss(j % 2 ? [240, 200, 70] : [230, 80, 80], LS);
         const [dx, dy] = K.tail(j); g.fillRect(E.snap(kx + dx), Math.round(ky + 2 + dy), 1, 1); }   // its tail of ribbons, in the wind
       if (!loose) E.pxLine(E.snap(sx + 10), VERGE_Y - 9, E.snap(kx), ky + 2, PW.litCss([226, 226, 222], LS));
@@ -448,11 +448,11 @@ if (newYear) Object.assign(newYear, { regions: ["jadestep","applewick"], layer: 
   init(e) { e.p = []; e.next = 0; e.src = new Rng(e.seed).uniform(W * 0.2, W * 0.8); },
   draw(e, E) {
     const r = E.world.rng, dt = E.dtLast ?? 1 / 30;
-    if ((e.next -= dt) <= 0 && e.t < e.dur - 300) { e.next = r.uniform(4, 14); const n = 1 + r.integers(3);
+    if ((e.next -= dt) <= 0 && e.t < e.dur - 300) { e.next = e.t < 60 ? r.uniform(0.3, 1.6) : r.uniform(3, 10); const n = 1 + r.integers(4);   // (most let go together at the stroke, then the latecomers)
       for (let k = 0; k < n; k++) e.p.push({ x: e.src + r.uniform(-40, 40), y: HORIZON - 1, v: r.uniform(2.2, 3.6), ph: r.uniform(0, 6), t: 0 }); }
     for (const p of e.p) { p.t += dt; p.y -= p.v * dt; p.x += (E.life ? E.life.driftAt(Math.max(0, Math.min(W, p.x)), PW.PAR.far, Math.max(2, (HORIZON - p.y) / PW.CAM.pxPerM(PW.PAR.far))) : 0) * dt;   // (carried by the air at its height, out over the far land: life.driftAt)
       const up = Math.max(0, Math.min(1, (HORIZON - p.y) / HORIZON)), lv = 1 - 0.6 * up, x = E.snap(p.x), y = Math.round(p.y);
-      if (up < 0.5) E.emit(x, y - 1, 2, 2, [255, 196, 110], lv); else E.emit(x, y, 1, 1, [255, 196, 110], lv);   // smaller with height (detail by distance)
+      if (up < 0.5) E.emit(x, y - 2, 2, 3, [255, 196, 110], lv); else E.emit(x, y - 1, 1, 2, [255, 196, 110], lv);   // taller than wide, smaller with height (detail by distance)
       E.fx.glow.draw(E.g, x * 2 + 1, y * 2, 1, [255, 180, 100], 0.6 * lv, true, false, null, 1 - 0.5 * up); }   // (its halo; its light is its pixels', E.emit)
     e.p = e.p.filter((p) => p.y > 4);
     return true;

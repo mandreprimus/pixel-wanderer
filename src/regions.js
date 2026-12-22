@@ -1031,7 +1031,7 @@ function openCut(L, ctx, lights) {
   // far trees stood on the land's cut bank, their trunks ending in the air over the drowned tower's lake)
   const under = (o) => { const fx = Math.round(o.ax), fy = o.foot; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 2; dy++) { const x = fx + dx, y = fy + dy;
     if (x >= 0 && x < W && y >= 0 && y < H && L.a[y * W + x]) return true; } return fy >= H; };
-  if (L.standers) L.standers = L.standers.filter((o) => keep(o.ax) && (op[clamp(Math.round(o.ax), 0, W - 1)] < 0.02 || under(o)));
+  if (L.standers) L.standers = L.standers.filter((o) => o.ax < 0 || o.ax >= W || keep(o.ax) && (op[clamp(Math.round(o.ax), 0, W - 1)] < 0.02 || under(o)));
   if (L.anim) L.anim = L.anim.filter((a) => keep(a[1]));
   if (L.casters) L.casters = L.casters.filter((a) => keep(a[0]));
   for (const k of ["smoke", "vents", "glints", "shafts", "falls"]) if (L[k]) L[k] = L[k].filter((a) => keep(a[0]));
@@ -1152,7 +1152,7 @@ function townGround(L, ctx, R, lights) {
   const inT = (x) => townSpan(rg, toN(x + ctx.x0), ctx.seed);
   let t = null; for (let x = -60; x < L.W + 60 && !t; x += 8) t = inT(x);
   if (!t) return;
-  if (L.standers) L.standers = L.standers.filter((st) => { const q = inT(st.x + st.w / 2); return !q || q.e < 0.5; });   // no country things in the built-up street
+  if (L.standers) L.standers = L.standers.filter((st) => { const q = inT(st.ax); return !q || q.e < 0.5; });   // no country things in the built-up street
   if (L.anim) L.anim = L.anim.filter((a) => !inT(a[1]));
   if (L.lake) for (let x = 0; x < L.W; x++) if (inT(x)) { L.lake[x * 2] = 0; L.lake[x * 2 + 1] = 0; }
   const p0 = Math.round(H * 0.835), p1 = Math.round(H * 0.925), stone = R.snow ? [196, 200, 212] : [150, 142, 132], road = R.snow ? [180, 184, 196] : [126, 118, 110];
@@ -1224,7 +1224,7 @@ function beachGround(L, ctx, R) {
   const SW = PW.W, toN = (u) => SW / 2 + (u - SW / 2) * PAR.near / PAR.ground, inB = (x) => beachSpan(rg, toN(x + ctx.x0), ctx.seed);
   let any = false; for (let x = -40; x < L.W + 40 && !any; x += 8) any = !!inB(x);
   if (!any) return;
-  if (L.standers) L.standers = L.standers.filter((st) => { const q = inB(st.x + st.w / 2); return !q || q.e < 0.3; });
+  if (L.standers) L.standers = L.standers.filter((st) => { const q = inB(st.ax); return !q || q.e < 0.3; });
   if (L.anim) L.anim = L.anim.filter((a) => !inB(a[1]));
   if (L.lake) for (let x = 0; x < L.W; x++) if (inB(x)) { L.lake[x * 2] = 0; L.lake[x * 2 + 1] = 0; }
   const p0 = Math.round(H * 0.835), p1 = Math.round(H * 0.925), sand = R.snow ? [214, 214, 222] : [226, 206, 160], wet = mul(sand, 0.76), track = mul(sand, 0.9);
@@ -1498,14 +1498,14 @@ function far(L, ctx, R, lights, stones) {
     }
   } else if (rg === "emberwood") {
     const tops = fillRidge(L, ctx, H * 0.58, H * 0.26, 50, sd, R.far, mul(R.far, 0.8), { snow: snowy ? H * 0.5 : null });
-    for (const [x, i, a] of scatter(ctx, 480, ctx.seed + regionSalt(ctx.region) + 911, 100)) if (a > 0.5) templeRoofs(L, x, (xx) => restAt(L, tops, xx, 4) + 3, R, lights);
+    for (const [x, i, a] of scatter(ctx, 480, ctx.seed + regionSalt(ctx.region) + 911, 100)) if (a > 0.5) farTown(L, x, (X) => topAt(L, tops, Math.round(X)) + 2, ["villa", "minka"], "pagoda", R.far, ctx.seed + i, { rise: 5, half: 26, rows: [[2, 11, 2], [3, 15, 6]] });   // (a mountain temple: its pagoda over its halls)
   } else if (rg === "saltglass") {
     const tops = fillRidge(L, ctx, H * 0.64, H * 0.12, 80, sd, R.far, mul(R.far, 0.86), { oct: 3 });
     for (const [x, , a] of scatter(ctx, 380, ctx.seed + regionSalt(ctx.region) + 912, 80)) if (a > 0.45) crystalSpires(L, x, restAt(L, tops, x, 8) + 3, R);
   } else if (rg === "bramblemoor") {
     const tops = fillRidge(L, ctx, H * 0.61, H * 0.22, 90, sd, R.far, mul(R.far, 0.82), { oct: 4, snow: snowy ? H * 0.6 : null, snowDepth: 12, soft: true });   // (big moor hills; in winter the snow down their upper slopes, not a rim)
-    for (const [x, i, a] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 913, 100)) if (a > 0.55) keepOnCrag(L, x, restAt(L, tops, x, 14) + 4, R);
-    else if (a > 0.3) standingStones(L, x, restAt(L, tops, x, 13) + 2, R);
+    for (const [x, i, a] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 913, 100)) if (a > 0.55) farThing(L, x, restAt(L, tops, x, 10) + 3, "ruinkeep", 1.6, R.far, ctx.seed + i, (hash01(i, 914) - 0.5) * 1.2);
+    else if (a > 0.3) farThing(L, x, restAt(L, tops, x, 13) + 2, "stonering", 1.5, R.far, ctx.seed + i, hash01(i, 915) * 6);
     for (const [x, , a] of scatter(ctx, 170, ctx.seed + regionSalt(ctx.region) + 929, 60)) if (a > 0.5) bothy(L, x, restAt(L, tops, x, 5) + 3, R, lights, snowy);
   } else if (rg === "tidewatch") {
     const sea = R.sea || [44, 130, 170], sky = R.sky[1], mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
@@ -1594,7 +1594,7 @@ function far(L, ctx, R, lights, stones) {
   } else if (rg === "reedwater") {                    // a wide flat valley: the viaduct striding over it, and Lombardy poplars in lines
     // along the far river - tall dark columns, the country's mark from far off
     const tops = fillRidge(L, ctx, H * 0.655, H * 0.05, 120, sd, R.far, mul(R.far, 0.9), { oct: 2, snow: snowy ? H * 0.64 : null, soft: true });
-    for (const [x, , a] of scatter(ctx, 600, ctx.seed + regionSalt(ctx.region) + 919, 100)) if (a > 0.5) viaduct(L, x, restAt(L, tops, x, 10) + 14, R, 90);
+    for (const [x, i, a] of scatter(ctx, 600, ctx.seed + regionSalt(ctx.region) + 919, 100)) if (a > 0.5) farThing(L, x, restAt(L, tops, x, 40) + 4, "viaduct", 1.4, R.far, ctx.seed + i, (hash01(i, 916) - 0.5) * 0.4);
     // Reedwater's own light after dark: eel-fishers out on the far river in punts, each with its lantern hung at the stern
     // (warm points low on the valley floor, a few in view at a time - not the hills' or the road's lights)
     for (const [x, , a] of scatter(ctx, 170, ctx.seed + regionSalt(ctx.region) + 941, 60)) if (a > 0.45) punt(L, Math.round(x), trunc(topAt(L, tops, x)) + 12, R, lights);
@@ -1611,17 +1611,12 @@ function far(L, ctx, R, lights, stones) {
     const tops = hillsOf(L, ctx, R, 0, H * 0.6, sd) && L.ridgeTops || fillRidge(L, ctx, H * 0.62, H * 0.12, 70, sd, R.far, mul(R.far, 0.88), { oct: 3, snow: snowy ? H * 0.6 : null, soft: true });
     for (const [x, i, a] of scatter(ctx, 600, ctx.seed + regionSalt(ctx.region) + 919, 100)) {
       if (a < 0.5) continue;
-      hillTown(L, x, restAt(L, tops, x, 16) + 4, R, i, lights);
+      farTown(L, x, (X) => topAt(L, tops, Math.round(X)) + 2, [...PW.houseKinds(rg, 1), ...PW.houseKinds(rg, 2)], "broach", R.far, ctx.seed + i);
     }
-    for (const [x, , a, b] of scatter(ctx, 80, ctx.seed + regionSalt(ctx.region) + 330)) {      // windmills on the ridge
+    for (const [x, i, a, b] of scatter(ctx, 80, ctx.seed + regionSalt(ctx.region) + 330)) {      // windmills on the ridge
       if (a < 0.45) continue;
       const gy = trunc(topAt(L, tops, x)) + 2;
-      millBody(L,x,gy,12,1.8,[232,228,214]);   // the tower, round
-      L.live(["mill", x, gy - 12, b * Math.PI, 7]);      // the sails turn with the wind (engine.chunkAnims)
-      // Greenmere's own light after dark: the miller works by the wind, not the clock, so a lantern hangs lit at
-      // most mills' doors all night and a window glows up in the cap - small warm points strung along the ridges
-      if (b > 0.3) { L.material("lamp glass", () => L.faced(FRONT, () => L.rect(x, gy - 2, x + 1, gy, [255, 190, 100], true))); }
-      if (b > 0.6) L.material("lamp glass", () => L.faced(FRONT, () => L.px(x, gy - 10, [255, 200, 120], true)));
+      farMill(L, x, gy, 1.35, R.far, b * Math.PI, ctx.seed + i);   // (its sails turn with the wind: engine.chunkAnims; its lamps lit after dusk, the miller working by the wind)
     }
   }
   if (rg === "frostspire" || rg === "skyreach") {                // calm sleeping faces carved in the cliffs
@@ -1693,20 +1688,26 @@ function hillsOf(L, ctx, R, k, base, seed) {
   return tops;
 }
 
-function hillTown(L, x, gy, R, seed, lights) {          // a walled town on a hilltop, a tower above the roofs
-  const wall = lighter(R.far, 1.12), roof = ramp([176, 86, 70].map((v, i) => v * 0.6 + R.far[i] * 0.4), 0.85);
-  // the hill's crown the colour of the land it rises from (on Greenmere's painted strips, their green: in the far air's blue
-  // it stands apart, the town floating)
-  const j = (Math.min(L.H - 1, Math.round(gy) + 3)) * L.W + Math.max(0, Math.min(L.W - 1, Math.round(x))), land = L.a[j] ? [L.rgb[j * 3], L.rgb[j * 3 + 1], L.rgb[j * 3 + 2]].map((v) => v * 255) : null;   // (a layer keeps 0..1)
-  L.faced(dome(x, 34), () => { for (let r = 0; r < 10; r++) L.rect(x - 34 + r * 2, gy - r, x + 34 - r * 2, gy - r + 1, ramp(L.grownHills && land ? land : R.far, 0.94)); });   // the hill's crown
-  L.faced(FRONT, () => { L.rect(x - 22, gy - 16, x + 22, gy - 10, wall); for (let k = -22; k < 22; k += 4) L.rect(x + k, gy - 18, x + k + 2, gy - 16, wall); });   // the wall
-  for (let k = 0; k < 7; k++) { const hx = x - 18 + k * 6, hh = 4 + trunc(hash01(seed + k, 900) * 5);
-    L.faced(FRONT, () => L.rect(hx, gy - 16 - hh, hx + 5, gy - 16, lighter(R.far, 1.2))); L.faced(ROOF, () => L.rect(hx - 1, gy - 18 - hh, hx + 6, gy - 16 - hh, roof));
-    if (hash01(seed + k, 901) > 0.5) { L.px(hx + 2, gy - 16 - Math.floor(hh / 2), [255, 206, 120], true); } }
-  L.faced(FRONT, () => L.rect(x + 4, gy - 36, x + 8, gy - 16, lighter(R.far, 1.18)));
-  for (let y = gy - 36; y < gy - 16; y++) L.facetPx(x + 8, y, R.far, 0.7, 1.3, 1.02, 0);   // the tower, its lit side
-  L.faced((px) => [px + 0.5 < x + 6.5 ? -0.55 : 0.55, -0.6], () => { for (let r = 0; r < 6; r++) L.rect(x + 3 + Math.floor(r / 2), gy - 42 + r, x + 10 - Math.floor(r / 2), gy - 41 + r, roof); });   // its spire
+/* A town or a temple on a far hill, of the country's own houses made in the round (homes.js), as small as they are there: a knoll of the hill's own land, the
+ * highest thing (crown) on its top, the rest in rows stepping down the side toward us, each on its own ground, turned a little this way and that.
+ * ground(x): the crest's row; air: the colour of the air out there, a share of which lies on them. o: rows [how many, how wide, how far down], size (pixels to a metre), rise, half (the knoll's) */
+function farTown(L, x, ground, kinds, crown, air, seed, o = {}) {
+  const { size = 1.3, rise = 8, half = 40, rows = [[4, 15, 2], [5, 21, 6], [4, 24, 11]] } = o, h = (k, n) => hash01(Math.abs(seed) * 7 + k, 900 + n), top = (X) => ground(X) - rise * Math.max(0, 1 - ((X - x) / half) ** 2) ** 1.4;
+  L.faced(dome(x, half), () => { for (let X = Math.round(x - half); X <= x + half; X++) { const g = Math.round(ground(X)), j = Math.min(L.H - 1, g + 4) * L.W + clamp(X, 0, L.W - 1), land = L.a[j] ? [L.rgb[j * 3], L.rgb[j * 3 + 1], L.rgb[j * 3 + 2]].map((v) => v * 255) : null;
+    if (land) for (let y = Math.round(top(X)); y < g + 3; y++) L.px(X, y, ramp(land, 0.94 + 0.1 * fbm2((X + L.x0) / 5, y / 2.4, 903, 2))); } });
+  const put = (hx, drop, kind, k, z) => PW.home(L, Math.round(hx), Math.round(top(hx) + drop), kind, { size: z, yaw: (h(k, 1) - 0.5) * 1.1, seed: Math.floor(h(k, 2) * 97) });
+  inAir(L, x - half - 12, x + half + 12, air, () => { if (crown) put(x + (h(0, 3) - 0.5) * 10, 1, crown, 0, size * 1.25);
+  rows.forEach(([n, wide, drop], r) => { for (let i = 0; i < n; i++) { const k = 1 + r * 9 + i; put(x + ((i + 0.5 + (h(k, 4) - 0.5) * 0.5) / n * 2 - 1) * wide, drop + h(k, 5) * 1.6, kinds[Math.floor(h(k, 6) * kinds.length)], k, size); } }); });
 }
+/* What draw() puts between a and b stands far off: a share of the air's colour out there lies on it. */
+function inAir(L, a, b, air, draw, k = 0.38) {
+  const was = L.rgb.slice(), x0 = Math.max(0, Math.floor(a)), x1 = Math.min(L.W, Math.ceil(b)); draw();
+  for (let y = 0; y < L.H; y++) for (let X = x0; X < x1; X++) { const j = (y * L.W + X) * 3; if (L.rgb[j] !== was[j] || L.rgb[j + 1] !== was[j + 1] || L.rgb[j + 2] !== was[j + 2]) for (let q = 0; q < 3; q++) L.rgb[j + q] = Math.round(L.rgb[j + q] * 4) / 4 * (1 - k) + air[q] / 255 * k; }   // (seen through the air in a few flat tones: a thing this far off keeps no small detail)
+}
+/* One thing standing far off on the land's crest, made in the round (homes.js): a keep, a viaduct, a ring of stones, a mill. size: pixels to a metre there */
+function farThing(L, x, gy, kind, size, air, seed, yaw = 0) { const r = PW.homeModel(kind, seed).r * size + 2; inAir(L, x - r, x + r, air, () => PW.home(L, Math.round(x), Math.round(gy), kind, { size, yaw, seed })); }
+/* a mill on a ridge, its sails turning live on its shaft */
+function farMill(L, x, gy, size, air, turn, seed) { const m = PW.homeModel("windmill", seed); farThing(L, x, gy, "windmill", size, air, seed, 0.3); L.live(["mill", Math.round(x + m.hub[2] * Math.sin(0.3) * size), Math.round(gy - m.hub[1] * size), turn, Math.round(5.6 * size)]); }
 function punt(L, x, gy, R, lights) {                   // a far punt on the river: a low dark hull, the fisher a stroke, a lantern on a crook at the stern
   const d = ramp(R.far, 0.62);
   L.faced([0, -0.3], () => { L.rect(x - 3, gy, x + 3, gy + 1, d); L.px(x - 4, gy - 1, d); });
@@ -1732,10 +1733,6 @@ function deckBoards(L,left,right,back,front,col,seed,snow) {
     }
   });
 }
-function millBody(L,x,gy,h,w,col) {
-  L.material("plaster",()=>PW.lathe(L,x,gy-h,h,j=>[0,w*(.64+.36*j/h)],
-    (px,py,z,nx,ny)=>L.hit(px,py,z,nx,ny,col)));
-}
 function hullOf(L,x,gy,w,h,col) {
   L.material("wood",()=>PW.lathe(L,x,gy-h,h,j=>[0,w*(1-.18*j/h)],
     (px,py,z,nx,ny)=>{
@@ -1750,36 +1747,6 @@ function narrowboat(L,x,gy,i,lights) {
   L.panel("metal",1.5,()=>L.faced([0,-.8],()=>L.rect(x-6,gy-6,x+6,gy-5,[222,208,172])));
   L.material("lamp glass",()=>{ for(const dx of [-3,0,3]) L.hit(x+dx,gy-4,.5,0,0,[255,214,140],"lamp"); });
   L.panel("metal",0,()=>L.rect(x+3,gy-8,x+4,gy-6,[52,50,54]));
-}
-function viaduct(L,x,gy,R,w) {
-  const col=R.far, bays=Math.max(1,Math.round(w/10)), span=w/bays;
-  L.material("stone",()=>{
-    L.panel("stone",2,()=>L.rect(x-w/2,gy-16,x+w/2,gy-13,col));
-    for(let i=0;i<=bays;i++){
-      const cx=Math.round(x-w/2+i*span);
-      shaft(L,cx,gy-11,gy,1,col,cx+(L.x0||0),false);
-      if(i===bays) break;
-      const radius=span/2-1;
-      for(let dx=0;dx<span;dx++){
-        const u=(dx-span/2)/radius, dy=Math.sqrt(Math.max(0,1-u*u));
-        const bottom=gy-9-Math.round(dy*radius);
-        for(let py=gy-13;py<=bottom;py++) L.hit(cx+dx,py,py===bottom?.5:1,py===bottom?-.66*u:0,py===bottom?.66*dy:0,col);
-      }
-    }
-  });
-}
-function keepOnCrag(L, x, gy, R) {                     // a ruined keep on a rocky knoll
-  L.faced(dome(x - 2, 16), () => { for (let r = 0; r < 14; r++) L.rect(x - 16 + r, gy - r, x + 16 - r * 0.6, gy - r + 1, ramp(R.far, r < 7 ? 0.9 : 0.96)); });   // the knoll
-  const c = lighter(R.far, 1.12);
-  L.faced(FRONT, () => { L.rect(x - 5, gy - 34, x + 4, gy - 13, c);
-    for (const k of [-5, -1, 3]) L.rect(x + k, gy - 37, x + k + 2, gy - 34, c);
-    L.rect(x - 1, gy - 28, x, gy - 25, ramp(R.far, 0.7)); L.rect(x + 7, gy - 22, x + 10, gy - 13, c); });   // a slit, a broken wall
-  for (let y = gy - 34; y < gy - 13; y++) L.facetPx(x + 4, y, R.far, 0.7, 1.25, 1.02, 0);   // the keep's lit side
-}
-function standingStones(L, x, gy, R) {
-  for (let k = 0; k < 5; k++) { const sx = x - 12 + k * 6, h = 4 + trunc(hash01(Math.round(x + L.x0) + k, 902) * 4);
-    L.faced(cylAt(sx + 1, 1), () => L.rect(sx, gy - h, sx + 2, gy, lighter(R.far, 1.1))); }   // stones, round-shouldered
-  L.faced([0, -0.6], () => L.rect(x - 7, gy - 9, x + 3, gy - 7, lighter(R.far, 1.1)));   // a lintel across two
 }
 /* A volcano far off (from Wright's Vesuvius, Church's Cotopaxi, the Grindavik and Stromboli
  * photographs): a stratovolcano's concave cone, steep near the top and spreading at its foot, its crater a notch between
@@ -1923,24 +1890,6 @@ function sunkenTower(L, x, gy, R, lights) {
     for (const r of [9, 17]) L.px(Math.round(x - 1 + r * 0.18), gy - r, slit);   // window slits, dark
   });
   L.material("glowcap", () => L.px(Math.round(x + 1 + 22 * 0.18), gy - 22, [190, 255, 200], true));
-}
-function templeRoofs(L, x, ground, R, lights) {        // a mountain temple: halls stepping up the slope, eaves upturned, lanterns at night
-  // at its true size for the far hills (not square houses glued to the side of
-  // the mountain): a hall a few px, each on its own terrace walled down to the slope under it, by the ridge's crest
-  const roofC = [196, 64, 48].map((v, i) => Math.round(v * 0.7 + R.far[i] * 0.3)), wall = lighter(R.far, 1.3), stone = ramp(R.far, 0.92);
-  const hall = (hx, hy, w, roof) => {
-    L.faced(FRONT, () => L.rect(hx, hy - 3, hx + w, hy, wall)); L.facetRect(hx + w - 1, hy - 3, hx + w, hy, wall, 0.7, 1.3, 1.05);
-    for (let r = 0; r < 2; r++) { const a0 = hx - 1 - r, a1 = hx + w + 1 + r, mid = Math.round((a0 + a1) / 2), y = hy - 5 + r;          // a roof widening down to its eaves
-      L.facetRect(a0, y, mid, y + 1, roof, -0.55, 1.12, 0.86, -0.6); L.facetRect(mid, y, a1, y + 1, roof, 0.55, 1.12, 0.86, -0.6); }
-    L.facetPx(hx - 2, hy - 5, roof, -0.55, 1.12, 1.0); L.facetPx(hx + w + 1, hy - 5, roof, 0.55, 1.12, 1.0);                                 // the eaves turn up
-    L.material("lamp glass", () => L.px(hx + Math.floor(w / 2), hy - 1, [255, 190, 110], true));
-  };
-  for (let k = 0; k < 3; k++) {
-    const w = k === 2 ? 3 : 4, hx = Math.round(x - 9 + k * 7), hy = Math.round(Math.min(ground(hx), ground(hx + w))) + 1;
-    L.faced(FRONT, () => { for (let c = hx - 1; c <= hx + w; c++) for (let y = hy; y < Math.round(ground(c)) + 2; y++) L.px(c, y, (y + c) % 3 ? stone : ramp(stone, 0.85)); });   // its terrace wall, down to the slope
-    hall(hx, hy, w, roofC);
-    if (k === 2) hall(hx, hy - 5, w, roofC);                                                                                                 // the top hall has a second tier
-  }
 }
 function giantArch(L, x, gy, R) {                      // a colossal broken arch on the far mesas
   // (its stone a step darker than the mesas, its span lit along its top and shaded beneath: a step lighter and flat, it read
@@ -2349,10 +2298,7 @@ function village(L, ctx, R, tops, lights) {
     } else if (layout === 3) {                          // a hamlet with its windmill, the sails turning with the wind
       spans.push([x - 16, x + 18]);
       house(x - 14, groundAt(x - 14), 6, 4, 0); house(x + 8, groundAt(x + 8), 7, 5, 1);
-      const gy = groundAt(x), mill = ramp(cream, 0.95);
-      millBody(L,x,gy,12,2.6,mill);
-      L.panel("slate",2,()=>L.faced(ROOF,()=>L.rect(x-2,gy-14,x+3,gy-12,roof)));
-      L.live(["mill", x + 0.5, gy - 13, hash01(i, 712) * 6.28, 6], () => { for (const [dx, dy] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) for (let j = 1; j <= 5; j++) L.px(x + dx * j * 0.7, gy - 13 + dy * j * 0.7, [210, 200, 180]); });
+      farMill(L, x, groundAt(x), 1.5, R.mid, hash01(i, 712) * 6.28, ctx.seed + i);
     } else {                                            // a row along the ridge, a steeple sometimes
       spans.push([x - n * 4 - 6, x + n * 4 + 6]);
       for (let k = 0; k < n; k++) {
@@ -3916,5 +3862,5 @@ for (const T of Object.values(TREES)) { const d = T.draw; if (!d || d.shaded) co
     if (prev && b[2] >= 0) { prev[0] = Math.min(prev[0], b[0]); prev[1] = Math.min(prev[1], b[1]); prev[2] = Math.max(prev[2], b[2]); prev[3] = Math.max(prev[3], b[3]); }
     if (b[2] >= 0 && PX.shadeFacings) PX.shadeFacings(L, b); } return r; };
   T.draw.shaded = true; }
-Object.assign(PW, { deckBoards, millBody, sails, craneSkeleton, saltPillar, basaltColumn, viaduct, narrowboat, arcade, TREE, TREES, MID_DETAIL, clusterClean, depthTones, streamsIn, streamCross, fordsIn, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, shard, organPipes, springTerraces });
+Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, MID_DETAIL, clusterClean, depthTones, streamsIn, streamCross, fordsIn, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, shard, organPipes, springTerraces });
 })(typeof self !== "undefined" ? self : this);

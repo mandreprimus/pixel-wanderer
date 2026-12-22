@@ -533,17 +533,9 @@ function shopFront(L, x, gy, w, sh, k, seed, wall) {
   L.faced([0, 0.6], () => { for (let r2 = 0; r2 < ah; r2++) for (let i = x0 - 1; i <= x1; i++) L.px(i, ay + r2, ((i - x0) >> 1) % 2 ? [240, 234, 222] : aw); });   // the awning, striped, sloping out
   L.faced([0, 0.9], () => { for (let i = x0 - 1; i <= x1; i += 2) L.px(i, ay + ah, aw); });   // its scalloped edge
 }
-/* A windmill at its true size (a tower 16 m tall, 7 m at its foot, a cap, sails of 11 m that turn: stage.js "mill"),
- * at k px a metre: its lit and shaded sides, a door, a window. Returns its sails' hub. */
-function windmill(L, x, gy, k, seed, o = {}) {
-  const mh = Math.max(6, Math.round((o.h || 16) * k)), b = Math.max(2, 3.5 * k), t = Math.max(1.5, 2.2 * k), wall = o.wall || [148, 136, 122], cap = o.cap || [120, 76, 58];   // (weathered stone, a tarred cap: whitewashed, a far tower took the haze's own value and vanished, leaving its sails hung in the sky)
-  for (let yy = 0; yy < mh; yy++) { const f = yy / mh, hw = t + (b - t) * f, x0 = Math.round(x - hw), x1 = Math.round(x + hw);
-    for (let xx = x0; xx <= x1; xx++) L.facetPx(xx, gy - mh + yy, wall, (xx - x) / Math.max(1, hw), 1.1, 1, 0.8, 0.2, -0.2, 0); }
-  const ch = Math.max(2, Math.round(3 * k)); for (let yy = 0; yy < ch; yy++) { const hw = Math.round(t + 1 - (ch - yy) * 0.4); for (let xx = -hw; xx <= hw; xx++) L.facetPx(x + xx, gy - mh - ch + yy, cap, xx / Math.max(1, hw), 1.1, 1, 0.78, 0.4, -0.4, -0.5); }
-  if (k >= 0.8) L.faced([0, 0], () => { L.rect(x - Math.max(1, Math.round(0.7 * k)), gy - Math.max(2, Math.round(2.2 * k)), x + Math.max(1, Math.round(0.7 * k)), gy, [86, 60, 46]); L.material("lamp glass", () => L.rect(x, gy - Math.round(mh * 0.6), x + 1, gy - Math.round(mh * 0.6) + Math.max(1, Math.round(k)), [255, 206, 120], true)); });
-  const hub = [x, gy - mh - Math.round(ch / 2)]; L.live(["mill", hub[0], hub[1], hash01(seed, 7) * Math.PI, Math.max(4, Math.round(11 * k))]);
-  return hub;
-}
+/* A windmill (homes.js, in the round) at k px a metre, its sails turning live (stage.js "mill"). */
+function windmill(L, x, gy, k, seed) { const m = PW.homeModel("windmill", seed), size = k * 1.35, yaw = 0.35; PW.home(L, x, gy, "windmill", { size, yaw, seed });
+  L.live(["mill", Math.round(x + m.hub[2] * Math.sin(yaw) * size), Math.round(gy - m.hub[1] * size), hash01(seed, 7) * Math.PI, Math.max(4, Math.round(8.4 * size))]); }
 /* A hill's cover of greenery (a hill covered in greenery, not a bland one):
  * crowns and bushes close together over it as a wooded slope is seen across water - rounded masses of the land's leaves
  * in two or three tones, far rows first, thinning to clearings; topAt the land's top, x0..x1 its extent. */

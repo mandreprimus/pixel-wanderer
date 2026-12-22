@@ -198,20 +198,15 @@ PW.CATALOG.push(
     init(e, E) { e.x = EV.ahead(E, 30, Math.floor(H * 0.835)); },
     draw(e, E, LS) {
       const k = fade(e, 120), L = E.life; if (L) { L.frostForce = Math.max(L.frostForce || 0, k); L.frostGlitter = k * 0.6; }
-      const g = E.g, y = Math.floor(H * 0.835) + 1;
-      for (let j = 0; j < 5; j++) { const x = E.groundX(e.x + j * 5 + (j % 2) * 2 - E.world.camX, y - (j % 2));
-        g.fillStyle = PW.litCss([240, 236, 220], LS); g.fillRect(E.snap(x), y - 3 - (j % 2), 1, 3);
-        g.fillStyle = PW.glowCss([255, 220, 120], LS, 1, "flame"); g.fillRect(E.snap(x), y - 4 - (j % 2), 1, 1); }   // (left behind as they walk on; the frost stays the hour)
+      for (let j = 0; j < 5; j++) { const y = Math.floor(H * 0.835) + 1 - (j % 2) * 2, x = E.groundX(e.x + j * 8 + (j % 2) * 3 - E.world.camX, y);
+        PW.blitProp(E, "lantern-jar", x, y, LS); E.emit(E.snap(x), y - 3, 1, 1, [255, 206, 120], k * (0.8 + 0.2 * Math.sin(E.t * 5 + j * 2.4) * Math.sin(E.t * 3.1 + j)), null, "flame"); }   // (left behind as they walk on; the frost stays the hour)
     } },
   { id: "winter-solstice", name: "Winter solstice", tier: "calendar", regions: any, when: (w) => PW.isAstroDay(w.now, "december") && w.sun()[0] < -4, dur: 3600 * 16, layer: "road",
-    draw(e, E, LS) {                                  // candles along the longest night's road
-      const w = E.world, sp = 46, i0 = Math.floor(w.camX / sp) - 1;
-      for (let i = i0; i < i0 + W / sp + 3; i++) {
-        if (PW.hash01(i, 4141) < 0.5) continue;
-        const y = Math.floor(H * 0.835), x = E.groundX(i * sp + PW.hash01(i, 4142) * 20 - w.camX, y);   // on the receding ground at its row
-        E.g.fillStyle = PW.litCss([240, 236, 220], LS); E.g.fillRect(E.snap(x), y - 3, 1, 3);
-        E.g.fillStyle = PW.glowCss([255, 220, 120], LS, 1, "flame"); E.g.fillRect(E.snap(x), y - 4, 1, 1);
-      }
+    draw(e, E, LS) {                                  // a candle in a jar every few paces along both verges, the longest night's road warm between them
+      const w = E.world, sp = 52, i0 = Math.floor(w.camX / sp) - 1;
+      for (const [row, off] of [[Math.floor(H * 0.835), 0], [Math.floor(H * 0.93), 26]]) for (let i = i0; i < i0 + W / sp + 4; i++) {
+        const x = E.groundX(i * sp + off + PW.hash01(i, 4142 + off) * 12 - w.camX, row); if (x < -10 || x > W + 10) continue;
+        PW.blitProp(E, "lantern-jar", x, row, LS); E.emit(E.snap(x), row - 3, 1, 1, [255, 206, 120], 0.8 + 0.2 * Math.sin(E.t * 5 + i * 2.4) * Math.sin(E.t * 3.1 + i), null, "flame"); }
     } },
   { id: "spring-equinox", name: "Spring equinox", tier: "calendar", regions: ["greenmere", "emberwood", "jadestep"], when: (w) => PW.isAstroDay(w.now, "march") && day(w), dur: 3600 * 12, layer: "none",
     mods: { particles: "petals", particleRate: 4 } },

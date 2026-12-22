@@ -14,6 +14,7 @@ PW.propCache = cache;
 
 /* Props made in the round (things.js, and an animal's frame as "fox@3": beasts.js), their pictures drawn from their models into travellers.js. */
 const made = (name) => { let a = cache.get(name); if (a) return a; const k = name.indexOf("@"), T = k > 0 ? PW.THINGS[name.slice(0, k)] || PW.WILDLIFE[name.slice(0, k)] : PW.THINGS[name]; if (!T) return null; cache.set(name, a = PW.unpack(T.frames.all[k > 0 ? +name.slice(k + 1) : 0], T.inks)); return a; };
+PW.madePic = made;
 /* Palette economy (claude-pxl's rule, and the 16-bit look): after a prop is drawn and shaded, near-identical
  * tones are merged into one palette, most-used colours first, each new colour kept only if it differs clearly
  * from every one already kept; the palette is capped by the prop's size. Pure white becomes a warm off-white
@@ -80,6 +81,12 @@ function outlineFacings(a) {
   }
   for (let i = 0; i < w * h; i++) if (nhas[i] === 2) nhas[i] = 1;
 }
+/* A picture too slow to draw between two frames (a model of many parts): asked of the builders (worker.js, by the name of its maker in PW.MAKERS), true once it is here to be blitted by name. */
+const asked = new Set(); PX.MAKERS = PX.MAKERS || {};
+function propLater(E, name, maker, ...args) {
+  if (cache.has(name)) return true; if (asked.has(name)) return false; asked.add(name);
+  E.pool.run("make", [maker, name, ...args], (a) => { asked.delete(name); if (a) cache.set(name, a); }); return false;
+}
 function prop(name, w, h, draw, outline = true) {
   let a = cache.get(name);
   if (!a) {
@@ -88,7 +95,7 @@ function prop(name, w, h, draw, outline = true) {
     draw(L, w, h);
     const kind = shapeOf(name);
     if (kind) { if (!L.nrec) { L.nrec = new Float32Array(w * h * 2); L.nhas = new Uint8Array(w * h); } shapeFacings(kind, w, h, (i) => L.emit[i] >= 255 ? 0 : L.a[i], L.nrec, L.nhas); }
-    if (!name.startsWith("giant-")) PW.shadeForms(L, 17, 0.9);           // flat walls, boards and stones get form (gen.js); the giant is shaded by hand
+    if (!name.startsWith("giant-")) PW.shadeForms(L, 17, 0.9, true, 0);           // flat walls, boards and stones get form (gen.js); the giant is shaded by hand
     a = economize(L.arrays());
     const falls = L.falls || null;                                      // (water leaving a lip: falls.js, drawn with it by blitProp)
     const mat = a.mat, nrec = a.nrec || L.nrec || null, nhas = a.nhas || L.nhas || null, rule = a.rule || L.rule || null, rq = a.rq || L.rq || null, rq2 = a.rq2 || L.rq2 || null;
@@ -401,5 +408,5 @@ function drawnPic(key, w, h, paint) {
   if (drawnCache.size >= 400) drawnCache.clear();
   drawnCache.set(key, a); return a;
 }
-Object.assign(PW, { drawnPic, sailboat, houseboat, RIGS, economize, gait, blitFar, farProp, propReady: (n) => cache.has(n), propCache: cache, prop, blitProp, npcOnto, cottage, decorate, outlineArrays: (a) => PW.seloutRGBA(a) });
+Object.assign(PW, { drawnPic, sailboat, houseboat, RIGS, economize, gait, blitFar, farProp, propReady: (n) => cache.has(n), propCache: cache, prop, propLater, blitProp, npcOnto, cottage, decorate, outlineArrays: (a) => PW.seloutRGBA(a) });
 })(typeof self !== "undefined" ? self : this);

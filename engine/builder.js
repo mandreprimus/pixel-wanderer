@@ -3,6 +3,7 @@
  * sprite's relief (normals.js), the sky (sky.js renderSky), a cloud's shape and a sheet of cloud (cloudMask,
  * renderSheet). A project's worker script imports the engine's scripts, its own that build its pieces, and this last:
  *   importScripts("px.js", "gen.js", ..., <the project's>, "builder.js")   (Pixel Wanderer: worker.js). */
+PX.MAKERS = PX.MAKERS || {};   // (the project's own pictures, by name: each a function giving a picture's arrays, asked for by the job "make")
 onmessage = (e) => {
   const { id, job, args } = e.data;
   try {
@@ -28,6 +29,8 @@ onmessage = (e) => {
       for (let i = 0; i < N; i++) { const nx = nrm[i * 4] / 255 * 2 - 1, ny = nrm[i * 4 + 1] / 255 * 2 - 1; n[i * 3] = nx; n[i * 3 + 1] = ny; n[i * 3 + 2] = PX.nzOf(nx, ny); }
       const r = PX.reliefOf({ w, h, rgba }, n); for (let i = 0; i < N; i++) z[i] = Math.max(0, Math.min(255, Math.round(128 + 2 * r[i])));
       out = z; transfer = [z.buffer];
+    } else if (job === "make") {                        // a picture of the project's own, by its maker's name (PX.MAKERS)
+      const [maker, ...rest] = args; out = PX.MAKERS[maker](...rest);
     } else if (job === "sky") {
       out = PX.renderSky(...args);
       transfer = [out.buffer];

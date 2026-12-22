@@ -193,6 +193,7 @@ L("wet edge", { colour: [110, 108, 112], gloss: 56 / 127, friction: 0.45, film: 
 L("glass", { colour: [200, 225, 235], gloss: 110 / 127, ior: 1.5, opacity: 0.35, transmit: 0.8, density: 2500, hardness: 5.5, friction: 0.4, bounce: 0.2, melts: 1700, conductivity: 1, heatCapacity: 840 });
 L("lamp glass", { colour: [255, 214, 140], lamp: true, luminance: 40, gloss: 110 / 127, density: 2500, hardness: 5.5, melts: 1700 });   // (a window: the room's light through it)
 L("light", { colour: [255, 236, 190], glow: 1 });
+L("lantern glass", { colour: [255, 214, 130], glow: 0.8, gloss: 90 / 127, density: 2500, hardness: 5.5, melts: 1700 });   // (a flame or a filament behind it, burning whatever the hour: a lantern's paper or jar, a coloured bulb)
 L("metal", { colour: [150, 156, 170], gloss: 70 / 127, metallic: true, density: 7800, hardness: 4.5, friction: 0.5, bounce: 0.4, melts: 1800, conductivity: 50, heatCapacity: 450 });
 L("rust", { colour: [160, 82, 46], gloss: 16 / 127, density: 5200, hardness: 4, friction: 0.7, bounce: 0.3, melts: 1800, conductivity: 10, heatCapacity: 650 });
 L("lacquer", { colour: [150, 40, 36], gloss: 40 / 127 }, "wood");
