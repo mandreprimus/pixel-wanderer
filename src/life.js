@@ -85,7 +85,7 @@ class Life {
     this.raining = flux.rain > 0;
     // the music: walk in time with a steady beat; amble through quiet passages
     w.cruise = null;
-    if (A.active && A.steady && A.bpm) w.cruise = clamp(PW.STRIDE * A.bpm / 120, 9, 17.5);
+    if (A.active && A.steady && A.bpm) w.cruise = clamp((PW.CHARS[w.lead?.kind]?.cycle || PW.STRIDE) * A.bpm / 120, 9, 17.5);
     if (A.active && A.quietFor > 6) w.cruise = 6;
     // Music changes future pace only. Never advance a foot without its body.
     this.ground.update(dt, this);                       // footfalls, standing water, rings (ground.js)

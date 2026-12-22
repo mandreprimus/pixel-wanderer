@@ -468,7 +468,7 @@ PW.CATALOG.push(
       if (dy > G0 + 4 && dy < H + 10) items.push([dy, ds, e.ford ? E.groundX(e.x - w.camX, dy) + 8 + dg * 6 - ds.width / 2 : dogX + dg * 14, dy - ds.height + (dfi ? -1 : 0)]);
       }
       const hq = p - 38 - (e.n - 7) * 4, hy = Math.round(G0 + 12 + hq), frames = (E.charFrames[e.herder] || PW.npcFrames(e.herder)).walk;
-      const hfi = Math.floor(Math.max(0, hq) * 1.17 / (PW.STRIDE / frames.length)) % frames.length, hs = E.sprite("char|" + e.herder + "|walk|" + hfi + "|L", frames[hfi], LS, E.hazeOfRow(LS, hy), true);
+      const hfi = PW.walkFrame(e.herder, Math.max(0, hq) * 1.17, frames.length), hs = E.sprite("char|" + e.herder + "|walk|" + hfi + "|L", frames[hfi], LS, E.hazeOfRow(LS, hy), true);
       const hx = e.ford ? E.groundX(e.x - w.camX, hy) - 2 : sx - 16 - hq * slant;
       if (hy > G0 + 4 && hy < H + 30) items.push([hy, hs, hx - hs.width / 2, hy - hs.height + 1, true]);
       items.sort((a, b) => a[0] - b[0]);                   // nearer ones over farther ones

@@ -1,5 +1,5 @@
 /* Pixel Wanderer: the eight travelers, the critters, the dragon and the colossus, pre-rendered
- * to RGBA with automatic selective outlines. Travelers take one frame per road pixel.
+ * to RGBA with automatic selective outlines. Travelers (travellers.js) take one frame per road pixel.
  * The road NPCs retain their eight-frame gait.
  * Outlines are selective (Arne Jansson, Derek Yu): each edge pixel is a dark, cooler shade
  * of the colour it borders rather than one black, lighter along the top where the light falls,
@@ -13,89 +13,19 @@ const { Layer, ramp, rgb2hsv, inPoly, segDist, stampLine, blob, masonry } = PW;
 const OUTLINE = [34, 26, 38];
 const WALK_FRAMES = 14, NPC_FRAMES = 8;
 
-// Coordinates in whole pixels, right and up from the pelvis. Art runs top to bottom.
-// Hip height sets leg length. Sleeve rows and head art give native limb and head
-// dimensions. Each part has its own pivot and may trail the body by a few ticks.
+/* The eight travellers: where each is at home, how many road pixels to a stride (their frames, one a pixel), where a lantern they are given
+ * hangs, how high above the feet a hat sits (none: they have their own). How they look: made in the round in forge/travellers.js, their frames in travellers.js. */
 const CHARS = {
-  wanderer: {
-    home: ["greenmere", "bramblemoor", "tidewatch"], lantern: [5,-7],
-    trousers: "D", hip: 4, cycle: 7, rise: "0110", lift: "0110", swing: 1, reach: 4,
-    colors: "D364568 M397f91 H7fc6bc Sba5142 Rff9254 B915541 Tc78b53",
-    shoe: "BB./DDB", sleeve: "MH/MH/DM/TF",
-    body: [-3,0,"..HHH/.MMMH/.MMMH/DMMDT/DDMMM/DMMMH"],
-    head: [-3,5,".MMHHHH/DMMMHHHH/DMMDDDD/DMMDFKF/.DMDFFF/.SSSRRR/..SSSS"],
-    back: [-6,0,".TTTT/BTTTH/BBBTB/BTTTB/BTTTB/DBBB"], rest: [-4,0,"BTTTTT/BBBBBB"],
-    fringe: [-8,5, "....SSSR/.SRRSSS/SSS", 2],
-  },
-  pilgrim: {
-    home: ["glimmerfen", "jadestep", "frostspire"], alwaysLight: [7,-14],
-    hip: 5, cycle: 7, rise: "0110", lift: "0110", swing: 1, reach: 4,
-    colors: "D423a58 M75618a Ha897b0 B995340 Td38c46 Affcf67 Yffb744 Efff3ac",
-    _emit: "EY", shoe: "DB./DBB", sleeve: "MH/MM/DM/DH/DF",
-    body: [-4,-3,"...HHH/..MMMH/..MMMH/.DMMMH/.DMMMT/.DMMMH/.DMMMHH/DDMMMMH/DDMMMMHH/DDDDMMM"],
-    head: [-6,3,"......AT/.....TTB/....TTTAT/...BTTTAAT/..BTTTTAAAA/BBTTTTTTTAA/...DDDFKF/....CWFFWF/....CWWW/.....CW/.....C"],
-    staff: [7,11,".Y./YEY/.E./BTB/.T."],
-  },
-  fox: {
-    home: ["emberwood", "bramblemoor", "greenmere"],
-    trousers: "T", hip: 4, cycle: 7, rise: "0110", lift: "1221", swing: 1, reach: 3, knee: 1,
-    colors: "D303856 M397578 H70baa5 B9f462f Tdf6c32 Yffb350",
-    shoe: "BD/DDK", sleeve: "MH/MM/TB/DD",
-    body: [-3,0,".HHHW/.MMWC/.MMMT/DMMDY/DMMHH"],
-    head: [-3,4,"B....B./TT..BT./TWTYTYY/BTYYYYY/TTTTKTY/.TCWWWWK/.BCWWW/..TYT"],
-    back: [-9,0,"WW/WWC/WCYY/.YTYT/.BTTYY/..BTTTTT/...BBBTT", 2], rest: [2,0,"....YYTCWW/..BTTTYWC/BBBBBBB"],
-  },
-  golem: {
-    home: ["frostspire", "rustfield", "skyreach", "cinderveil"],
-    hip: 4, rise: "1000011", lift: "0111110", swing: 1, reach: 5, width: 3, spread: 2, shoulder: 5,
-    colors: "D44445c M74788a Hb0af9f B397060 T76a34c Yc7d960 Efff69a Rff9376",
-    _emit: "E", shoe: "MMMH/DMMM", sleeve: "MH/MM/DM/DDD/MHHH/MMMH/DMMH/DDD",
-    body: [-5,-1,"..MMHHHHH/.MMHHHHHHH/DMMMMMMMMHH/DMMMDDDDDDD/DMMMDDEDDDE/DDMMMDMMMHH/DDMMMMMKKM/.DMMMMMMMH/.DDMMMMMM/..DDDDDD"],
-    head: [-5,7,"...RWR.YY/..YYT.TTYY/.BTTTTTYYYY/BBTTBBTTT.B/.BB..B"],
-  },
-  moth: {
-    home: ["mycelium", "emberwood", "saltglass"],
-    hip: 4, cycle: 7, rise: "0110", lift: "1111", swing: 1, reach: 3,
-    colors: "D483c61 M866296 Hbe92ba B655780 Tce8b87 Yffcb80",
-    shoe: "MD/DD", sleeve: "CH/MH/MM/CC",
-    body: [-2,0,".HHH/MHHH/MMMY/DMMH/DDMM"],
-    head: [-3,4,".C.....W/CC....WW/.WC..W/.CCWWW/.CWKKWK/.CWKKWK/..CWYW/CWWWWWW/.CCCWW"],
-    back: [-8,-1,"...TTH/..TYYT/.TBDYT/.TDDTH/HTYYMH/HMMMH/BMMH/BMH/BH", 3], rest: [-4,0,".THHMMB/HTBDHTTB/HMMHBBB"],
-  },
-  shroom: {
-    home: ["mycelium", "glimmerfen", "jadestep"],
-    trousers: "F", hip: 2, cycle: 7, rise: "0011", lift: "1111", swing: 1, reach: 1, shoulder: 3,
-    colors: "D35546a M409289 H8bc69d B993955 Td64a43 Yff8250",
-    shoe: "BT", sleeve: "MH/FW",
-    body: [-2,0,".HHH/DMMHH"],
-    head: [-5,2,"...TWWYY/.BTTTTTTWW/BBWWTTTTTTT/.BBCCCCCCB/..CWKKWKK/..CWKKWKK/...CWWWW"],
-  },
-  otter: {
-    home: ["reedwater", "glimmerfen", "tidewatch"],
-    hip: 3, cycle: 7, rise: "0110", lift: "0110", swing: 1, reach: 4, shoulder: 3, roll: 1,
-    colors: "D513546 M96573c Hc17c49 B713e36 Tefbc78",
-    shoe: "BM./DBB", sleeve: "DH/DH/DH/BT/DF",
-    body: [-3,0,"..MHT/.MMTTT/.BMTWW/BMMTWW/BBMTWW/BBMTTT/DBBMM"],
-    head: [-2,5,".M.HHH/.HMHHHH/BMMMHKH/.BMTTWWK/.BMTWWW/..BTTT"],
-    back: [-7,0,".....HM/....HMM/..HMMM/.MMMB/MBB", 2], rest: [1,0,"BBMMH/DBBMMMMMMM"],
-  },
-  lamplighter: {
-    home: ["emberwood", "jadestep", "greenmere", "reedwater"], alwaysLight: [7,-9],
-    trousers: "D", hip: 4, cycle: 7, rise: "0110", lift: "0110", swing: 1, reach: 4,
-    colors: "D374662 Mdc8a28 Hffca39 Ba95532 Tffdf72 Efff89c Yffac35",
-    _emit: "EY", shoe: "DD./DDD", sleeve: "HH/MH/MH/BM/DF",
-    body: [-4,-1,"...TTT/..MHHHH/..MHHMH/.BMHHMH/.BMHHHH/BMMHHHH/BMMMHHHH"],
-    head: [-5,5,"...MHHHT/..BMMMMMHH/.MHHHHHHHTT/MMMDDFKF/BBMDDFFF/..BHHHHH"],
-    pole: [7,6,".D./DDD/YEY/YEY/DBD"],
-  },
+  wanderer: { crown: 20, home: ["greenmere", "bramblemoor", "tidewatch"], lantern: [6, -8], fringe: true },
+  pilgrim: { home: ["glimmerfen", "jadestep", "frostspire"], alwaysLight: [9, -26] },
+  fox: { crown: 17, home: ["emberwood", "bramblemoor", "greenmere"], lantern: [6, -7] },
+  golem: { crown: 22, home: ["frostspire", "rustfield", "skyreach", "cinderveil"], lantern: [11, -6] },
+  moth: { crown: 18, home: ["mycelium", "emberwood", "saltglass"], lantern: [6, -8] },
+  shroom: { crown: 15, home: ["mycelium", "glimmerfen", "jadestep"], lantern: [6, -5] },
+  otter: { crown: 17, home: ["reedwater", "glimmerfen", "tidewatch"], lantern: [5, -8] },
+  lamplighter: { home: ["emberwood", "jadestep", "greenmere", "reedwater"], alwaysLight: [9, -20], pole: true, look: "lamp" },
 };
-
-for (const d of Object.values(CHARS)) {
-  d.pal = { _emit: d._emit || "" };
-  for (const token of ("K181727 Fefb479 Wfff0c9 Ccbbfb8 " + d.colors).split(" "))
-    d.pal[token[0]] = token.slice(1).match(/../g).map(v => parseInt(v, 16));
-  for (const k of "DMBTFHCWYK") d.pal[k.toLowerCase()] = ramp(d.pal[k] || d.pal.M, 0.68);
-}
+for (const k in CHARS) CHARS[k].cycle = PW.TRAVELLERS[CHARS[k].look || k].cycle;
 
 // The same plant in sprite space and on the road (prints, puddles, kicked leaves).
 // Split odd cycles on whole road pixels. The extra tick belongs to the near foot.
@@ -116,150 +46,20 @@ PW.plantedFoot = (x, distance, flip, kind) => {
 
 const lightOffsets = new WeakMap();
 PW.carriedLight = frame => lightOffsets.get(frame);
+PW.walkFrame = (kind, dist, n) => Math.floor(CHARS[kind] ? dist : dist / (PW.STRIDE / n)) % n;   // (which of n frames of the walk: a traveller's one a road pixel)
 
-function travelerFrame(d, pose, frame, outline, liftCloth=0) {
-  const walking = pose === "walk", sit = pose === "sit", lie = pose === "lie";
-  const cycle = d.cycle || WALK_FRAMES, step = cycle / 2;
-  const f = walking ? frame % cycle : 0, plant = support(f, d);
-  const wave = delay => walking ? Math.cos((f - delay) * Math.PI / step) : 0;
-  const rise = delay => walking ? Number(d.rise[support(f + cycle - delay, d).age]) : 0;
-  const hip = sit ? 1 : d.hip + rise(0), lean = Math.round((d.roll || 0) * wave(2));
-  const breath = +(pose === "breathe" || (pose === "stand" && frame % 2 === 1));
-  const pixels = new Map();
-  function dot(x, y, k) {
-    if (k !== ".") pixels.set(x + "," + y, { x, y, k });
-  }
-  function stamp(x, y, art, far = false, rotate = false) {
-    const rows = art.split("/").reverse();
-    rows.forEach((row, j) => [...row].forEach((k, i) => {
-      const ink = far ? k.toLowerCase() : k;
-      if (rotate) dot(x - j, y + i, ink);
-      else dot(x + i, y + j, ink);
-    }));
-  }
-  function stroke(x, y, u, v, ink) {
-    const n = Math.max(1, Math.abs(u - x), Math.abs(v - y));
-    for (let i = 0; i <= n; i++) {
-      const a = Math.round(x + (u - x) * i / n), b = Math.round(y + (v - y) * i / n);
-      for (let j = 0; j < ink.length; j++) dot(a + j, b, ink[j]);
-    }
-  }
-  function leg(side) {
-    const far = side > 0, swing = far !== !!(plant.index & 1);
-    const ink = (far ? "d" : d.trousers || "M").repeat(d.width || 2);
-    const root = lean + side * (d.spread || 1) - 1;
-    // Start at the last contact carried one pixel back, finish at the next landing.
-    const lift = walking && swing ? +d.lift[plant.age] : 0;
-    const other = cycle - plant.length;
-    const free = Math.round((other - 1) * plant.age / (plant.length - 1)) - Math.ceil(other / 2)
-      + Number(plant.age > (plant.length - 1) / 2);
-    const x = walking ? (swing ? free : plant.contact) : side * (d.spread || 1);
-    const knee = Math.round((x - 1 + root) / 2) + (lift ? d.knee || 1 : 0);
-    const bend = Math.ceil((hip + lift) / 2);
-    if (sit || lie) {
-      const start = lie ? 3 : 0, length = d.hip + 1;
-      const high = far ? 1 : Math.max(2, length - 2);
-      stroke(start, 1, start + 2, high, ink);
-      stroke(start + 2, high, start + length + side, 1, ink);
-      stamp(start + length + side, 0, d.shoe, far, true);
-    } else {
-      stroke(root, hip, knee, bend, ink);
-      stroke(knee, bend, x - 1, lift + d.shoe.split("/").length - 1, ink);
-      // Point the free toe down just after push-off, then lift it for landing.
-      if (lift && (plant.age === 1 || plant.age === plant.length - 1)) {
-        const down = plant.age === 1;
-        d.shoe.split("/").reverse().forEach((row, j) => [...row].forEach((k, i) =>
-          dot(x - 1 + i, lift + j + +(down ? i === 0 : i === row.length - 1), far ? k.toLowerCase() : k)));
-      } else stamp(x - 1, lift, d.shoe, far);
-    }
-  }
-  function arm(side) {
-    const far = side > 0, x = lean + side * (d.shoulder || 2) - 1;
-    const y = hip + d.reach + breath, arc = Math.round(side * d.swing * wave(1));
-    const reach = sit ? 2 : arc;
-    const rows = d.sleeve.split("/");
-    rows.forEach((row, i) => {
-      const dx = Math.round(reach * i / (rows.length - 1));
-      stamp(x + dx, y - i + +(Math.abs(reach) >= 2 && i >= rows.length - 2), row, far);
-    });
-  }
-  function part([x,y,art,lag = 0], dy = 0) {
-    if (lie) stamp(3 - y, x + 3, art, false, true);
-    else stamp(lean + x, hip + y + dy + rise(lag) - rise(0), art);
-  }
-  const poleEnd = d.pole && !lie && !sit ? hip + d.pole[1] - d.hip + Math.round(wave(2)) : 0;
-  if (lie) {
-    if (d.rest) stamp(...d.rest);
-    part(d.body);
-    part(d.head);
-    leg(1); leg(-1);
-    stamp(3, 3, d.sleeve, false, true);
-  } else {
-    if (d.back) {
-      const [x, y, art, lag] = d.back;
-      // Keep the root sewn to the coat. Fan the outer edge about it.
-      const rows = art.split("/").reverse(), span = Math.max(...rows.map(r => r.length));
-      const tip = lag ? rise(lag) - rise(0) + Math.round(wave(3)) : 0;
-      rows.forEach((row, j) => [...row].forEach((k, i) =>
-        dot(lean + x + i, hip + y + j + Math.round(tip * (1 - i / span)), k)));
-    }
-    if (d.pole && !sit) stroke(-6, hip + 2, d.pole[0], poleEnd + 6, "D");
-    if (!d.staff && !d.pole) arm(1);
-    leg(1); leg(-1);
-    part(d.body);
-    arm(-1);
-    // Absorb any extra pelvic lift at the neck. Keep the gaze within one pixel.
-    part(d.head, Math.min(1, rise(1)) - rise(0));
-    if (d.fringe){
-      const [x,y,art,lag]=d.fringe;
-      const rows=art.split("/").reverse(), span=Math.max(...rows.map(r=>r.length));
-      rows.forEach((row,j)=>[...row].forEach((ink,i)=>{
-        const lift=Math.round(liftCloth*(1-i/span)**2);
-        dot(lean+x+i,hip+y+rise(lag)-rise(0)+j+lift,ink);
-      }));
-    }
-  }
-  // A support pole pivots around the hand. A shoulder pole carries a pendulum.
-  if (d.staff) {
-    const [x,y,art] = d.staff, top = lie ? 1 : sit ? y - 3 : y;
-    const f14 = Math.floor(f * WALK_FRAMES / cycle);   // (the staff's swing drawn for a 14-tick stride, played at the walker's own)
-    const foot = walking ? [8,7,6,5,4,3,2,1,2,4,6,8,9,9][f14] : x;
-    const up = walking && f14 >= 8 ? [1,2,2,2,1,1][f14 - 8] : 0;
-    if (lie) stroke(-5, 0, x, 1, "B");
-    else stroke(foot, up, x, top + up, "T");
-    stamp(x - 1, top + up, art);
-    if (!lie) {
-      const hand = Math.round(foot + (x - foot) * (hip + 3 - up) / top);
-      stroke(2, hip + 4, hand, hip + 3, "M");
-      stamp(hand - 1, hip + 3, "FF");
-    }
-  }
-  if (d.pole) {
-    const [x,,art] = d.pole, end = poleEnd;
-    const hook = x + Math.max(0, Math.round(wave(4)));
-    if (!lie && !sit) {
-      stroke(2, hip + 3, 4, hip + 4, "M");
-      stroke(x, end + 6, hook, end + 4, "D");
-      stamp(2, hip + 3, "DF/DB");
-    } else stroke(-5, 0, x, 0, "D");
-    stamp(hook - 1, end, art);
-  }
-  const points = [...pixels.values()].filter(p => p.y >= 0);
-  const left = Math.min(...points.map(p => p.x)), right = Math.max(...points.map(p => p.x));
-  const origin = lie ? -left : Math.max(-left, right);
-  const w = lie ? right - left + 1 : origin * 2 + 1;
-  const h = 1 + Math.max(...points.map(p => p.y));
-  const grid = Array.from({ length: h }, () => Array(w).fill("."));
-  for (const {x,y,k} of points) grid[h - 1 - y][origin + x] = k;
-  const result = gridToRGBA(grid, d.pal, outline);
-  if (d.alwaysLight) {
-    let sx = 0, sy = 0, count = 0;
-    result.emit.forEach((v, i) => {
-      if (v) { sx += i % result.w; sy += Math.floor(i / result.w); count++; }
-    });
-    lightOffsets.set(result, [sx / count - (result.w - 1) / 2, sy / count - result.h + 1]);
-  }
-  return result;
+/* A traveller's frame, unpacked once (travellers.js): each pixel its stuff, colour, facing, depth and the sky it is shut from. lids: where its eyes close. */
+const unpacked = new Map();
+function travelerFrame(kind, pose, frame, cloth = 0) {
+  const T = PW.TRAVELLERS[CHARS[kind].look || kind], own = pose === "breathe" ? "stand" : pose, list = (cloth && T.frames[own + "@" + Math.max(-2, Math.min(2, cloth))]) || T.frames[own], n = pose === "breathe" ? 1 : frame % list.length;
+  const p = list[n]; let out = unpacked.get(p); if (out) return out;
+  const [w, h, light, lids, packed] = p, s = atob(packed), L = new Layer(w, h); L.x0 = 0; let q = -1, mat = null, run = [];
+  const flush = () => { if (run.length) L.material(mat, () => { for (const r of run) L.hit(...r); }); run = []; };
+  const shut = []; for (let i = 0; i < s.length;) { let g; do { g = s.charCodeAt(i++); q += g; } while (g === 255); q++; const [m, c, e] = T.inks[s.charCodeAt(i++)], nx = s.charCodeAt(i++) / 127 - 1, ny = s.charCodeAt(i++) / 127 - 1, z = (s.charCodeAt(i++) - 120) / 2, oc = s.charCodeAt(i++) / 255;
+    if (m !== mat) { flush(); mat = m; } run.push([q % w, Math.floor(q / w), z, nx, ny, c, e ? true : false]); if (oc) shut.push([q, oc]); }
+  flush(); for (const [i, oc] of shut) L.occlude(i, oc);
+  out = L.arrays(); out.lids = lids.map(([x, y, k]) => [x, y, T.inks[k][1]]); if (light) lightOffsets.set(out, [light[0] - w / 2, light[1] - h + 1]);
+  unpacked.set(p, out); return out;
 }
 
 const NPCS = {
@@ -620,7 +420,7 @@ function swingKeys(top, keys, frame) {
 
 /* One frame, feet on the last row (the outline row below). Pose: walk | stand | sit. */
 function charFrame(kind, pose = "walk", frame = 0, outline = true, liftCloth=0) {
-  if (CHARS[kind]) return travelerFrame(CHARS[kind], pose, frame, outline,liftCloth);
+  if (CHARS[kind]) return travelerFrame(kind, pose, frame, liftCloth);
   const d = NPCS[kind];
   const pal = Object.assign({}, d.pal);
   pal[LEG] = d.legs[0]; pal[BOOT] = d.legs[1];
@@ -671,11 +471,11 @@ function npcFrames(kind) {
     stand: [charFrame(kind, "stand"), charFrame(kind, "breathe")], sit: [charFrame(kind, "sit")], lie: [charFrame(kind, "lie")] });
 }
 
+/* The travellers' frames by pose, each unpacked when it is first looked at. */
 function allCharFrames() {
-  const out = {};
+  const out = {}, list = (n, of) => { const a = new Array(n); for (let i = 0; i < n; i++) Object.defineProperty(a, i, { enumerable: true, configurable: true, get: () => { const v = of(i); Object.defineProperty(a, i, { value: v, enumerable: true }); return v; } }); return a; };
   for (const k of Object.keys(CHARS))
-    out[k] = { walk: Array.from({ length: WALK_FRAMES }, (_, f) => charFrame(k, "walk", f)),
-      stand: [charFrame(k, "stand"), charFrame(k, "breathe")], sit: [charFrame(k, "sit")], lie: [charFrame(k, "lie")] };
+    out[k] = { walk: list(CHARS[k].cycle, (f) => charFrame(k, "walk", f)), stand: list(2, (f) => charFrame(k, f ? "breathe" : "stand")), sit: list(1, () => charFrame(k, "sit")), lie: list(1, () => charFrame(k, "lie")) };
   return out;
 }
 

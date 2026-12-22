@@ -732,7 +732,7 @@ function walker(E, e, LS, vx, y, run = false) {
       for (const [foot, side] of e.contacts) gr.footfall(foot, y + side * 2 - 4, gr.envNow, e);
     e.contacts.length = 0;
   }
-  const frames = (E.charFrames[e.kind] || PW.npcFrames(e.kind)).walk, fi = Math.floor(e.dist / (PW.STRIDE / frames.length)) % frames.length;
+  const frames = (E.charFrames[e.kind] || PW.npcFrames(e.kind)).walk, fi = PW.walkFrame(e.kind, e.dist, frames.length);
   const lead = E.world.lead;
   if (lead && Math.abs(lead.x - e.x) < 34) lead.waveUntil = E.t + 1.2;      // a wave as they pass
   const sx = E.groundX ? E.groundX(e.x - E.world.camX, y) : e.x - E.world.camX;   // on the receding ground at its feet's row

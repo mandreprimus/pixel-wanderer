@@ -292,12 +292,12 @@ function cottage(L, x, gy, w, wall, roof, seed) {      // drawn as a proper hous
 /* Each companion's own idle habit, a small piece of character while they wait (different idles from each
  * character is a storytelling opportunity). p runs 0..1 over the three seconds. */
 function habit(E, t, fx, top, w, LS, c, feet) {
-  const g = E.g, p = t.habit, k = t.kind, mid = Math.floor(w / 2), on = (a, b) => p > a && p < b;
+  const g = E.g, p = t.habit, k = t.kind, mid = Math.floor(w / 2), hand = mid + 5, low = feet - top, on = (a, b) => p > a && p < b;
   const px = (dx, dy, rgb) => { g.fillStyle = c(rgb); g.fillRect(fx(dx), top + dy, 1, 1); };
   if (k === "wanderer" && on(0.1, 0.9)) {                                    // unfolds the map, studies it
     const open = Math.min(1, (p - 0.1) * 6, (0.9 - p) * 6);
-    g.fillStyle = c([236, 220, 176]); for (let i = 0; i < Math.round(2 + open * 4); i++) g.fillRect(fx(w + i - 1), top + 6, 1, 4);
-    if (open > 0.8) { px(w + 1, 7, [150, 110, 80]); px(w + 3, 8, [190, 70, 60]); }
+    g.fillStyle = c([236, 220, 176]); for (let i = 0; i < Math.round(2 + open * 4); i++) g.fillRect(fx(hand + i), feet - 12, 1, 5);
+    if (open > 0.8) { px(hand + 2, low - 11, [150, 110, 80]); px(hand + 4, low - 10, [190, 70, 60]); }
   } else if (k === "fox" && on(0.2, 0.7)) {                                  // a hind paw flicks at an ear
     const up = Math.sin(p * 40) > 0 ? 0 : 1; px(mid + 3, 2 + up, [214, 108, 40]); px(mid + 3, 3 + up, [214, 108, 40]);
   } else if (k === "golem") {                                                // a little bird lands on its head and hops off again
@@ -309,7 +309,7 @@ function habit(E, t, fx, top, w, LS, c, feet) {
     for (let i = 0; i < 5; i++) { const q = (p - 0.3) * 2, a = i * 1.26; g.fillStyle = `rgba(255,230,200,${(1 - q) * 0.7})`;
       g.fillRect(fx(mid + Math.round(Math.cos(a) * q * 6)), top - Math.round(q * 4 + Math.abs(Math.sin(a)) * q * 3), 1, 1); }
   } else if (k === "otter") {                                                // tosses a pebble and catches it
-    const q = (p * 2) % 1, y = Math.round(-Math.sin(q * Math.PI) * 6); px(w, 8 + y, [150, 146, 150]);
+    const q = (p * 2) % 1, y = Math.round(-Math.sin(q * Math.PI) * 6); px(hand, low - 10 + y, [150, 146, 150]);
   } else if (PW.CHARS[k]?.alwaysLight && on(0.2, 0.8)) {
     const [ox, oy] = PW.carriedLight(E.charFrames[k].stand[0]);
     const dx = mid + ox, y = feet + oy;
@@ -326,8 +326,8 @@ function decorate(E, t, x, top, w, LS, feet) {
   const g = E.g, arcs = E.world.arcs, lead = E.world.lead === t, c = (rgb) => PW.litCss(rgb, LS);
   const fx = (dx) => E.snap(x + (t.flip ? w - 1 - dx : dx));
   if (t.pose === "stand" && t.habit > 0) habit(E, t, fx, top, w, LS, c, feet);
-  if (t.waveUntil > E.t && t.pose !== "lie") { g.fillStyle = c([226, 180, 140]); const wv = Math.sin(E.t * 12) > 0 ? 1 : 0; g.fillRect(fx(w - 3 + wv), top + 2, 1, 4); }
-  if (t.hat) { g.fillStyle = c([170, 60, 50]); g.fillRect(fx(2), top, 8, 1); g.fillRect(fx(4), top - 2, 4, 2); }
+  if (t.waveUntil > E.t && t.pose !== "lie") { g.fillStyle = c([226, 180, 140]); const wv = Math.sin(E.t * 12) > 0 ? 1 : 0; g.fillRect(fx(Math.floor(w / 2) + 6 + wv), feet - 16, 1, 4); }
+  const crown = PW.CHARS[t.kind]?.crown; if (t.hat && crown && t.pose !== "lie") { const y = feet - crown + (t.pose === "sit" ? 3 : 0), m = Math.floor(w / 2) + 1; g.fillStyle = c([170, 60, 50]); for (let i = -4; i < 5; i++) g.fillRect(fx(m + i), y, 1, 1); for (let i = -2; i < 3; i++) g.fillRect(fx(m + i), y - 2, 1, 2); }   // (on whoever has no hat of their own)
   // (the flower of a flower day, the peddler's trinket and the starstone are carried in the pack, not drawn on the body:
   // as loose pixels laid over the sprite they read as spots, not things. Their stories still run.)
 }

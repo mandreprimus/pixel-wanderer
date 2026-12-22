@@ -969,7 +969,7 @@ class Engine extends PW.Stage {
       // they have stood a while, now and then a glance back over the shoulder or a little bounce on the toes.
       const ph = (t.kind.length * 1.37 + t.kind.charCodeAt(0) * 0.11) % 1;
       t.standT = t.pose === "stand" ? (t.standT || 0) + (this.dtLast ?? 1 / 60) : 0;
-      let fi = t.pose === "walk" ? Math.floor(t.dist) % PW.WALK_FRAMES : 0;
+      let fi = t.pose === "walk" ? PW.walkFrame(t.kind, t.dist, list.length) : 0;
       let idleFlip = null, bob = 0, blink = false;
       if (t.pose === "stand") {
         fi = Math.floor(this.t / 1.05 + ph * 2) % 2;                                   // in, out
@@ -998,9 +998,9 @@ class Engine extends PW.Stage {
       }
       const img=blink?this.blinkFrame(t.kind+"|"+cloth,fi,frame):frame;
       items.push([feet, `char|${t.kind}|${t.pose}|${fi}|${cloth}|${blink ? "|blink" : ""}`, img, t.x - (t.state === "party" ? w.camXf : w.camX), feet - lift, idleFlip ?? t.flip, t]);
-      const d = PW.CHARS[t.kind];
+      const d = PW.CHARS[t.kind], hx = this.groundX(t.x - (t.state === "party" ? w.camXf : w.camX), feet);   // (where they are drawn: on the ground at their feet's row)
       if (d.alwaysLight) {
-        const [ox, oy] = PW.carriedLight(list[fi]) || d.alwaysLight, s0 = img, hx = t.x - (t.state === "party" ? w.camXf : w.camX);
+        const [ox, oy] = PW.carriedLight(list[fi]) || d.alwaysLight, s0 = img;
         this.lights.push(this.held([hx + ((idleFlip ?? t.flip) ? -ox : ox), feet - lift + oy, PW.lightCol("lantern"), this.lanternReach(feet), 0.9], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
       } else if (this.lampOn > 0 && (d.lantern || t === lead)) {   // (lit by the hour, as every lamp: E.lampOn)
         // the one who leads carries a lantern every night, whatever they are (held at their side, half way up): out in the dark
@@ -1008,12 +1008,11 @@ class Engine extends PW.Stage {
         // it is set down on the ground beside them, still lit (it went out at every stop: a night's sit by a vista had no light
         // at all - the TV's Skyreach tick that sent none)
         const s0 = list[0] || { w: 16, h: 24 }, down = !!w.piece;
-        const [ox, oy] = down ? [Math.round(s0.w * 0.5) + 3, -3] : d.lantern || [Math.round(s0.w * 0.3), -Math.round(s0.h * 0.45)], lx = t.x - (t.state === "party" ? w.camXf : w.camX) + (t.flip ? -ox : ox);
+        const [ox, oy] = down ? [11, -3] : d.lantern || [Math.round(s0.w * 0.3), -Math.round(s0.h * 0.45)], lx = hx + (t.flip ? -ox : ox);
         lanterns.push([lx, feet + oy]);
         // its flame's heat: settling toward a level that is nudged now and then, so the light breathes, never blinks
         if ((t.lampKick = (t.lampKick || 0) - (this.dtLast ?? 1 / 30)) <= 0) { t.lampKick = 0.08 + Math.random() * 0.25; t.lampWant = 0.8 + Math.random() * 0.2; }
         t.lampHeat = (t.lampHeat ?? 0.9) + ((t.lampWant ?? 0.9) - (t.lampHeat ?? 0.9)) * Math.min(1, (this.dtLast ?? 1 / 30) * 6);
-        const hx = t.x - (t.state === "party" ? w.camXf : w.camX);
         this.lights.push(this.held([lx, feet + oy, PW.lightCol("lantern"), this.lanternReach(feet), t.lampHeat * this.lampOn], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
       }
     }

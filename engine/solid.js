@@ -11,6 +11,7 @@
  *     x to the thing's left, y up, z the way it faces; in metres (or any unit: size is pixels to one). yaw: turned to its left.
  *     paint(p, detail) -> null (as it is), a number (its colour a step lighter or darker), or [stuff, step, emit]
  *     snow: whether it lies on it. line: 0 none, 1 a line round it and between its parts in the stuff's own deep colour.
+ *     grain: how fine its relief is against a house's (1): a person's 0.2. marks: [{ at, cells: [[dx, dy, stuff, emit]], lid }]
  * detail (0..2) follows from size: what cannot be a pixel or two is not drawn. */
 (function (G) {
 "use strict";
@@ -30,9 +31,9 @@ const SNOW = { mat: "snow", col: [236, 240, 248], dark: [120, 134, 170] };
 /* What a model looks like from one side at one size: a list of pixels, each [x, y from its foot's middle, depth, facing x, y, stuff, colour,
  * emit, how much sky it is shut from, where on the model it is (what snow lies by)]. Worked out once for each side and size asked, and kept (o.key). */
 const seen = new Map(), KEEP = 160;
-function look(model, size, yaw, line, detail, key) {
+function look(model, size, yaw, line, detail, key, ss) {
   const name = key ? [key, size.toFixed(2), yaw.toFixed(2), line, detail].join("|") : ""; if (name && seen.has(name)) { const v = seen.get(name); seen.delete(name); seen.set(name, v); return v; }
-  const P = model.parts, n = P.length, R = model.r, H = model.h, sn = sin(yaw), cs = cos(yaw), SS = size > 5 ? 2 : 3, W = ceil(R * size) * 2 + 2, Ht = ceil(H * size) + 3, who = new Int16Array(W * Ht).fill(-1), dep = new Float32Array(W * Ht), out = new Array(W * Ht), px_ = [];
+  const P = model.parts, n = P.length, R = model.r, H = model.h, sn = sin(yaw), cs = cos(yaw), K = model.grain || 1, SS = ss || (size > 5 ? 2 : 3), W = ceil(R * size) * 2 + 2, Ht = ceil(H * size) + 3, who = new Int16Array(W * Ht).fill(-1), dep = new Float32Array(W * Ht), out = new Array(W * Ht), px_ = [];
   // the eye's (X, Y, Z) to the model's own
   const F = (i, X, Y, Z) => P[i][1](X * cs - Z * sn, Y, X * sn + Z * cs); let near = 0;   // (near: which part all() found nearest)
   const all = (X, Y, Z) => { const x = X * cs - Z * sn, z = X * sn + Z * cs; let d = 1e9; for (let i = 0; i < n; i++) { const q = P[i], c = q[3]; if (c) { const r = d + c[3], a = x - c[0], b = Y - c[1], e = z - c[2]; if (r > 0 && a * a + b * b + e * e > r * r) continue; } const e = q[1](x, Y, z); if (e < d) { d = e; near = i; } } return d; };
@@ -53,24 +54,29 @@ function look(model, size, yaw, line, detail, key) {
   for (let py = 0; py < Ht; py++) for (let px = 0; px < W; px++) { const q = py * W + px, w = who[q]; if (w < 0) {
       // the line round it
       if (!line) continue; let nb = -1; for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy; if (a >= 0 && b >= 0 && a < W && b < Ht && who[b * W + a] >= 0) { nb = b * W + a; break; } }
-      if (nb < 0 || py > Ht - 2) continue; const s = col0(P[who[nb]][0]); px_.push([px, py, dep[nb] * size - 1, (px - W / 2) / W, -0.2, s.mat, s.dark, false, 0, null]); continue; }
+      if (nb < 0 || py > Ht - (line > 1 ? 1 : 2)) continue; const s = col0(P[who[nb]][0]); px_.push([px, py, dep[nb] * size - 1, (px - W / 2) / W, -0.2, s.mat, s.dark, false, 0, null]); continue; }
     const [X, Y, Z] = out[q], f = (a, b, c) => F(w, a, b, c); let nx = f(X + e, Y, Z) - f(X - e, Y, Z), ny = f(X, Y + e, Z) - f(X, Y - e, Z), nz = f(X, Y, Z + e) - f(X, Y, Z - e); const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     if (nz < 0) { nz = 0; }
     let s = P[w][0], step = 0, emit = false; const mp = [X * cs - Z * sn, Y, X * sn + Z * cs]; if (P[w][2]) { const r = P[w][2](mp, detail); if (Array.isArray(r)) { s = r[0]; step = r[1]; emit = r[2] || false; } else if (r) step = r; }
     const C = col0(s); let c = step ? PX.ramp(C.col, 1 + cl(step, -0.4, 0.35)) : C.col;
     // where one part stands before another
-    if (line) for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy, k = b * W + a; if (a >= 0 && b >= 0 && a < W && b < Ht && who[k] >= 0 && who[k] !== w && dep[k] - Z > 0.35 + 0.6 / size) { c = PX.mix3(C.col, C.dark, 0.72); emit = false; break; } }
+    if (line) for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy, k = b * W + a; if (a >= 0 && b >= 0 && a < W && b < Ht && who[k] >= 0 && who[k] !== w && dep[k] - Z > 0.35 * K + 0.6 / size) { c = PX.mix3(C.col, C.dark, 0.72); emit = false; break; } }
     // the sky shut out by what stands over and round it
-    let oc = 0; for (const h of [0.35, 0.9]) oc += cl(1 - all(X + nx * h, Y + ny * h, Z + nz * h) / h, 0, 1) * 0.42; const over = all(X + nx * 0.25, Y + 0.7, Z + nz * 0.25 + 0.15); if (over < 0.12) oc += 0.3;
+    let oc = 0; for (const h of [0.35 * K, 0.9 * K]) oc += cl(1 - all(X + nx * h, Y + ny * h, Z + nz * h) / h, 0, 1) * 0.42; const over = all(X + nx * 0.25 * K, Y + 0.7 * K, Z + (nz * 0.25 + 0.15) * K); if (over < 0.12 * K) oc += 0.3;
     px_.push([px, py, cl(Z * size, -60, 60), nx, -ny, C.mat, c, emit, oc > 0.06 ? min(0.8, oc) : 0, ny > 0.5 && !emit && PX.hash2(floor(mp[0] * 2.2 + 90), floor(mp[2] * 2.2 + mp[1] * 1.4 + 90), 41) < 0.35 + ny * 0.9 ? step : null]); }
-  const v = { W, Ht, px: px_, xa, xb }; if (name) { if (seen.size >= KEEP) seen.delete(seen.keys().next().value); seen.set(name, v); } return v;
+  // small marks laid on whole pixels where a point of the model comes out - an eye, a clasp - unless something stands before it
+  const at = (x, y, z) => [(x * cs + z * sn) * size + W / 2, Ht - 1 - y * size, z * cs - x * sn], mark = [];
+  for (const m of model.marks || []) { const [mx, my, mz] = at(...m.at), bx = floor(mx), by = floor(my); for (const [dx, dy, s, emit] of m.cells) { const x = bx + dx, y = by + dy, q = y * W + x; if (x < 0 || y < 0 || x >= W || y >= Ht || who[q] < 0 || dep[q] > mz + (m.deep || 0.12)) continue;
+    const i = px_.findIndex((p) => p[0] === x && p[1] === y), S = col0(s); if (i < 0) continue; const p = px_[i]; if (m.lid) mark.push([x, y, m.lid]); px_[i] = [x, y, p[2], p[3], p[4], S.mat, S.col, emit || false, 0, null]; } }
+  const v = { W, Ht, px: px_, xa, xb, lids: mark, light: model.light ? at(...model.light) : null }; if (name) { if (seen.size >= KEEP) seen.delete(seen.keys().next().value); seen.set(name, v); } return v;
 }
 PX.drawSolid = function (L, x0, gy, model, o = {}) {
-  const size = o.size || 1, v = look(model, size, o.yaw || 0, o.line || 0, o.detail ?? (size > 7 ? 2 : size > 3.4 ? 1 : 0), o.key), X0 = round(x0) - (v.W >> 1), Y0 = round(gy) - v.Ht + 2; let mat = null, run = [];
+  const size = o.size || 1, v = look(model, size, o.yaw || 0, o.line || 0, o.detail ?? (size > 7 ? 2 : size > 3.4 ? 1 : 0), o.key, o.ss), X0 = round(x0) - (v.W >> 1), Y0 = round(gy) - v.Ht + 2; let mat = null, run = [];
   const flush = () => { if (run.length) L.material(mat, () => { for (const [x, y, z, nx, ny, c, e] of run) L.hit(x, y, z, nx, ny, c, e); }); run = []; };
   for (const [x, y, z, nx, ny, m, c, e, , snow] of v.px) { const lies = o.snow && snow !== null, M = lies ? SNOW.mat : m; if (M !== mat) { flush(); mat = M; } run.push([X0 + x, Y0 + y, z, nx, ny, lies ? SNOW.col : c, e]); }   // (snow lying: on whatever looks up enough to hold it, to a broken edge)
   flush(); for (const p of v.px) if (p[8]) { const x = X0 + p[0], y = Y0 + p[1]; if (x >= 0 && x < L.W && y >= 0 && y < L.H) L.occlude(y * L.W + x, p[8]); }
   return { x0: X0 + v.xa, x1: X0 + v.xb, y: Y0 + v.Ht - 2 };
 };
+PX.solidLook = look;
 PX.mix3 = PX.mix3 || ((a, b, t) => a.map((v, i) => v + (b[i] - v) * t));
 })(typeof self !== "undefined" ? self : this);

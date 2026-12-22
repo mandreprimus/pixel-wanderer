@@ -1829,10 +1829,15 @@ class Stage {
     const F = this.water && this.water.field; if (!F) return false;
     return F.poke(Math.round(this.world.camX + W / 2 + (x - W / 2) / this.groundScale(y)), y - (G0 + 3), amt);
   }
-  /* The same frame with the eyes shut: dark eye pixels in the head take the colour of the lid above. */
+  /* The same frame with the eyes shut: its lids over them (src.lids: [x, y, colour]), or, where none are given, dark eye pixels in the head take
+   * the colour of the lid above. */
   blinkFrame(kind, fi, src) {
     const key = kind + "|" + fi; this.blinks = this.blinks || new Map();
     let a = this.blinks.get(key);
+    if (!a && src.lids) {
+      a = {}; for (const k of ["w", "h", "rgba", "emit", "mid", "mat", "modelZ", "nrec", "nhas", "rule", "occ", "leaf", "cyc"]) if (src[k] != null) a[k] = src[k];
+      a.rgba = new Uint8ClampedArray(src.rgba); a.emit = src.emit.slice(); for (const [x, y, c] of src.lids) { const i = y * src.w + x; a.rgba.set(c.map(Math.round), i * 4); a.emit[i] = 0; } this.blinks.set(key, a);
+    }
     if (!a) {
       const { w, h } = src, rgba = new Uint8ClampedArray(src.rgba), top = Math.floor(h * 0.45);
       const dark = (o) => rgba[o + 3] && rgba[o] + rgba[o + 1] + rgba[o + 2] < 110;
