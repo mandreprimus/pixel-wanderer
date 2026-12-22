@@ -29,18 +29,25 @@ PX.landBand = function (b) {
   return B;
 };
 const VS = `#version 300 es
-in vec3 a;                                   // column, ring, row (ring j of piece K begins at K RN[j] + AT[j])
+in vec3 a;                                   // column, ring, row (ring j of piece K0 + K begins at K RN[j] + AT[j])
 uniform float AT[${RINGS}]; uniform int RN[${RINGS}]; uniform float K; uniform vec4 T; uniform vec2 R; uniform float FY;
-out float vj; out float vx;
-void main() { int j = int(a.y); float x = K * float(RN[j]) + AT[j] + a.x * float(RN[j]) / ${COLS}.0; vj = a.y; vx = x;
+out float vj; out float vx; out float vy;
+void main() { int j = int(a.y); float x = K * float(RN[j]) + AT[j] + a.x * float(RN[j]) / ${COLS}.0; vj = a.y; vx = x; vy = a.z;
   gl_Position = vec4((x * T.x + T.y) / R.x * 2.0 - 1.0, FY * ((a.z * T.z + T.w) / R.y * 2.0 - 1.0), 0.0, 1.0); }`;
 const HEAD = `#version 300 es
 precision highp float; precision highp int;
-in float vj; in float vx;
-uniform float RP[${RINGS}], AT[${RINGS}]; uniform int RN[${RINGS}]; uniform float K, CELLS;
+in float vj; in float vx; in float vy;
+uniform float RP[${RINGS}], AT[${RINGS}]; uniform int RN[${RINGS}]; uniform float K, CELLS; uniform int K0;
+float h2(ivec2 q, int s) { uint n = uint(q.x) * 374761393u + uint(q.y) * 668265263u + uint(s) * 2246822519u; n = (n ^ (n >> 13)) * 1274126177u; return float((n ^ (n >> 16)) & 65535u) / 65535.0; }
+/* Which texel of the land's picture a pixel shows: its ring's and its place along it. Where a slope faces the eye one ring is drawn over many rows, and
+ * its texels would be pulled into streaks: there each clump of pixels (fixed to the land: a hillside does not rise or sink as it goes by) takes its
+ * texel from a little up or down the slope and to one side, so what covers a hill keeps its own size on every face of it. */
 ivec2 texel(out float p) {
   int j = clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1}); p = RP[j];
   int i = clamp(int(floor((floor(vx * CELLS) + 0.5) / CELLS - K * float(RN[j]) - AT[j])), 0, RN[j] - 1);   // (a pixel on the join of two pieces is whichever drew it)
+  float tall = 1.0 / max(0.02, abs(dFdy(vj)) * CELLS);   // (rows to a ring)
+  if (tall > 1.5) { int row = int(floor(vy + 0.001)), wx = i + (int(K) + K0) * RN[j]; ivec2 c = ivec2((wx + ((row >> 1) & 1)) >> 1, row >> 1); float k = min(1.0, (tall - 1.5) / 1.5);
+    j = clamp(j + int(floor((h2(c, 1) - 0.5) * 5.0 * k + 0.5)), 0, ${RINGS - 1}); i = clamp(i + int(floor((h2(c, 2) - 0.5) * min(9.0, tall * 1.6) * k + 0.5)), 0, RN[j] - 1); }
   return ivec2(i, j);
 }
 `;
@@ -75,12 +82,13 @@ class LandMesh {
   }
   forget(c) { this.lit.delete(c); if (c.mesh && c.mesh.o === this) { this.gl.deleteVertexArray(c.mesh.vao); this.gl.deleteBuffer(c.mesh.b); c.mesh = null; } }
   tex(unit, t) { if (this.on && this.on[unit] === t) return; if (this.on) this.on[unit] = t; const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
-  /* Where each ring of piece k lies on the screen: its first texel's x, on the screen's own grid - a ring moves whole, so
-   * nothing drawn on it ever changes against its neighbours. */
-  shifts(b) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, at = new Float32Array(RINGS); for (let j = 0; j < RINGS; j++) at[j] = -Math.round((C * B.p[j] - PX.W / 2) * S) / S; return at; }   // (piece k's: k n_j more)
-  band(P, b, grid, at) { const gl = this.gl; if (P.at !== at) { P.at = at; gl.uniform1fv(P.u.AT, at); } if (P.b === b) return; P.b = b; const B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
+  /* Where each ring of a piece lies on the screen: its first texel's x, on the screen's own grid - a ring moves whole, so nothing drawn on it ever changes against
+   * its neighbours. Counted from the piece in view (at.k0), worked out here: along the road these are tens of thousands of pixels, and the chip has not the digits
+   * to take one such number from another (it moved the land in steps of four and eight). Piece k's: (k - k0) n_j more. */
+  shifts(b) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, at = new Float32Array(RINGS); at.k0 = Math.floor(C / B.CW); for (let j = 0; j < RINGS; j++) at[j] = at.k0 * B.n[j] - Math.round((C * B.p[j] - PX.W / 2) * S) / S; return at; }
+  band(P, b, grid, at) { const gl = this.gl; if (P.at !== at) { P.at = at; gl.uniform1fv(P.u.AT, at); gl.uniform1i(P.u.K0, at.k0); } if (P.b === b) return; P.b = b; const B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
   /* Whether any of rings j0..j1 comes into view: what lies off the screen is not sent. */
-  inView(b, at, k, j0, j1) { const B = PX.landBand(b); for (let j = j0; j <= j1; j++) if (k * B.n[j] + at[j] < PX.W && (k + 1) * B.n[j] + at[j] > 0) return true; return false; }
+  inView(b, at, k, j0, j1) { const B = PX.landBand(b); for (let j = j0; j <= j1; j++) if ((k - at.k0) * B.n[j] + at[j] < PX.W && (k - at.k0 + 1) * B.n[j] + at[j] > 0) return true; return false; }
   strip(j0, j1) { const gl = this.gl; gl.drawElements(gl.TRIANGLES, (j1 - j0) * COLS * 6, gl.UNSIGNED_SHORT, j0 * COLS * 12); }
 
   /* ---- the picture. scene [country, land]; alpha; LS the light's state */
@@ -119,7 +127,7 @@ class LandMesh {
       g.flush(); gl.useProgram(this.scr.pr); gl.enable(gl.BLEND); const s = g.st, u = this.scr.u; g.applyClip(s.clip); g.setBlend("source-over");
       gl.uniform4f(u.T, s.a, s.e, s.d, s.f); gl.uniform2f(u.R, g.W, g.H); gl.uniform1f(u.FY, g.into ? 1 : -1); gl.uniform1f(u.AL, alpha);
       this.band(this.scr, b, E.S, at); this.on = [];
-      for (const [c, , k] of vis) { if (!this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
+      for (const [c, , k] of vis) { if (!this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k - at.k0); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
         gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
       gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend(s.op);
       if (alpha >= 0.5) E.gb.rec.push([PX.GB_REC.LAND, vis, b, j, j1, clip, at]);
@@ -162,7 +170,7 @@ class LandMesh {
     gl.useProgram(P.pr); gl.uniform4f(u.T, 1, 0, 1, 0); gl.uniform2f(u.R, C.W, C.H); gl.uniform1f(u.FY, 1); gl.uniform1f(u.ST, PX.GB_STAGE_ID.near);
     this.band(P, b, C.GX, at); this.on = [];
     if (clip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, clip[0]) * C.GX, 0, Math.max(0, Math.min(C.W, clip[1]) - Math.max(0, clip[0])) * C.GX, C.H * C.GY); }
-    for (const [c, , k] of vis) { const M = c.chipM, t = c.tinted && c.tinted.chip; if (!M || !t || !t.t || !this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k);
+    for (const [c, , k] of vis) { const M = c.chipM, t = c.tinted && c.tinted.chip; if (!M || !t || !t.t || !this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k - at.k0);
       this.tex(U.PIC, t.t); this.tex(U.NRM, M.nrm); this.tex(U.BASE, M.base); this.tex(U.AUX, M.aux); gl.uniform2i(u.PO, t.ox, t.oy); gl.uniform2i(u.SO, M.sx, M.sy);
       gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
     gl.disable(gl.SCISSOR_TEST); gl.useProgram(C.prog); gl.bindVertexArray(C.vao);

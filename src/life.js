@@ -161,13 +161,6 @@ class Life {
   /* How much brighter glowing things are right now: they breathe with the song - mostly its slow swell, a small lift on
    * each beat (speed <-> degree: the beat's change is small and quick, the swell's larger and slow). */
   glowBoost() { const A = this.listen; return A.active ? 1 + 0.12 * A.pulse + 0.1 * A.bass + 0.3 * A.swell : 1; }
-  /* The day's golden-hour palette, nudged toward the playing album's cover. */
-  tintDay(dayp) {
-    if (!this.art) return dayp;
-    const mix = (p, c) => p.map((v, i) => Math.round(v + (c[i] - v) * 0.4));
-    return Object.assign({}, dayp, { dawn: [mix(dayp.dawn[0], this.art[0]), mix(dayp.dawn[1], this.art[1])], dusk: [mix(dayp.dusk[0], this.art[0]), mix(dayp.dusk[1], this.art[1])] });
-  }
-
   /* ---------------------------------------------------------------- wind on the layers */
   // Each branch samples the advected pressure field at its own tip.
   // Integrate once even when a clearing draws the same chunk in slices.

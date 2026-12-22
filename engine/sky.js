@@ -32,23 +32,46 @@ const WEATHER_DIM = { clear: [1.0, 1.0, 0.0], overcast: [0.0, 0.7, 0.55], rain: 
   fog: [0.12, 0.8, 0.70], snow: [0.03, 0.75, 0.86], storm: [0.0, 0.22, 0.9] };   // a storm's sky is the cloud's colour nearly to the horizon
 const CONTRAST = { clear: 1.0, overcast: 0.9, rain: 0.86, fog: 0.78, snow: 0.9, storm: 0.84 };
 
+/* The sky as the eye has it, from the air's own sum (atmosphere.js): each height and bearing's light, exposed for how bright the whole sky is (an eye opens as
+ * it darkens: what is a thousandth as bright looks about a third), its colour kept as it brightens. The only hand in it is a print's: every colour, at every
+ * hour, a tenth stronger (GAIN). Kept for a tenth of a degree of the sun's height. */
+const VIEW = [0.3, 1, 2.2, 4, 6.5, 10, 15, 22], ROUND = [0, 8, 20, 38, 60, 90, 125, 180], GAIN = 1.1, SHOWN = 0.80, HIGH = 21;          // HIGH: how high the picture's top looks, by the camera the land is seen through
+const domes = new Map(), lumi = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; let NOONLIT = 0; const NOON = [];
+function domeOf(A, el) {
+  if (!NOONLIT) { const plain = PX.atmosphere({ haze: 0.08 }); NOONLIT = 1; NOONLIT = domeOf(plain, 50).whole; domes.clear(); const P = domeOf(plain, 50); NOON.push(P.at(0.8, 90), P.at(HIGH, 90)); }   // (a plain day's noon, which all else is held against)
+  const key = Math.round(el * 10); let m = domes.get(A); if (!m) { if (domes.size > 6) domes.delete(domes.keys().next().value); domes.set(A, m = new Map()); } let d = m.get(key); if (d) return d; if (m.size > 60) m.clear();
+  const G = VIEW.map((v) => ROUND.map((a) => A.sky(key / 10, v, a))); let w = 0, s = 0; G.forEach((r, j) => r.forEach((c, i) => { const k = (j < 2 ? 0.5 : 1) * (i < 4 ? 0.08 : 1); w += k; s += k * Math.min(lumi(c), 1); }));
+  const whole = Math.max(1e-9, s / w), ev = SHOWN * Math.pow(whole / NOONLIT, 0.11) / whole * 0.72;
+  const show = (c) => { const L = lumi(c), k = c.map((v) => Math.max(0, L + (v - L) * GAIN) * ev), t = Math.max(...k); return k.map((v) => 1.12 * v / (1 + 1.12 * t)); }, S = G.map((r) => r.map(show));
+  const mean = [0, 1, 2].map((c) => G.reduce((a, r) => a + r[4][c] + r[6][c], 0) / G.length / 2);   // (the dome's light on what hangs in it)
+  d = { whole, show, mean, sunAt: (off, km) => A.sun(key / 10 + off, km), up: A.sun(el, 5), at(v, a) { let j = 0; while (j < VIEW.length - 2 && VIEW[j + 1] < v) j++; let i = 0; while (i < ROUND.length - 2 && ROUND[i + 1] < a) i++; const y = clamp((v - VIEW[j]) / (VIEW[j + 1] - VIEW[j]), 0, 1), x = clamp((a - ROUND[i]) / (ROUND[i + 1] - ROUND[i]), 0, 1); return v3(v3(S[j][i], S[j][i + 1], x), v3(S[j + 1][i], S[j + 1][i + 1], x), y); } };
+  m.set(key, d); return d;
+}
+/* A cloud's own light: the sun as it stands from up there, km high and off degrees nearer the sunset (or farther from it) than we are, thrown back by
+ * its lit side; the dome's on its shaded side, with a little of the sun's come through. So one evening the low clouds go grey while the high still
+ * burn, gold turning to red as the ground's edge comes up between them and the sun. -> { lit, shade }, as seen (display). */
+function cloudsBy(D, el, tint, dfac, night, dark) {
+  const kept = new Map(), top = Math.max(...tint), soft = tint.map((v) => Math.sqrt(v / top)), n = (c, k) => c.map((v, i) => v + PX.srgb2lin(night[1][i]) * dark * k);
+  return (km, off = 0) => { const k = km + "|" + off; let r = kept.get(k); if (r) return r; const S = [-0.8, -0.4, 0, 0.4, 0.8].reduce((a, o, i) => { const c = D.sunAt(off + o, km * (1 + 0.06 * (i - 2))); return a.map((v, q) => v + c[q] / 5); }, [0, 0, 0]).map((v) => v * Math.max(0.15, dfac)), low = 1 - smooth(4, 14, el);   // (thin cloud near a low sun is lit through; a cloud is not one place: its light is taken over its own depth and breadth)
+    const lit = [0, 1, 2].map((i) => (S[i] * (0.50 - 0.16 * low) + D.mean[i])), shade = [0, 1, 2].map((i) => S[i] * (0.085 - 0.01 * low) + D.mean[i] * 0.95);
+    r = { lit: clip3(n(D.show(lit).map((v, i) => v * soft[i]), 1.5).map(PX.lin2srgb)), shade: clip3(n(D.show(shade).map((v, i) => v * soft[i]), 0.8).map(PX.lin2srgb)) }; kept.set(k, r); return r; };
+}
 /* Everything a frame needs to colour itself. Continuous in sun elevation. */
 function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weatherMix, air = null) {
   const R = PX.PLACES[region];                          // (its sky and night colours, its canopy: px.js places)
   // nights are a deep, saturated, readable blue (as in 16-bit games), each region keeping a trace of its own hue
   const blueN = (c, b) => C(c.map((v, i) => v * 0.4 + b[i] * 0.6));
   const dtop = C(R.sky[0]), dbot = C(R.sky[1]), ntop = blueN(R.night[0], [16, 30, 92]), nbot = blueN(R.night[1], [46, 78, 150]);
-  const pal = morning ? dayp.dawn : dayp.dusk, k = dayp.intensity;
-  let hz = v3(v3(dbot, C(pal[0]), k), dbot, 0.2);       // keep a little of the region's own horizon colour
-  let up = v3(v3(dtop, C(pal[1]), k * 0.9), dtop, 0.15);
-  // Keyed to the sun's elevation by the astronomers' stages (AMS glossary): full day down to ~10 deg;
-  // golden light below ~6; sunset at 0 (~500 lux); civil twilight to -6, still light enough to work by
-  // (~3 lux); nautical to -12, deep blue as the first stars show; astronomical to -18, then night.
-  let top = interp([[-18, ntop], [-12, v3(ntop, C([30, 34, 84]), 0.5)], [-6, v3(ntop, C([52, 56, 120]), 0.55)], [0, v3(dtop, C([64, 62, 128]), 0.45)],
-    [5, sc3(dtop, 0.96)], [10, dtop]], el);
-  let mid = interp([[-18, v3(ntop, nbot, 0.5)], [-12, v3(v3(ntop, nbot, 0.5), C([60, 58, 112]), 0.4)], [-6, C([96, 78, 132])], [0, up],
-    [5, v3(v3(dtop, dbot, 0.5), up, 0.3)], [10, v3(dtop, dbot, 0.5)]], el);
-  let bot = interp([[-18, nbot], [-12, v3(nbot, C([70, 60, 110]), 0.35)], [-6, v3(hz, C([86, 66, 110]), 0.5)], [0, hz], [5, v3(dbot, hz, 0.4)], [10, dbot]], el);
+  // the air (climate.js airState), with what this day's holds (dayp: ozone, haze carried in from far off, haze above the weather), and the sky it makes
+  air = air || PX.airState(region, null, el, weather, R && R.canopy ? 1 : 0);
+  const pt = air.parts || {}, dust = clamp(((pt.dust || 0) + (pt.smoke || 0)) / Math.max(0.05, air.beta), 0, 1), q = (v, s) => Math.round(v / s) * s;
+  const D = domeOf(PX.atmosphere({ haze: q(clamp((0.03 + air.tauA) * (dayp.load || 1), 0.02, 0.6), 0.02), dust: q(dust, 0.1), ozone: q(dayp.ozone || 300, 10), high: q(dayp.high || 0, 0.01) }), el);
+  const from = air.sunAz ?? (morning ? 100 : 260), south = Math.abs(((180 - from) % 360 + 540) % 360 - 180);   // (we look south)
+  const night = 1 - smooth(-15, -6, el), dark = 1 - smooth(-13, -5, el), own = 0.35 + 0.65 * smooth(0, 12, el);
+  // each country's own air: its noon's colours against this world's plain noon, wholly by day and the less the lower the sun, when it is the sun's road through the air that tells
+  const tint = (v) => { const t = clamp(v / HIGH, 0, 1); return [0, 1, 2].map((i) => { const mine = PX.srgb2lin(dbot[i]) * (1 - t) + PX.srgb2lin(dtop[i]) * t, plain = NOON[0][i] * (1 - t) + NOON[1][i] * t; return Math.pow(mine / plain, own); }); };
+  const seenAt = (v, a) => { const c = D.at(v, a), f = tint(v), t = clamp(v / HIGH, 0, 1), n = v3(nbot, ntop, t); return clip3(c.map((x, i) => PX.lin2srgb(PX.srgb2lin(n[i]) * dark + x * f[i]))); };
+  let top = seenAt(HIGH, south), mid = seenAt(9, south), bot = seenAt(0.8, south); const hz = seenAt(1.5, 6);
   let [dfac, afac, grey] = WEATHER_DIM[weather];
   if (weatherMix) {
     const b = WEATHER_DIM[weatherMix[0]], t = weatherMix[1];
@@ -61,12 +84,9 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   // mostly shut out by the leaves and what comes through them is green, and the depths fade into green
   const canopy = R && R.canopy ? 1 : 0;
   const gold = smooth(-6, -1, el) * (1 - smooth(5, 10, el)) * (1 - grey);     // golden hour: the last ~6 degrees and the first of twilight
-  const night = 1 - smooth(-15, -6, el);                                     // lamps and stars come with nautical twilight
   // the air (climate.js airState): how thick it is gives the haze by depth (Koschmieder: a layer d deep keeps exp(-beta d)
   // of its light, hazeAt) and a paler, whiter sky; its colour tints the airlight
-  air = air || PX.airState(region, null, el, weather, canopy);
-  const beta = air.beta, pale = clamp((beta - 0.35) * 0.3, 0, 0.4);
-  top = v3(top, bot, pale * 0.6); mid = v3(mid, bot, pale);
+  const beta = air.beta, clear3 = [top, mid, bot];
   bot = bot.map((v, i) => clamp(v * air.col[i], 0, 1));
   if (canopy) { bot = [bot[0] * 0.8, bot[1] * 0.95, bot[2] * 0.78];
     // (the sky in the canopy's gaps is seen through the wood's own air: in fog or haze it takes the air's green, by how thick
@@ -76,22 +96,25 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   let contrast = CONTRAST[weather];
   if (night > 0.5) contrast *= 0.94;
   const off = PX.off, has = (t) => !!(off && off.has(t));
-  const S = PX.lightSources(el, moonEl, moonIllum, dfac, afac, canopy, v3(top, mid, 0.4), sc3(v3(top, mid, 0.5), 1), air);
+  const cover = clamp(air.cover || 0, 0, 1) * 0.28 * (1 - smooth(5, 14, el)) * smooth(-7, -3, el), under = v3(v3(top, mid, 0.4), cloudsBy(D, el, tint(12), dfac, [ntop, nbot], dark)(5, 0).lit, cover);   // (a sky of lit cloud lights the land in its own colour)
+  const S = PX.lightSources(el, moonEl, moonIllum, dfac, afac, canopy, under, sc3(v3(top, mid, 0.5), 1), air);
   // the light's books (pw ledger: PX.off src-sun, src-moon, src-sky): a source switched off gives nothing; the exposure is
   // the whole scene's whatever is off, so the sources' pictures add up to the whole
   const on = { sun: !has("src-sun"), moon: !has("src-moon"), sky: !has("src-sky") };
   const E = PX.exposeSources(S, on);
+  const cloudLight = cloudsBy(D, el, tint(12), dfac, [ntop, nbot], dark);
   if (!on.sky) { top = mid = bot = [0, 0, 0]; }   // (the sky's own light off: the dome and the haze it scatters are dark)
   if (!on.sky && !on.sun) bot = [0, 0, 0];
   const lin2s = PX.lin2srgb, mult = [0, 1, 2].map((i) => lin2s(E.D[i] + (E.Hu[i] + E.Hd[i]) / 2));   // the light on a surface facing out, in the sun (what every flat colour is lit by)
   const lightcol = (() => { const c = E.Dc, m = Math.max(c[0], c[1], c[2]) || 1; return c.map((v) => lin2s(v / m)); })();   // the sun's (or moon's) colour as it looks
-  // (the air's own colour is that of the sky it stands against. We look south: with the sun low the glow lies off to one side,
-  // and the hills go back into the violet above it. In the glow's orange, dimmed, they were brown.)
-  return { top: clip3(top), mid: clip3(mid), bot: clip3(bot), mult, haze: clip3(v3(bot, mid, 0.62 * (1 - smooth(1, 9, el)) * (1 - canopy))), hazeK, beta, air, gold, night, parts: E.parts, src: E, raw: S,
+  const out = { top: clip3(top), mid: clip3(mid), bot: clip3(bot), mult, haze: clip3(bot), hazeK, beta, air, gold, night, parts: E.parts, src: E, raw: S,
     horizon: hz, contrast, grey, light: lightcol, diffuse: E.sunShare, canopy,
-    // the afterglow: around sunset and sunrise, and most just after the sun is gone, the clouds lit from below in the
-    // day's colours (spectacular sunrises and sunsets, reds, purples, pinks)
-    glow: clip3(v3(C(pal[1]), C(pal[0]), 0.35)), afterglow: smooth(-6.5, -2, el) * (1 - smooth(1.5, 6, el)) * (1 - grey) * Math.min(1.15, k + 0.2) };
+    // the whole dome, for the sky's drawing (renderSky): its colours by height (VIEW) and round from the sun (ROUND), what weather and leaves do to the three above done to it all
+    dome: (() => { const o = new Float32Array(VIEW.length * ROUND.length * 3), veil = clamp(grey * 0.92 + canopy, 0, 1); VIEW.forEach((v, j) => { const t = clamp(v / HIGH, 0, 1), now = v3(bot, top, t); ROUND.forEach((a, i) => { const c = v3(seenAt(v, a), now, veil); for (let n = 0; n < 3; n++) o[(j * ROUND.length + i) * 3 + n] = clamp(c[n], 0, 1); }); }); return o; })(), sunAz: from,
+    // the sun's light as it reaches the clouds some kilometres up, after it has left the ground: their glow at sunset and sunrise, in whatever colour the air has left it
+    glow: (() => { const c = D.up, m = Math.max(...c, 1e-6); return c.map((v) => PX.lin2srgb(v / m)); })(), afterglow: (1 - smooth(1.5, 6, el)) * (1 - grey) * Math.min(1.1, Math.max(...D.up) * 7) };
+  Object.defineProperty(out, "cloudLight", { value: cloudLight });   // (not for the workers: they are sent its colours)
+  return out;
 }
 
 /* ---- The one light. Every pixel's light is a sum of sources, in linear light:
@@ -122,7 +145,7 @@ const lumOf = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 const NREF = 0.6, ALBEDO = 0.18, STARS_LUX = 0.002, AURORA_LUX = 0.02, VENT_LUX = 0.03;
 /* The sources before exposure: D (direct, on the reference facing), Hu (the dome, on flat ground), Hd (the bounce), each by
  * where it comes from, linear RGB in units of 100 klux. skyHue, nightHue: the drawn sky's colours (display), whose hue
- * the dome's light takes (each country's own sky; half Preetham's daylight by day). */
+ * the dome's light takes (each country's own sky). */
 PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, nightHue, air = null) {
   const s2l = PX.srgb2lin, hueOf = (c) => { const l = c.map(s2l), y = lumOf(l) || 1; return l.map((v) => v / y); };
   const up = (e) => smooth(-0.6, 0.6, e);                                   // the disc above the horizon
@@ -132,9 +155,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, n
   const T0 = (e) => { const m = airMass(e); return RAYLEIGH.map((t) => Math.exp(-t * m)); };   // (through clean air: what the specks took is the sky's)
   const sunN = T(el).map((v) => 1.27 * v * up(el));                          // the sun's light on a surface facing it
   const sunH = sunN.map((v) => v * Math.max(0, Math.sin(el * Math.PI / 180)));   // on flat ground
-  const P = PX.skyLight && el > -2 ? PX.skyLight(el, air ? air.T : 2.2) : null, dh = hueOf(skyHue);
-  const pl = P ? (() => { const y = lumOf(P) || 1; return P.map((v) => v / y); })() : dh;
-  const dayHue = dh.map((v, i) => v * 0.5 + pl[i] * 0.5), nHue = hueOf(nightHue);
+  const dayHue = hueOf(skyHue), nHue = hueOf(nightHue);
   const skyClear = lerpLog(SKY_LUX, el) / 1e5;
   // weather: what of the direct light is left (dfac), the clear dome's share (afac) and the cloud-scattered sun's
   // thick air takes direct sun and gives part of it to the sky (its specks scatter mostly forward and down): the split
@@ -252,31 +273,6 @@ PX.hazeAt = (LS, d) => { const fp = LS.air && LS.air.parts ? LS.air.parts.fog ||
 PX.srgb2lin = (v) => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
 PX.lin2srgb = (v) => v <= 0.0031308 ? 12.92 * Math.max(0, v) : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
 
-/* The sky's own light from where the sun stands: A. J. Preetham, P. Shirley, B. Smits, "A Practical Analytic Model
- * for Daylight" (SIGGRAPH 1999) - the Perez sky's five coefficients as straight lines in the air's turbidity, the zenith's
- * brightness and colour as polynomials in the sun's angle. (The plan named Hosek-Wilkie; its fitted tables are a download,
- * so this, all in the paper's few numbers, stands in.) skyLight(el, T): the colour of the light the whole sky gives - the
- * mean of the zenith and four directions half way down - as a hue, its largest channel 1. Turbidity T: 2 clear, ~3 hazy,
- * 6+ murky. The sun below a couple of degrees: as at two. */
-function skyLight(elDeg, T) {
-  const ts = (90 - Math.max(2, elDeg)) * Math.PI / 180, L = (a, b) => a * T + b;
-  const P = { Y: [L(0.1787, -1.4630), L(-0.3554, 0.4275), L(-0.0227, 5.3251), L(0.1206, -2.5771), L(-0.0670, 0.3703)],
-    x: [L(-0.0193, -0.2592), L(-0.0665, 0.0008), L(-0.0004, 0.2125), L(-0.0641, -0.8989), L(-0.0033, 0.0452)],
-    y: [L(-0.0167, -0.2608), L(-0.0950, 0.0092), L(-0.0079, 0.2102), L(-0.0441, -1.6537), L(-0.0109, 0.0529)] };
-  const perez = (c, th, g) => (1 + c[0] * Math.exp(c[1] / Math.max(0.05, Math.cos(th)))) * (1 + c[2] * Math.exp(c[3] * g) + c[4] * Math.cos(g) ** 2);
-  const chi = (4 / 9 - T / 120) * (Math.PI - 2 * ts), t2 = ts * ts, t3 = t2 * ts;
-  const Yz = (4.0453 * T - 4.9710) * Math.tan(chi) - 0.2155 * T + 2.4192;
-  const xz = T * T * (0.00166 * t3 - 0.00375 * t2 + 0.00209 * ts) + T * (-0.02903 * t3 + 0.06377 * t2 - 0.03202 * ts + 0.00394) + (0.11693 * t3 - 0.21196 * t2 + 0.06052 * ts + 0.25886);
-  const yz = T * T * (0.00275 * t3 - 0.00610 * t2 + 0.00317 * ts) + T * (-0.04214 * t3 + 0.08970 * t2 - 0.04153 * ts + 0.00516) + (0.15346 * t3 - 0.26756 * t2 + 0.06670 * ts + 0.26688);
-  let R = 0, G = 0, B = 0;
-  for (const [th, az] of [[0, 0], [Math.PI / 4, 0], [Math.PI / 4, Math.PI / 2], [Math.PI / 4, Math.PI], [Math.PI / 4, -Math.PI / 2]]) {
-    const g = Math.acos(Math.min(1, Math.max(-1, Math.cos(ts) * Math.cos(th) + Math.sin(ts) * Math.sin(th) * Math.cos(az))));   // the angle to the sun
-    const Y = Yz * perez(P.Y, th, g) / perez(P.Y, 0, ts), x = xz * perez(P.x, th, g) / perez(P.x, 0, ts), y = yz * perez(P.y, th, g) / perez(P.y, 0, ts);
-    const X = x / y * Y, Z = (1 - x - y) / y * Y;                     // xyY to XYZ, to linear sRGB
-    R += 3.2406 * X - 1.5372 * Y - 0.4986 * Z; G += -0.9689 * X + 1.8758 * Y + 0.0415 * Z; B += 0.0557 * X - 0.2040 * Y + 1.0570 * Z;
-  }
-  const m = Math.max(R, G, B, 1e-6); return [Math.max(0, R / m), Math.max(0, G / m), Math.max(0, B / m)];
-}
 /* A real sky position on screen: we look south; east is left, west is right. */
 function skyAngles(x, y) {
   return [(HORIZON - y) * 55 / (HORIZON - H * .05), 180 + (x - W / 2) * 200 / W];
@@ -376,10 +372,8 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
   const pair = moons.length === 2 && moons[0].twin && sep < 70 ? { x: (moons[0].mx + moons[1].mx) / 2, y: (moons[0].my + moons[1].my) / 2, R: sep / 2 + 14 } : null;
   // the gradient in as many steps as its colours need (a step a few levels apart: at dawn the sky runs from deep blue to
   // peach, and fourteen steps showed as bands), each step's edge broken in strokes (below)
-  const span = Math.max(...[0, 1, 2].map((j) => Math.abs(LS.top[j] - LS.mid[j]) + Math.abs(LS.mid[j] - LS.bot[j]))), NB = Math.round(clamp(span * 255 / 7, 14, 40));
-  // the Earth's shadow (as high as the sun is low, a few degrees of it) and the Belt of Venus, opposite the sun, from just
-  // before sunset into civil twilight (and the same at dawn)
-  const tw = LS.grey > 0.5 ? 0 : smooth(-9, -5, sel) * (1 - smooth(-0.5, 1.5, sel)), anti = sx < W / 2 ? 1 : -1, eH = Math.round(clamp((-sel + 0.8) * 4.5, 1, 36));
+  const DM = LS.dome, NR = ROUND.length, cell = (j, i, c) => DM[(j * NR + i) * 3 + c], rnd = (a) => Math.abs(((a - (LS.sunAz ?? saz)) % 360 + 540) % 360 - 180);
+  const span = Math.max(...[0, 1, 2].map((c) => { let v = 0; for (let j = 1; j < VIEW.length; j++) v += Math.abs(cell(j, 5, c) - cell(j - 1, 5, c)); return v; })), NB = Math.round(clamp(span * 255 / 6, 16, 44));
   // (the stars shine down to the horizon - a forest with stars between its trunks is a wood that does not
   // reach far enough, not a sky that should fade; the stars kept no fade by the air mass, the aurora none either)
   const F_SKY = PX.CAM.F;
@@ -398,20 +392,11 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
       // painterly (an even checker there makes perfect bands)
       const sl = 3 + (hash01(y, 7701) * 7 | 0), so = hash01(y, 7702) * 9 | 0;
       const bay = 0.5 + (hash2(Math.floor((x + so) / sl), y, 7703) - 0.5) * 0.6 + (fbm1(x / 37 + y * 0.13, 7710, 2) - 0.5) * 0.45;
-      const tq = clamp(Math.floor(t * NB + bay) / NB, 0, 1);
-      const c = tq < 0.5 ? v3(LS.top, LS.mid, clamp(tq * 2, 0, 1)) : v3(LS.mid, LS.bot, clamp(tq * 2 - 1, 0, 1));
-      sky[0] = c[0]; sky[1] = c[1]; sky[2] = c[2];
-      if (LS.gold > 0.01) {                             // horizon glow toward the sun at golden hour
-        const gx = (x - sx) / (W * 0.45), gy = (y - HORIZON) / (H * 0.32);
-        const gl = Math.floor(Math.exp(-(gx * gx + gy * gy) * 2.2) * LS.gold * 6 + bay) / 6;
-        for (let j = 0; j < 3; j++) sky[j] += gl * (LS.horizon[j] - sky[j]) * 0.85;
-      }
-      if (tw > 0 && y < HORIZON) {                       // twilight opposite the sun: the Earth's shadow rising, the Belt of Venus above it
-        const ws = clamp(((x - W / 2) * anti) / (W * 0.4) + 0.35, 0, 1), d = HORIZON - y;
-        if (ws > 0) { const top = eH + Math.floor((bay - 0.5) * 2);
-          if (d <= top) for (let j = 0; j < 3; j++) sky[j] = lerp(sky[j], sky[j] * [0.62, 0.66, 0.84][j], 0.75 * ws * tw);   // the shadow: bluer and darker
-          else if (d <= top + 9) { const l = (sky[0] + sky[1] + sky[2]) / 3; for (let j = 0; j < 3; j++) sky[j] = lerp(sky[j], l * [1.25, 0.92, 0.98][j] + 0.04, 0.4 * ws * tw); } }   // the belt: rosy
-      }
+      const tq = clamp(Math.floor(t * NB + bay) / NB, 0, 1), view = Math.max(0.3, Math.atan((HORIZON - tq * H * 0.70) / PX.CAM.F) * 180 / Math.PI);   // (as high as the land's own camera sees it)
+      const near = Math.min(180, Math.hypot(rnd(180 + (x - W / 2) * 200 / W), sel > -8 ? (y - Math.min(sy, HORIZON)) * 0.42 * clamp(1.4 - Math.abs(x - sx) / (W * 0.35), 0, 1) : 0)), rs = near < 40 ? 4 : 9, round = clamp((Math.floor(near / rs + bay)) * rs, 0, 180);   // (the same strokes round from the sun, finer near it; its glow is as round as its disc)
+      let j0 = 0; while (j0 < VIEW.length - 2 && VIEW[j0 + 1] < view) j0++; let i0 = 0; while (i0 < NR - 2 && ROUND[i0 + 1] < round) i0++;
+      const ky = clamp((view - VIEW[j0]) / (VIEW[j0 + 1] - VIEW[j0]), 0, 1), kx = clamp((round - ROUND[i0]) / (ROUND[i0 + 1] - ROUND[i0]), 0, 1);
+      for (let c = 0; c < 3; c++) sky[c] = (cell(j0, i0, c) * (1 - kx) + cell(j0, i0 + 1, c) * kx) * (1 - ky) + (cell(j0 + 1, i0, c) * (1 - kx) + cell(j0 + 1, i0 + 1, c) * kx) * ky;
       const b0 = sky[0], b1 = sky[1], b2 = sky[2];       // (the sky with no stars in it: what shows round a moon's dark side - no star shines through a moon)
       if (st) {
         const i = y * W + x;
@@ -516,7 +501,7 @@ function cloudMask(kind, seed, size) {
 const CLOUD_ALT = { cumulus: [1100, 1800], congestus: [1000, 1400], tower: [700, 1000], stratus: [300, 650] };   // the base, metres
 const CLOUD_SPAN = { cumulus: [700, 1900], congestus: [1800, 3500], tower: [7000, 12000], stratus: [900, 2600] };   // across, metres
 const CLOUD_REFW = { cumulus: 49, congestus: 55, tower: 64, stratus: 62 };   // a mask's width in px at size 1 (cloudMask, measured)
-const SHEET_ALT = { overcast: 1100, snow: 900, rain: 700, storm: 600, mackerel: 4200, cirrus: 8000 };
+const SHEET_ALT = { overcast: 1100, snow: 900, rain: 700, storm: 600, mackerel: 5200, cirrus: 10500 };
 const EARTH_R = 6.371e6, AIR_HS = 1200;            // the Earth's radius; the hazy air's scale height (metres)
 let SKY_WALK = null;                                // metres the sky moves for each pixel the camera walks
 const skyWalk = () => SKY_WALK ?? (SKY_WALK = PX.PAR.far * PX.CAM.lens.dFar / PX.CAM.F);
@@ -600,6 +585,7 @@ function renderSheet(kind, A, cov, walk, wind, theta, ou, ov, P, MG = 0) {
     const l0 = Math.min(M.length - 1, Math.floor(lod)), l1 = Math.min(M.length - 1, l0 + 1), t = lod - Math.floor(lod);
     return t > 0 && l1 !== l0 ? at1(l0, u, v) * (1 - t) + at1(l1, u, v) * t : at1(l0, u, v); };
   const ZMAX = 160000, Ztop = skyDist(A, 0.5);
+  const litAt = (X, Z, T = P.lits) => { const v = clamp((X * P.toSun[0] + Z * P.toSun[1]) / 111000 / 0.5 + 3, 0, 5.999), i = v | 0; return v3(T[i], T[i + 1], v - i); };   // (the sun stands higher for what is nearer the sunset: a degree in 111 km)
   for (let y = 0; y < HR; y++) {
     const Z = skyDist(A, y + 0.5); if (!(Z < ZMAX)) break;
     const Zn = skyDist(A, y), Zf = Math.min(ZMAX * 2, skyDist(A, y + 1)), dZ = Math.max(1, Zf - Zn);   // (the row's depth on the sheet: its top edge near, its foot far)
@@ -622,11 +608,11 @@ function renderSheet(kind, A, cov, walk, wind, theta, ou, ov, P, MG = 0) {
         a = th > 0.1 ? 1 : th > 0.035 ? 0.6 : 0;
       } else if (key === "cirrus") {
         // thin ice: the sun's light through it, as much as there is of it
-        c = P.lit; a = Math.floor(Math.min(0.8, th * 1.2) * 4 + (bay - 0.5) * 0.6 + 0.5) / 4 * (1 - 0.45 * P.night);
+        c = litAt(X, Z); a = Math.floor(Math.min(0.8, th * 1.2) * 4 + (bay - 0.5) * 0.6 + 0.5) / 4 * (1 - 0.45 * P.night);
       } else {
         // a cell lit on the sun's side: the field a little toward the sun against here
         const ds = at(X + P.side * Math.max(mpp, cell) * 1.5, Z, lod) - d, q = step(clamp(0.55 + 5 * ds + 0.3 * th, 0, 1));
-        c = [0, 1, 2].map((j) => P.shade[j] + (P.lit[j] - P.shade[j]) * q); a = th > 0.12 ? 1 : 0.6;
+        const li = litAt(X, Z), sd = litAt(X, Z, P.shades); c = [0, 1, 2].map((j) => sd[j] + (li[j] - sd[j]) * q); a = th > 0.12 ? 1 : 0.6;
       }
       a *= fade; if (a <= 0) continue;
       const o = (y * WR + x) * 4;
@@ -646,10 +632,10 @@ const WEATHER_CLOUDS = { clear: [["cumulus"], [3, 10]],
   storm: [["tower", "stratus"], [3, 5]],
   fog: [["stratus"], [0, 0]],                         // in fog the sky above is hidden: no clouds to see
   snow: [["stratus"], [2, 4]] };
-const WEATHER_SHEETS = { clear: [["cirrus", 0.35, 0.3, 0.55], ["mackerel", 0.18, 0.35, 0.6]],
+const WEATHER_SHEETS = { clear: [["cirrus", 0.30, 0.3, 0.66], ["mackerel", 0.28, 0.3, 0.68]],
   overcast: [["deck", 1, 0.74, 0.86]], rain: [["deck", 1, 0.95, 0.98]], storm: [["deck", 1, 0.93, 0.97]], snow: [["deck", 1, 0.9, 0.96]], fog: [] };
 
-Object.assign(PX, { smooth, lightState, skyXY, skyAngles, projectStars, skyLight, renderSky, cloudMask, renderSheet, sheetMips, SHEET_N, SHEET_CELL, skyRow, skyDist, skyHaze, skyWalk,
+Object.assign(PX, { smooth, lightState, skyXY, skyAngles, projectStars, renderSky, cloudMask, renderSheet, sheetMips, SHEET_N, SHEET_CELL, skyRow, skyDist, skyHaze, skyWalk,
   CLOUD_ALT, CLOUD_SPAN, CLOUD_REFW, SHEET_ALT, WEATHER_CLOUDS, WEATHER_SHEETS, v3, sc3, add3, clip3 });
 PX.antisolar = (el,az)=>{
   const [cx,cy]=PX.skyXY(-el,(az+180)%360);

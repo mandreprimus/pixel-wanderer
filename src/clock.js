@@ -143,23 +143,17 @@ function astroDays(year) {
 /* Is ms on that day (june | december | march | september)? */
 function isAstroDay(ms, which) { const d = new Date(ms), [m, day] = astroDays(d.getFullYear())[which]; return d.getMonth() + 1 === m && d.getDate() === day; }
 
-/* Each day's sky character: every sunrise and sunset differs, like real ones. */
+/* Each day's air: why every sunrise and sunset differs. */
 const dayOrdinal = (ms) => { const t = new Date(ms); return Math.round(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / DAY); };
 const dayCache = new Map();
 function dayParams(ms, worldSeed) {
   const ord = dayOrdinal(ms), key = ord + ":" + worldSeed;
   if (dayCache.has(key)) return dayCache.get(key);
   const r = new Rng([ord, worldSeed]);
-  const palettes = [                     // (horizon, upper glow) for golden hour
-    [[255, 150, 70], [250, 110, 120]],   // fire
-    [[255, 180, 120], [240, 140, 180]],  // rose
-    [[255, 200, 120], [200, 140, 210]],  // violet
-    [[255, 210, 140], [255, 170, 90]],   // gold
-    [[240, 170, 150], [170, 150, 200]],  // muted lilac
-    [[255, 120, 60], [200, 70, 90]],     // deep red
-  ];
-  const p = { dawn: palettes[r.integers(6)], dusk: palettes[r.integers(6)], glowHeight: r.uniform(0.18, 0.45),
-    intensity: r.uniform(0.6, 1.15), hueJitter: r.uniform(-0.08, 0.08), horizonClouds: r.uniform(0, 1), starSeed: r.integers(1 << 30) };
+  // what this day's air holds: ozone (most in spring, least in autumn, and shifting from day to day), haze carried from far off (a clean day after a front, a thick one in a
+  // long calm), and now and then dust from some far eruption high above the weather, which turns the light after sunset purple
+  const g = () => (r.uniform(0, 1) + r.uniform(0, 1) + r.uniform(0, 1) - 1.5) / 0.5, year = (ord % YEAR) / YEAR;
+  const p = { ozone: 310 + 40 * Math.cos((year - 0.25) * 2 * Math.PI) + 26 * g(), load: Math.exp(0.42 * g()), high: r.uniform(0, 1) > 0.9 ? r.uniform(0.02, 0.07) : 0, starSeed: r.integers(1 << 30) };
   if (dayCache.size > 8) dayCache.clear();
   dayCache.set(key, p);
   return p;

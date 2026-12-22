@@ -85,10 +85,7 @@ class Engine extends PW.Stage {
     // every moon in the sky, as drawn and as a light (clock.js moonList: the rose moon too, and what a catalog moment does to them)
     const moons = this.moonsNow = PW.moonList(moon, rose, "twin" in w.events, this.events.sky);
     const morning = this.morning = w.date().getHours() < 12;
-    // the morning (evening) whose sunrise (sunset) the travelers watch at a view facing it: the painting's sky, the day's
-    // glow at its fullest (world.sunViewFaces; the day's own colours kept)
-    let dayp = this.life.tintDay(PW.dayParams(w.now, w.seed));
-    if (w.sunViewFaces && w.sunViewFaces(morning)) dayp = Object.assign({}, dayp, { intensity: Math.max(dayp.intensity, 1.12) });
+    const dayp = PW.dayParams(w.now, w.seed);
     this.dayp = dayp;
     // the air now (climate.js airState: its humidity and wind kept for half a world minute, as the temperature is)
     const airOf = (region) => { const q = Math.floor(w.now / 30e3), c = this.clK || (this.clK = {}); if (c.q !== q || c.r !== region || c.wx !== w.weather) {
@@ -100,7 +97,7 @@ class Engine extends PW.Stage {
     // a vent in view last frame (drawLayer): its glow in the air over it lights the land from the dome (eased: a vent coming
     // into view brightens the night over a few seconds, as the eye finds it)
     this.ventGlow = (this.ventGlow || 0) + (Math.min(1, this.ventNow || 0) - (this.ventGlow || 0)) * Math.min(1, dtReal * 0.5); this.ventNow = 0;
-    const air0 = airOf(w.region), airX = Object.assign({}, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {});
+    const air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {});
     const LS = PW.lightState(w.region, sel, w.weather, dayp, morning, moons, 0, w.weatherMix(), airX);
     this.fx.stormStep(dtWorld,w.weather === "storm");
     if (this.fx.flash) {

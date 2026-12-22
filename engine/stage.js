@@ -232,7 +232,7 @@ class Stage {
   beginFrame() {}
   /* The light's state: by default the place's own sky under the world's sun, the day's palette plain, no moon up. */
   lightBegin() {
-    const w = this.world, [sel] = w.sun(), DP = { dawn: [[250, 196, 150], [120, 136, 196]], dusk: [[250, 168, 120], [116, 108, 176]], intensity: 0.3 };
+    const w = this.world, [sel] = w.sun(), DP = {};
     const LS = PX.lightState(w.region, sel, w.weather || "clear", w.dayp || DP, (w.hour ? w.hour() : 12) < 12,
       w.moons ? w.moons() : [{ id: "moon", el: -40, az: 180, illum: 0.5, k: 1, col: null }], 0, null, null);
     this.lsLast = LS; this.sdFrame = this.shadowDir(LS); this.shBudget = 2; this.profBudget = 3;
@@ -1694,15 +1694,9 @@ class Stage {
     const CF = this.clouds; CF.update(dt, this.env.U, w.camXf, w.hour(), this.env);   // the air aloft (life.js), seen from far off
     for (const S of CF.dropped) if (S.T) g.dropTarget(S.T);
     const night = LS.night;
-    let lit = clip3(v3(LS.bot, [1, 1, 1], 0.55).map((v, i) => v * clamp(LS.mult[i] * 1.08, 0, 1.1)));
-    lit = v3(lit, sc3(LS.mid, 1.25), night);
-    // at golden hour the sides away from the sun go cool, violet-grey from the upper sky, while the lit
-    // sides warm toward the low sun's gold: contrast of temperature, not one flat salmon
-    lit = v3(lit, clip3(sc3(v3(LS.light, LS.horizon, 0.5), 1.12)), LS.gold * 0.45);
-    let shade = v3([lit[0] * 0.72, lit[1] * 0.75, lit[2] * 0.86], v3(sc3(LS.top, 0.95), LS.horizon, 0.25), LS.gold * 0.7);
-    shade = v3(shade, sc3(LS.top, 1.1), night);
-    const ag = Math.min(1, LS.afterglow || 0);            // the afterglow: lit sides in the day's sunset colours, shaded sides toward its purples
-    if (ag > 0.01) { lit = v3(lit, clip3(sc3(LS.glow, 1.12)), ag * 0.78); shade = v3(shade, v3(LS.glow, LS.top, 0.6), ag * 0.5); }
+    // each cloud in the light that reaches it, where it is (sky.js cloudsBy): toSun, a metre right and a metre away as metres toward the sun
+    const [, saz] = this.world.sun(), toSun = [-Math.sin(saz * Math.PI / 180), -Math.cos(saz * Math.PI / 180)], lightOf = (A, off) => { const c = LS.cloudLight(Math.round(A / 500) / 2, off); return [grade(LS, c.lit), grade(LS, c.shade)]; };
+    let { lit, shade } = LS.cloudLight(1.5, 0);
     lit = grade(LS, lit); shade = grade(LS, shade);
     // the clouds' shading blended between lit-from-the-right and lit-from-the-left by where the sun (or moon) is
     const sl = LS.sunL, side = sl ? Math.round(Math.max(-1, Math.min(1, sl.x / 0.6)) * 20) / 20 : 0, cu = Math.round((1 - side) / 2 * 10) / 10;
@@ -1711,11 +1705,12 @@ class Stage {
     const [dk, dark] = DK[(deck && deck.dark) || w.weather] || DK.overcast, sh = sc3(shade, dark), hiC = lit.map((v, i) => v * (0.6 + 0.4 * dark) - sh[i] * 0.9);
     const hzG = grade(LS, LS.haze), tk = q(lit, 32) + q(shade, 32) + "|" + cu + "|" + side + (deck ? "|d" + q(sh, 32) : "") + "|" + (LS.beta ?? 0).toFixed(3);
     const drawOne = (c, y0 = -1e9, y1 = 1e9) => {
-      if (c.tk !== tk) {
+      const off = Math.round(((c.x + c.m.w / 2 - W / 2) * c.Z / PX.CAM.F * toSun[0] + c.Z * toSun[1]) / 111000 / 0.25) * 0.25, own = lightOf(c.A, off), ck = tk + q(own[0], 32) + q(own[1], 32);
+      if (c.tk !== ck) {
         // under a deck the scud is the deck's own grey, a step darker, with no sunlit rim (it was lit as a fair-weather cloud
         // and read as blue-white fragments under the ceiling)
         const scud = c.kind === "stratus" && !!deck, hz = PX.skyHaze(LS, c.A, c.Z);
-        const l0 = scud ? sh.map((v, i) => v * 0.9 + hiC[i] * 0.45) : lit, s0 = scud ? sc3(sh, 0.85) : shade;
+        const l0 = scud ? sh.map((v, i) => v * 0.9 + hiC[i] * 0.45) : own[0], s0 = scud ? sc3(sh, 0.85) : own[1];
         const l = v3(l0, hzG, hz), s = v3(s0, hzG, hz), m = c.m;
         const cv = c.surf || mkCanvas(m.w, m.h), cg = cv.getContext("2d"), img = cg.createImageData(m.w, m.h), d = img.data;
         for (let i = 0; i < m.w * m.h; i++) {
@@ -1729,7 +1724,7 @@ class Stage {
           d[i * 4 + 2] = (s[2] + (l[2] - s[2]) * t) * 255; d[i * 4 + 3] = m.a[i] * 255;
         }
         cg.putImageData(img, 0, 0);
-        c.surf = cv; c.tk = tk; cv.graw = d;
+        c.surf = cv; c.tk = ck; cv.graw = d;
       }
       const top = Math.trunc(c.y + c.m.oy), r0 = clamp(Math.ceil(y0) - top, 0, c.m.h), r1 = clamp(Math.ceil(y1) - top, 0, c.m.h);
       if (r1 <= r0) return;
@@ -1747,8 +1742,8 @@ class Stage {
     for (const S of CF.sheets) {
       if (!S.rowZ) S.rowZ = Float64Array.from({ length: HR }, (_, y) => PX.skyDist(S.A, y + 0.5));
       const P = { beta: LS.beta ?? -Math.log(1 - (LS.hazeK || 0)), night, side, hz: hzG,
-        lit: S.kind === "cirrus" ? v3(lit, [1, 1, 1], 0.1 * (1 - night)) : lit, shade, sh, hi: hiC };
-      const key = tk + "|" + q(sh, 32) + S.cov.toFixed(3) + "|" + P.beta.toFixed(3), m = S.wind + CF.walk;
+        toSun, sh, hi: hiC }, T7 = [-1.5, -1, -0.5, 0, 0.5, 1, 1.5].map((o) => lightOf(S.A, o)); P.lits = T7.map((t) => t[0]); P.shades = T7.map((t) => t[1]);
+      const key = tk + "|" + [1, 3, 5].map((i) => q(P.lits[i], 32) + q(P.shades[i], 32)).join() + q(sh, 32) + S.cov.toFixed(3) + "|" + P.beta.toFixed(3), m = S.wind + CF.walk;
       const lead = S.img ? Math.abs(m - S.m0) * F / S.rowZ[0] : 1e9;
       if (!S.pending && (S.key !== key || lead > MG / 2)) {
         S.pending = true; const k0 = key, m0 = m;

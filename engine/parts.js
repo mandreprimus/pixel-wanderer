@@ -9,7 +9,7 @@ const ENGINE = [
   // the namespace and the project's declarations, the drawing kit (noise, the Layer, generators), the camera
   "px.js", "gen.js", "camera.js",
   // the sky's light, the climate's model, the particles, the buildings' kit, the air near the road
-  "sky.js", "climate.js", "fx.js", "arch.js", "air.js", "fluid.js", "wind.js",
+  "atmosphere.js", "sky.js", "climate.js", "fx.js", "arch.js", "air.js", "fluid.js", "wind.js",
   // the facings, the one light, the one land
   "normals.js", "lighting.js", "heightfield.js",
   // what things are made of (read by the chip's light), the picture on the graphics chip: the G-buffer, the WebGL2 context, light, shadow, reflection, shafts, falling water

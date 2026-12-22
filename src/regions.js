@@ -889,7 +889,7 @@ const TOWN_STYLE = {
   cinderveil: { kinds: ["slate", "tile"], styles: ["stone"], forms: ["domed", "domed", "flat", "windtower"], storeys: [1, 2], walls: [[132, 120, 156], [120, 110, 146], [146, 132, 164]],
     roofs: [[92, 150, 140], [150, 86, 66], [84, 76, 104]], heart: "crystal", lamp: [196, 156, 255] },
 };
-const TOWN_CELL = 16000, TOWN_LEN = 1100;
+const TOWN_CELL = 16000, TOWN_LEN = 1400;
 function townSpan(rg, un, seed) {
   if (!TOWN_STYLE[rg]) return null;
   const c = Math.floor(un / TOWN_CELL); if (hash01(c, seed + 1300) < 0.35) return null;
@@ -1067,117 +1067,10 @@ function townHeart(L,cx,g,u,seed,R,kind){
 }
 /* The far side's back row, in the near layer: rooftops and gables behind the front houses, now and then a tower. */
 
-// Survey in person heights. x runs along the road, z away from it, h above
-// the valley floor. Generate the entire settlement before clipping a chunk.
-// The near layer holds the upper slopes. The ground layer owns the street.
 const forestValley=(rg,cell)=>rg==="emberwood"&&hash01(cell,1568)<.46;
-function settlement(rg,cell,radius) {
-  const lots=[], rand=i=>hash01(cell+regionSalt(rg),1701+i);
-  function plot(x,z,h,width,yaw,floors,kind="house"){
-    if(Math.abs(x)+width/2>radius)return;
-    lots.push({x,z,h,width,yaw,floors,kind,seed:cell*997+lots.length});
-  }
-  const heart=(x,h,kind=TOWN_STYLE[rg].heart)=>plot(x,16,h,4,0,1,kind);
-  const hill=x=>Math.max(0,1-(x/radius)**2);
-  switch(rg){
-    case "greenmere":
-      heart(0,1);
-      for(const side of [-1,1])for(let i=0;i<7;i++){
-        const x=side*(6+i*8+rand(i*side)*2);
-        plot(x,14-8*Math.sin(i*.77),hill(x)*(1+rand(i)),4+rand(i),-side*(.3+.66*rand(i+8)),1+i%2);
-      }
-      break;
-    case "applewick":
-      heart(0,2);
-      for(let i=-16;i<=16;i++){
-        const a=i*.088, x=(radius-3)*Math.sin(a);
-        const w=2*radius*Math.cos(a)*Math.sin(.044);
-        if(w>2)plot(x,13*Math.cos(a),1.4, w,-a*.76,2+(i%3===0),Math.abs(i)===14?"square":"house");
-      }
-      break;
-    case "reedwater":
-      heart(0,1);
-      for(let i=-20;i<=20;i++)if(i%7)plot(i*3,6,0,3,0,2+(i%4===0));
-      break;
-    case "emberwood":
-      if(forestValley(rg,cell)){
-        const wind=.28+.35*rand(32);
-        heart(-17,4,"pagoda");
-        for(let i=-4;i<=4;i++){
-          const x=i*14+rand(i)*2;
-          plot(x,6+rand(i)*3,0,5.6,wind,1);
-          plot(x+6,12,1,3,wind,1);
-        }
-        break;
-      }
-      heart(0,7);
-      for(let j=0;j<2;j++)for(let i=-12;i<=12;i++){
-        const x=(i+j*.5)*4.5;
-        if(Math.abs(x)<2||Math.abs(x)>radius*(.82-.25*j))continue;
-        plot(x,6+7*j+3*hill(x),(2+4*j)*hill(x),4.4,-Math.atan(x/22),2+j);
-      }
-      break;
-    case "frostspire":
-      heart(0,0);
-      for(let i=-6;i<=6;i++)if(i){
-        const x=i*9+rand(i)*2;
-        plot(x,5+rand(15+i)*10,Math.abs(i)*(.7+rand(i)),5.7,.18*(rand(i)-.5),2);
-      }
-      break;
-    case "bramblemoor":
-      for(const x of [-39,-8,7,32])plot(x,5+rand(x)*8,rand(x),7,rand(x)-.5,1);
-      break;
-    case "cinderveil":
-      heart(0,5);
-      for(let i=-14;i<=14;i++)if(i){
-        const x=i*3.5;
-        plot(x,6+rand(i)*5,4*hill(x)+rand(i)*1.8,3.2,.6*Math.sin(i),3);
-      }
-      break;
-    case "jadestep":
-      heart(9,7);
-      for(let j=0;j<2;j++)for(let i=-10;i<=10;i++){
-        const x=i*5.3+j*2,a=x/13+j;
-        if(i%5)plot(x,5+7*j+2*Math.sin(a),1+3.6*j+Math.sin(a),4.8,.38*Math.cos(a),2);
-      }
-      break;
-    case "tidewatch":
-      heart(-radius*.72,4);
-      for(let j=0;j<2;j++)for(let i=-14;i<=14;i++){
-        const x=(i+.5*j)*3.8;
-        if(i%6)plot(x,5+6*j+5*hill(x),3.2*j+4*(1-hill(x)),3.4,-Math.atan(x/27),2);
-      }
-      break;
-    case "rustfield":
-      heart(0,0);
-      for(let j=0;j<2;j++)for(let i=-12;i<=12;i++)if(i%5)plot(i*4.5,5+7*j,1+j*4,4.5,0,2);
-      break;
-    case "saltglass":
-      for(let j=0;j<3;j++)for(let i=-6+j*2;i<=6-j*2;i++){
-        const x=i*5+j;
-        plot(x,5+j*5,2.4*j,5.1,.4*Math.sin(i+j),1+j);
-      }
-      break;
-    case "skyreach":
-      for(let j=0;j<4;j++)for(let i=-2;i<=2;i++)
-        plot(i*10+j*3,5+4*j,3*j,4+j,.2*Math.cos(i),1+j);
-      break;
-    case "deepwood":
-      for(let i=-4;i<=4;i++)plot(i*11,6+rand(i)*8,0,4+rand(i),rand(i)-.5,1);
-      break;
-    case "glimmerfen":
-      for(let i=-5;i<=5;i++)for(let j=0;j<2;j++)
-        plot(i*10+j*4,7+4*Math.sin(i+j*.5),0,3.4,.78*Math.cos(i+j*.5),1);
-      break;
-    case "mycelium":
-      for(let i=-3;i<=3;i++)for(const j of [-1,0,1])
-        plot(i*16+j*5,j?5:10,0,j?3:7,j*.55,1);
-      break;
-  }
-  return lots.sort((a,b)=>b.z-a.z);
-}
-PW.settlement=settlement;
+PW.forestValley=forestValley;
 function townNear(L, ctx, R, lights) {
+  if (PW.recedes(ctx.region)) return;                   // (its towns and lone houses stand on its land: landscape.js)
   if(TOWN_STYLE[ctx.region]?.isolated){
     const u=personAt(G0+2);
     for(const [x,i,a,b] of scatter(ctx,PW.soilOf(ctx.region)==="salt"?1100:570,ctx.seed+1521,128)){
@@ -1230,48 +1123,17 @@ function townNear(L, ctx, R, lights) {
   if (L.standers) L.standers = L.standers.filter((st) => !in0(st.ax));               // (and its trees stepped out on the verge)
   for (let j = lights.length - 1; j >= 0; j--) if (in0(lights[j][0])) lights.splice(j, 1);
   if (L.shafts) L.shafts = L.shafts.filter((s) => !in0(s[0]));
-  const u=personAt(g), centre=(t.a+t.b)/2-ctx.x0;
-  const plan=settlement(rg,t.c,(t.b-t.a)/2/u);
-  const soil=rg==="saltglass"?[187,135,93]:rg==="cinderveil"?[78,70,81]:[139,128,116];
-  const meadow=forestValley(rg,t.c)||["greenmere","frostspire","bramblemoor"].includes(rg);
-  const landings=[];
-  if(meadow){                                            // the meadow they are built up: one hillside, rising and falling from house to house
-    const up=new Float32Array(L.W+2);
-    for(const p of plan){ if(!(p.h>0))continue; const mid=centre+p.x*u, flat=p.width*u/2+u*.8, run=u*(3.5+p.h*1.7);
-      for(let x=Math.max(0,Math.floor(mid-flat-run));x<=Math.min(L.W+1,mid+flat+run);x++){ const d=clamp((Math.abs(x-mid)-flat)/run,0,1); up[x]=Math.max(up[x],p.h*u*(1-d*d*(3-2*d))); } }
-    L.material(R.snow?"snow":"grass",()=>{ for(let x=0;x<L.W;x++){ const h=Math.round(up[x]+(up[x]>2?(hash01((x+ctx.x0)>>1,ctx.seed+1351)-.5)*2:0)); if(h<1)continue; const s=(up[Math.min(L.W-1,x+3)]-up[Math.max(0,x-3)])/6;
-      for(let y=g-h;y<=g;y++){ const q=fbm2((x+ctx.x0)/22,y/6,ctx.seed+1352,3); L.hit(x,y,0,-s*.5,-.62,ramp(R.grass,q>.6?1.1:q<.38?.86:1)); } } });
+  const SW2=PW.W/2;
+  // the town as it is set out (towns.js), painted from its back to its front: its ground, rising as its hill does, and each house at its distance
+  const P=PW.townPlan(rg,ctx.seed,SW2+((t.a+t.b)/2-SW2)*PAR.ground/PAR.near), mid=(t.a+t.b)/2-ctx.x0, lens=CAM.lens, at=(z)=>{const d=PW.townZero+z;return [CAM.F/d,CAM.GV+(PW.FEET_Y-CAM.GV)*lens.parOf(d)];};
+  const sand=PW.LAND[rg].coast, base=R.snow?[214,218,230]:sand?[196,184,160]:R.grass, lots=P.lots.slice(); let last=null;
+  for(let z=P.deep;z>=0;z-=z>30?1.5:.6){ const [m,y0]=at(z);
+    L.material(R.snow?"snow":sand?"stone":"grass",()=>{ for(let x=0;x<L.W;x++){ const X=(x-mid)/m; if(!in0(x)||Math.abs(X)>P.R)continue; const y=Math.round(y0-P.hill(X,z)*m), on=PW.townGroundAt(P,X,z), q=hash01(Math.floor(X*.9)*7+Math.floor(z*.9)*131,ctx.seed+1351), c=on?ramp(R.snow?[186,190,202]:[150,142,132],.9+.2*q):ramp(base,.86+.24*q);
+      for(let yy=y;yy<=Math.max(y,last?last[x]:y);yy++)L.hit(x,yy,0,0,yy===y?-.8:-.12,yy===y?c:ramp(sand?[158,148,136]:c,.8+.12*hash01((x>>2)*3+(yy>>1)*17,7))); } });
+    last=new Int16Array(L.W); { const [m2,y2]=at(Math.max(0,z-(z>30?1.5:.6))); for(let x=0;x<L.W;x++)last[x]=0; void m2; void y2; }
+    while(lots.length&&lots[0].z>=z){ const p=lots.shift(), [k,y]=at(p.z), x=Math.round(mid+p.x*k); if(x<-150||x>L.W+150||Math.abs(p.x)>P.R)continue; const gy=Math.round(y-P.hill(p.x,p.z)*k)+1; PW.home(L,x,gy,p.kind,{size:k*p.size,yaw:p.yaw,seed:p.seed});
+      if(PW.homeModel(p.kind,p.seed).top) nest(L,x,Math.round(gy-PW.homeModel(p.kind,p.seed).top[1]*k),R,1); }
   }
-  for(const p of plan){
-    const left=Math.round(centre+(p.x-p.width/2)*u),right=Math.round(centre+(p.x+p.width/2)*u);
-    if(left>L.W+150||right< -150)continue;
-    const base=g-Math.round(p.h*u);
-    if(base<g&&!meadow)PW.masonry(L,left-2,base,right+2,g+1,soil,{seed:p.seed});
-    if(p.kind!=="house"){
-      townHeart(L,(left+right)/2,base,u,p.seed,{...R,region:rg},p.kind);
-      continue;
-    }
-    const out=townHouse(L,left,base,right-left,p.floors,rg,p.seed,p.yaw);
-    if(out.landing)landings.push(out.landing);
-  }
-  // Connect neighbours along the bank, independent of drawing order.
-  landings.sort((a,b)=>a[0]-b[0]);
-  for(let k=1;k<landings.length;k++){
-    const last=landings[k-1];
-    if(landings[k][0]-last[0]<15*u){
-      const [a,b]=last,[c,d]=landings[k];
-      L.material("wood",()=>{
-        for(let i=Math.min(a,c);i<Math.max(a,c);i++){
-          const f=(i-a)/(c-a), y=Math.round(b+(d-b)*f+10*f*(1-f));
-          L.hit(i,y,2,0,-.65,[139,94,59]);
-          L.hit(i,y-5,2,0,-.35,[180,139,91]);
-          if((i-a)%5===0)L.line(i,y-5,i,rg==="glimmerfen"?g:y,[96,64,48]);
-        }
-      });
-    }
-
-  }
-
 }
 /* The street, on the ground layer: paving, the front row of houses at the road's far edge (standing on the receding
  * ground, sized by their nearness), lamp posts, people at their doors, and on a festival day bunting and lanterns. */
@@ -1283,40 +1145,10 @@ function townPaved(rg, u, y, seed, q = undefined) {
   if (q === undefined) q = townSpan(rg, SW / 2 + (u - SW / 2) * PAR.near / PAR.ground, seed); if (!q) return false;
   const onRoad = y >= Math.round(H * 0.835) && y < Math.round(H * 0.925);
   if (forestValley(rg,q.c) || onRoad && TOWN_STYLE[rg].keepRoad) return false;
-  const d=Math.abs(u-PW.W/2-((q.a+q.b)/2-PW.W/2)*PAR.ground/PAR.near);
-  if(!onRoad && (rg==="bramblemoor"||rg==="frostspire"||rg==="greenmere"&&d<125))return false;
+  if(!onRoad && ["bramblemoor","frostspire","greenmere"].includes(rg))return false;
   return q.e >= (onRoad ? 0.15 : 0.55) + fbm2(u / 9, y / 4, seed + 1332, 2) * 0.35;
 }
 PW.townPaved = townPaved;
-// Parcel widths, empty land and bearings at walking distance. Dimensions
-// use the same person unit as the rear survey. A gap belongs to its left lot.
-function frontage(rg,n,d,r){
-  const edge=Math.abs(d), side=Math.sign(d);
-  switch(rg){
-    case "greenmere":return {w:4+r,g:3+4*r,lane:edge>9&&edge<20,open:edge<9,yaw:-side*Math.max(.1,1-edge/26),set:edge<24?6:2};
-    case "applewick":return {w:3+r,g:n%6===5?5:.1,lane:n%6===5,open:edge<6,yaw:-d/80,set:Math.round(edge*.14)};
-    case "reedwater":return {w:2.7,g:n%7===6?4:0,lane:n%7===6,yaw:0,set:15};
-    case "bramblemoor":return {w:7,g:12+r*6,lane:false,yaw:r-.5,set:6};
-    case "emberwood":return {w:4+r,g:2+3*r,lane:n%3===1,open:edge<6,yaw:-side*.53,set:Math.round(8*r)};
-    case "jadestep":return {w:4+2*r,g:n%3===2?6:.6,lane:n%3===2,yaw:.24*Math.cos(d/9),set:14};
-    case "tidewatch":return {w:2.7+r,g:n%4===3?4:.2,lane:n%4===3,open:edge<12,yaw:-Math.atan(d/44),set:Math.round(16-edge*.18)};
-    case "cinderveil":return {w:2.6+r,g:n%4===1?3:.65,lane:n%4===1,open:edge<5,yaw:r*.66-.33,set:Math.round(5*r)};
-    case "frostspire":return {w:5+r,g:6+6*r,lane:false,yaw:.18*r,set:Math.round(12*r)};
-    case "rustfield":return {w:4,g:n%5===4?5:0,lane:n%5===4,yaw:0,set:2};
-  }
-}
-// At the near-ground seam the same metre projects to 0.55 of its
-// road width. Route back to the nearest doorway on the downhill side
-// of the first occupied terrace. Never run diagonally through a quay.
-function laneEnd(plan,mouth){
-  let best, cost=Infinity;
-  for(const p of plan){
-    const d=Math.abs(p.x-mouth)+.28*p.z+.35*p.h;
-    if(d<cost){best=p;cost=d;}
-  }
-  return best;
-}
-PW.laneEnd=laneEnd;
 function townGround(L, ctx, R, lights) {
   if(TOWN_STYLE[ctx.region]?.isolated) return;
   const rg = ctx.region; if (!TOWN_STYLE[rg]) return;
@@ -1373,86 +1205,18 @@ function townGround(L, ctx, R, lights) {
     const x=Math.round(middle+57-ctx.x0);
     if(x> -120&&x<L.W+120)L.stand(ga+5,S=>genTree(S,x,ga+5,t.c+1352,R.fol,1,ctx.season,{kind:"oak",size:1.1,snow:!!R.snow}),x);
   }
-  const roadUnit=personAt(gf),survey=settlement(rg,t.c,(hi-lo)/2/roadUnit);
-  let wx = lo + 20, n = 0, prev = null;
-  while (wx < hi - 20) {                                // the front row, right at the street's far edge
-    const seed=t.c*1999+n, d=(wx-(lo+hi)/2)/u;
-    const lot=forestValley(rg,t.c)?
-      {w:5.6,g:8+6*hash01(seed,1340),yaw:survey.find(p=>p.kind==="house").yaw,set:7}:
-      frontage(rg,n,d,hash01(seed,1340));
-    const w=Math.round(u*lot.w),gap=Math.round(u*lot.g),x=Math.round(wx-ctx.x0);
-    const cross=lot.lane,square=Math.abs(d)<14;
-    const q=townSpan(rg,toN(wx+w/2),ctx.seed);
-    const built=q&&!lot.open&&hash01(seed,1348)<q.e*1.1;
-    if(x> -360&&x<L.W+240&&built){
-      const sr=hash01(seed,1342),storeys=rg==="rustfield"?2:sr<.52?1:2;
-      const foot=p0-2-lot.set,u0=personAt(foot),yaw=lot.yaw;
-      const span=rg==="reedwater"||rg==="rustfield"?w:Math.round(w*u0/u);
-      L.stand(foot, (S) => { townHouse(S, x, foot, span, storeys, rg, seed, yaw);
-        for (let n = 0; n < 2; n++) if (hash01(seed + n * 31, 1343) > (n ? 0.75 : 0.35)) PW.townsperson(S, Math.round(x + w * ((n ? 0.62 : 0.12) + hash01(seed + n * 31, 1344) * 0.28)), foot, { h: u0, region: rg, seed: (seed + n * 31) % 9973, flip: n ? hash01(seed, 1345) > 0.25 : hash01(seed, 1345) > 0.75, sit: hash01(seed + n, 1346) > 0.88 }); }, x);   // (one or two of its people before the door)
-      if(cross){
-        // Leave a cross street between blocks. Its mouth widens into
-        // a market square in the central block. Setts run along the lane.
-        const mouth=wx+w+gap/2, start=mouth-ctx.x0;
-        const end=laneEnd(survey,(mouth-middle)/roadUnit);
-        const delta=middle+end.x*roadUnit-mouth;
-        const straight=rg==="rustfield"||rg==="reedwater"||rg==="jadestep"||rg==="tidewatch";
-        const bend=straight?0:clamp(-delta/(p0-ga),-1.3,1.3);
-        const axis=y=>start-(p0-y)*bend;
-        // Across the far pavement the lane turns to meet the doorstep.
-        // On a slope that last flight is cut into the retaining course.
-        const landing=Math.round(axis(ga)),door=Math.round(start+delta);
-        const steps=Math.round(end.h*personAt(ga));
-        for(let i=Math.max(0,Math.min(landing,door));i<=Math.min(L.W-1,Math.max(landing,door));i++)
-          for(let y=ga;y<ga+3;y++)L.material("stone",()=>L.hit(i,y,1,0,-.78,ramp(road,y===ga?.8:1)));
-        if(steps && door>=-12 && door<L.W+12)L.stand(ga,S=>S.material("stone",()=>{
-          for(let j=0;j<=steps;j++)for(let k=-6;k<=6;k++)
-            S.hit(door+k,ga-j,1-j*.15,0,j%3?0:-.82,ramp(stone,j%3?.77:1.06));
-        }),door);
-        // Uphill plots face the cross street. Leave the lower square open.
-        for(const side of (Math.abs(bend)>.28?[-1,1]:[])){
-          const y=ga+Math.round((foot-ga)*(side*bend>0?.54:.23));
-          const width=Math.round(personAt(y)*2.8);
-          const a=Math.round(axis(y)+side*personAt(y)*(square?2:1.24)-(side<0?width:0));
-          L.stand(y,S=>townHouse(S,a,y,width,1+(side*bend<0),rg,seed+side*771,
-            (Math.sign(bend)||side)*(1.22-.23*Math.abs(bend))),a);
-        }
-        for(let y=G0;y<p0;y++){
-          const r=personAt(y)/u, center=axis(y);
-          const half=gap*r*(square?.44:.23);
-          for(let a=Math.max(0,Math.ceil(center-half));a<Math.min(L.W,center+half);a++){
-            if(L.lake?.[2*a+1] && y>=L.lake[2*a] && y<L.lake[2*a+1]){
-              L.material("wood",()=>L.hit(a,y,1,0,-.81,ramp([151,110,67],y%3?.98:.7)));
-              continue;
-            }
-            const dx=(a-center)/r, seam=posmod(Math.floor(dx)+2*(y>>1),6)===0;
-            L.material("stone",()=>L.hit(a,y,seam?-.5:0,seam?.3:0,-.91,ramp(road,seam?.74:1+.12*hash01(Math.floor(dx/6),y>>1))));
-          }
-        }
-      }
-      else if (gap > 3 * u && R.fol && rg !== "cinderveil") { const tx = x + w + Math.round(gap * (0.35 + hash01(seed, 1351) * 0.3)), tf = foot - 3;   // a tree in a garden, set back from the fronts (in their row, its shadow would be laid on them as the lamps' was)
-        L.stand(foot,S=>PW.masonry(S,x+w,foot-Math.round(u*.48),x+w+gap,foot,stone,{seed}),x+w);
-        L.stand(tf, (S) => genTree(S, tx, tf, seed * 7 + 1352, R.fol, 1, R.snow ? "winter" : ctx.season, { kind: ["oak", "bushy", "birch"][Math.floor(hash01(seed, 1353) * 3)], size: 0.7 + hash01(seed, 1354) * 0.4, snow: !!R.snow, blossom: R.blossom }), tx); }
-      else if (gap > 1 && hash01(seed, 1347) > 0.3) {          // a lamp post in the gap
-        // a street lamp, about four metres, at the kerb: in front of the house fronts, not in their plane (stood on their row,
-        // its shadow would lie on the wall beside it as a dark pole up to the eaves)
-        const lx = x + w + Math.round(gap / 2), lf = p0, ph = Math.round(2.3 * personAt(lf));
-        const lamp = TOWN_STYLE[rg].lamp || [255, 214, 140];   // (its glass: Cinderveil's lamps are crystals)
-        L.stand(lf, (S) => { S.material("metal", () => S.faced(cylAt(lx + 0.5, 0.5), () => S.rect(lx, lf - ph, lx + 1, lf + 1, [52, 48, 50])));
-          S.material("lantern", () => S.faced(cylAt(lx + 0.5, 1.5), () => S.rect(lx - 1, lf - ph - 3, lx + 2, lf - ph, lamp, "lamp")));
-          S.faced(GROUND_UP, () => S.rect(lx - 1, lf - ph - 4, lx + 2, lf - ph - 3, [52, 48, 50])); }, lx);
-      }
-      if (t.fest && prev !== null && x-prev<9*u) {                      // a festival: bunting from house to house, lanterns among it
-        const y0 = foot - Math.round(1.9 * u), xa = prev, xb = x + Math.round(w / 2);   // along the fronts at the first floor, house to house
-        L.stand(foot, (S) => S.faced([0, 0], () => { for (let xx = xa; xx <= xb; xx++) { const u = (xx - xa) / Math.max(1, xb - xa), y = Math.round(y0 + Math.sin(u * Math.PI) * 4 * gk);
-          S.px(xx, y, [90, 80, 70]);
-          if ((xx - xa) % 4 === 1) { const fc = [[220, 70, 60], [240, 200, 80], [80, 140, 200], [240, 240, 230]][((xx - xa) >> 2) % 4];
-            S.hang(xx, y + 1, () => { S.px(xx, y + 1, fc); S.px(xx + 1, y + 1, fc); S.px(xx, y + 2, fc); }, "cloth");   // each pennant swings on the line
-}
-          if ((xx - xa) % 11 === 6) S.material("lantern", () => S.rect(xx, y + 1, xx + 2, y + 4, [255, 170, 110], "lamp")); } }), xa);   // (bunting hangs facing the street)
-      }
-    }
-    prev = built ? x + Math.round(w / 2) : null; wx += w + gap; n++;
+  // its streets come out over the pavement to the road, on a deck where they cross the water; lamps along the kerb, whoever is about, and on a festival day lines of
+  // pennants and lanterns from lamp to lamp (its houses stand back from the road, on the land behind: landscape.js, towns.js)
+  const P=PW.townPlan(rg,ctx.seed,middle), pace=(y)=>PAR.near+(PAR.ground-PAR.near)*(y-ga)/(gf-ga), onWay=(x)=>P.ways.find((w)=>w.z0<0&&Math.abs((x+ctx.x0-P.U)/15-w.x0)<w.w/2);
+  for(let y=G0;y<p0;y++)for(let x=0;x<L.W;x++){ const q=inT(x), w=q&&q.e>.4&&onWay(x); if(!w||w.of==="canal")continue; const wet=L.lake&&L.lake[2*x+1]&&y>=L.lake[2*x]&&y<L.lake[2*x+1], n=hash01(Math.floor((x+ctx.x0)/5)*3+(y>>1)*41,ctx.seed+1331);
+    L.material(wet||w.of==="boards"?"wood":w.of==="lane"?"earth":"stone",()=>L.hit(x,y,1,0,-.85,ramp(wet||w.of==="boards"?[151,110,67]:w.of==="lane"?(R.dirt||[196,166,116]):road,wet?(y%3?.98:.7):.9+.2*n))); }
+  let was=null; for(let k=Math.floor(-P.R/17);k<=P.R/17;k++){ const X=(k+.5)*17, lx=Math.round(P.U+X*15-ctx.x0), q=inT(lx); if(!q||q.e<.6||onWay(lx)||lx< -260||lx>L.W+260){was=null;continue;} const lf=p0, ph=Math.round(2.3*personAt(lf)), lamp=TOWN_STYLE[rg].lamp||[255,214,140];   // (its glass: Cinderveil's lamps are crystals)
+    L.stand(lf,(S)=>{ S.material("metal",()=>S.faced(cylAt(lx+.5,.5),()=>S.rect(lx,lf-ph,lx+1,lf+1,[52,48,50]))); S.material("lantern",()=>S.faced(cylAt(lx+.5,1.5),()=>S.rect(lx-1,lf-ph-3,lx+2,lf-ph,lamp,"lamp"))); S.faced(GROUND_UP,()=>S.rect(lx-1,lf-ph-4,lx+2,lf-ph-3,[52,48,50])); },lx);
+    if(t.fest&&was!==null){ const a=was, y0=lf-ph+1; L.stand(lf,(S)=>S.faced([0,0],()=>{ for(let xx=a;xx<=lx;xx++){ const y=Math.round(y0+Math.sin((xx-a)/(lx-a)*Math.PI)*9); S.px(xx,y,[90,80,70]);
+      if((xx-a)%4===1){ const fc=[[220,70,60],[240,200,80],[80,140,200],[240,240,230]][((xx-a)>>2)%4]; S.hang(xx,y+1,()=>{S.px(xx,y+1,fc);S.px(xx+1,y+1,fc);S.px(xx,y+2,fc);},"cloth"); }   // each pennant swings on the line
+      if((xx-a)%11===6)S.material("lantern",()=>S.rect(xx,y+1,xx+2,y+4,[255,170,110],"lamp")); } }),a); }
+    was=lx;
+    for(let n=0;n<2;n++)if(hash01(t.c*199+k*7+n,1343)>.62){ const px=lx+Math.round((.2+.6*hash01(t.c*199+k*7+n,1344))*17*15), f=p0-2-Math.round(8*hash01(k*7+n,1345)); if(!onWay(px)&&!(L.lake&&px>=0&&px<L.W&&L.lake[2*px+1]&&f>L.lake[2*px]-2&&f<L.lake[2*px+1]+1))L.stand(f,(S)=>PW.townsperson(S,px,f,{h:personAt(f),region:rg,seed:t.c*199+k*7+n,flip:hash01(k+n,1346)>.5}),px); }
   }
 }
 
@@ -1814,33 +1578,10 @@ function far(L, ctx, R, lights, stones) {
       const stone = near ? [104, 128, 118] : R.far;                                                       // the near row is real limestone, dark and green-grey
       const veg = toward([96, 146, 104], fog + 0.1), base = H * 0.66;
       for (const [x, , a, b] of scatter(ctx, sp, ctx.seed + regionSalt(ctx.region) + sdk)) {
-        if (a < 0.4) continue;
-        const X = Math.round(x + ctx.x0);                 // (its shape from where it is in the world, not in this piece)
-        const w = 6 + b * 9, h = (36 + a * 70) * hk, top = base - h;
-        for (let r = 0; r < trunc(h); r++) {
-          const dome = Math.min(1, Math.sqrt(Math.max(0, r + 1) / (w * 1.4))), bulge = 1 + 0.18 * Math.sin(r / 8 + X * 0.37) + 0.1 * Math.sin(r / 3.1 + X);   // a rounded crown, sides that swell and pinch
-          const ww = w * dome * bulge * (1 + 0.25 * (r / h) ** 2) + (r > 2 ? (hash01(Math.floor(r / 2) + X * 3, 345) - 0.5) * 1.6 : 0), lean = (hash01(X, 344) - 0.5) * 0.12 * (h - r);   // (its edge ragged with ledges and growth)
-          const y = top + r, m = clamp((r - h * 0.55) / (h * 0.45), 0, 1);   // mist rising round its foot
-          const xr = x + lean, mix = (c) => c.map((v, i) => Math.round(v + (sky[i] - v) * m * 0.7));
-          const body = mix(toward(stone, fog));                                                         // a tower is a cylinder: each pixel records how far across
-          // (bare smooth cylinders would read as pale pills. Tower karst is clothed: green growth over most of it in
-          // big clumps, thickest on the upper slopes and ledges, the grey cliff showing between in rain-streaked strips)
-          const vegB = mix(toward(near ? [70, 120, 74] : [96, 146, 104], fog * (near ? 1 : 0.9)));
-          for (let px = Math.round(xr - ww); px < xr + ww; px++) {                                      // it is, and the light bands it (lighting.js limbTone)
-            const u = (px + 0.5 - xr) / ww, wpx = px + ctx.x0, clad = fbm2(wpx / 4.5, y / 6, X + 346, 2) + 0.28 * (1 - r / h) - 0.12 * Math.abs(u);
-            const streak = hash01(Math.floor(wpx / 2), X + 347) > 0.8 && clad < 0.55;
-            const c = clad > 0.6 ? vegB : streak ? mul(body, 0.88) : body;
-            L.limbPx(px, y, c, Math.max(-0.95, Math.min(0.95, u * 0.9)), 0, ww >= 2 ? 7 : 6);
-          }
-          if (near && r > 3 && hash01(Math.floor(y / 3) + X, 343) > 0.85) L.px(xr + ww - 2, y, mix(veg));   // scrub clinging to the cliff
-        }
-        const lx = x + (hash01(X, 344) - 0.5) * 0.12 * h;                                    // the crown, where the lean has taken it
-        // the crown each its own (all the same cap of scrub read as bottle caps): scrub of its own spread and
-        // height, or a lone tree in it, or bare rock rounded off
-        const cr = hash01(X, 348);
-        if (cr > 0.2) blob(L, lx, top + 1, w * (0.3 + 0.45 * hash01(X, 349)), 1.5 + 2.5 * hash01(X, 350), veg, { seed: X, rough: 0.3 + 0.5 * hash01(X, 351) });
-        if (cr > 0.75 && !near) leafyTree(L, lx + (hash01(X, 352) - 0.5) * w * 0.5, top, 2 + hash01(X, 353) * 2, [veg], 1, X, "round", ctx.season);   // a lone tree on top
-        if (near && a > 0.93) pagoda(L, lx, top - 1, R, lights);                                            // a pagoda on the highest towers
+        if (a < 0.4) continue;                            // (each a true landform, massif.js, in the colours of its distance)
+        const X = Math.round(x + ctx.x0), h = 6 * Math.round((36 + a * 70) * hk / 6);
+        const tone = { rock: toward(stone, fog), turf: toward(near ? [84, 134, 88] : [96, 146, 104], fog * 0.9) }; PW.massif(L, Math.round(x), Math.round(base), "karst", h, X % 23, ctx.region, R, tone);
+        if (near && a > 0.93) { const [tx, ty] = PW.massifTop("karst", h, X % 23, ctx.region, R, tone); pagoda(L, Math.round(x) + tx, Math.round(base) - ty, R, lights); }   // a pagoda on the highest towers
       }
     }
   } else if (rg === "rustfield") {

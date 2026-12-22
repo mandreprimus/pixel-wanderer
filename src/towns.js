@@ -1,0 +1,87 @@
+/* Pixel Wanderer: how each town lies on its land: one plan, in metres, that everything in the town is set out by (docs/world/CULTURES.md "Town plan").
+ *   PW.townPlan(region, seed, U) -> the plan of the town at U along the road, or null. x: metres along the road from the town's middle;
+ *   z: metres back from the edge of the road's own ground (ZERO m from the eye).
+ *   { U, R (its half length), deep, lots: [{ x, z, kind, yaw, seed, size }], ways: [{ x0, z0, x1, z1, w, of }], open: [{ x, z, rx, rz, of }], trees: [[x, z, m high, kind]],
+ *     hill(x, z) -> how high its ground stands, m }
+ * Houses in a row stand side by side and touch; any others keep a yard between them (tests/settlements.js holds every plan to it). */
+(function (root) {
+"use strict";
+const PW = root.PW, { hash01 } = PW, { abs, atan2, sin, cos, exp, hypot, max, min, round, PI, floor } = Math, ZERO = PW.CAM.lens.dNear;
+/* Half a house's front and half its depth, m, walls and all that stands out of them. */
+const FOOT = { limestone: [5.6, 4.2], thatched: [5.1, 4.0], timbered: [3.9, 3.8], gabled: [3.4, 4.2], longhouse: [7.4, 3.6], minka: [5.9, 4.4], villa: [4.4, 4.1], tower: [3.1, 3.1], terrace: [6.1, 3.3], shed: [4.2, 3.0], stepgable: [2.8, 4.4],
+  stilt: [4.6, 4.4], horsehead: [4.4, 4.2], harbour: [2.85, 3.6], saltdome: [5.8, 4.2], chalet: [5.2, 5.2], monastery: [5.2, 4.6], ashtower: [3.2, 3.2], caphouse: [5.6, 5.2], stump: [4.4, 4.2],
+  spire: [5.8, 3.2], broach: [5.9, 3.2], square: [5.8, 3.2], onion: [5.8, 3.2], pagoda: [3.7, 3.7], whitepagoda: [3.7, 3.7], belfry: [2.4, 2.4], light: [5.0, 2.8], stack: [2.4, 2.4], crystal: [3.0, 2.6] };
+/* A plan being drawn: lots, rows, streets. */
+function drawing(rg, cell) {
+  const P = { lots: [], ways: [], open: [], trees: [], deep: 60, hill: () => 0 }, r = (k) => hash01(cell * 31 + k, 1701 + rg.length * 7 + rg.charCodeAt(0));
+  const kindOf = (k, floors = 2) => { const K = PW.houseKinds(rg, floors); return K[floor(r(900 + k) * K.length)]; };
+  P.r = r;
+  P.put = (x, z, yaw, o = {}) => { const n = P.lots.length; P.lots.push({ x, z, yaw, kind: o.kind || kindOf(n, o.floors), seed: (cell * 97 + n * 13 + 5) % 9973, size: o.size || 1, row: o.row }); };
+  P.to = (x, z, tx, tz, o) => P.put(x, z, atan2(tx - x, z - tz), o);          // (its front toward a place)
+  /* houses side by side from (x0, z0) toward (x1, z1), their fronts to the left of that line as one goes (side -1: to the right) */
+  P.row = (x0, z0, x1, z1, side = 1, o = {}) => { const L = hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, yaw = atan2(-uz * side, ux * side), id = P.lots.length + 1; let s = 0; for (;;) { const kind = o.kind || kindOf(P.lots.length, 2), w = FOOT[kind][0]; if (s + 2 * w > L + 0.5) break; const c = s + w; P.put(x0 + ux * c, z0 + uz * c, yaw, { kind, row: id }); s += 2 * w; } };
+  P.way = (x0, z0, x1, z1, w, of = "street") => P.ways.push({ x0, z0, x1, z1, w, of });
+  return P;
+}
+const PLAN = {
+  /* a loose village round a green: the church across it, cottages about its edge each facing it, lanes leaving its corners, orchards behind */
+  greenmere(P) { const { r } = P, cx = 0, cz = 24; P.deep = 78; P.open.push({ x: cx, z: cz, rx: 33, rz: 17, of: "green" }); P.to(14, 57, 0, 20, { kind: "spire" });
+    [[-13, 50], [-33, 47], [-48, 33], [36, 50], [50, 35], [-47, 13], [48, 15]].forEach(([x, z], i) => P.to(x + 3 * (r(i) - 0.5), z + 3 * (r(i + 9) - 0.5), cx + x * 0.25, cz - 6, { floors: 1 + (i % 3 === 1) }));
+    P.put(-70, 8 + 4 * r(20), 0.35); P.put(71, 9 + 4 * r(21), -0.4); P.put(-66, 38, 0.8); P.put(68, 44, -0.7);
+    P.way(-36, 14, -20, 41, 4, "lane"); P.way(-20, 41, 22, 43, 4, "lane"); P.way(22, 43, 38, 16, 4, "lane"); P.way(38, 16, 41, -8, 4, "lane"); P.way(-36, 14, -38, -8, 4, "lane"); P.way(2, 42, 4, 90, 3, "lane");
+    P.trees.push([-20, 25, 11, "oak"], [16, 18, 9, "lime"], [-24, 62, 6, "apple"], [-40, 60, 6, "apple"], [-32, 66, 6, "apple"], [54, 58, 6, "apple"], [46, 62, 6, "apple"], [-58, 24, 9, "birch"], [60, 26, 10, "beech"]); },
+  /* a walled market town: its high street running back from the road between unbroken rows, the church closing the view at its head */
+  applewick(P) { P.deep = 100; P.way(0, -8, 0, 78, 11); P.row(-10.2, 5, -10.2, 68, -1); P.row(10.2, 5, 10.2, 68, 1); P.put(0, 92, 0.12, { kind: "broach" });
+    for (const s of [-1, 1]) { P.row(s < 0 ? -72 : 20, 7, s < 0 ? -20 : 72, 7, 1); P.row(s < 0 ? -58 : 24, 36, s < 0 ? -24 : 58, 36, 1); P.way(s * 16, 21, s * 74, 21, 6); }
+    P.trees.push([-78, 26, 7, "apple"], [78, 26, 7, "apple"], [-66, 50, 7, "apple"], [66, 52, 7, "chestnut"]); },
+  /* made land, dead level: a canal before the houses and another running back at right angles, tall houses shoulder to shoulder on every quay, the belfry at the canal's head */
+  reedwater(P) { P.deep = 92; P.way(0, -8, 0, 74, 9, "canal"); P.way(-8, 0, -8, 74, 5, "quay"); P.way(8, 0, 8, 74, 5, "quay"); P.row(-15, 8, -15, 68, -1); P.row(15, 8, 15, 68, 1); P.put(0, 84, 0.1, { kind: "belfry" });
+    for (const s of [-1, 1]) { P.row(s < 0 ? -65 : 25, 5, s < 0 ? -25 : 65, 5, 1); P.row(s < 0 ? -60 : 28, 42, s < 0 ? -28 : 60, 42, 1); P.way(s * 20, 30, s * 70, 30, 8, "canal"); }
+    P.trees.push([-72, 12, 13, "poplar"], [-76, 16, 14, "poplar"], [72, 12, 13, "poplar"], [77, 17, 14, "poplar"]); },
+  emberwood(P, cell) { const { r } = P;
+    if (PW.forestValley("emberwood", cell)) { P.deep = 80;   /* a valley hamlet: farmhouses among their fields, all turned the same way to the wind; the pagoda up the slope among the maples */
+      const w = 0.28 + 0.35 * r(32); P.hill = (x, z) => 9 * max(0, (z - 36) / 40); [[-62, 10], [-34, 22], [-8, 8], [20, 26], [44, 9], [68, 24], [4, 46], [38, 50], [-56, 44]].forEach(([x, z], i) => P.put(x + 5 * (r(i) - 0.5), z + 4 * (r(i + 9) - 0.5), w, { kind: i % 4 === 3 ? "villa" : "minka" })); P.put(-24, 66, 0.2, { kind: "pagoda" });
+      P.way(-24, 60, -20, -8, 2.6, "lane"); P.way(-70, 32, 74, 38, 2.6, "lane"); P.trees.push([-44, 60, 10, "maple"], [-10, 68, 11, "maple"], [-34, 74, 9, "maple"], [22, 66, 10, "maple"], [56, 40, 9, "maple"], [-46, 8, 8, "maple"], [30, 6, 8, "maple"]); return; }
+    /* a hill town: a crown on its hill - a ring of houses along the wall, a smaller ring above it, the old families' towers at the top */
+    P.deep = 96; const cz = 50; P.hill = (x, z) => 17 * exp(-((x / 40) ** 2) - ((z - cz) / 27) ** 2); for (let i = 0; i < 8; i++) { const a = (i < 4 ? -1 : 1) * (0.25 + 0.35 * (i % 4)), x = 47 * sin(a), z = cz - 31 * cos(a); P.put(x, z, atan2(sin(a) * 0.9, cos(a))); }
+    for (let i = 0; i <= 3; i++) { const a = -1.05 + 2.1 * i / 3, x = 24 * sin(a), z = cz - 13 * cos(a); P.put(x, z, atan2(sin(a) * 0.8, cos(a)), { kind: "villa" }); } P.put(-7, cz + 6, 0.3, { kind: "tower" }); P.put(6, cz + 9, -0.2, { kind: "tower", size: 0.86 });
+    P.way(0, -8, 0, 31, 5); P.trees.push([-62, 20, 11, "cypress"], [-66, 26, 12, "cypress"], [62, 18, 11, "cypress"], [66, 25, 12, "cypress"], [-58, 44, 8, "maple"], [60, 46, 8, "maple"]); },
+  /* chalets scattered up the meadow, each on its own patch at its own height, eaves to the valley; a small cluster round the church on the floor */
+  frostspire(P) { const { r } = P; P.deep = 110; P.hill = (x, z) => 17 * max(0, (z - 22) / 88) ** 1.15; P.put(2, 24, 0.25, { kind: "onion" }); [[-21, 13], [25, 12], [-52, 20], [54, 30], [-30, 44], [22, 50], [-66, 58], [-4, 72], [44, 76], [74, 56]].forEach(([x, z], i) => P.put(x + 6 * (r(i) - 0.5), z + 5 * (r(i + 12) - 0.5), 0.5 * (r(i + 24) - 0.5)));
+    P.way(4, -8, 4, 16, 4, "lane"); P.way(4, 16, -30, 36, 2.6, "lane"); P.way(4, 16, 22, 42, 2.6, "lane"); P.trees.push([-40, 30, 11, "spruce"], [36, 38, 12, "spruce"], [-14, 58, 10, "spruce"], [60, 14, 11, "larch"], [-76, 34, 12, "spruce"], [10, 90, 11, "spruce"]); },
+  /* a hamlet at a crossroads and hardly that: long low farms far apart, walls and tracks between them */
+  bramblemoor(P) { const { r } = P; P.deep = 60; [[-46, 14], [-12, 34], [26, 10], [62, 30]].forEach(([x, z], i) => P.put(x + 5 * (r(i) - 0.5), z + 4 * (r(i + 7) - 0.5), (r(i + 14) - 0.5) * 0.9)); P.way(6, -8, -2, 80, 3, "lane"); P.way(-80, 24, 84, 20, 2.6, "lane"); P.trees.push([-26, 20, 6, "thorn"], [40, 26, 6, "rowan"], [10, 48, 6, "thorn"]); },
+  /* tower houses in knots of three and four about small yards, for warmth, on a knoll under the crystal; alleys between the knots */
+  cinderveil(P) { const { r } = P; P.deep = 94; P.hill = (x, z) => 11 * exp(-((x / 52) ** 2) - ((z - 56) / 30) ** 2); P.put(0, 58, 0.2, { kind: "crystal" });
+    [[-22, 15], [21, 16], [-54, 19], [54, 20], [-27, 53], [28, 55], [2, 81]].forEach(([x, z], g) => { const n = 3 + (r(g) > 0.5), a0 = r(g + 9) * 6; for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283; P.put(x + 7.4 * cos(a), z + 7.4 * sin(a), -0.25 * cos(a)); } P.open.push({ x, z, rx: 9, rz: 8, of: "yard" }); }); P.way(0, -8, 0, 50, 7); P.way(-66, 34, 66, 35, 5); },
+  /* rows along the contours, back to the mountain and face to the river, stairs straight up through them, the pagoda over all */
+  jadestep(P) { P.deep = 96; P.hill = (x, z) => 0.17 * max(0, z - 12); P.way(0, -8, 0, 84, 5.5, "stair");
+    for (const [z, n, o] of [[6, 3, 0], [31, 3, 6], [57, 2, 0]]) for (const s of [-1, 1]) for (let i = 0; i < n; i++) { const x = s * (11 + o * (s > 0 ? 1 : 0.3) + i * 15.5); P.put(x, z + 2.4 * cos(x / 24), 0.22 * sin(x / 22)); } P.put(9, 86, 0.2, { kind: "whitepagoda" });
+    for (const z of [18, 44]) P.way(-66, z, 66, z, 3.5); P.trees.push([-56, 32, 9, "bamboo"], [58, 34, 9, "bamboo"], [-42, 60, 9, "bamboo"], [44, 60, 8, "maple"], [-22, 76, 9, "bamboo"]); },
+  /* an amphitheatre round a cove, open to the sea in the middle: terraces of houses side by side round it, tier above tier, the light on its point */
+  tidewatch(P) { P.deep = 84; const tier = (R0) => 5.2 * max(0, (R0 - 38) / 17); P.hill = (x, z) => tier(min(74, hypot(x, z + 12))) * (abs(x) < 9 ? 0 : 1); for (const [R0, a0, a1] of [[40, 0.42, 1.16], [57, 0.34, 1.24], [74, 0.28, 1.12]]) for (const s of [-1, 1]) { const step = 5.75 / R0; let id = P.lots.length + 1; for (let a = a0, i = 0; a <= a1; a += step, i++) { if (i % 6 === 5) { a += step * 0.55; id = P.lots.length + 1; } P.put(s * R0 * sin(a), -12 + R0 * cos(a), -s * a, { row: id }); } }
+    P.put(-66, 0, 0.3, { kind: "light" }); P.way(-34, 6, 34, 6, 9, "quay"); },
+  /* a grid: long straight terraces along the hillside, row above row, cross streets between the blocks, the old stack behind */
+  rustfield(P) { P.deep = 100; P.hill = (x, z) => 0.10 * max(0, z - 10); for (const z of [7, 36, 65]) { for (const [a, b] of [[-71, -34], [-24, 13], [23, 60]]) P.row(a, z, b, z, 1, { kind: "terrace" }); P.way(-80, z - 9, 76, z - 9, 7); } P.way(-29, -8, -29, 85, 7); P.way(18, -8, 18, 92, 7); P.put(-29, 92, 0.2, { kind: "stack" });
+    P.trees.push([-50, 21, 6, "birch"], [-8, 22, 7, "birch"], [40, 21, 6, "thorn"], [42, 50, 7, "birch"], [-52, 50, 6, "birch"]); },
+  /* a citadel: rounded houses in rings up to a peak, alleys between, palms about its foot */
+  saltglass(P) { P.deep = 60; P.hill = (x, z) => 10 * exp(-((x / 30) ** 2) - ((z - 34) / 20) ** 2); [[-46, 8], [-31, 7], [-10, 5], [12, 6], [33, 8], [48, 10], [-22, 21], [1, 20], [24, 22], [-9, 35], [14, 36]].forEach(([x, z], i) => P.put(x, z, 0.4 * sin(i * 2.1))); P.way(-2, -8, 2, 12, 4); },
+  /* on the ledges of a hillside, the largest at the top, stairs and terraces between */
+  skyreach(P) { P.deep = 100; P.hill = (x, z) => 0.27 * max(0, z - 12) * exp(-((x / 62) ** 4)); [[-34, 8], [30, 9], [-20, 33], [21, 33], [44, 34], [-7, 57], [20, 58], [6, 82]].forEach(([x, z], i) => P.put(x, z, 0.24 * cos(i * 1.7), { size: i === 7 ? 1.25 : 1 })); P.way(6, -8, 6, 74, 4.5, "stair"); for (const z of [24, 48]) P.way(-46, z, 50, z, 3.5); },
+  deepwood(P) { const { r } = P; P.deep = 40; for (let i = -3; i <= 3; i++) P.put(i * 21 + 5 * (r(i + 4) - 0.5), 6 + 14 * r(i + 14), (r(i + 24) - 0.5) * 0.9); },
+  /* clusters on piles along winding boardwalks over open water, scattered, never in lines */
+  glimmerfen(P) { const { r } = P; P.deep = 90; const C = [[-52, 14], [-10, 24], [38, 12], [-34, 52], [18, 56], [62, 44]]; C.forEach(([x, z], g) => { const n = 2 + (g % 2), a0 = r(g) * 6; for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283; P.to(x + 9.8 * cos(a), z + 9.2 * sin(a), x, z - 14, {}); } if (g) P.way(C[g - 1][0], C[g - 1][1], x, z, 1.8, "boards"); }); P.way(-10, 24, -6, -8, 2.2, "boards"); },
+  /* one great cap and the small ones in a ring about its stem; another such ring further on */
+  mycelium(P) { const { r } = P; P.deep = 80; for (const [x, z, n, big] of [[-6, 34, 7, 1.5], [56, 22, 5, 1.25], [-64, 26, 5, 1.2]]) { P.put(x, z, 0.1, { size: big }); for (let i = 0; i < n; i++) { const a = (i + 0.3 * r(i + n)) / n * 6.283; P.to(x + 21 * big / 1.4 * cos(a), z + 17 * big / 1.4 * sin(a), x, z, { size: 0.62 }); } P.open.push({ x, z, rx: 15, rz: 11, of: "yard" }); } P.way(-6, 20, -4, -8, 3, "lane"); P.way(8, 34, 44, 26, 2.4, "lane"); P.way(-20, 32, -52, 28, 2.4, "lane"); },
+};
+const plans = new Map();
+PW.townPlan = (region, seed, U) => {
+  const k = PW.PAR.near / PW.PAR.ground, W = PW.W, t = PW.townSpan(region, W / 2 + (U - W / 2) * k, seed); if (!t || !PLAN[region]) return null;
+  const id = region + "|" + seed + "|" + t.c; let P = plans.get(id); if (P) return P; if (plans.size > 40) plans.clear();
+  P = PW.planOf(region, t.c); P.U = W / 2 + ((t.a + t.b) / 2 - W / 2) / k; P.R = (t.b - t.a) / 2 / k / 15; P.t = t; plans.set(id, P); return P;
+};
+PW.planOf = (region, cell) => { const P = drawing(region, cell); PLAN[region](P, cell); P.lots.sort((a, b) => b.z - a.z); return P; };
+/* What the ground is at a place in a town: "street", "lane", "canal", "quay", "stair", "boards", "green", "yard" - or null, its own grass. */
+PW.townGroundAt = (P, x, z) => { let on = null; for (const o of P.open) if (((x - o.x) / o.rx) ** 2 + ((z - o.z) / o.rz) ** 2 < 1) on = o.of; for (const w of P.ways) { const dx = w.x1 - w.x0, dz = w.z1 - w.z0, t = max(0, min(1, ((x - w.x0) * dx + (z - w.z0) * dz) / (dx * dx + dz * dz))); if (hypot(x - w.x0 - dx * t, z - w.z0 - dz * t) < w.w / 2) { on = w.of; if (on === "canal") break; } } return on; };
+PW.townFoot = FOOT; PW.townZero = ZERO; PW.townRegions = Object.keys(PLAN);
+})(typeof self !== "undefined" ? self : this);
