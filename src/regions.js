@@ -51,7 +51,8 @@ const REG = {
   // (a clear autumn blue, not a red-brown that makes the whole picture one hue; far hills take the sky's blue)
   emberwood: { name: "Emberwood", sky: [[74, 124, 204], [238, 216, 176]], night: [[22, 8, 24], [66, 26, 36]],
     far: [100, 100, 148], mid: [150, 60, 52], fol: [[212, 70, 40], [236, 128, 46], [182, 40, 42], [244, 168, 58]],
-    grass: [146, 96, 50], dirt: [104, 66, 50], fg: [58, 18, 18], path: "leaves",
+    grass: [146, 96, 50], dirt: [104, 66, 50], fg: [58, 18, 18], path: "leaves", patch: [[190, 126, 54], [112, 106, 58]],   // (leaf-fall lying gold, moss between)
+   
     dress: [[220, 70, 40], [246, 150, 50], [190, 50, 40]], particles: "leaves",
     lantern: [255, 150, 90] },
   glimmerfen: { name: "Glimmerfen", sky: [[84, 160, 196], [216, 236, 212]], night: [[2, 14, 20], [10, 42, 48]],   // (a clear water-meadow by day, not grey-teal murk)
@@ -92,7 +93,7 @@ const REG = {
     particles: "fireflies", lantern: [255, 214, 150] },                                                           // light, things that glow
   bramblemoor: { name: "Bramblemoor", sky: [[110, 108, 180], [222, 206, 228]], night: [[8, 10, 26], [30, 32, 56]],   // a big clear sky over
     far: [106, 108, 176], mid: [150, 96, 146], fol: [[84, 118, 58], [106, 132, 62]],                              // heather hills gone blue
-    grass: [158, 100, 152], dirt: [96, 72, 58], fg: [72, 46, 70], path: "peat",                                    // with distance
+    grass: [140, 96, 130], dirt: [96, 72, 58], fg: [72, 46, 70], path: "peat",                                    // with distance
     patch: [[112, 146, 76], [196, 178, 104]],                                                                      // among the heather: bracken, pale moor grass
     dress: [[176, 110, 150], [240, 200, 60]], particles: "mist",
     lantern: [255, 210, 150] },
@@ -1658,23 +1659,18 @@ function townNear(L, ctx, R, lights) {
   const soil=rg==="saltglass"?[187,135,93]:rg==="cinderveil"?[78,70,81]:[139,128,116];
   const meadow=forestValley(rg,t.c)||["greenmere","frostspire","bramblemoor"].includes(rg);
   const landings=[];
+  if(meadow){                                            // the meadow they are built up: one hillside, rising and falling from house to house
+    const up=new Float32Array(L.W+2);
+    for(const p of plan){ if(!(p.h>0))continue; const mid=centre+p.x*u, flat=p.width*u/2+u*.8, run=u*(3.5+p.h*1.7);
+      for(let x=Math.max(0,Math.floor(mid-flat-run));x<=Math.min(L.W+1,mid+flat+run);x++){ const d=clamp((Math.abs(x-mid)-flat)/run,0,1); up[x]=Math.max(up[x],p.h*u*(1-d*d*(3-2*d))); } }
+    L.material(R.snow?"snow":"grass",()=>{ for(let x=0;x<L.W;x++){ const h=Math.round(up[x]+(up[x]>2?(hash01((x+ctx.x0)>>1,ctx.seed+1351)-.5)*2:0)); if(h<1)continue; const s=(up[Math.min(L.W-1,x+3)]-up[Math.max(0,x-3)])/6;
+      for(let y=g-h;y<=g;y++){ const q=fbm2((x+ctx.x0)/22,y/6,ctx.seed+1352,3); L.hit(x,y,0,-s*.5,-.62,ramp(R.grass,q>.6?1.1:q<.38?.86:1)); } } });
+  }
   for(const p of plan){
     const left=Math.round(centre+(p.x-p.width/2)*u),right=Math.round(centre+(p.x+p.width/2)*u);
     if(left>L.W+150||right< -150)continue;
     const base=g-Math.round(p.h*u);
-    if(base<g){
-      if(meadow){
-        const r=(right-left)/2+u*1.7;
-        L.material(R.snow?"snow":"grass",()=>{
-          for(let i=-Math.floor(r);i<=r;i++){
-            const d=Math.max(0,Math.abs(i)-r+u*1.7)/(u*1.7);
-            const px=Math.round((left+right)/2+i);
-            for(let y=base+Math.round(d*d*(g-base));y<=g;y++)
-              L.hit(px,y,0,Math.sign(i)*d*.65,-.56,ramp(R.snow?[210,221,234]:[116,138,73],.91+.16*hash01((px+ctx.x0)>>2,y)));
-          }
-        });
-      }else PW.masonry(L,left-2,base,right+2,g+1,soil,{seed:p.seed});
-    }
+    if(base<g&&!meadow)PW.masonry(L,left-2,base,right+2,g+1,soil,{seed:p.seed});
     if(p.kind!=="house"){
       townHeart(L,(left+right)/2,base,u,p.seed,{...R,region:rg},lights,p.kind);
       continue;
@@ -4561,7 +4557,7 @@ function ground(L, ctx, R) {
       if (verge[i] && hash2(wx, y, ctx.seed + 88) > 0.9982 && fbm2(wx / 70.0, y / 10.0, ctx.seed + 89, 2) > 0.5) L.material("glowcap", () => L.set(i, ...C([196, 255, 120]), true)); }
   // the trees on this side of the land: a thing cut by a piece's edge is drawn by both, its halves placed by the one root
   if (open) for (const [U, p, hm, kind, sd] of PW.vergeTrees(rg, ctx.seed, ctx.x0 - 190, ctx.x0 + Wd + 190)) { const gy = Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * p), h = hm * CAM.F / CAM.lens.dOf(p), x = Math.round(U - ctx.x0);
-    if (x > -h * 0.7 && x < Wd + h * 0.7) L.stand(gy, (S) => kind === "cottage" ? PW.cottage(S, x, gy, h / hm, sd, snowy, R.grass) : PW.crown(S, x, gy, h, kind, sd, R.fol, { bare: PW.landBare(kind, sd, ctx.season), snow: snowy }), x); }
+    if (x > -h * 0.7 && x < Wd + h * 0.7) L.stand(gy, (S) => kind === "cottage" ? PW.cottage(S, x, gy, h / hm, sd, snowy, R.grass, rg) : PW.crown(S, x, gy, h, kind, sd, R.fol, { bare: PW.landBare(kind, sd, ctx.season), snow: snowy, fruit: R.fruit, stone: R.wallStone, region: rg, R, season: ctx.season }), x); }
   // props in the band behind the path
   const ROCK = { saltglass: [236, 232, 240], cinderveil: ramp(BASALT, 0.8), rustfield: [150, 86, 62] };
   for (const [x, i, a, b] of scatter(ctx, 24, ctx.seed + 80)) {

@@ -30,11 +30,45 @@ function townAt(region, seed, U) { const t = PW.townSpan ? PW.townSpan(region, P
 const roadBend = (region, seed, U) => 9.5 * clamp((fbm1(U / 230, seed + 2192, 2) - 0.5) * 3.6, -1, 1) * (1 - townAt(region, seed, U));
 
 /* What each receding country's land is: relief (how high it stands: swells close by, downs, far hills, m), what the fields
- * hold and how often, the trees. */
+ * hold and how often (crops), what each of those looks like (fields: its colour, null the turf's own; rows: sown in rows; stand: what is planted
+ * in it, [kind, m high, m apart, rows deep]), what parts them (edge: bushes, a dry-stone wall, or nothing; edges: how many have it), the trees
+ * (trees; high up; where it is wet; near, by the road; left in the hedges), the houses of its farms, byres and cottages. mere: still water lying in its
+ * hollows (share, m across), reeds at its edge; terrace: hillsides cut in steps, m high; seams: fire showing in cracks. own:KIND - one of the country's own
+ * things that stand where another has trees (regions.js TREES). */
 const LANDSCAPE = PW.LANDSCAPE = {
   greenmere: { swell: 5, downs: 34, hills: 120, field: 40, slant: 16,
     crops: [["grass", 0.56], ["hay", 0.16], ["crop", 0.14], ["wood", 0.14]],
-    hay: [204, 184, 98], crop: [104, 146, 70], trees: ["oak", "beech", "oak", "birch", "beech", "lime", "thorn", "oak", "gnarl", "birch", "poplar"], high: ["pine", "pine", "spruce", "beech"], wet: ["willow", "willow", "birch"] },
+    fields: { hay: { col: [204, 184, 98], rows: true }, crop: { col: [104, 146, 70], rows: true } }, farms: ["limestone", "thatched", "limestone", "timbered"], byre: "barn", cottages: ["thatched", "limestone", "thatched", "timbered"], trees: ["oak", "beech", "oak", "birch", "beech", "lime", "thorn", "oak", "gnarl", "birch", "poplar"], high: ["pine", "pine", "spruce", "beech"], wet: ["willow", "willow", "birch"] },
+  applewick: { swell: 6, downs: 30, hills: 70, field: 44, slant: -12,
+    crops: [["orchard", 0.34], ["wheat", 0.28], ["grass", 0.26], ["crop", 0.06], ["wood", 0.06]], fields: { orchard: { col: null, stand: ["apple", 5.2, 7.5, 4] }, wheat: { col: "wheat", rows: true }, crop: { col: [128, 158, 74], rows: true } },
+    farms: ["gabled", "timbered", "gabled"], byre: "barn", cottages: ["gabled", "timbered"], trees: ["apple", "lime", "oak", "apple", "chestnut", "lime"], high: ["oak", "chestnut", "spruce"], wet: ["willow", "poplar"], near: ["apple", "apple", "thorn"], hedge: ["lime", "apple", "chestnut", "oak"] },
+  bramblemoor: { swell: 9, downs: 46, hills: 170, field: 70, slant: 30, edge: "wall", edges: 0.42,
+    crops: [["grass", 0.88], ["pasture", 0.09], ["wood", 0.03]], fields: { pasture: { col: [132, 156, 84] } }, farms: ["longhouse"], byre: "fieldbarn", cottages: ["longhouse"], farmed: 0.07,
+    trees: ["rowan", "thorn", "birch", "gnarl"], high: ["thorn", "pine"], wet: ["birch", "willow"], near: ["thorn", "gnarl", "rowan"], hedge: ["thorn", "rowan"], sparse: 0.35, bushes: 1.6, rocks: true },
+  emberwood: { swell: 7, downs: 44, hills: 150, field: 34, slant: 20, edge: "none",
+    crops: [["wood", 0.52], ["grass", 0.26], ["vine", 0.12], ["paddy", 0.10]], fields: { vine: { col: [150, 112, 72], rows: true, stand: ["vine", 1.7, 3.2, 7] }, paddy: { col: [206, 170, 88], rows: true } }, farms: ["minka", "minka", "villa"], byre: "storehouse", cottages: ["minka"],
+    trees: ["maple", "maple", "chestnut", "maple", "oak", "maple"], high: ["cypress", "pine", "maple", "cypress"], wet: ["maple", "willow"], near: ["maple"], hedge: ["maple", "cypress"], sparse: 3.2 },
+  rustfield: { swell: 5, downs: 26, hills: 60, field: 38, slant: 8, edges: 0.4,
+    crops: [["grass", 0.62], ["hay", 0.16], ["plots", 0.12], ["wood", 0.10]], fields: { hay: { col: [206, 186, 104], rows: false }, plots: { col: [120, 100, 72], rows: true, stand: ["bush", 1.0, 4, 5] } }, farms: ["terrace", "shed"], byre: "shed", cottages: ["terrace", "shed"],
+    trees: ["birch", "birch", "alder", "poplar", "thorn"], high: ["birch", "pine"], wet: ["willow", "alder"], near: ["birch", "thorn"], hedge: ["birch", "thorn"] },
+  reedwater: { swell: 3, downs: 14, hills: 60, field: 40, slant: 6, edges: 0.5, mere: [0.40, 34],
+    crops: [["grass", 0.70], ["hay", 0.14], ["crop", 0.08], ["wood", 0.08]], fields: { hay: { col: [198, 184, 122], rows: true }, crop: { col: [128, 158, 104], rows: true } }, farms: ["stepgable"], byre: "barn", cottages: ["stepgable"], farmed: 0.1,
+    trees: ["willow", "poplar", "alder", "willow", "oak"], high: ["oak", "lime"], wet: ["willow", "alder"], near: ["willow", "alder"], hedge: ["poplar", "willow"] },
+  glimmerfen: { swell: 1.6, downs: 6, hills: 34, field: 36, slant: 14, edge: "none", mere: [0.50, 22],
+    crops: [["grass", 0.80], ["berry", 0.10], ["wood", 0.10]], fields: { berry: { col: [150, 74, 78] } }, farms: ["stilt"], byre: "stilt", cottages: ["stilt"], farmed: 0.08, trees: ["alder", "willow", "birch", "alder"], wet: ["alder", "willow"], near: ["alder", "willow"], bushes: 1.6 },
+  jadestep: { swell: 5, downs: 34, hills: 130, field: 46, slant: 10, edge: "none", terrace: 2.6, mere: [0.30, 24],
+    crops: [["paddy", 0.44], ["flood", 0.18], ["tea", 0.16], ["grass", 0.12], ["wood", 0.10]], fields: { paddy: { col: [122, 186, 96], rows: true }, flood: { col: "water" }, tea: { col: [74, 134, 88], rows: true } }, farms: ["horsehead"], byre: "horsehead", cottages: ["horsehead"], farmed: 0.1,
+    trees: ["bamboo", "bamboo", "maple", "bamboo"], high: ["pine", "bamboo"], wet: ["bamboo", "willow"], near: ["bamboo"], sparse: 1.8 },
+  frostspire: { swell: 9, downs: 60, hills: 260, field: 60, slant: 24, edge: "none", mere: [0.20, 50],
+    crops: [["grass", 0.70], ["wood", 0.30]], fields: {}, farms: ["chalet"], byre: "chalet", cottages: ["chalet"], farmed: 0.08, trees: ["spruce", "spruce", "larch", "pine", "spruce"], high: ["spruce", "pine"], near: ["spruce", "larch"], rocks: true, sparse: 1.8 },
+  skyreach: { swell: 8, downs: 44, hills: 200, field: 60, slant: 18, edge: "wall", edges: 0.16,
+    crops: [["grass", 0.93], ["barley", 0.07]], fields: { barley: { col: [222, 196, 118], rows: true } }, farms: ["monastery"], byre: "monastery", cottages: ["monastery"], farmed: 0.05,
+    trees: ["own:column", "own:broken", "own:stump", "thorn", "own:obelisk", "own:stele", "cypress"], high: ["own:obelisk", "own:column", "cypress"], near: ["own:broken", "thorn", "own:stump"], hedge: ["thorn"], sparse: 0.8, bushes: 1.4, rocks: true },
+  cinderveil: { swell: 8, downs: 50, hills: 210, field: 60, slant: 30, edge: "none", seams: true,
+    crops: [["grass", 0.86], ["glass", 0.14]], fields: { glass: { col: null, stand: ["own:druse", 3.4, 9, 3] } }, farms: ["ashtower"], byre: "ashtower", cottages: ["ashtower"], farmed: 0.05,
+    trees: ["own:quartz", "own:blade", "own:needle", "own:twin", "own:cube"], high: ["own:needle", "own:blade"], near: ["own:druse", "own:geode", "own:quartz"], sparse: 1.1, bushes: 1.6, rocks: "all" },
+  mycelium: { swell: 6, downs: 34, hills: 120, field: 34, slant: -18, edge: "none",
+    crops: [["grass", 0.60], ["wood", 0.30], ["felt", 0.10]], fields: { felt: { col: [150, 116, 176] } }, farms: ["caphouse"], byre: "caphouse", cottages: ["caphouse"], farmed: 0.1, trees: ["toadstool", "toadstool", "toadstool", "toadstool"], near: ["toadstool"], sparse: 2.4, bushes: 1.2 },
 };
 for (const k in LANDSCAPE) LANDSCAPE[k].region = k;
 PW.recedes = (region) => !!LANDSCAPE[region];
@@ -46,8 +80,15 @@ function heightAt(S, seed, U, p) {
   const swell = S.swell * (0.5 + 0.5 * sm(0.1, 0.8, q)) * (fbm2(X / 34 + 0.31 * q, q * 1.5 + 7, seed + 2101, 3) - 0.46) * 2 * sm(0, 0.5, qj);
   const r1 = fbm2(X / 60 + 0.5 * q, q * 0.9, seed + 2103, 3), downs = S.downs * sm(0.36, 0.72, r1) * sm(1.1, 2.3, q);
   const r2 = fbm2(X / 95 - 0.3 * q, q * 0.8, seed + 2105, 3), hills = S.hills * sm(0.34, 0.74, r2) * sm(2.5, 3.6, q);
-  return swell + downs + hills;
+  let h = swell + downs + hills; if (S.terrace) h = Math.max(0, S.downs * sm(0.30, 0.80, fbm2(X / 70 + 0.5 * q, q * 0.9, seed + 2103, 1)) * sm(0.45, 1.6, q) + S.hills * sm(0.34, 0.80, fbm2(X / 120 - 0.3 * q, q * 0.8, seed + 2105, 1)) * sm(2.1, 3.4, q));   // (long smooth slopes: they are cut in steps)
+  if (S.mere) h = Math.max(-0.4, h + 1.2) * sm(0, 0.16, mereAt(S, seed, U, p)) - 0.4; h *= sm(0, 0.35, qj);
+  if (S.terrace && p < 0.5) { const g = stepOf(S, p), t = Math.max(0, h) / g, i = Math.floor(t), f = t - i; h = g * (i + 0.6 * f + 0.4 * sm(0, 0.6, f)); }   // (cut in steps along its contours)
+  return h;
 }
+/* A terrace's rise at pace p: its own near by, never under a few pixels far off (as an eye groups them). */
+const stepOf = (S, p) => Math.max(S.terrace, 5.5 / mPx(p));
+/* How far a place lies above the still water in the land's hollows: under 0 the water, a little over it its marsh. */
+function mereAt(S, seed, U, p) { if (p > 0.60) return 1; const q = Math.log(CAM.lens.dOf(p) / NEAR); return fbm2(U / 15 / S.mere[1] + 0.2 * q, q * 2.3, seed + 2201, 2) - (0.24 + 0.5 * S.mere[0]) + 0.5 * sm(0.42, 0.60, p) + 0.35 * townAt(S.region, seed, U); }
 const rowAt = (S, seed, U, p) => CAM.GV + (PW.FEET_Y - CAM.GV) * p - heightAt(S, seed, U, p) * mPx(p);
 
 /* The lanes: now and then one leaves the road and runs back over the land, bending. laneAt -> its distance from (U, p) in
@@ -69,6 +110,7 @@ function fieldAt(S, seed, U, p) {
   const r = q / 0.52 + (fbm1(X / 48, seed + 2122, 2) - 0.5) * 0.9, j = Math.floor(r), a = (X + S.slant * q + wob) / S.field + hash01(j, seed + 2123), i = Math.floor(a);
   let v = hash2(i, j, seed + 2124), kind = "grass"; for (const [k, s] of S.crops) { if (v < s) { kind = k; break; } v -= s; }
   if (j < 1) kind = "grass";                            // (the meadow by the road is meadow)
+  if (S.mere) { const m = mereAt(S, seed, U, p); if (m < 0) kind = "mere"; else if (m < 0.03) kind = "marsh"; }
   return { i, j, kind, fa: a - i, fr: r - j, v: hash2(i, j, seed + 2125) };
 }
 
@@ -85,6 +127,7 @@ PW.vergeTrees = (region, seed, U0, U1) => { const S = LANDSCAPE[region]; return 
 /* A tree as lobes of leaf round its limbs, in the round, drawn with its foot at (x, gy), h pixels tall. Its facings are
  * the crown's own first (one mass: a lit side and a shaded side) and its lobes' second; the leaves lie in clumps of a few
  * pixels, each tipped its own way; what is under or behind other leaves sees less of the sky (occ). The light does the rest. */
+const OWN = [0.55, 0, 0, 0, 0];                        // (one of a country's own things: its half breadth)
 const FORM = {                                         // breadth, where the crown begins, lobes, lobe size, trunk; and what else is the species' own
   oak: [0.45, 0.34, 21, 0.150, 0.052], beech: [0.40, 0.26, 20, 0.150, 0.045, { bark: [150, 142, 130], tint: [0.96, 1.05, 0.88] }], lime: [0.31, 0.24, 17, 0.140, 0.040, { tint: [1.06, 1.05, 0.9] }],
   thorn: [0.56, 0.24, 13, 0.170, 0.040, { bark: [94, 80, 70] }], poplar: [0.13, 0.12, 12, 0.105, 0.030, { early: true }], bush: [0.62, 0.12, 8, 0.230, 0], farm: [1.45, 0, 0, 0, 0], cottage: [0.8, 0, 0, 0, 0],
@@ -92,26 +135,62 @@ const FORM = {                                         // breadth, where the cro
   // curtains; gnarl: an old pollard, thick and leaning, its crown gone to one side
   birch: [0.23, 0.26, 17, 0.095, 0.026, { bark: [222, 216, 206], tint: [1.14, 1.09, 0.92], airy: 0.30, marks: true, early: true }],
   willow: [0.44, 0.40, 17, 0.135, 0.050, { bark: [98, 90, 70], tint: [1.10, 1.06, 0.78], hang: 2.3, stroke: true, early: true }],
+  // apple: low and round on a short stem, its fruit in it; chestnut: broad and full; rowan: small and upright, berried; alder: narrow, dark;
+  // maple: clouds of leaf in flat tiers on spreading limbs; cypress: a dark flame; vine: a trained row
+  apple: [0.46, 0.26, 12, 0.185, 0.050, { bark: [116, 96, 80], fruit: true }], chestnut: [0.44, 0.22, 21, 0.155, 0.055, { bark: [120, 96, 78], tint: [0.98, 0.98, 0.9] }], rowan: [0.27, 0.28, 13, 0.135, 0.032, { bark: [132, 124, 116], fruit: [214, 74, 48], early: true }],
+  larch: [0.26, 0.14, 9, 0.0, 0.028, { bark: [120, 88, 70], tint: [1.1, 1.12, 0.8], tiers: true }], bamboo: [0.30, 0, 0, 0, 0], toadstool: [0.62, 0, 0, 0, 0], reeds: [0.6, 0, 0, 0, 0],
+  alder: [0.22, 0.18, 16, 0.120, 0.034, { bark: [96, 88, 82], tint: [0.88, 0.95, 0.88] }], maple: [0.52, 0.34, 17, 0.150, 0.036, { bark: [98, 78, 74], flat: 0.62 }], cypress: [0.085, 0.05, 13, 0.090, 0.026, { column: true, fol: [[52, 84, 62], [60, 92, 64]], evergreen: true }], vine: [0.62, 0.30, 5, 0.260, 0.06, { early: true }], wall: [1, 0, 0, 0, 0], rock: [1.2, 0, 0, 0, 0],
   gnarl: [0.46, 0.36, 13, 0.150, 0.088, { bark: [92, 74, 70], tint: [0.90, 0.92, 0.98], lean: 0.16 }],
   // pine: a bare red stem and flat clouds of needles at its head; spruce: tier under tier to the ground. Neither loses its leaf.
   pine: [0.33, 0.58, 10, 0.135, 0.034, { bark: [158, 98, 64], fol: [[70, 104, 72], [82, 112, 70]], flat: 0.55, evergreen: true }],
   spruce: [0.27, 0.07, 10, 0.0, 0.030, { bark: [92, 68, 54], fol: [[50, 90, 74], [60, 98, 72]], tiers: true, evergreen: true }],
 };
-const bareNow = (kind, seed, season) => { const o = FORM[kind][5] || {}; return kind !== "bush" && kind !== "farm" && kind !== "cottage" && !o.evergreen && !!PW.treeBare && PW.treeBare(seed, season, false, o.early ? "birch" : undefined); };
+const THINGS = new Set(["bush", "farm", "cottage", "wall", "rock", "bamboo", "toadstool", "reeds"]), formOf = (k) => FORM[k] || OWN;   // (what is no tree)
+const bareNow = (kind, seed, season) => { const o = formOf(kind)[5] || {}; return formOf(kind) !== OWN && !THINGS.has(kind) && !o.evergreen && !!PW.treeBare && PW.treeBare(seed, season, false, o.early ? "birch" : undefined); };
+/* One of the country's own things that stand (regions.js TREES), h pixels high: each kind's height at its own scale found once. */
+const ownHigh = new Map();
+function ownThing(L, x, gy, h, kind, seed, o) {
+  const T = PW.TREES[o.region]; if (!T) return; const put = (M, X, Y, s, sd) => T.draw(M, X, Y, s, kind, sd, { ctx: { season: o.season || "summer", region: o.region, seed: 7, x0: 0 }, R: o.R, lights: [], a: 0, i: 0 }), id = o.region + kind + (seed % 5);
+  let hi = ownHigh.get(id); if (hi === undefined) { const M = new Layer(260, 220); M.x0 = 0; put(M, 130, 210, 1, seed % 5 * 7919 + 1); let top = 210; for (let i = 0; i < 260 * 210 && top === 210; i++) if (M.a[i] > 0.4) top = Math.floor(i / 260); ownHigh.set(id, hi = Math.max(4, 210 - top)); }
+  put(L, Math.round(x), Math.round(gy), clamp(h / hi, 0.12, 2.2), seed % 5 * 7919 + 1);
+}
+/* A stand of bamboo: canes rising together and arching apart at their heads, jointed, leaves in sprays off the upper joints. */
+function bamboo(L, x, gy, h, seed, fol) {
+  const n = h > 40 ? 9 : h > 18 ? 6 : 4, w = h > 46 ? 2 : 1, r = (k) => hash01(seed * 7 + k, 2205), base = fol[seed % fol.length], cane = mix(base, [168, 186, 96], 0.45);
+  for (let c = 0; c < n; c++) { const hh = h * (0.62 + 0.38 * r(c)), x0 = x + (r(c + 20) - 0.5) * h * 0.22, arc = (r(c + 40) - 0.5) * h * 0.34, at = (t) => [x0 + arc * t * t, gy - hh * t * (1 - 0.05 * t)], z = (r(c + 60) - 0.5) * 8;
+    L.material("reed", () => { for (let i = 0, m = Math.ceil(hh); i <= m; i++) { const [cx, cy] = at(i / m), joint = i % Math.max(4, Math.round(h * 0.11)) === 0; for (let k = 0; k < w; k++) L.hit(Math.round(cx) + k, Math.round(cy), z, k ? 0.6 : -0.3, -0.1, ramp(cane, (joint ? 0.72 : 1) * (0.86 + 0.28 * r(c + 80)))); } });
+    L.material("foliage", () => { const m = Math.max(4, Math.round(h * 0.34)); for (let i = 0; i < m; i++) { const t = 0.42 + 0.58 * hash01(i + c * 31, seed + 11), [cx, cy] = at(t), s = hash01(i + c * 31, seed + 12) > 0.5 ? 1 : -1, len = Math.max(2, h * 0.09 * (0.7 + 0.6 * hash01(i, seed + 13))); for (let k = 0; k < len; k++) { const X = Math.round(cx + s * k), Y = Math.round(cy + k * k / len * 0.55 - 1); L.hit(X, Y, z + 2, s * 0.35, -0.55 + 0.5 * k / len, ramp(base, 0.86 + 0.34 * hash01(i + c * 7, seed + 14))); if (h > 26 && k < len * 0.6) L.hit(X, Y + 1, z + 2, s * 0.2, 0.25, ramp(base, 0.74)); } } }); }
+}
+/* Reeds and rushes at the water's edge: blades to a soft head, some with a brown mace. */
+function reeds(L, x, gy, h, seed, o) {
+  const w = Math.max(2, Math.round(h * 0.9)), g = (o.R && o.R.grass) || [128, 158, 112], blade = o.snow ? [186, 168, 128] : mix(g, [176, 170, 100], 0.42);
+  L.material("reed", () => { for (let X = -w; X <= w; X++) { const v = hash01(x + X, seed + 5), hh = Math.round(h * (0.5 + 0.5 * v) * (1 - 0.35 * (X / w) ** 2)), lean = (hash01(x + X, seed + 6) - 0.5) * 2.4; if (v < 0.12) continue; for (let Y = 0; Y < hh; Y++) { const t = Y / Math.max(1, hh); L.hit(x + X + Math.round(lean * t * t), gy - Y, v * 3, lean * 0.2, -0.15 - 0.4 * t, h > 9 && v > 0.8 && t > 0.72 && t < 0.94 ? [116, 78, 56] : ramp(blade, 0.74 + 0.4 * t + 0.14 * (v - 0.5))); } } });
+}
+/* A length of dry-stone wall, or a boulder with moss on it: h pixels high, its foot at (x, gy). */
+function stones(L, x, gy, h, kind, seed, o) {
+  const col = o.stone || [150, 144, 146], w = kind === "wall" ? Math.max(3, Math.round(h * 1.45)) : Math.max(2, Math.round(h * 0.95)), hh = Math.max(2, Math.round(h * (kind === "wall" ? 1 : 0.85)));
+  L.material("stone", () => { for (let X = -w; X <= w; X++) { const top = kind === "wall" ? hh - Math.round(hash01((x + X) >> 1, seed % 97 + 2175) * 1.2) : Math.round(hh * Math.sqrt(Math.max(0, 1 - (X / (w + 0.5)) ** 2)) * (0.86 + 0.28 * hash01(X >> 1, seed + 3)));
+    for (let Y = 0; Y < top; Y++) { const c = hash2((x + X + (Y >> 1)) >> 1, Y >> 1, seed % 97 + 7), edge = Y === top - 1, u = X / w; L.hit(x + X, gy - Y, kind === "wall" ? 0.5 : Math.sqrt(Math.max(0, 1 - u * u)) * w * 0.6, kind === "wall" ? (c - 0.5) * 0.5 : u * 0.8, edge ? -0.7 : kind === "wall" ? -0.05 : -0.55 * Y / hh, ramp(col, edge ? 1.12 : 0.82 + 0.34 * c)); } } });
+  if (o.snow) L.material("snow", () => { for (let X = -w; X <= w; X++) { const Y = hh - 1; if (hash01((x + X) >> 1, seed + 9) > 0.25) L.hit(x + X, gy - Y, 1, 0, -0.85, [232, 238, 248]); } });
+}
 function crown(L, x, gy, h, kind, seed, fol, o = {}) {
+  if (kind.startsWith("own:")) return ownThing(L, x, gy, h, kind.slice(4), seed, o);
+  if (kind === "bamboo") return bamboo(L, Math.round(x), Math.round(gy), h, seed, fol); if (kind === "reeds") return reeds(L, Math.round(x), Math.round(gy), h, seed, o);
+  if (kind === "toadstool") { const s = Math.pow(1.13, Math.round(Math.log(h / 6.4) / Math.log(1.13))); PW.home(L, x, gy, "toadstool", { size: s, yaw: 0, seed: seed % 17, line: h > 30 ? 1 : 0, snow: !!o.snow }); return; }
+  if (kind === "wall" || kind === "rock") return stones(L, Math.round(x), Math.round(gy), h, kind, seed, o);
   const [wd, lo, n, ls, tk, own = {}] = FORM[kind], r = (k) => hash01(seed * 13 + k, 2131), lobes = [], bare = o.bare, side = r(5) > 0.5 ? 1 : -1, lean = (own.lean || 0) * h * side; if (own.fol) fol = own.fol;
   for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, a = k * 2.4 + r(k) * 0.8;
-    if (kind === "poplar") { lobes.push([x + (r(k + 40) - 0.5) * 0.09 * h, gy - h * (lo + (0.90 - lo) * t), (r(k + 60) - 0.5) * 0.08 * h, h * (ls * Math.sin(Math.PI * (0.2 + 0.72 * t)) + 0.02)]); continue; }
+    if (kind === "poplar" || own.column) { lobes.push([x + (r(k + 40) - 0.5) * wd * 0.7 * h, gy - h * (lo + (0.90 - lo) * t), (r(k + 60) - 0.5) * 0.08 * h, h * (ls * Math.sin(Math.PI * (0.2 + 0.72 * t)) + 0.02)]); continue; }
     if (own.tiers) { const w = wd * Math.pow(1 - t, 0.9) + 0.025; lobes.push([x + (r(k + 40) - 0.5) * 0.05 * h, gy - h * (lo + (0.93 - lo) * t), k % 2 ? 0 : h * 0.02, h * w * (0.92 + 0.16 * r(k + 50)), Math.min(1.6, 0.052 / w)]); continue; }   // (a tier: broad, shallow, each overhanging the next below)
     const yy = lo + (0.86 - lo) * t + (r(k + 20) - 0.5) * 0.08, sp = wd * Math.sqrt(Math.max(0.03, 1 - ((yy - lo - 0.1) / (0.96 - lo)) ** 2)) * (0.45 + 0.4 * r(k + 40));
     { const rr = h * ls * (1.12 - 0.3 * t) * (0.72 + 0.6 * r(k + 60)), sy = own.hang ? 1 + (own.hang - 1) * Math.min(1, Math.abs(Math.cos(a)) * sp / wd * 1.6) : own.flat || 1;   // (hang: the outer boughs weep, their lobes drawn out downward)
       lobes.push([x + lean + Math.cos(a) * sp * h, gy - yy * h + (sy > 1 ? rr * (sy - 1) * 0.75 : 0), Math.sin(a) * sp * h * 0.75, rr, sy]); } }
-  if (kind !== "poplar" && !own.tiers && !own.airy && !own.flat) lobes.push([x + lean, gy - h * (lo + 0.26), 0, h * wd * 0.52]);
+  if (kind !== "poplar" && !own.column && !own.tiers && !own.airy && !own.flat) lobes.push([x + lean, gy - h * (lo + 0.26), 0, h * wd * 0.52]);
   // wood: the trunk, flared at its foot, and limbs up into the lobes
   const bark = o.bark || own.bark || [112, 90, 72], limb = (ax, ay, bx, by, w0, w1, flare) => { const m = Math.max(1, Math.ceil(Math.max(Math.abs(ay - by), Math.abs(ax - bx))));
     for (let s = 0; s <= m; s++) { const t = s / m, cx = ax + (bx - ax) * t, cy = Math.round(ay + (by - ay) * t), w = Math.max(1, w0 + (w1 - w0) * t + (flare ? w0 * 0.7 * Math.max(0, 1 - s / (w0 * 1.1 + 1)) : 0)), x0 = Math.round(cx - w / 2), nn = Math.max(1, Math.round(w));
       for (let i = 0; i < nn; i++) { const u = nn > 1 ? ((i + 0.5) / nn) * 2 - 1 : 0, g = own.marks && flare ? hash2(0, cy >> 1, seed + 5) > 0.74 && hash2(i, cy >> 1, seed + 6) > 0.35 : nn > 3 && hash2(x0 + i, cy >> 2, seed + 5) > 0.72; L.hit(x0 + i, cy, Math.sqrt(1 - u * u) * w / 2 - 1, u * 0.85, -0.1, g ? ramp(bark, own.marks ? 0.42 : 0.8) : bark); } } };
-  if (tk) L.material("bark", () => { const tw = Math.max(1, h * tk), top = gy - h * (kind === "poplar" || own.tiers ? 0.8 : lo + 0.26); limb(x, gy, x + lean * 0.8 + h * 0.02 * (r(3) - 0.5), top, tw, tw * 0.45, tw > 2);
+  if (tk) L.material("bark", () => { const tw = Math.max(1, h * tk), top = gy - h * (kind === "poplar" || own.column || own.tiers ? 0.8 : lo + 0.26); limb(x, gy, x + lean * 0.8 + h * 0.02 * (r(3) - 0.5), top, tw, tw * 0.45, tw > 2);
     if (h > 26 && !bare && !own.tiers) for (let k = 0; k < Math.min(lobes.length, 7); k++) { const q = lobes[k]; limb(x + lean * 0.6, gy - h * (lo * 0.8 + 0.2 * r(k + 80)), q[0], q[1], Math.max(1, tw * 0.42), 1); }
     // in winter the whole of it shows: each limb forks, and each fork again, thinner and shorter, spreading as the crown did
     if (bare) { const levels = h > 55 ? 4 : h > 30 ? 3 : h > 13 ? 2 : 1, wide = kind === "poplar" ? 0.32 : 0.62 + wd * 0.5;
@@ -125,7 +204,7 @@ function crown(L, x, gy, h, kind, seed, fol, o = {}) {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ex = (x1 - x0) / 2, ey = (y1 - y0) / 2, big = clamp(h / 17, 1, 4), fine = own.airy ? 0.72 : 1, cw = Math.max(1, own.stroke ? big * 0.6 : big * 1.35 * fine), ch = Math.max(1, own.stroke ? big * 2.0 : big * 1.05 * fine);   // (its leaves' clumps a little broader than high; a willow's run down)
   // (a country's foliage lists its trees one by one, the turned and the bare among them - regions.js seasonReg: this one takes its own, a leafy one)
   const ph = PW.curLand; let fi = Math.floor(r(9) * fol.length); for (let t = 0; ph && fol.length === 16 && t < 16 && hash01(fi, 7719) < ph.fall - 0.01; t++) fi = (fi + 1) % 16;
-  const base = own.tint ? fol[fi].map((v, k) => Math.min(255, v * own.tint[k])) : fol[fi], tone = 0.94 + 0.14 * r(10);
+  const fruit = own.fruit && h > 11 ? (own.fruit === true ? o.fruit : own.fruit) : null, base = own.tint ? fol[fi].map((v, k) => Math.min(255, v * own.tint[k])) : fol[fi], tone = 0.94 + 0.14 * r(10);
   const put = (X, Y, z, nx, ny, col) => L.hit(X, Y, z, nx, ny, col);
   L.material("foliage", () => { for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
     const gu = (X + (hash2(X, Y, seed + 23) - 0.5) * 1.3) / cw, gv = (Y + (hash2(X, Y, seed + 24) - 0.5) * 1.1) / ch, iu = Math.floor(gu), iv = Math.floor(gv); let cd = 9, cell = iu, row = iv, ku = 0, kv = 0;
@@ -139,17 +218,17 @@ function crown(L, x, gy, h, kind, seed, fol, o = {}) {
     let nx = 0.52 * mx + 0.40 * bx + j1 * 0.26 + ku * 0.34, ny = 0.52 * my + 0.40 * by + j2 * 0.26 + kv * 0.52 - 0.08; const nl = Math.hypot(nx, ny); if (nl > 0.96) { nx *= 0.96 / nl; ny *= 0.96 / nl; }
     // the leaf clump it lies in: irregular, each its own slant, lit on its top and dark beneath (a grid of cells reads as bricks)
     const lob = hash01(bk, seed + 8), k0 = tone * (0.90 + 0.14 * cn + 0.12 * lob), c0 = base;
-    put(X, Y, bz * 0.6, nx, ny, ramp(c0, k0)); if (over && L.occluded) markOcc(L, X, Y, Math.min(0.78, 0.26 * over));
+    put(X, Y, bz * 0.6, nx, ny, fruit && hash2(X, Y, seed + 41) > 0.945 ? fruit : ramp(c0, k0)); if (over && L.occluded) markOcc(L, X, Y, Math.min(0.78, 0.26 * over));
   } });
 }
 const markOcc = (L, x, y, v) => { if (x < 0 || y < 0 || x >= L.W || y >= L.H) return; (L.occ || (L.occ = new Uint8Array(L.W * L.H)))[y * L.W + x] = Math.round(v * 255); };
 
 /* A farm, its foot at (x, gy), s pixels to the metre: a long house, its gable turned to us, and a lower byre against it. */
-function farm(L, x, gy, s, seed, snowy, grass) {
+function farm(L, x, gy, s, seed, snowy, grass, S) {
   if (s > 1.5 && PW.home) {                             // near enough to be a house: made in the round, turned its own way, a barn across the yard
-    const r = (k) => hash01(seed + k, 2162), yaw = (r(1) - 0.5) * 2.2, kind = ["limestone", "thatched", "limestone", "timbered"][Math.floor(r(2) * 4)], side = r(3) > 0.5 ? 1 : -1;
-    if (r(5) > 0.25) PW.home(L, x + side * 11.5 * s, gy - Math.max(1, Math.round(0.35 * s)), "barn", { size: s, yaw: yaw + side * 0.9, seed, snow: snowy }); settle(L, PW.home(L, x - side * 2.5 * s, gy, kind, { size: s, yaw, seed, snow: snowy }), grass, seed, snowy); return; }
-  const r = (k) => hash01(seed + k, 2161), dir = r(1) > 0.5 ? 1 : -1, wall = [[232, 222, 198], [214, 196, 160], [224, 206, 180]][Math.floor(r(2) * 3)], roof = snowy ? [226, 232, 242] : [[156, 92, 70], [128, 112, 98], [172, 142, 92]][Math.floor(r(3) * 3)];
+    const r = (k) => hash01(seed + k, 2162), yaw = (r(1) - 0.5) * 2.2, kind = S.farms[Math.floor(r(2) * S.farms.length)], side = r(3) > 0.5 ? 1 : -1;
+    if (r(5) > 0.25) PW.home(L, x + side * 11.5 * s, gy - Math.max(1, Math.round(0.35 * s)), S.byre, { size: s, yaw: yaw + side * 0.9, seed, snow: snowy }); settle(L, PW.home(L, x - side * 2.5 * s, gy, kind, { size: s, yaw, seed, snow: snowy }), grass, seed, snowy); return; }
+  const r = (k) => hash01(seed + k, 2161), dir = r(1) > 0.5 ? 1 : -1, [wall, roof0] = PW.homeTones(S.farms[Math.floor(r(2) * S.farms.length)]), roof = snowy ? [226, 232, 242] : roof0;   // (far off, the same house in its two tones)
   const body = (x0, long, high, gab) => { const w = Math.max(3, Math.round(long * s)), h = Math.max(2, Math.round(high * s)), g = Math.max(2, Math.round(gab * s)), rf = Math.max(2, Math.round(high * 0.95 * s)), gx = dir > 0 ? x0 : x0 + w;   // (the gable on the side it is turned to)
     L.material("plaster", () => { L.faced([0.1, 0], () => L.rect(x0, gy - h, x0 + w, gy + 1, wall));
       L.faced([-0.75 * dir, 0], () => { for (let i = 0; i < g; i++) { const u = (i + 0.5) / g, up = h + rf * (1 - Math.abs(u * 2 - 1)); L.rect(gx - dir * (i + 1) + (dir > 0 ? 0 : -1) + (dir > 0 ? 0 : 1), Math.round(gy - up), gx - dir * (i + 1) + 1 + (dir > 0 ? 0 : 0), gy + 1, wall); } }); });
@@ -164,13 +243,13 @@ function settle(L, b, grass, seed, snowy) {
 }
 /* A cottage by the road, turned its own way. */
 function cottage(L, x, gy, s, seed, snowy, grass, region = "greenmere") {
-  settle(L, PW.home(L, x, gy, ["thatched", "limestone", "thatched", "timbered"][seed % 4], { size: s, yaw: (hash01(seed, 2163) - 0.5) * 2.0, seed, snow: snowy }), grass, seed, snowy);
+  settle(L, PW.home(L, x, gy, LANDSCAPE[region].cottages[seed % LANDSCAPE[region].cottages.length], { size: s, yaw: (hash01(seed, 2163) - 0.5) * 2.0, seed, snow: snowy }), grass, seed, snowy);
   if (hash01(seed, 2170) > 0.45) PW.townsperson(L, x + Math.round((hash01(seed, 2171) > 0.5 ? 1 : -1) * (5.5 + 3 * hash01(seed, 2172)) * s), gy + 2, { h: 1.6 * s, region, seed, flip: hash01(seed, 2173) > 0.5 });   // (whoever lives there, out in the garden)
 }
 /* Where one stands: here and there along the road, between the verge and the first hedges, clear of water, lanes and towns. */
 const COTTAGE = 2600;
 function cottageIn(S, seed, i) { if (hash01(i, seed + 2164) < 0.42) return null; const U = (i + 0.15 + 0.7 * hash01(i, seed + 2165)) * COTTAGE, p = 0.50 + 0.17 * hash01(i, seed + 2166);
-  if (townAt(S.region, seed, U) > 0 || laneAt(S, seed, U, p) < 6 || (PW.lowness && PW.lowness(S.region, U, seed) - (PW.lakeThreshold(S.region) ?? 9) > -0.1) || (PW.streamsAlong && PW.streamsIn(S.region, seed, U - 160, U + 160).length)) return null; return [U, p, 8, "cottage", i * 31 + 7]; }
+  if (townAt(S.region, seed, U) > 0 || laneAt(S, seed, U, p) < 6 || (S.mere && mereAt(S, seed, U, p) < 0.1) || (PW.lowness && PW.lowness(S.region, U, seed) - (PW.lakeThreshold(S.region) ?? 9) > -0.1) || (PW.streamsAlong && PW.streamsIn(S.region, seed, U - 160, U + 160).length)) return null; return [U, p, 8, "cottage", i * 31 + 7]; }
 const nearCottage = (S, seed, U, p) => { const i = Math.floor(U / COTTAGE); for (let k = i - 1; k <= i + 1; k++) { const c = cottageIn(S, seed, k); if (c && Math.abs(c[0] - U) < 130 && p > c[1] - 0.12) return true; } return false; };
 /* Which tree a place grows: willows where the land lies wet, pines and spruces on the high ground, the country's own between;
  * and in stands, as trees seed: a neighbour is mostly of the same kind. */
@@ -183,39 +262,47 @@ function speciesAt(S, seed, U, p, sd) {
 /* Everything that stands on the land between two places along the road and two paces: [U, p, h m, kind, seed]. Specimen
  * trees and groves in the meadows, hedges along the fields' edges (bushes, a tree left to grow here and there), woods. */
 function standing(S, seed, U0, U1, p0, p1) {
+  const HT = S.hedge || ["oak", "lime", "birch", "thorn"], NR = S.near || ["thorn", "birch", ""], many = S.sparse || 1, bushy = S.bushes || 1;
   const out = [], q0 = Math.log(CAM.lens.dOf(p1) / NEAR), q1 = Math.log(CAM.lens.dOf(p0) / NEAR), dq = 0.055, clear = (U, p, m) => laneAt(S, seed, U, p) < m;
   for (let j = Math.floor(q0 / dq) - 1; j <= Math.ceil(q1 / dq) + 1; j++) {
     const qj = j * dq, pj = CAM.lens.parOf(NEAR * Math.exp(Math.max(-0.45, qj))), px = mPx(pj) / pj, gap = Math.max(2.6 * px, 4.5 / pj);   // (a place every few metres, never closer than a few pixels)
     for (let i = Math.floor(U0 / gap) - 1; i <= Math.ceil(U1 / gap) + 1; i++) {
       const h1 = hash2(i, j, seed + 2141), h2 = hash2(i, j, seed + 2142), h3 = hash2(i, j, seed + 2143), U = (i + h1 * 0.9) * gap, q = qj + (h2 - 0.5) * dq * 0.9; if (q < -0.42) continue;
       const p = CAM.lens.parOf(NEAR * Math.exp(q)); if (U < U0 || U >= U1 || p < p0 || p >= p1) continue;
-      const f = fieldAt(S, seed, U, p), edge = Math.min(f.fa, 1 - f.fa) * S.field * 15 / px, edgeR = Math.min(f.fr, 1 - f.fr) * 0.52 / dq, sd = Math.floor(h3 * 1e6);
-      if (farmIn(seed, f.i, f.j) && Math.abs(f.fa - 0.5) * S.field < 13 && Math.abs(f.fr - 0.5) < 0.3) continue;   // (the yard)
+      const f = fieldAt(S, seed, U, p); if (f.kind === "mere") continue; if (f.kind === "marsh") { if (h1 > 0.35) out.push([U, p, 1.7 + 1.1 * h2, h3 > 0.93 && S.wet ? S.wet[0] : "reeds", Math.floor(h3 * 1e6)]); continue; }
+      const edge = Math.min(f.fa, 1 - f.fa) * S.field * 15 / px, edgeR = Math.min(f.fr, 1 - f.fr) * 0.52 / dq, sd = Math.floor(h3 * 1e6);
+      if (farmIn(S, seed, f.i, f.j) && Math.abs(f.fa - 0.5) * S.field < 13 && Math.abs(f.fr - 0.5) < 0.3) continue;   // (the yard)
       // the country opens and closes along the road: long stretches of open land, the distance in full view, then trees about it
       const shut = sm(0.44, 0.60, fbm1(U / 15 / 90, seed + 2146, 2)), close = p > 0.27;
-      const hedge = f.j >= 1 && (edge < 1.7 || edgeR < 0.5) && hash2(f.i, f.j, seed + 2144) > 0.12;
-      if (hedge) { if (clear(U, p, 2) || h1 < 0.12) continue; out.push(h3 > (close ? 0.985 - 0.08 * shut : 0.93) ? [U, p, 8 + 6 * h2, ["oak", "lime", "birch", "thorn"][sd % 4], sd] : [U, p, 1.8 + 1.3 * h2, "bush", sd]); continue; }
+      const hedge = f.j >= 1 && (edge < 1.7 || edgeR < 0.5) && S.edge !== "none" && hash2(f.i, f.j, seed + 2144) < (S.edges ?? 0.88);
+      if (hedge) { if (clear(U, p, 2) || h1 < 0.12) continue; out.push(h3 > (close ? 0.985 - 0.08 * shut : 0.93) ? [U, p, 8 + 6 * h2, HT[sd % HT.length], sd] : S.edge === "wall" ? [U, p, 1.35, "wall", sd] : [U, p, 1.8 + 1.3 * h2, "bush", sd]); continue; }
       if (f.kind === "wood" && !close) { if (h1 < 0.75 && !clear(U, p, 3)) out.push([U, p, 9 + 6 * h2, speciesAt(S, seed, U, p, sd), sd]); continue; }
       // by the road itself: now and then a tree on this side of everything, a thorn or a young one the nearer it stands
       if (q < 0.3 && nearCottage(S, seed, U, p)) { if (h1 > 0.96 && q < 0.1) out.push([U, p, 0.8 + 0.7 * h2, "bush", sd]); continue; }   // (its garden)
-      if (q < 0.12) { const t = townAt(S.region, seed, U); if (t < 0.05 && h1 < 0.0045 + 0.012 * shut && !clear(U, p, 5)) out.push([U, p, q < -0.2 ? 4.5 + 2.5 * h2 : 6.5 + 5 * h2, q < -0.2 ? (h3 > 0.6 ? "thorn" : h3 > 0.3 ? "birch" : speciesAt(S, seed, U, p, sd)) : speciesAt(S, seed, U, p, sd), sd]);
-        else if (t < 0.05 && h1 > 0.988 && !clear(U, p, 3)) out.push([U, p, 0.8 + 0.9 * h2, "bush", sd]); continue; }
+      if (q < 0.12) { const t = townAt(S.region, seed, U); if (t < 0.05 && h1 < (0.0045 + 0.012 * shut) * many && !clear(U, p, 5)) out.push([U, p, q < -0.2 ? 4.5 + 2.5 * h2 : 6.5 + 5 * h2, q < -0.2 ? (NR[Math.floor(h3 * NR.length)] || speciesAt(S, seed, U, p, sd)) : speciesAt(S, seed, U, p, sd), sd]);
+        else if (t < 0.05 && h1 > 1 - 0.012 * bushy && !clear(U, p, 3)) out.push([U, p, 0.8 + 0.9 * h2, S.rocks && (S.rocks === "all" || h3 > 0.55) ? "rock" : "bush", sd]); continue; }
       if (f.kind !== "grass" && f.kind !== "wood") continue;
       const grove = fbm2(U / 15 / 19, q * 3.4, seed + 2145, 2);
-      if (h1 < (grove > 0.62 ? 0.11 : 0.007) * (close ? shut : 1) && !clear(U, p, 4)) out.push([U, p, 8.5 + 6.5 * h2, speciesAt(S, seed, U, p, sd), sd]);
-      else if (h1 > 0.985 && !clear(U, p, 3)) out.push([U, p, 1.5 + h2, "bush", sd]);
+      if (h1 < (grove > 0.62 ? 0.11 : 0.007) * many * (close ? shut : 1) && !clear(U, p, 4)) out.push([U, p, 8.5 + 6.5 * h2, speciesAt(S, seed, U, p, sd), sd]);
+      else if (h1 > 1 - 0.015 * bushy && !clear(U, p, 3)) out.push([U, p, 1.5 + h2, S.rocks && (S.rocks === "all" || h3 > 0.6) ? "rock" : "bush", sd]);
     }
   }
   for (let i = Math.floor(U0 / COTTAGE) - 1; i <= Math.ceil(U1 / COTTAGE); i++) { const c = cottageIn(S, seed, i); if (c && c[0] >= U0 && c[0] < U1 && c[1] >= p0 && c[1] < p1) out.push(c); }
+  // what is planted: orchards, vines, in rows across their field
+  if (S.fields) { const jA = Math.floor((q0 - 0.4) / 0.52) - 1, jB = Math.ceil((q1 + 0.4) / 0.52) + 1; for (let j = Math.max(1, jA); j <= Math.min(jB, 6); j++) { const sh = hash01(j, seed + 2123), qm = (j + 0.5) * 0.52, X0 = (U0 / 15 + S.slant * qm) / S.field, X1 = (U1 / 15 + S.slant * qm) / S.field;
+    for (let i = Math.floor(X0 + sh) - 2; i <= Math.ceil(X1 + sh) + 2; i++) { let v = hash2(i, j, seed + 2124), kd = "grass"; for (const [k, s] of S.crops) { if (v < s) { kd = k; break; } v -= s; } const st = S.fields[kd] && S.fields[kd].stand; if (!st || farmIn(S, seed, i, j)) continue;
+      const [kind, high, apart, deep] = st, n = Math.floor(S.field / apart) + 1; for (let b = -1; b <= deep; b++) for (let a = -1; a <= n; a++) { const q = (j + (b + 0.5) / deep) * 0.52, U = ((i + (a + 0.5) / n - sh) * S.field - S.slant * q) * 15 + (hash2(a, b, seed + i) - 0.5) * 9; if (U < U0 || U >= U1) continue; const p = CAM.lens.parOf(NEAR * Math.exp(q)); if (p < p0 || p >= p1) continue;
+        const f = fieldAt(S, seed, U, p); if (f.i !== i || f.j !== j || !clearOf(S, seed, U, p, 2)) continue; const sd = i * 977 + j * 131 + a * 17 + b; out.push([U, p, high * (0.85 + 0.3 * hash01(sd, 2174)), kind, Math.abs(sd)]); } } } }
   // farms: in the middle of a meadow here and there, two or three poplars by the house
   const jA = Math.floor((q0 - 0.4) / 0.52) - 1, jB = Math.ceil((q1 + 0.4) / 0.52) + 1;
   for (let j = Math.max(1, jA); j <= jB; j++) { const q = (j + 0.5) * 0.52, X0 = (U0 / 15 + S.slant * q) / S.field, X1 = (U1 / 15 + S.slant * q) / S.field, sh = hash01(j, seed + 2123);
-    for (let i = Math.floor(X0 + sh) - 1; i <= Math.ceil(X1 + sh) + 1; i++) { if (!farmIn(seed, i, j)) continue;
+    for (let i = Math.floor(X0 + sh) - 1; i <= Math.ceil(X1 + sh) + 1; i++) { if (!farmIn(S, seed, i, j)) continue;
       const U = ((i + 0.5 - sh) * S.field - S.slant * q) * 15, p = CAM.lens.parOf(NEAR * Math.exp(q - 0.02)), sd = i * 131 + j * 17, add = (u, e, h, k) => { const pp = CAM.lens.parOf(NEAR * Math.exp(q + e)); if (u >= U0 && u < U1 && pp >= p0 && pp < p1) out.push([u, pp, h, k, sd + Math.round(u)]); };
-      if (fieldAt(S, seed, U, p).kind === "wood") continue; add(U, -0.02, 6.4, "farm"); const side = hash01(sd, 2171) > 0.5 ? 1 : -1, m = mPx(p) / p; for (let k = 0; k < 3; k++) add(U + side * (11 + 4 * k) * m, 0.02 + 0.012 * k, 12 + 4 * hash01(sd + k, 2172), "poplar"); } }
+      if (["wood", "mere", "marsh"].includes(fieldAt(S, seed, U, p).kind)) continue; add(U, -0.02, 6.4, "farm"); const side = hash01(sd, 2171) > 0.5 ? 1 : -1, m = mPx(p) / p; for (let k = 0; k < 3; k++) add(U + side * (11 + 4 * k) * m, 0.02 + 0.012 * k, (S.edge === "wall" ? 5 : 12) + 4 * hash01(sd + k, 2172), S.farmTree || (S.edge === "wall" ? "thorn" : S.trees.includes("maple") && S.high.includes("cypress") ? "cypress" : S.trees.includes("poplar") || !S.near ? "poplar" : S.near[0])); } }
   return out;
 }
-const farmIn = (seed, i, j) => j >= 1 && j <= 5 && hash2(i, j, seed + 2170) < 0.16;
+const farmIn = (S, seed, i, j) => j >= 1 && j <= 5 && hash2(i, j, seed + 2170) < (S.farmed || 0.16);
+const clearOf = (S, seed, U, p, m) => laneAt(S, seed, U, p) >= m;
 
 /* ---------------------------------------------------------------- a piece (landmesh.js: rows the rings, far to near) */
 PW.landPiece = function (region, season, name, k, seed, vistas = null) {
@@ -255,13 +342,20 @@ function piece(region, season, key, b, k, seed, vistas) {
       const l = Math.hypot(sx, 1, sz) / 0.85, nx = -sx / l, ny = -1 / l;   // (level ground faces up as the road's does: GROUND_UP)
       const f = fieldAt(S, seed, U, p), lane = laneAt(S, seed, U, p), X = U / 15, patch = fbm2(X / 8 + q * 3, q * 26, seed + 2151, 3), cl = hash2(wx >> 1, j, seed + 2152);
       let F = grass, c, mat = null;
-      if (!snowy && f.kind === "hay") F = fam("hay", S.hay); else if (!snowy && f.kind === "crop") F = fam("crop", S.crop); else if (f.kind === "wood" && !snowy) F = fam("wood", ramp(R.grass, 0.78));
+      const sown = S.fields[f.kind]; if (snowy) {} else if (f.kind === "wood") F = fam("wood", ramp(R.grass, 0.78)); else if (sown && sown.col && sown.col !== "water") F = fam(f.kind, sown.col === "wheat" ? R.wheat || [222, 196, 112] : sown.col);
+      else if (R.patch) { const k = sm(0.42, 0.56, p), pv = (k < 1 ? fbm2(X / 11 + q * 0.7, q * 8.5, seed + 2157, 3) : 0) * (1 - k) + (k > 0 ? fbm2(U / 58, (CAM.GV + (PW.FEET_Y - CAM.GV) * p) / 9, seed + 81, 3) : 0) * k; if (pv > 0.6 - 0.05 * (1 - k)) F = fam("p0", R.patch[0]); else if (pv < 0.38 + 0.04 * (1 - k) && R.patch[1]) F = fam("p1", R.patch[1]); }   // (by the road as the verge has it - regions.js ground - and beyond as growth lies on a hill, in patches some metres broad)
       c = patch > 0.60 ? F.hi : patch < 0.38 ? F.lo : F.g;
-      if ((f.kind === "hay" || f.kind === "crop") && Math.floor((f.fa * S.field) / 1.5) % 2 === 0 && p > 0.16) c = c === F.lo ? F.deep : F.lo;   // (sown or cut in rows running back)
+      if (sown && sown.rows && Math.floor((f.fa * S.field) / 1.5) % 2 === 0 && p > 0.16) c = c === F.lo ? F.deep : F.lo;   // (sown or cut in rows running back)
       else if (cl > 0.88 && patch > 0.42) c = F.hi; else if (cl < 0.09 && patch < 0.56) c = F.deep;
       // nearer than the first hedges it is the verge's own turf, by the verge's own rule, so nothing shows where one gives way to the other
       if (!snowy && f.kind === "grass" && p > 0.40 + 0.12 * hash2(wx >> 1, j, seed + 2153)) { c = turf(F, Math.round(U), Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * p), p, seed); const dress = R.dress;
         if (dress && fbm2(U / 20, (CAM.GV + (PW.FEET_Y - CAM.GV) * p) / 6, seed + 78, 2) > 0.60 && hash2(wx, j, seed + 2154) > 0.972) { c = dress[Math.floor(hash2(wx, j, seed + 2155) * dress.length)]; } }
+      // still water: the sky low over it, streaked by the air; its banks; a flooded terrace; a terrace's stone face
+      let face = null; const pool = f.kind === "mere" || (sown && sown.col === "water" && !snowy && p < 0.5);
+let tread = 1; if (S.terrace && p < 0.5) { const t = Math.max(0, H1[i + 1]) / stepOf(S, p), ft = t - Math.floor(t); if (t > 0.05) { tread = ft > 0.52 ? 1 : 0; if (!tread) { face = "bank"; c = ramp(R.grass, (ft < 0.10 ? 0.52 : 0.66) + 0.08 * (patch - 0.5)); } else if (ft > 0.93) c = ramp(R.grass, 1.12); } }   // (from the road a stepped hill is bands along its contours: a bank in its own shade, a lit lip of what is grown above it)
+      if (pool && !face) { const st = fbm2(X / 9, q * 60, seed + 2202, 2), sky = mix(R.sky[1], R.sky[0], 0.35 + 0.4 * sm(0.15, 0.5, p)); face = snowy ? "ice" : "water"; c = snowy ? (st > 0.55 ? [214, 226, 240] : [188, 206, 228]) : ramp(sky, st > 0.58 ? 1.04 : st < 0.40 ? 0.74 : 0.88); if (f.kind !== "mere" && hash2(wx, j, seed + 2204) > 0.72) c = [122, 186, 96]; }
+      if (S.seams && !snowy && p < 0.62) { const e = Math.abs(fbm2(X / 34 + q, q * 3.2, seed + 2206, 2) - 0.5), w = 0.034 * sm(0.50, 0.66, fbm2(X / 46, q * 1.8, seed + 2207, 2)); if (e < w) { face = "lava"; c = e < w * 0.45 ? [255, 196, 92] : [236, 96, 44]; } else if (e < w * 2.2) c = F.deep; }
+      if (face) { const bank = face === "bank"; L.material(bank ? (snowy ? "snow" : "grass") : face, () => L.faced(bank ? [nx, -0.18] : [0, -0.85], () => L.px(i, j, c, face === "lava" ? true : undefined))); continue; }
       if (lane < 1.05 + (cl - 0.5) * 0.4) { const mid = lane < 0.2 && cl > 0.3; if (!mid) { c = snowy ? [206, 212, 226] : lane > 0.42 && lane < 0.72 ? ramp(dirt, 0.84) : dirt; mat = snowy ? "snow" : "earth"; } }
       L.material(mat, () => L.faced([nx, ny], () => L.px(i, j, c)));
     }
@@ -274,7 +368,7 @@ function piece(region, season, key, b, k, seed, vistas) {
   // picture at their one pace: a thousand pictures a frame otherwise. What is large stands alone, at its own.)
   const groups = new Map(), jOf = (p) => (p - B.p[0]) / (B.p[J - 1] - B.p[0]) * (J - 1);
   for (const [U, p, hm, kind, sd] of standing(S, seed, U0 - pad, U0 + B.CW + pad, B.p[0] - pp, B.p[J - 1] + pp)) {
-    const h = hm * mPx(p), wd = FORM[kind][0] + FORM[kind][3] * 0.8, bare = bareNow(kind, sd, season);
+    const h = hm * mPx(p), wd = formOf(kind)[0] + formOf(kind)[3] * 0.8, bare = bareNow(kind, sd, season);
     out.casts.push([U - U0, p, h, h * wd * (bare ? 0.4 : 1)]);
     if (U < U0 || U >= U0 + B.CW || p < B.p[0] || p >= B.p[J - 1] || (p > BOT && p >= joinAt(region, seed, U))) continue;
     if (vistas.length && openIn(vistas, seed, U, p) > 0.12) continue;
@@ -283,9 +377,9 @@ function piece(region, season, key, b, k, seed, vistas) {
   }
   for (const [id, G] of groups) {
     const own = id.startsWith("own"), pc = own ? G[0].p : B.p[Math.min(J - 2, (G[0].ring >> 2) * 4 + 2)], x0 = Math.min(...G.map((o) => (o.U - U0) * pc - o.h * o.wd * 1.5)) - 4, x1 = Math.max(...G.map((o) => (o.U - U0) * pc + o.h * o.wd * 1.5)) + 4;
-    const y0 = Math.min(...G.map((o) => o.row - o.h * 1.25)) - 4, y1 = Math.max(...G.map((o) => o.row)) + 3, X0 = Math.floor(x0), Y0 = Math.floor(y0), T = new Layer(Math.ceil(x1) - X0, Math.ceil(y1) - Y0);
+    const y0 = Math.min(...G.map((o) => o.row - o.h * (o.kind === "farm" || o.kind === "cottage" ? 3 : 1.25))) - 4, y1 = Math.max(...G.map((o) => o.row)) + 3, X0 = Math.floor(x0), Y0 = Math.floor(y0), T = new Layer(Math.ceil(x1) - X0, Math.ceil(y1) - Y0);
     G.sort((a, c) => a.row - c.row); const foot = G[G.length - 1].row - Y0;
-    T.stand(foot, (Q) => { for (const o of G) if (o.kind === "farm") farm(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o.h / 6.4, o.sd, snowy, R.grass); else if (o.kind === "cottage") cottage(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o.h / 8, o.sd, snowy, R.grass); else crown(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, Math.max(2.5, o.h), o.kind, o.sd, R.fol, { bare: o.bare, snow: snowy }); }, 0);
+    T.stand(foot, (Q) => { for (const o of G) if (o.kind === "farm") farm(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o.h / 6.4, o.sd, snowy, R.grass, S); else if (o.kind === "cottage") cottage(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o.h / 8, o.sd, snowy, R.grass, region); else crown(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, Math.max(2.5, o.h), o.kind, o.sd, R.fol, { bare: o.bare, snow: snowy, fruit: R.fruit, stone: R.wallStone || S.stone, region, R, season }); }, 0);
     const st = T.standers && T.standers[0]; if (!st) continue;
     st.root = -(st.x + X0); st.y += Y0; st.foot += Y0; st.U = 0; st.pace = pc; st.ring = Math.max(...G.map((o) => o.ring)); st.bits = bitsOf(st); out.standers.push(st);
     if (G.some((o) => o.kind === "farm" || o.kind === "cottage")) { st.emitListed = true; st.lit = PW.emitLights(st, 0, 0, 1 / mPx(pc), []); }   // (its windows, lights by night)
