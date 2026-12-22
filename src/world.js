@@ -95,6 +95,8 @@ class Traveler {
     this.prop = state === "waiting" ? "rock" : null;
   }
 }
+/* Christmas: the solstice to the Day. Its wreaths hang on the doors of the houses built then (landNow; homes.js doorOn). */
+PW.christmas = (w) => { const d = w.date(); return d.getMonth() === 11 && d.getDate() >= 21 && d.getDate() <= 25; };
 
 class World {
   constructor(now, pins = {}) {
@@ -287,7 +289,7 @@ class World {
     const phase = !this.pins.season && worldSeason(this.now,this.region,this.epoch);
     const mix = phase && Math.round(phase.blend*8);
     const palette = mix && mix < 8 ? ":" + phase.from + ":" + phase.next + ":" + mix : "";
-    return (this.landK = PW.landKey(season, PW.phenology(this.region, this.now, this.seed, this.weatherLean), snow, snow >= 0.5 ? 0 : PW.snowLineOf(PW.meanAt(this.region, this.now, this.seed))) + palette);
+    return (this.landK = PW.landKey(season, { ...PW.phenology(this.region, this.now, this.seed, this.weatherLean), feast: PW.christmas(this) }, snow, snow >= 0.5 ? 0 : PW.snowLineOf(PW.meanAt(this.region, this.now, this.seed))) + palette);
   }
   seasonNow() {
     if (this.pins.season) { this.seasonLeft = this.pins.seasonLeft ?? 10; this.seasonSince = this.pins.seasonSince ?? 10; return [this.pins.season, 3]; }

@@ -254,12 +254,12 @@ const q4 = (x) => Math.round(clamp(x, 0, 1) * 4);
 // line: the freezing level over the valley in quarter-kilometres, 0-8 (9: above every range) - the day's mean temperature over
 // the air's lapse, 6.5 C a km: snow lies on the ranges above it (gen.js fillRidge), whatever the valley does
 const snowLineOf = (mean) => Math.max(0, Math.min(9, Math.floor(Math.max(0, mean) / 6.5 * 4)));
-function landKey(season, ph, snow, line = 9) { return `${season}~l${q4(ph.leaf)}b${q4(ph.bloom)}t${q4(ph.turn)}f${q4(ph.fall)}s${snow >= 0.5 ? 1 : 0}z${line}${ph.early==null?"":`c${q4(ph.early)}${q4(ph.late)}`}`; }
+function landKey(season, ph, snow, line = 9) { return `${season}~l${q4(ph.leaf)}b${q4(ph.bloom)}t${q4(ph.turn)}f${q4(ph.fall)}s${snow >= 0.5 ? 1 : 0}z${line}${ph.early==null?"":`c${q4(ph.early)}${q4(ph.late)}`}${ph.feast ? "y" : ""}`; }   // (feast: the houses are dressed for one)
 function parseLand(key) {
   const [season, code] = String(key).split("~"); if (!code) return { season, ph: null };
   const m = /l(\d)b(\d)t(\d)f(\d)s(\d)(?:z(\d))?/.exec(code); if (!m) return { season, ph: null };
   const cohorts=/c([0-4])([0-4])/.exec(code.split(":")[0]);
-  return { season, ph: { ...(cohorts?{early:cohorts[1]/4,late:cohorts[2]/4}:{}), leaf: m[1] / 4, bloom: m[2] / 4, turn: m[3] / 4, fall: m[4] / 4, snow: +m[5], line: m[6] == null ? 9 : +m[6] } };
+  return { season, ph: { ...(cohorts?{early:cohorts[1]/4,late:cohorts[2]/4}:{}), leaf: m[1] / 4, bloom: m[2] / 4, turn: m[3] / 4, fall: m[4] / 4, snow: +m[5], line: m[6] == null ? 9 : +m[6], ...(/y/.test(code.split(":")[0]) ? { feast: true } : {}) } };
 }
 /* The whole state at a moment for a spell's sky: { temp, mean, dew, rh, wind, cloud, weather, precip ("rain"|"snow"|null) }. */
 function climateAt(region, t, seed, sky) {

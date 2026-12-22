@@ -699,7 +699,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     "lavafall/lavalake": "lava", "canyon/nearrim": "stone", "orchard/row": LAND_MAT, "cataract/falls": "white water",
     "castle/crag": "stone", "stones/tor": "stone", "drowned/ruin": "stone", "drowned/farruin": "stone", "ice/spires": "ice",
     "glasscity/crystals": "crystal", "mirror/spire": "crystal", "skycity/shore": "stone", "glacier/floe": "ice", "glacier/range": "stone",
-    "canyon/farwall": "stone", "canyon/butte": "stone", "harbour/isle": "stone", "harbour/headland": "stone", "harbour/breakwater": "stone",
+    "canyon/farwall": "stone", "canyon/butte": "stone", "harbour/isle": "stone", "harbour/headland": "stone",
     "harbour/moorings": "wood", "lighthouse/headland": "stone", "lighthouse/ship": "wood", "lighthouse/stack": "stone", "pithead/pit": "earth", "karstcity/tower": "stone",
     "karstcity/karstcity": "stone" };
   const add = (id, w, h, p, sx, draw, o) => { const m = CARD_MAT[kind + "/" + id.replace(/\d+$/, "")], dr = m ? (L) => L.madeOf(m, () => draw(L)) : draw;
@@ -916,64 +916,17 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     });
     life.birds = { x: hx, y: cr.y - 4, p, n: 4, rx: 46, ry: 7 };
     life.boats.push({ x0: W / 2 - side * (60 + r(26) * 60), p: 0.3, ph: r(27) * 6, sail: r(28) < 0.5 ? [244, 238, 224] : [214, 96, 70] });
-  } else if (kind === "harbour") {                      // Tidewatch: a harbour town climbing its headland over a dark cliff, the
-    // breakwater's arm round the water with the light at its end, boats moored along the quay (and two houseboats), sails
-    // coming and going outside. Nearer than the other countries' subjects (the coast's haze would take it at the hills' distance).
-    const p = 0.3, w = 330, hgt = 62 + r(21) * 14, h = Math.round(hgt + 36), cliff = [128, 112, 98], turf = [118, 150, 92], stone = [184, 176, 162];
-    const townRoofs = [[62, 74, 100], [166, 72, 54], [96, 100, 116], [62, 74, 100]], hx0 = hx + side * 60;
-    // (no hard edge at the town's side; varied architecture, after
-    // towns of the same layout - Mousehole, Polperro, Portofino) The headland runs down to a strand at the
-    // harbour's side where boats are drawn up; the town starts back from it, thinning at its ends; on the quay a warehouse
-    // and the harbourmaster's house with its clock; the houses in the washes of such towns, granite among them.
-    const sw2 = 110, W2 = w + sw2;
-    const cr = add("headland", W2, h, p, hx0 - w / 2 - (side > 0 ? sw2 : 0), (L) => {
-      const ux = (x) => side > 0 ? (x - sw2) / w : 1 - x / w, u = (x) => Math.max(0, ux(x));   // 0 at the harbour's side, 1 out at the point (below 0: the strand)
-      const top = (x) => ux(x) < 0 ? h - 4 - 2 * Math.max(0, 1 + ux(x) * 3) + PW.fbm1(x / 9, seed + 1202, 1) : h - 1 - (hgt * Math.pow(Math.min(1, u(x) * 1.4), 0.7) + 6) + 3 * PW.fbm1(x / 17, seed + 1201, 2);
-      land(L, top, turf, seed + 14);
-      for (let x = 0; x < W2; x++) if (ux(x) < 0.02) for (let y = Math.ceil(top(x)); y < h; y++) L.faced([0, -0.8], () => L.px(x, y, (x + y) % 5 ? [222, 206, 170] : [204, 190, 156]));   // the strand
-      for (let q = 0; q < 3; q++) { const x = side > 0 ? 20 + q * 30 : W2 - 20 - q * 30; PW.sailboat(L, x, h - 3, PW.RIGS[q % 6], 1.2, side, true); }   // boats drawn up on it
-      for (let x = 0; x < W2; x++) { if (ux(x) < 0.05) continue;   // the cliff under the turf, falling to the sea: its top ragged, buttresses lit
-        // on the sun's side and in shade between them (facets: the light follows the sun), a ledge of strata now and then
-        const cl = Math.round(10 + 14 * u(x) + 8 * PW.fbm1(x / 11, seed + 1204, 2)), t0 = Math.ceil(top(x)), bt = PW.fbm1(x / 6, seed + 1205, 2), face = bt > 0.55 ? 0.6 : bt < 0.4 ? -0.6 : 0;
-        for (let y = Math.max(t0 + 3, h - cl); y < h; y++) { const ledge = (y + Math.floor(PW.fbm1(x / 9, seed + 1206, 1) * 6)) % 6 === 0;
-          L.facetPx(x, y, ledge ? PW.ramp(cliff, 1.12) : cliff, ledge ? 0 : face, ledge ? 1.0 : 1.14, ledge ? 1.0 : 0.8, ledge ? -0.85 : 0); } }
-      const smoke = [];
-      // the town in rows up the slope (townRows: every house on its own ground - the hamlets' houses hung off the hill,
-      //), white and washed colours, slate and red roofs, steep gables (fisher)
-      const kk = pxm(p), hiY = Math.round(Math.min(...Array.from({ length: W2 }, (_, x) => top(x)))), spanAt = (y) => { let a2 = -1, b2 = -1; const f = (y - hiY) / (h - hiY); for (let x = 0; x < W2; x++) if (top(x) < y - 4 && ux(x) > 0.06 + 0.08 * (1 - f) && ux(x) < 0.66 + 0.06 * f) { if (a2 < 0) a2 = x; b2 = x; } return [a2, b2]; };   // (narrower up the slope: it thins at its ends)
-      const lanes = townRows(L, spanAt, hiY + 8, h - 8, kk, { style: "fisher", roof: ["gable", "hip", "gable", "flat", "hip"], fol: null, season, seed: seed + 1210, side, smoke, step: 6, wM: [5, 9], n: [2, 3.6] });
-      const qa = side > 0 ? sw2 - 10 : Math.round(w * 0.6), qb = side > 0 ? sw2 + Math.round(w * 0.4) : w + 10;   // the quay wall along the water, under the town
-      L.faced([0, 0], () => L.rect(qa, h - 5, qb, h, PW.ramp(stone, 0.86))); L.faced([0, -0.85], () => L.rect(qa, h - 6, qb, h - 5, PW.ramp(stone, 1.1)));
-      const paths = [{ pts: [[qa + 2, h - 8], [qb - 2, h - 8]], n: 6, k: pxm(p), carts: 0.25 }, ...lanes.filter((_, i) => i % 2).map(([a2, b2, y]) => ({ pts: [[a2, y], [b2, y]], n: 2, k: pxm(p) }))];
-      const cx = side > 0 ? sw2 + Math.round(w * 0.78) : Math.round(w * 0.22), cy = Math.round(top(cx)) + 2;   // the chapel on the height, a mark for the boats
-      L.faced([0, 0], () => { L.rect(cx - 5, cy - 11, cx + 5, cy, [238, 232, 218]); L.rect(cx - 2, cy - 20, cx + 2, cy - 11, [238, 232, 218]);
-        L.rect(cx - 1, cy - 17, cx + 1, cy - 14, [60, 56, 64]); });
-      L.faced([0, -0.8], () => { for (let q = 0; q < 3; q++) L.rect(cx - 6 + q, cy - 12 - q, cx + 6 - q, cy - 11 - q, townRoofs[0]);
-        L.rect(cx - 2, cy - 23, cx + 2, cy - 20, townRoofs[0]); L.px(cx, cy - 24, townRoofs[0]); });
-      const wq = side > 0 ? sw2 + 2 : w - Math.round(26 * kk);                                      // the warehouse and the harbourmaster's house on the quay
-      building(L, wq, h - 6, 18, 2, kk, { wall: [170, 160, 150], roof: [110, 104, 98], kind: "gable", blank: true, lit: 0, seed: seed + 1240, side: -side, deep: 4 });
-      const hm = wq + side * Math.round(20 * kk), ht = building(L, hm, h - 6, 8, 3, kk, { wall: [236, 222, 186], roof: [62, 74, 100], kind: "hip", lit: 0.5, seed: seed + 1241, side: -side, deep: 4 });
-      const ckx = hm + Math.round(4 * kk); L.faced([0, 0], () => { const cr2 = Math.max(1, Math.round(0.8 * kk)); for (let y = -cr2; y <= cr2; y++) for (let x = -cr2; x <= cr2; x++) if (x * x + y * y <= cr2 * cr2) L.px(ckx + x, ht + Math.round(2 * kk) + y, [244, 240, 226]); L.px(ckx, ht + Math.round(2 * kk), [40, 40, 44]); });   // its clock
-      return { smokeAt: smoke, paths };
-    });
-    const bw = 230, bh = 46, bp = 0.32;                  // the breakwater: a long low arm of stone out from the quay, the light at its end
-    add("breakwater", bw, bh, bp, (side > 0 ? hx0 - w / 2 - bw + 50 : hx0 + w / 2 - 50), (L) => {
-      const tip = side > 0 ? 10 : bw - 11;
-      for (let x = 0; x < bw; x++) { const bl = PW.fbm1(x / 4, seed + 1230, 1) > 0.6;   // its blocks
-        L.faced([0, 0], () => L.rect(x, bh - 5, x + 1, bh, PW.ramp(stone, bl ? 0.78 : 0.9))); L.faced([0, -0.85], () => L.rect(x, bh - 6, x + 1, bh - 5, PW.ramp(stone, 1.12))); }
-      L.faced(PW.cylAt ? PW.cylAt(tip + 0.5, 3.5) : [0, 0], () => { for (let y = bh - 34; y < bh - 6; y++) L.rect(tip - 3, y, tip + 4, y + 1, Math.floor((y - (bh - 34)) / 6) % 2 ? [192, 58, 48] : [242, 238, 230]); });   // the light: a round tower, banded
-      L.faced([0, -0.8], () => L.rect(tip - 4, bh - 35, tip + 5, bh - 34, [56, 54, 60]));
-      L.material("lantern", () => L.rect(tip - 2, bh - 39, tip + 3, bh - 35, [255, 236, 170], true));                      // its lamp, lit after dusk
-      L.faced([0, -0.8], () => { L.rect(tip - 2, bh - 40, tip + 3, bh - 39, [56, 54, 60]); L.px(tip, bh - 41, [56, 54, 60]); });
-    });
+  } else if (kind === "harbour") {                      // Tidewatch: the steep coast's town across its bay, seen from the high path: towns.js "rockharbour", one plan drawn as it lies
+    const p = 0.3, flip = -side, FOOT = 199, w = 760, h = 160, x0 = flip > 0 ? 470 : w - 470, eye = { x0, hy: HORIZON - (FOOT - h + 1), E: 10.6, flip };
+    const cr = add("headland", w, h, p, W / 2 - x0, () => {}, { foot: FOOT, later: ["fartown", "rockharbour", Math.floor(r(21) * 40), eye, w, h, region, season, seed] }), hx0 = W / 2 - flip * 55;
     const mw = 230, mh = 26;                             // the moorings: boats along the quay, sails stowed; two houseboats among them
-    add("moorings", mw, mh, 0.31, (side > 0 ? hx0 - w / 2 + 4 : hx0 + w / 2 - mw - 4), (L) => {
+    add("moorings", mw, mh, 0.31, hx0 - mw / 2, (L) => {
       const smoke = [], n = 7, h0 = Math.floor(r(31) * n), hb = [h0, (h0 + 3) % n];
       for (let k = 0; k < n; k++) { const x = Math.round(16 + k * (mw - 32) / (n - 1) + (r(40 + k) - 0.5) * 8);
         if (hb.includes(k)) smoke.push(PW.houseboat(L, x, mh - 2, 1.1, Math.floor(r(50 + k) * 12)));
         else PW.sailboat(L, x, mh - 2, PW.RIGS[Math.floor(r(60 + k) * 6)], 1.5, r(70 + k) < 0.5 ? 1 : -1, true); }
       return { smokeAt: smoke };
-    });
+    }, { foot: FOOT + 5 });
     life.birds = { x: hx0, y: cr.y + 6, p, n: 6, rx: 80, ry: 10 };
     for (let k = 0; k < 2 + Math.floor(r(80) * 2); k++)
       life.boats.push({ x0: W / 2 - side * (30 + k * 70 + r(81 + k) * 40), p: 0.14 + k * 0.05, ph: r(85 + k) * 6, rig: PW.RIGS[Math.floor(r(90 + k) * 6)], sail: [244, 238, 224] });
@@ -1957,6 +1910,8 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   return { kind, water, mist, cards, life, plane: water ? null : mist ? mistMap(seed) : floorMap(R, region, seed, floorO), side };
 }
 PW.vistaCompose = compose;
+/* The same with nothing left to the builders: every card drawn before it returns (the sheets and the checks). */
+PW.vistaWhole = (...a) => { const sc = compose(...a); for (const c of sc.cards) if (c.later) { const [maker, ...args] = c.later; c.a = PW.MAKERS[maker](c.id, ...args); c.later = null; } return sc; };
 
 /* ------------------------------------------------------------------ the moments */
 
@@ -2150,6 +2105,8 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     const w = E.world, un = w.camXf * NEAR, sp = E.pendingVista || { a: un + W + 60 + PW.VISTA.lead, b: un + W + 60 + PW.VISTA.lead + PW.VISTA.len, key: "x" + Math.round(w.camXf), seed: w.seed };
     E.pendingVista = null; e.key = sp.key; e.a = sp.a; e.b = sp.b; e.seed = sp.seed >>> 0; e.camSit = ((sp.a + sp.b) / 2 - SIT_X) / NEAR;
     e.scene = compose(w.region, w.scene[1], e.seed, PW.vistaKind || sp.kind || null, (e.camSit * NEAR + W / 2) / VQ); w.vistaKey = e.key; w.vistaKind = e.scene.kind;
+    // what is slow to draw is asked of the builders, long before it comes into view; its smoke with it
+    for (const c of e.scene.cards) if (c.later) { const [maker, ...args] = c.later; E.pool.run("make", [maker, c.id, ...args], (a) => { if (!a) return; c.a = a; c.later = null; for (const [x, y] of a.smoke || []) e.scene.life.smoke.push({ card: c, x, y }); }); }
     const d0 = e.camSit - w.camXf;
     // nothing appears: a card that would already be in view at its own pace comes at the pace that brings it in from the right
     for (const c of e.scene.cards) if (d0 > 0 && c.sx + d0 * c.p < W + 4) { c.p = Math.min(0.5, (W + 4 - c.sx) / d0); }
@@ -2226,7 +2183,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     // the cards, far to near, each at its own pace; on a lake each one mirrored below its foot, the image broken by
     // the water's slow movement (row by row, a pixel either way)
     for (const c of sc.cards) {
-      const x = c.sx - d * c.p; c.x = x; if (x > W || x + c.w < 0) continue;
+      const x = c.sx - d * c.p; c.x = x; if (c.later || x > W || x + c.w < 0) continue;
       const hz = hazeOf(LS, c.p), s = E.sprite("vista|" + e.key + "|" + c.id, c.a, LS, hz, false, c.land), xs = E.snap(x), foot = c.y + c.h;
       // (on the water each card is mirrored about its foot as every mirror shows what stands on it: reflect.js)
       // (into the G-buffer at its own pace, not the far layer's: the lamps, the mist and the fog, the mirrors, the lava's own

@@ -59,13 +59,10 @@ function setting(id,{L,X,Y,beam,oval,line,lamp,garland}){
     case "salt-raking":set("saltcones",0,7,1,.1);break;
     case "glass-growers":
       PW.crystal(L,X,Y,58,23);
-      for(const a of [-25,24])beam(a,-48,2,48);
-      for(let j=-42;j<0;j+=18){beam(-28,j,56,2);line(-25,j,24,j+17,wood);}
+      set("scaffold",0,7,1,.12);
       break;
     case "vent-eggs":
-      oval(0,-4,35,4,iron,"stone");oval(0,-5,29,3,[83,164,159],"water");
-      for(let i=-6;i<=6;i+=3)oval(i,-6,1,2,white,"stone");
-      break;
+      set("ventpool",0,8,1,.1);break;
     case "lava-night":for(let i=-1;i<=1;i++)set("ashtower",i*56,i?4.4:4.2,i+3,i*-.35);break;
     case "basalt-cutters":set("basaltface",0,7,1,.3);break;
     case "apple-harvest":case "blossom-day":
@@ -80,21 +77,18 @@ function setting(id,{L,X,Y,beam,oval,line,lamp,garland}){
       for(const a of [-55,57])set(cap?"caphouse":"treehouse",a,cap?6:4.9,a+80,a<0?.3:-.3);
       for(let i=-37;i<=39;i++){   // (the rope walk between them)
         const y=-34+round(9*cos((i-1)*PI/76));
-        beam(i,y,1,2);line(i,y-6,i,y-6,wood);if(i%9===0)line(i,y-6,i,y);if(i%18===0)lamp(i,y-6);
+        beam(i,y,1,2);line(i,y-6,i,y-6,wood);if(i%9===0)line(i,y-6,i,y);if(i%9===0)lamp(i,y-6);
       }}break;
     case "glade-fire":case "forest-deer":trunks();break;
     case "wheel-day":
-      set("bigwheel",0,6.2,2,.3);
-      beam(-42,-3,84,4,red,"cloth");break;
+      set("bigwheel",0,6.2,2,.3);set("longtable",-56,5,2,.2);break;
     case "allotments":
-      for(const j of [-17,-1])beam(-72,j,144,2,iron,"metal");
-      for(let j=0;j<3;j++)for(let i=-60;i<40;i+=8)oval(i,-14+6*j,3,2,green,"leaf");
-      break;
+      set("allotment",-32,7.4,1,.12);set("allotment",48,5.6,2,-.2);break;
     case "gantry-bees":set("beegantry",0,8,1,.12);break;
     case "first-skating":stall(-69);break;
     case "reed-harvest":set("sheaves",0,8,1,.2);break;
     case "tower-race":stair();set("tower",58,5,1,-.35);garland(-45,47,-52,14);break;
-    case "chestnut-fire":beam(-12,-10,24,2,iron,"metal");for(let i=-8;i<10;i+=3)oval(i,-11,1,1,wood);break;
+    case "chestnut-fire":set("brazier",0,8,1,.2);break;
     case "pilgrim-stair":case "monastery-bell":case "new-flags":
       stair();
       set("monastery",40,4.6,1,-.3);
@@ -106,13 +100,11 @@ function setting(id,{L,X,Y,beam,oval,line,lamp,garland}){
       break;
     case "ring-fire":case "chapel-bell":
       if(id==="chapel-bell")set("bellgate",-42,7,1,.3);else set("stonering",-34,5,2,.4);set("stonering",46,5,4,1.2);break;
-    case "shearing":barn();for(let x=-60;x<=60;x+=12)beam(x,-10,2,10);
-      beam(-60,-9,121,2);for(let i=0;i<6;i++)oval(38+i%3*7,-4-5*(i>>1),5,3,white);break;
+    case "shearing":barn();set("sheeppen",4,7.4,1,.08);break;
     case "peat-cutting":set("peatstacks",0,8,1,.12);break;
     case "net-mending":beam(-78,-3,156,4);set("netrack",0,8,1,.1);break;
     case "may-dancing":set("maypole",0,8,1,.4);break;
-    case "harvest-home":barn();cart(-60);garland(-60,-34,-11);beam(-20,-7,84,3);
-      for(let x=-17;x<65;x+=15){beam(x,-5,2,5);oval(x,-9,3,1,gold);}break;
+    case "harvest-home":barn();cart(-60);garland(-60,-34,-11);set("longtable",26,7,1,.12);break;
   }
 }
 PW.drawKit=kit;

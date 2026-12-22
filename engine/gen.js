@@ -514,8 +514,10 @@ class Layer {
  *   - a little clustered texture (two tones, dithered at their edges), so a wall or hill is a surface
  * Pixels that already differ from their neighbours (shaded art, outlines, texture) are left as drawn,
  * emissive ones too, and shapes under three pixels wide get no side edges (Derek Yu: one-pixel
- * things are not shaded, they are drawn). Warm lights, cool shadows (Kazuo Oga). */
-function shadeForms(L, seed, strength = 1, texture = true, side = 1) {   // side: where the light comes from, 1 right, -1 left, 0 no direction (overcast)
+ * things are not shaded, they are drawn). Warm lights, cool shadows (Kazuo Oga).
+ * live: nothing is painted but the texture: the rim is a facing (up) and the darkening toward the foot is sky shut out
+ * (occ), so the light of the hour makes both. */
+function shadeForms(L, seed, strength = 1, texture = true, side = 1, live = false) {   // side: where the light comes from, 1 right, -1 left, 0 no direction (overcast)
   // Leave model hits and bark to their recorded normals. A second rim
   // around each gap in a crown breaks continuous twigs into flecks.
   const bark=PX.matId?.("bark");
@@ -534,6 +536,7 @@ function shadeForms(L, seed, strength = 1, texture = true, side = 1) {   // side
     const flatN = eqL + eqR + eqU + eqD;
     if (flatN < 3) continue;                              // already drawn with care
     const wideL = x > 1 && op(i - 1) && op(i - 2), wideR = x < W - 2 && op(i + 1) && op(i + 2);
+    if (live && (!op(u) || top[i] === 1) && op(d)) { if (!L.nrec) { L.nrec = new Float32Array(n * 2); L.nhas = new Uint8Array(n); } if (!L.nhas[i]) { L.nrec[i * 2] = 0; L.nrec[i * 2 + 1] = op(u) ? -0.3 : -0.6; L.nhas[i] = 1; } continue; }
     if (!op(u) && op(d)) { lit(i, 0.16 * strength); continue; }                           // the rim on top
     if (top[i] === 1 && op(d)) { lit(i, 0.07 * strength); continue; }
     // the sunny side and the shaded side, mirrored with the light (none without one)
@@ -547,7 +550,8 @@ function shadeForms(L, seed, strength = 1, texture = true, side = 1) {   // side
     const fall = Math.min(1, Math.max(0, (top[i] - 3) / 46)) * 0.16;
     const t = texture ? fbm2((x + L.x0) / 6.5, y / 4.5, seed + 31, 2) + (hash2((x + L.x0) >> 2, y, seed + 32) - 0.5) * 0.12 : 0.5;   // its edges broken in short horizontal runs, not dithered pixel by pixel (speckle)
     const tex = t > 0.64 ? 0.06 : t < 0.36 ? -0.05 : 0;                       // (no texture on far land: a far hill is two flat tones)
-    const k = (tex - fall) * strength;
+    if (live && fall > 0.01) L.occlude(i, Math.min(0.5, 1.8 * fall * strength));
+    const k = (live ? tex : tex - fall) * strength;
     if (k > 0) lit(i, k); else if (k < 0) dim(i, -k);
   }
 }
@@ -795,26 +799,29 @@ function mineral(L,x,y,h,w,col,seed,habit,angle,glow=0,mat="crystal",glint=true,
     if(oct) plane(u,-w*scale/cap,z,0);
   }
   const span=w*1.55+h*st, dx=h*sa*ct, dy=-h*ca*ct;
-  const zone=.25+rand(6)*.5;
-  const palette=[.91,1,1.15,1.34].map(k=>ramp(col,k));
+  // milky at the foot, clear and deep in the body, light coming through at the thin tip; a bright line where two faces meet
+  const zone=.18+rand(6)*.2, milk=[0,1,2].map(k=>col[k]*.62+[226,220,232][k]*.38);
+  const palette=[ramp(milk,.92),ramp(col,.94),ramp(col,1.08),ramp(col,1.24),ramp(col,1.42)];
   const lo=Math.max(0,Math.floor(x+Math.min(0,dx)-span)), hi=Math.min(L.W-1,x+Math.max(0,dx)+span);
   const top=Math.max(0,Math.floor(y+Math.min(0,dy)-span)), bottom=Math.min(L.H-1,y+Math.max(0,dy)+span);
   let peak=null;
   L.material(mat,()=>L.material(null,()=>L.faced([0,0],()=>{
     for(let py=top;py<=bottom;py++) for(let px=lo;px<=hi;px++){
       const X=px-x,Y=py-y;
-      let front=Infinity,back=-Infinity,face;
+      let front=Infinity,back=-Infinity,next=Infinity,face;
       for(const p of planes){
         const d=p.d-X*p.nx-Y*p.ny;
         if(Math.abs(p.nz)<1e-7){ if(d<0){front=-Infinity;break;} continue; }
         const t=d/p.nz;
-        if(p.nz>0){if(t<front){front=t;face=p;}} else if(t>back) back=t;
+        if(p.nz>0){if(t<front){next=front;front=t;face=p;}else if(t<next)next=t;} else if(t>back) back=t;
         if(front<back) break;
       }
       if(front<back || !face) continue;
       const v=((X*sa-Y*ca)*ct+front*st)/h;
       // Pigment changes at a growth boundary. Only the terminal zone emits.
-      const tone=recovery?2:v<zone?0:1;
+      const cloud=v+.16*(vnoise2((X*ca+Y*sa)/(w*.7)+seed%31,v*5,seed+9)-.5);
+      const edge=h>14 && next-front<.55 && face.ny<.2;
+      const tone=edge?4:recovery?2:cloud<zone?0:cloud<.6?1:cloud<.84?2:3;
       const depth=front+originZ;
       if(hits){
         const i=py*L.W+px;
@@ -833,7 +840,7 @@ function mineral(L,x,y,h,w,col,seed,habit,angle,glow=0,mat="crystal",glint=true,
         w*.46,col,seed,habit,angle,glow,mat,glint,true,hits,originZ+v*st);
     }
   }
-  if(glint && peak && L.glint && h>9) L.glint(...peak,palette[3]);
+  if(glint && peak && L.glint && h>9) L.glint(...peak,palette[4]);
 }
 
 const mineralHabits=["quartz","blade","needle","tablet","cube","octahedron","twin","druse","geode"];
@@ -1768,8 +1775,8 @@ function fungus(L,x,gy,h,w,shape,col,stem,mark,seed,glow,frost) {
       L.occluded(.66+.24*t,()=>{
         for(let i=Math.ceil(-span);i<=span;i++){
           const u=i/span, z=Math.sqrt(Math.max(0,span*span-i*i));
-          const phase=Math.asin(u)*r*1.6;
-          const nx=.52*u+.12*Math.sin(phase);
+          const phase=Math.asin(u)*r*.8;   // (each fold some pixels wide: finer, they alias into stitches)
+          const nx=.52*u+.2*Math.sin(phase);
           if(z*.78<radius && j>0) continue;
           L.hit(tx+i,ty+j,.78*z-.24*(1+Math.cos(phase)),nx,.74,stem);
         }
@@ -1808,15 +1815,15 @@ function shelfFungus(L,x,y,w,seed,col=[197,135,84]) {
   L.material("fungus",()=>{
     for(let k=2;k>=0;k--){
       const r=w*(1-.17*k), cx=Math.round(x+w*.25*Math.sin(seed+k*4));
-      const cy=y-Math.round(k*(.58*w+1)+w*.42), pitch=.38;
+      const cy=y-Math.round(k*(.8*w+2)+w*.55), pitch=.55, thick=Math.max(1,Math.round(.2*r));
       for(let i=Math.ceil(-r);i<=r;i++){
         const reach=Math.sqrt(r*r-i*i), end=Math.round(pitch*reach);
         for(let j=0;j<end;j++){
           const z=j/pitch, t=Math.hypot(i,z)/r;
           L.hit(cx+i,cy+j,z,0,-1/Math.hypot(1,pitch),bands[Math.floor(t*7)%3]);
         }
-        L.hit(cx+i,cy+end,reach,i/r,0,edge);
-        if(reach>2) L.occluded(.74,()=>L.hit(cx+i,cy+end+1,.76*reach,.55*i/r,.8,col));
+        for(let j=0;j<thick;j++) L.hit(cx+i,cy+end+j,reach,i/r,.3*j/thick,edge);   // (its rounded lip, fleshy)
+        for(let j=0;j<thick;j++) if(reach>2+2*j) L.occluded(.6+.3*j/thick,()=>L.hit(cx+i,cy+end+thick+j,(.8-.3*j/thick)*reach,.55*i/r,.8,ramp(col,.9)));
       }
     }
   });

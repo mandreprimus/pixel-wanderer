@@ -970,6 +970,9 @@ const beachShore = (rg, wx, seed) => { const SW = PW.W, q = beachSpan(rg, SW / 2
   if (!q) return null; const k = clamp((q.e - 0.2) / 0.25, 0, 1);
   return G0 - 4 + k * (6 + q.e * (9 + fbm1(wx / 140, seed + 1510, 3) * 9)); };
 PW.beachShore = beachShore;
+/* Whether the ground at the ground layer's column wx, row y is loose dry sand: a beach above the reach of its waves; not turf, not paving, not the sea. */
+PW.looseSand = (rg, wx, y, seed) => { if (!PW.beachOf(rg) || townPaved(rg, wx, y, seed)) return false; const s = beachShore(rg, wx, seed); return s != null && y > s + WASHED && beachSpan(rg, PW.W / 2 + (wx - PW.W / 2) * PAR.near / PAR.ground, seed).e > 0.9; };
+const WASHED = 5;   // (rows of a beach the waves keep wet)
 /* Where the land of a layer opens (its own data, not a window of the screen): 0 the land whole .. 1 gone, at the layer's
  * column x (ctx.open, set by buildLayerOf for the near and middle land). Two kinds, by the near layer's position as the
  * towns are:
@@ -1179,7 +1182,7 @@ function townGround(L, ctx, R, lights) {
       const dx=x+ctx.x0-middle,q=inT(x);
       if(!q||q.e<.62)continue;
       const width=rg==="greenmere"?9*Math.sqrt(Math.max(0,1-((dx+33)/50)**2)):
-        rg==="tidewatch"?6+11*Math.max(0,1-(dx/210)**2):rg==="jadestep"?10+2*Math.cos(dx/50):10;
+        rg==="jadestep"?10+2*Math.cos(dx/50):10;
       if(width<2)continue;
       const bottom=p0-4, top=bottom-Math.round(width);
       L.clear(x,top,1,bottom-top);
@@ -1228,7 +1231,7 @@ function beachGround(L, ctx, R) {
   if (L.anim) L.anim = L.anim.filter((a) => !inB(a[1]));
   if (L.lake) for (let x = 0; x < L.W; x++) if (inB(x)) { L.lake[x * 2] = 0; L.lake[x * 2 + 1] = 0; }
   const p0 = Math.round(H * 0.835), p1 = Math.round(H * 0.925), sand = R.snow ? [214, 214, 222] : [226, 206, 160], wet = mul(sand, 0.76), track = mul(sand, 0.9);
-  L.material("wet sand", () => { for (let x = 0; x < L.W; x++) {   // (the sea's: snow does not lie on it - materials.js)
+  L.material("sand", () => { for (let x = 0; x < L.W; x++) {   // (dry and dull, but for what the waves reach: that holds a film of water, and the sky in it)
     const q = inB(x); if (!q) continue;
     const wx = x + ctx.x0, shore = Math.round(beachShore(rg, wx, ctx.seed));                     // the waterline (beachShore)
     // where the shore opens and closes (q.e easing in over the headland) the sand comes in from the near rows first and
@@ -1240,9 +1243,9 @@ function beachGround(L, ctx, R) {
       if (reach >= 0 && (y - G0) / (H - G0) < reach + (fbm2(wx / 14, y / 4, ctx.seed + 1515, 2) - 0.5) * 0.25) continue;   // (still the land's)
       if (y < shore) { L.clear(x, y, 1, 1); continue; }                                           // the sea's (the engine draws it)
       const r = fbm2(wx / 40, y / 3, ctx.seed + 1511, 2), ripple = (y + Math.round(wx / 23)) % 4 === 0;
-      let c = y < shore + 3 ? wet : y >= p0 && y < p1 ? (r > 0.6 ? mul(track, 0.95) : track) : (ripple && r > 0.5 ? mul(sand, 0.94) : r > 0.66 ? ramp(sand, 1.05) : sand);
+      const film = y < shore + WASHED - 1 + 2 * hash2(wx >> 2, y, ctx.seed + 1516); let c = film ? wet : y >= p0 && y < p1 ? (r > 0.6 ? mul(track, 0.95) : track) : (ripple && r > 0.5 ? mul(sand, 0.94) : r > 0.66 ? ramp(sand, 1.05) : sand);
       if (hash2(wx, y, ctx.seed + 1512) > 0.996) c = [240, 232, 220];                             // a shell
-      L.set(i, ...C(c));
+      if (film) L.material("wet sand", () => L.set(i, ...C(c))); else L.set(i, ...C(c));
     }
     if (hash01(Math.floor(wx / 90), ctx.seed + 1513) > 0.8 && posmod(wx, 90) < 14) {               // driftwood, bleached
       const y = shore + 6 + Math.round(hash01(Math.floor(wx / 90), ctx.seed + 1514) * 8);
@@ -1360,7 +1363,7 @@ function forestTrunk(L, x, gy, top, w, bark, i, o = {}) {
   }
   if (o.fungi && hash01(i, 46) > 0.5) {
     const fy = Math.round(gy - (gy - top) * (0.15 + hash01(i, 47) * 0.25)), xs = Math.round(x + (hash01(i, 48) > 0.5 ? w * 0.45 : -w * 0.45 - 4));
-    PW.shelfFungus(L,xs+2,fy+1,3+hash01(xs+(L.x0||0),fy)*2,fy);
+    PW.shelfFungus(L,xs+2,fy+1,5+hash01(xs+(L.x0||0),fy)*4,fy);
 
   }
 }
@@ -1985,62 +1988,6 @@ function mid(L, ctx, R, lights) {
         const w = (r + 1) * 0.7;
         L.faced((px) => [clamp((px + 0.5 - x) / Math.max(1, w), -1, 1) * 0.7, r < h * 0.4 ? -0.7 : -0.3], () => L.rect(x - w, H * 0.70 - h + r, x + w, H * 0.70 - h + r + 1, r < h * 0.4 ? [250, 248, 250] : [226, 218, 230]));   // a cone: its sides round, its upper part to the sky
       }
-    }
-  } else if (rg === "tidewatch") {
-    const chalk = R.mid, chalkDark = mul(R.mid, 0.86);
-    const n = new Float64Array(L.W), on = [];
-    // (at a beach the coast has come in nearer than this land: it ends there as its cliffs end anywhere, their flank turned
-    // to the bay - Seven Sisters seen along the shore - not sunk: openingsOf)
-    for (let x = 0; x < L.W; x++) { n[x] = fbm1((x + ctx.x0) / 90.0, ctx.seed + 5, 3) - 0.75 * openAt(ctx, x); on[x] = n[x] > 0.5; }
-    // chalk downland: flat green tops that end in steep white faces (a headland, not a dome)
-    // (the tops rise and dip as the Seven Sisters do; ruled lines, with flint every sixth row, would read as concrete)
-    const tops = Array.from(n, (v, x) => H * 0.74 - Math.min(H * 0.1 + fbm1((x + ctx.x0) / 160, ctx.seed + 6, 2) * H * 0.05 - Math.abs(Math.sin((x + ctx.x0) / 47 + fbm1((x + ctx.x0) / 90, ctx.seed + 13, 2) * 3)) * H * 0.025, (v - 0.5) * H * 1.8));
-    for (let x = 0; x < L.W; x++) {                     // chalk cliffs, capped with grass
-      if (!on[x]) continue;
-      // chalk as it really stands (the Seven Sisters): a white face with thin bands of flint running across,
-      // narrow joint cracks running down, the face turned from the light in cool shade, and a ragged turf
-      // edge overhanging the top
-      // its face a facet turned as the cliff runs (left, right, or toward us), lit or shaded by where the light really is
-      const slope = (x + 1 < L.W ? tops[x + 1] : tops[x]) - (x > 0 ? tops[x - 1] : tops[x]), fnx = slope < -0.15 ? -0.6 : slope > 0.15 ? 0.6 : 0;
-      const face = mul(chalk, 0.94);
-      const wx = x + ctx.x0, crack = hash01(Math.floor(wx / 2), ctx.seed + 9) > 0.86, crackLen = 6 + hash01(wx, ctx.seed + 10) * 16;
-      const turf = 2 + Math.round(hash01(wx, ctx.seed + 11) * 2);
-      for (let y = Math.max(0, Math.ceil(tops[x])); y < H * 0.80; y++) {
-        const d = y - tops[x];
-        const cap = R.fol[0];
-        let c = d < 1 ? ramp(cap, 1.12) : d < turf ? mul(cap, 0.82) : d < turf + 1 ? mul(face, 0.62) : face;
-        if (d >= turf + 1) {
-          // the face fluted by the weather: ribs standing out in the light, cool gullies between running down from the
-          // top a ragged way (big shapes of light and shade, not a pattern); flint only faintly, in a few uneven bands
-          const flute = fbm1(wx / 6, ctx.seed + 14, 2), reach = (0.35 + 0.65 * hash01(Math.floor(wx / 5), ctx.seed + 15)) * (H * 0.8 - tops[x]);
-          if (flute < 0.4 && d < reach) c = ramp(face, 0.8).map((v, q) => v * 0.82 + [150, 172, 206][q] * 0.18);
-          else if (flute > 0.66) c = ramp(face, 1.06);
-          if (Math.round(d + fbm1(wx / 30, ctx.seed + 12, 2) * 6) % 11 === 0 && fbm1(wx / 25, ctx.seed + 16 + Math.round(d), 2) > 0.55) c = mul(c, 0.88);   // a flint band, here and there
-          if (crack && d < turf + crackLen) c = mul(face, 0.76);                                                                 // a joint crack
-        }
-        if (d < turf) { L.cn = true; L.cnx = 0; L.cny = -0.85; L.put(y * L.W + x, c); L.cn = false; }   // the turf on top faces the sky
-        else { L.landMode = true; L.facetPx(x, y, c, fnx, 1.0, 0.7, -0.1); L.landMode = false; }   // (the chalk is the land paintLand brushes)
-      }
-    }
-    for (const [x, i, a] of scatter(ctx, 2600, ctx.seed + regionSalt(ctx.region) + 395, 120)) {   // a lighthouse (~3 a watched day, in three designs)
-      if (a < 0.4 || !on[xi(L, x)]) continue;
-      const ty = trunc(topAt(L, tops, x)), d = Math.floor(hash01(i, 396) * 3);
-      let top;
-      if (d === 0) {                                    // tapering, banded red and white
-        for (let r = 0; r < 30; r++) { const w = 4 - r * 0.06;
-          L.rect(x - w, ty - r, x + w, ty - r + 1, Math.floor(r / 6) % 2 === 0 ? [240, 240, 236] : [200, 60, 60]);
-          L.px(x + w - 1, ty - r, Math.floor(r / 6) % 2 === 0 ? [255, 255, 250] : [226, 90, 84]); }
-        top = ty - 30;
-      } else if (d === 1) {                             // squat grey stone, square, a railed gallery
-        for (let r = 0; r < 20; r++) { L.rect(x - 4, ty - r, x + 4, ty - r + 1, r % 4 ? [150, 150, 146] : [128, 128, 126]); L.px(x + 3, ty - r, [176, 176, 170]); }
-        L.rect(x - 6, ty - 21, x + 6, ty - 20, [70, 70, 76]); for (let gx = -6; gx <= 6; gx += 2) L.px(x + gx, ty - 22, [70, 70, 76]);
-        top = ty - 21;
-      } else {                                          // slim and white, a black lantern cap
-        for (let r = 0; r < 36; r++) { const w = 2.6 - r * 0.03; L.rect(x - w, ty - r, x + w, ty - r + 1, [236, 236, 232]); L.px(x + w - 1, ty - r, [252, 252, 248]); }
-        L.rect(x - 4, ty - 37, x + 4, ty - 36, [50, 50, 56]); L.rect(x - 2, ty - 44, x + 3, ty - 42, [40, 40, 46]); L.px(x, ty - 45, [40, 40, 46]);
-        top = ty - 36;
-      }
-      L.material("lantern", () => L.rect(x - 2, top - 4, x + 3, top, [255, 240, 180], true)); (L.beams || (L.beams = [])).push([x, top - 2, 8]);   // flashing as the beam sweeps past (PW.beamFlash)
     }
   } else {                                              // greenmere
     const tops = hillsOf(L, ctx, R, 2, H * 0.71, sd) || fillRidge(L, ctx, H * 0.71, H * 0.1, 40, sd, R.mid, mul(R.mid, 0.85), { soft: true, oct: 3 });

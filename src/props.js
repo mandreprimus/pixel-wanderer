@@ -95,7 +95,7 @@ function prop(name, w, h, draw, outline = true) {
     draw(L, w, h);
     const kind = shapeOf(name);
     if (kind) { if (!L.nrec) { L.nrec = new Float32Array(w * h * 2); L.nhas = new Uint8Array(w * h); } shapeFacings(kind, w, h, (i) => L.emit[i] >= 255 ? 0 : L.a[i], L.nrec, L.nhas); }
-    if (!name.startsWith("giant-")) PW.shadeForms(L, 17, 0.9, true, 0);           // flat walls, boards and stones get form (gen.js); the giant is shaded by hand
+    if (!name.startsWith("giant-")) PW.shadeForms(L, 17, 0.9, true, 0, true);     // flat walls, boards and stones get form, all of it the live light's (gen.js); the giant is shaded by hand
     a = economize(L.arrays());
     const falls = L.falls || null;                                      // (water leaving a lip: falls.js, drawn with it by blitProp)
     const mat = a.mat, nrec = a.nrec || L.nrec || null, nhas = a.nhas || L.nhas || null, rule = a.rule || L.rule || null, rq = a.rq || L.rq || null, rq2 = a.rq2 || L.rq2 || null;

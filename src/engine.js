@@ -50,7 +50,7 @@ function planeOf(rg) {
     body: () => PW.waterBody(mat, [255, 255, 255], deep, salt ? PW.material(L.rock).colour : null), ruffle: ruffle(deep), fish: !salt,
     rate: () => PAR.water, depth: () => PAR.water };
 }
-const PLANES = PW.ENGINE_PLANES = new Proxy({}, { get: (o, rg) => (rg in o ? o[rg] : (o[rg] = typeof rg === "string" && !PW.recedes(rg) ? planeOf(rg) : undefined)) });   // (by country; tools/r0lift.js reads it. Land that recedes lays its own water: landscape.js, S.mere)
+const PLANES = PW.ENGINE_PLANES = new Proxy({}, { get: (o, rg) => (rg in o ? o[rg] : (o[rg] = typeof rg === "string" && (!PW.recedes(rg) || PW.LANDSCAPE[rg].sea) ? planeOf(rg) : undefined)) });   // (by country; tools/r0lift.js reads it. Land that recedes lays its own still water: landscape.js, S.mere; its sea is this one, S.sea)
 
 class Engine extends PW.Stage {
   constructor(canvas, world, opts = {}) {

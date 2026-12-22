@@ -80,7 +80,7 @@ const turning = (w) => w.land.turn > 0.3 && w.land.fall < 0.95, insects = (w) =>
 const breeding = (w) => w.rising && w.land.leaf > 0.1, migrating = (w) => (w.rising && w.land.leaf > 0.1 && w.land.leaf < 0.95) || (!w.rising && w.land.turn > 0.2 && w.land.fall < 0.8);
 const all = (...fs) => (w) => fs.every((f) => f(w));
 const md = (w) => { const d = w.date(); return [d.getMonth() + 1, d.getDate()]; };
-const xmas = (w) => { const [m, d] = md(w); return m === 12 && d >= 21 && d <= 25; };   // Christmas: the solstice to the Day
+const xmas = PW.christmas;                              // (world.js)
 const windy = (w) => w.wind > 11;   // (the wind runs 4 to 12, and only a storm took it past 13: kites, which want a clear windy day, could never fly)
 const calm = (w) => w.wind < 8;
 const midday = (w) => { const h = w.date().getHours(); return h >= 11 && h < 15 && w.sun()[0] > 20; };

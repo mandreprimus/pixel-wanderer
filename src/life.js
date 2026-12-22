@@ -579,16 +579,16 @@ class Life {
     this.fsT = now;
     return (this.fs = { formed, dew, sun: Math.max(0, 1 - sunDose / 0.25), shade: Math.max(0, 1 - airDH / 2.5) });
   }
-  /* Sand ripples on the open desert: rows of little crests across the verges, creeping downwind as the air
+  /* Sand ripples on a beach's dry sand (PW.looseSand): rows of little crests, creeping downwind as the air
    * moves - a pixel every half minute or so in a wind (speed vs degree) - lit on the side toward the light. */
   ripples(LS) {
-    const E = this.E, w = E.world, g = E.g; if (!PW.soilOf || PW.soilOf(w.region) !== "sand" || this.snow > 0.2 || w.weather === "rain" || w.weather === "storm" || (PW.off && PW.off.has("ripples"))) return;   // (wherever the soil is loose dry sand)
-    const R = PW.seasonReg(w.region, w.scene[1]), lit = (c) => `rgb(${c.map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 30)))})`;
-    const hi = lit(PW.ramp(R.grass, 1.1)), lo = lit(PW.ramp(R.grass, 0.88)), drift = -this.airDrift(1, 0.1) * RIPPLE, cam = w.camX, P0 = PW.GROUND_Y0;
+    const E = this.E, w = E.world, g = E.g; if (!PW.beachOf(w.region) || this.snow > 0.2 || w.weather === "rain" || w.weather === "storm" || (PW.off && PW.off.has("ripples"))) return;
+    const sand = PW.material("sand").colour, lit = (c) => `rgb(${c.map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 30)))})`;
+    const hi = lit(PW.ramp(sand, 1.1)), lo = lit(PW.ramp(sand, 0.88)), drift = -this.airDrift(1, 0.1) * RIPPLE, cam = w.camX, P0 = PW.GROUND_Y0;
     for (let y = G0 + 6; y < H - 3; y += 3) { if (y >= P0 - 1 && y <= P0 + PW.GROUND_ROWS + 1) continue;   // (not on the road)
       const sc = E.groundScale(y), a = Math.floor((cam + W / 2 - W / 2 / sc + drift) / 13) - 1, b = Math.ceil((cam + W / 2 + W / 2 / sc + drift) / 13) + 1;
       for (let k = a; k <= b; k++) { if (hash01(k, y) < 0.35) continue;
-        const wx = k * 13 + Math.floor(hash01(k, y + 7) * 6) - drift, x = E.groundX(wx - cam, y), n = Math.max(2, Math.round(3 * sc));
+        const wx = k * 13 + Math.floor(hash01(k, y + 7) * 6) - drift, x = E.groundX(wx - cam, y), n = Math.max(2, Math.round(3 * sc)); if (x < -n || x > W || !PW.looseSand(w.region, wx, y, w.seed)) continue;
         g.fillStyle = hi; g.fillRect(x, y, n, 1); g.fillStyle = lo; g.fillRect(x + 1, y + 1, n, 1); } }
   }
   /* Wind across the meadow, as a field of wheat shows it: gusts are patches lying on the ground, long across the wind
