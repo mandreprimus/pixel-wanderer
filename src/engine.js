@@ -980,7 +980,7 @@ class Engine extends PW.Stage {
           else if (c > 5 && c < 6.4 && ph < 0.5) idleFlip = !t.flip;                   // a look back the way they came
           else if (c > 6 && c < 6.6 && ph >= 0.5) bob = (c - 6) < 0.15 || ((c - 6) > 0.3 && (c - 6) < 0.45) ? -1 : 0; }   // up on the toes, twice
       }
-      let feet = FEET_Y + t.dy + bob; const lift = Math.round(t.lift || (t.pose === "walk" && t.flight) || 0);   // (a jump, in game mode: drawn up off the ground, still sorted and placed by its feet's row)
+      let feet = FEET_Y + t.dy + bob; if (PW.recedes(w.region) && !w.prev) feet += Math.round(PW.roadBend(w.region, w.seed, t.x - (t.state === "party" ? w.camXf : w.camX) + w.camX)); const lift = Math.round(t.lift || (t.pose === "walk" && t.flight) || 0);   // (a jump, in game mode: drawn up off the ground, still sorted and placed by its feet's row)
       if (t.state === "waiting" || t.prop === "rock") {
         feet = Math.trunc(H * 0.86);
         items.push([feet - 1, "rock", null, t.x - (t.state === "party" ? w.camXf : w.camX), feet, false]);

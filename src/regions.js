@@ -557,7 +557,6 @@ function buildLayer(region, season, layer, k, cw, seed = 7, stones = 0, vistas =
   // trees in leaf, in blossom, turned and bare, the snow lying): ctx.season the season's name; PW.curLand the state, for
   // the trees to read each its own (gen.js treeBare, treeBloom) while this piece is built
   if (layer.startsWith("land@")) return PW.landPiece ? PW.landPiece(region, season, layer, k, seed, vistas) : null;   // (the receding land: landscape.js)
-  if (PW.recedes && PW.recedes(region) && (layer === "mid" || layer === "water")) return null;   // (its middle distance is the receding land)
   const land = PW.parseLand ? PW.parseLand(season) : { season, ph: null }, key = season; season = land.season;
   const cl0 = PW.curLand; PW.curLand = land.ph;
   try { return buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas); } finally { PW.curLand = cl0; }
@@ -580,7 +579,7 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   if (lname === "ground" && vistas && vistas.length) { const o = openingsOf({ x0: 0, region, seed }, "near", vistas); ctx.nearOpen = (nx) => o(nx); }   // (the near land's clearing, at a near-layer x: the verge stands back from it too)
   const R = seasonReg(region, key), lights = [];
   if (R.snow) { L.snowy = true; L.snowCol = R.grass; }   // (what is built on it takes snow: arch.js house)
-  const fn = BUILDERS[lname];
+  const fn = PW.recedes && PW.recedes(region) && (lname === "mid" || lname === "water") ? null : BUILDERS[lname];   // (where the middle distance is the receding land, these pieces are empty)
   // The near strip, not a wall: about a quarter of the trees on the near line stand out on the verge
   // instead, each at its own distance from the path - the same tree (genTree's call, seed, kind) sized by how much nearer
   // its foot is - as standing things the engine draws among the ground's (carried with this piece). Every region whose
@@ -4339,11 +4338,11 @@ function ground(L, ctx, R) {
     const wx = x + ctx.x0;
     // the ground's far edge, where it meets what stands behind: dips and rises of its own and a tuft or a stone here and
     // there (two pixels of wander read as a ruler-straight join of two layers)
-    const edge = G0 + (fbm1(wx / 30.0, ctx.seed + 70, 3) - 0.5) * 5 + (fbm1(wx / 90.0, ctx.seed + 71, 2) - 0.5) * 4 - (hash01(wx >> 1, ctx.seed + 74) > 0.9 ? 1 + (hash01(wx, ctx.seed + 75) > 0.6 ? 1 : 0) : 0);
+    const edge = open ? CAM.GV + (PW.FEET_Y - CAM.GV) * PW.joinAt(rg, ctx.seed, wx) + (hash01(wx >> 1, ctx.seed + 74) - 0.5) * 2 : G0 + (fbm1(wx / 30.0, ctx.seed + 70, 3) - 0.5) * 5 + (fbm1(wx / 90.0, ctx.seed + 71, 2) - 0.5) * 4 - (hash01(wx >> 1, ctx.seed + 74) > 0.9 ? 1 + (hash01(wx, ctx.seed + 75) > 0.6 ? 1 : 0) : 0);
     let p0 = H * 0.835 + (fbm1(wx / 50.0, ctx.seed + 72, 3) - 0.5) * 5;
     let p1 = H * 0.925 + (fbm1(wx / 40.0, ctx.seed + 73, 3) - 0.5) * 5;
     if (path === "boardwalk") { p0 = H * 0.845; p1 = H * 0.915; }
-    else if (open) { const bend = (fbm1(wx / 210.0, ctx.seed + 76, 2) - 0.5) * 7; p0 = H * 0.858 + bend + (fbm1(wx / 24.0, ctx.seed + 72, 2) - 0.5) * 3; p1 = H * 0.907 + bend + (fbm1(wx / 19.0, ctx.seed + 73, 2) - 0.5) * 3; }   // (a country road: a cart's breadth, wandering a little)
+    else if (open) { const mid = PW.FEET_Y + PW.roadBend(rg, ctx.seed, wx), half = 5.3 + (fbm1(wx / 70.0, ctx.seed + 76, 2) - 0.5) * 2.4; p0 = mid - half + (fbm1(wx / 24.0, ctx.seed + 72, 2) - 0.5) * 2.4; p1 = mid + half + (fbm1(wx / 19.0, ctx.seed + 73, 2) - 0.5) * 2.4; }   // (a country road: a cart's breadth, bending as it goes)
     let lt = 0, lb = 0;
     if (lake) {
       // a river all the way; ponds in the open stretches. A stream on a pond's way runs into it (stream(): the water does
@@ -4557,6 +4556,9 @@ function ground(L, ctx, R) {
   if (rg === "bramblemoor" && landHighSummer(ctx) && !snowy)   // glow-worms in the heather on a summer night, lit after dusk, few, in drifts
     for (let y = G0 + 4; y < H; y++) for (let x = 0; x < Wd; x++) { const i = y * Wd + x, wx = x + ctx.x0;
       if (verge[i] && hash2(wx, y, ctx.seed + 88) > 0.9982 && fbm2(wx / 70.0, y / 10.0, ctx.seed + 89, 2) > 0.5) L.material("glowcap", () => L.set(i, ...C([196, 255, 120]), true)); }
+  // the trees on this side of the land: a thing cut by a piece's edge is drawn by both, its halves placed by the one root
+  if (open) for (const [U, p, hm, kind, sd] of PW.vergeTrees(rg, ctx.seed, ctx.x0 - 190, ctx.x0 + Wd + 190)) { const gy = Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * p), h = hm * CAM.F / CAM.lens.dOf(p), x = Math.round(U - ctx.x0);
+    if (x > -h * 0.7 && x < Wd + h * 0.7) L.stand(gy, (S) => PW.crown(S, x, gy, h, kind, sd, R.fol, { bare: PW.landBare(kind, sd, ctx.season), snow: snowy }), x); }
   // props in the band behind the path
   const ROCK = { saltglass: [236, 232, 240], cinderveil: ramp(BASALT, 0.8), rustfield: [150, 86, 62] };
   for (const [x, i, a, b] of scatter(ctx, 24, ctx.seed + 80)) {
@@ -4580,7 +4582,7 @@ function ground(L, ctx, R) {
         L.faced([-0.2, -0.75], () => { for (let k = 0; k < dl; k++) { const hh = Math.round((1 - k / dl) * Math.min(2, w / 2));
             for (let r = 0; r <= hh; r++) L.px(x - w - k, gy - r, r === hh ? ramp(dc, 1.05) : dc); } }); }
     } else if (!snowy) {
-      if (open) { if (a > 0.66) L.stand(gy, (S) => PW.crown(S, x, gy, (5 + b * 7) * (0.8 + 0.5 * (gy - G0) / 26), "bush", i * 5 + 9, R.fol), x); }
+      if (open) { if (a > 0.66 && gy > CAM.GV + (PW.FEET_Y - CAM.GV) * PW.joinAt(rg, ctx.seed, x + ctx.x0)) L.stand(gy, (S) => PW.crown(S, x, gy, (5 + b * 7) * (0.8 + 0.5 * (gy - G0) / 26), "bush", i * 5 + 9, R.fol), x); }
       else L.stand(gy, (S) => blob(S, x, gy - 2, 3 + b * 3, 2.5 + b * 1.5, mul(R.fol[posmod(i, R.fol.length)], 0.85), { seed: i * 5 + 9 }), x);
     }
   }
@@ -4967,7 +4969,7 @@ function fgGround(L, ctx, R) {
     for(let x=0;x<L.W;x++){
       const wx=x+ctx.x0, tuft=hash01(Math.floor(wx/3),ctx.seed+972), j=posmod(wx,3);
       const h=R.snow?4+Math.round(fbm1(wx/14,ctx.seed+970,2)*5):
-        1+Math.round(fbm1(wx/11,ctx.seed+971,2)*7)+(tuft>.55?[3,5,2][j]:tuft>.3?[1,2,0][j]:0);
+        Math.round((1+Math.round(fbm1(wx/11,ctx.seed+971,2)*7)+(tuft>.55?[3,5,2][j]:tuft>.3?[1,2,0][j]:0))*(PW.recedes && PW.recedes(rg) ? clamp((fbm1(wx/46,ctx.seed+98,2)-.34)*3.4,0,1) : 1));   // (it comes and goes, as the tall grass does: no fringe along the frame)
       if(dry && !R.snow && fbm1(wx/20,ctx.seed+973,2)<.45) continue;
       for(let y=0;y<h;y++){
         const v=(y+.5)/h, u=R.snow?0:(j-1)*.46, z=Math.sqrt(1-v*v);
