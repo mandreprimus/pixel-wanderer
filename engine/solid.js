@@ -6,7 +6,8 @@
  *   PX.solid.box(c, half, round) ell(c, r) cap(a, b, r1, r2) tor(c, R, r) roof(...) body(...)   shapes: functions of [x, y, z]
  *   PX.solid.cut(a, b) both(a, b) join(k, ...)
  *   PX.drawSolid(L, x, gy, model, { size, yaw, line })
- *     model: { parts: [[stuff, shape, paint]], stuff: { name: { mat, col, dark } }, r: the ball round it (its half breadth), h: height }
+ *     model: { parts: [[stuff, shape, paint, ball]], stuff: { name: { mat, col, dark } }, r: the ball round it (its half breadth), h: height }
+ *     ball: [x, y, z, r] a part lies wholly within (optional: a small part is then skipped where it cannot be)
  *     x to the thing's left, y up, z the way it faces; in metres (or any unit: size is pixels to one). yaw: turned to its left.
  *     paint(p, detail) -> null (as it is), a number (its colour a step lighter or darker), or [stuff, step, emit]
  *     snow: whether it lies on it. line: 0 none, 1 a line round it and between its parts in the stuff's own deep colour.
@@ -26,41 +27,50 @@ const S = PX.solid = {
   join: (k, f, ...gs) => (x, y, z) => { let d = f(x, y, z); for (const g of gs) { const e = g(x, y, z), h = cl(0.5 + 0.5 * (e - d) / k, 0, 1); d = e + (d - e) * h - k * h * (1 - h); } return d; },
 };
 const SNOW = { mat: "snow", col: [236, 240, 248], dark: [120, 134, 170] };
-PX.drawSolid = function (L, x0, gy, model, o = {}) {
-  const size = o.size || 1, yaw = o.yaw || 0, P = model.parts, n = P.length, R = model.r, H = model.h, sn = sin(yaw), cs = cos(yaw), detail = o.detail ?? (size > 7 ? 2 : size > 3.4 ? 1 : 0), SS = size > 5 ? 2 : 3;
-  const W = ceil(R * size) * 2 + 2, Ht = ceil(H * size) + 3, X0 = round(x0) - (W >> 1), Y0 = round(gy) - Ht + 2, who = new Int16Array(W * Ht).fill(-1), dep = new Float32Array(W * Ht), out = new Array(W * Ht);
+/* What a model looks like from one side at one size: a list of pixels, each [x, y from its foot's middle, depth, facing x, y, stuff, colour,
+ * emit, how much sky it is shut from, where on the model it is (what snow lies by)]. Worked out once for each side and size asked, and kept (o.key). */
+const seen = new Map(), KEEP = 160;
+function look(model, size, yaw, line, detail, key) {
+  const name = key ? [key, size.toFixed(2), yaw.toFixed(2), line, detail].join("|") : ""; if (name && seen.has(name)) { const v = seen.get(name); seen.delete(name); seen.set(name, v); return v; }
+  const P = model.parts, n = P.length, R = model.r, H = model.h, sn = sin(yaw), cs = cos(yaw), SS = size > 5 ? 2 : 3, W = ceil(R * size) * 2 + 2, Ht = ceil(H * size) + 3, who = new Int16Array(W * Ht).fill(-1), dep = new Float32Array(W * Ht), out = new Array(W * Ht), px_ = [];
   // the eye's (X, Y, Z) to the model's own
-  const F = (i, X, Y, Z) => P[i][1](X * cs - Z * sn, Y, X * sn + Z * cs), all = (X, Y, Z) => { let d = 1e9; for (let i = 0; i < n; i++) { const e = F(i, X, Y, Z); if (e < d) d = e; } return d; };
+  const F = (i, X, Y, Z) => P[i][1](X * cs - Z * sn, Y, X * sn + Z * cs); let near = 0;   // (near: which part all() found nearest)
+  const all = (X, Y, Z) => { const x = X * cs - Z * sn, z = X * sn + Z * cs; let d = 1e9; for (let i = 0; i < n; i++) { const q = P[i], c = q[3]; if (c) { const r = d + c[3], a = x - c[0], b = Y - c[1], e = z - c[2]; if (r > 0 && a * a + b * b + e * e > r * r) continue; } const e = q[1](x, Y, z); if (e < d) { d = e; near = i; } } return d; };
   const zFar = R * 1.5;
   for (let py = 0; py < Ht; py++) for (let px = 0; px < W; px++) {
     let best = -1, bz = 0, cnt = 0; const tally = new Map(); let hits = 0, lastZ = zFar;
     for (let a = 0; a < SS; a++) for (let b = 0; b < SS; b++) {
       const X = (px + (a + 0.5) / SS - W / 2) / size, Y = (Ht - 1 - py - (b + 0.5) / SS + 0) / size; let Z = zFar, i = 0; if (Y < 0) continue;
       let d = 1; for (; i < 60 && Z > -zFar; i++) { d = all(X, Y, Z); if (d < 0.02) break; Z -= max(d * 0.88, 0.012); }
-      if (d >= 0.05 || Z <= -zFar) continue; let w = 0, m = 1e9; for (let k = 0; k < n; k++) { const e = F(k, X, Y, Z); if (e < m) { m = e; w = k; } }
+      if (d >= 0.05 || Z <= -zFar) continue; const w = near;
       hits++; const t = tally.get(w) || [0, 0, 0, 0]; t[0]++; t[1] += X; t[2] += Y; t[3] += Z; tally.set(w, t);
     }
     if (hits * 2 < SS * SS) continue; for (const [w, t] of tally) if (t[0] > cnt) { cnt = t[0]; best = w; }
     const t = tally.get(best), X = t[1] / cnt, Y = t[2] / cnt, Z = t[3] / cnt, q = py * W + px; who[q] = best; dep[q] = Z; out[q] = [X, Y, Z];
   }
   let xa = W, xb = -1; for (let px = 0; px < W; px++) for (let py = Ht - 5; py < Ht; py++) if (py >= 0 && who[py * W + px] >= 0) { xa = min(xa, px); xb = max(xb, px); }   // (where it meets the ground)
-  const e = 0.04, col0 = (s) => model.stuff[s];
+  const e = cl(0.42 / size, 0.03, 0.14), col0 = (s) => model.stuff[s];
   for (let py = 0; py < Ht; py++) for (let px = 0; px < W; px++) { const q = py * W + px, w = who[q]; if (w < 0) {
       // the line round it
-      if (!o.line) continue; let nb = -1; for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy; if (a >= 0 && b >= 0 && a < W && b < Ht && who[b * W + a] >= 0) { nb = b * W + a; break; } }
-      if (nb < 0 || Y0 + py > gy) continue; const s = col0(P[who[nb]][0]); L.material(s.mat, () => L.hit(X0 + px, Y0 + py, dep[nb] * size - 1, (px - W / 2) / W, -0.2, s.dark)); continue; }
+      if (!line) continue; let nb = -1; for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy; if (a >= 0 && b >= 0 && a < W && b < Ht && who[b * W + a] >= 0) { nb = b * W + a; break; } }
+      if (nb < 0 || py > Ht - 2) continue; const s = col0(P[who[nb]][0]); px_.push([px, py, dep[nb] * size - 1, (px - W / 2) / W, -0.2, s.mat, s.dark, false, 0, null]); continue; }
     const [X, Y, Z] = out[q], f = (a, b, c) => F(w, a, b, c); let nx = f(X + e, Y, Z) - f(X - e, Y, Z), ny = f(X, Y + e, Z) - f(X, Y - e, Z), nz = f(X, Y, Z + e) - f(X, Y, Z - e); const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     if (nz < 0) { nz = 0; }
     let s = P[w][0], step = 0, emit = false; const mp = [X * cs - Z * sn, Y, X * sn + Z * cs]; if (P[w][2]) { const r = P[w][2](mp, detail); if (Array.isArray(r)) { s = r[0]; step = r[1]; emit = r[2] || false; } else if (r) step = r; }
-    // (snow lying: on whatever looks up enough to hold it, to a broken edge)
-    if (o.snow && ny > 0.5 && !emit && PX.hash2(floor(mp[0] * 2.2 + 90), floor(mp[2] * 2.2 + mp[1] * 1.4 + 90), 41) < 0.35 + ny * 0.9) { s = null; step = 0; }
-    const C = s ? col0(s) : SNOW; let c = step ? PX.ramp(C.col, 1 + cl(step, -0.4, 0.35)) : C.col;
+    const C = col0(s); let c = step ? PX.ramp(C.col, 1 + cl(step, -0.4, 0.35)) : C.col;
     // where one part stands before another
-    if (o.line) for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy, k = b * W + a; if (a >= 0 && b >= 0 && a < W && b < Ht && who[k] >= 0 && who[k] !== w && dep[k] - Z > 0.35 + 0.6 / size) { c = PX.mix3(C.col, C.dark, 0.72); emit = false; break; } }
+    if (line) for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { const a = px + dx, b = py + dy, k = b * W + a; if (a >= 0 && b >= 0 && a < W && b < Ht && who[k] >= 0 && who[k] !== w && dep[k] - Z > 0.35 + 0.6 / size) { c = PX.mix3(C.col, C.dark, 0.72); emit = false; break; } }
     // the sky shut out by what stands over and round it
     let oc = 0; for (const h of [0.35, 0.9]) oc += cl(1 - all(X + nx * h, Y + ny * h, Z + nz * h) / h, 0, 1) * 0.42; const over = all(X + nx * 0.25, Y + 0.7, Z + nz * 0.25 + 0.15); if (over < 0.12) oc += 0.3;
-    L.material(C.mat, () => L.hit(X0 + px, Y0 + py, cl(Z * size, -60, 60), nx, -ny, c, emit)); const li = (Y0 + py) * L.W + X0 + px; if (oc > 0.06 && X0 + px >= 0 && X0 + px < L.W && Y0 + py >= 0 && Y0 + py < L.H) L.occlude(li, min(0.8, oc)); }
-  return { x0: X0 + xa, x1: X0 + xb, y: Y0 + Ht - 2 };
+    px_.push([px, py, cl(Z * size, -60, 60), nx, -ny, C.mat, c, emit, oc > 0.06 ? min(0.8, oc) : 0, ny > 0.5 && !emit && PX.hash2(floor(mp[0] * 2.2 + 90), floor(mp[2] * 2.2 + mp[1] * 1.4 + 90), 41) < 0.35 + ny * 0.9 ? step : null]); }
+  const v = { W, Ht, px: px_, xa, xb }; if (name) { if (seen.size >= KEEP) seen.delete(seen.keys().next().value); seen.set(name, v); } return v;
+}
+PX.drawSolid = function (L, x0, gy, model, o = {}) {
+  const size = o.size || 1, v = look(model, size, o.yaw || 0, o.line || 0, o.detail ?? (size > 7 ? 2 : size > 3.4 ? 1 : 0), o.key), X0 = round(x0) - (v.W >> 1), Y0 = round(gy) - v.Ht + 2; let mat = null, run = [];
+  const flush = () => { if (run.length) L.material(mat, () => { for (const [x, y, z, nx, ny, c, e] of run) L.hit(x, y, z, nx, ny, c, e); }); run = []; };
+  for (const [x, y, z, nx, ny, m, c, e, , snow] of v.px) { const lies = o.snow && snow !== null, M = lies ? SNOW.mat : m; if (M !== mat) { flush(); mat = M; } run.push([X0 + x, Y0 + y, z, nx, ny, lies ? SNOW.col : c, e]); }   // (snow lying: on whatever looks up enough to hold it, to a broken edge)
+  flush(); for (const p of v.px) if (p[8]) { const x = X0 + p[0], y = Y0 + p[1]; if (x >= 0 && x < L.W && y >= 0 && y < L.H) L.occlude(y * L.W + x, p[8]); }
+  return { x0: X0 + v.xa, x1: X0 + v.xb, y: Y0 + v.Ht - 2 };
 };
 PX.mix3 = PX.mix3 || ((a, b, t) => a.map((v, i) => v + (b[i] - v) * t));
 })(typeof self !== "undefined" ? self : this);

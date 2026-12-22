@@ -1040,7 +1040,7 @@ function openCut(L, ctx, lights) {
 }
 /* One house of a town, its look from the region's materials and its own seed. */
 /* A person's height on the ground at row y (the travelers stand 16 px at their feet' row; nearer bigger, further smaller). */
-const personAt = (y) => { const ga = G0 + 2, gf = PW.FEET_Y; return 16 * (PAR.near + (PAR.ground - PAR.near) * (Math.max(ga, y) - ga) / (gf - ga)) / PAR.ground; };
+const personAt = (y) => { const ga = G0 + 2, gf = PW.FEET_Y; return 24 * (PAR.near + (PAR.ground - PAR.near) * (Math.max(ga, y) - ga) / (gf - ga)) / PAR.ground; };
 PW.personAt = personAt;   // (a person's height in art px standing at row y: anything sized by depth asks this)
 PW.townHouse=townHouse;
 // Orthographic cut through a building. Each continuous section ends at an
@@ -1050,8 +1050,8 @@ function townHouse(L,x,gy,w,storeys,rg,seed,lights,waterfront=false,yaw){
   if(!TOWN_STYLE[rg]) return;
   yaw ??= (hash01(seed,7107)<.5?-1:1)*(.24+.77*hash01(seed,7108));
   // (made in the round where the people's houses are: homes.js; the others' from their fronts, below)
-  if(PW.houseKinds && !waterfront){ const kinds=PW.houseKinds(rg,storeys); if(kinds){ const kind=kinds[Math.floor(hash01(seed,7109)*kinds.length)], wide=PW.homeModel(kind,seed).r*1.42;
-    PW.home(L,x+w/2,gy,kind,{size:w/wide,yaw:-yaw*.8,seed}); return {yaw}; } }
+  if(PW.houseKinds && !waterfront){ const kinds=PW.houseKinds(rg,storeys); if(kinds){ const kind=kinds[Math.floor(hash01(seed,7109)*kinds.length)], size=personAt(gy)/1.6;   // (in metres, by the people who go in and out of it)
+    PW.home(L,x+w/2,gy,kind,{size:Math.min(size,w/(PW.homeModel(kind,seed).r*1.15)),yaw:-yaw*.8,seed}); return {yaw}; } }
   const s=Math.sin(yaw), c=Math.cos(yaw), sign=Math.sign(s)||1, u=personAt(gy);
   const depth=Math.min(w*.58,u*2.6), run=Math.abs(s)*depth;
   const width=Math.max(10,Math.round((w-run)/c)), pad=24;
