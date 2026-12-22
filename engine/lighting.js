@@ -31,7 +31,7 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
     sun.g = [s.x, s.y, s.z];
     sun.r = [Math.SQRT1_2 / n, -Math.SQRT1_2 / n, 0.7 / n];
   }
-  const lampOn = PX.off && PX.off.has("src-lamps") ? 0 : Math.min(1, Math.max(0, LS.night * 1.6 - 0.15) + (LS.canopy ? 0.35 : 0) + (LS.grey > 0.6 ? 0.2 : 0));   // lamps lit at dusk (earlier under a canopy or a dark sky)
+  const lampOn = PX.off && PX.off.has("src-lamps") ? 0 : Math.min(1, Math.max(0, LS.night * 1.6 - 0.15, dimOf(LS)) + (LS.canopy ? 0.35 : 0) + (LS.grey > 0.6 ? 0.2 : 0));   // lamps lit by how dim it is out: from the sun's going, all of them by the time the first stars show (earlier under a canopy or a dark sky)
   // the one light (sky.js): D the direct light (sun or moon) on a surface facing out, Hu / Hd the sky's from above and the
   // bounce from below, linear and exposed; mt what the air leaves of it and zl the air's own light (Koschmieder, in linear
   // light: seen = surface x (1 - h) + airlight x h), then the grade (k, add). m, z: the same light for a flat colour drawn
@@ -49,6 +49,7 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
 PX.skyOcc = (occ, ao) => { if (!occ && !ao) return null; const n = (occ || ao).length, o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.max(occ ? occ[i] : 0, ao ? ao[i] : 0); return o; };
 /* The light as drawn: the direct light 1 on the colours as they are, no sky, no air, no grade, no painter - what the
  * checks hold the drawing rules to (o: anything else in the params, sun among them). */
+const dimOf = (LS) => { if (!LS.src || !(LS.src.key > 0)) return 0; const t = Math.min(1, Math.max(0, (2.9 - Math.log10(LS.src.key * 1e5)) / 2)); return t * t * (3 - 2 * t); };   // (0 in some 800 lux, 1 under 8)
 PX.unitLight = (o = {}) => Object.assign({ m: [1, 1, 1], z: [0, 0, 0], add: [0, 0, 0], k: 1, sun: null, keys: null, relight: false, lampOn: 0, wet: 0,
   D: [1, 1, 1], Hu: [0, 0, 0], Hd: [0, 0, 0], mt: 1, zl: [0, 0, 0], h: 0, paint: PX.painterParams(null, false) }, o);
 /* The colour script (each scene in two or three colour families): every hue pulled part of

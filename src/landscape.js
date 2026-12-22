@@ -82,6 +82,7 @@ function heightAt(S, seed, U, p) {
   const r2 = fbm2(X / 95 - 0.3 * q, q * 0.8, seed + 2105, 3), hills = S.hills * sm(0.34, 0.74, r2) * sm(2.5, 3.6, q);
   let h = swell + downs + hills; if (S.terrace) h = Math.max(0, S.downs * sm(0.30, 0.80, fbm2(X / 70 + 0.5 * q, q * 0.9, seed + 2103, 1)) * sm(0.45, 1.6, q) + S.hills * sm(0.34, 0.80, fbm2(X / 120 - 0.3 * q, q * 0.8, seed + 2105, 1)) * sm(2.1, 3.4, q));   // (long smooth slopes: they are cut in steps)
   if (S.mere) h = Math.max(-0.4, h + 1.2) * sm(0, 0.16, mereAt(S, seed, U, p)) - 0.4; h *= sm(0, 0.35, qj);
+  if (p < 0.60) { const w = streamAt(S, seed, U, p); if (w < 14) h *= sm(0.6, 14, w); }   // (a stream lies in the bottom of its own vale)
   if (S.terrace && p < 0.5) { const g = stepOf(S, p), t = Math.max(0, h) / g, i = Math.floor(t), f = t - i; h = g * (i + 0.6 * f + 0.4 * sm(0, 0.6, f)); }   // (cut in steps along its contours)
   return h;
 }
@@ -102,6 +103,16 @@ const laneEnd = (seed, i) => 1.3 + 1.6 * hash01(i, seed + 2113);   // (how far i
 function laneAt(S, seed, U, p) {
   const i = Math.floor(U / LANE), q = Math.log(CAM.lens.dOf(p) / 30); let best = 9;
   for (let k = i - 1; k <= i + 1; k++) { if (hash01(k, seed + 2112) < 0.25 || q > laneEnd(seed, k)) continue; const w = 1.25 * mPx(p) / p; best = Math.min(best, Math.abs(U - laneU(seed, k, p)) / w); }
+  return best;
+}
+/* The streams that cross the road (regions.js stream: the same course, by the same dice), followed back into the land they come out of, winding wider
+ * as they go: how far a place lies from the nearest, in half breadths of it (under 1: in it), or 99. */
+const brooks = new Map();
+function streamAt(S, seed, U, p) {
+  if (p > 0.60 || !PW.streamsAlong) return 99; const k = Math.floor(U / 512), id = S.region + seed + "|" + k; let L = brooks.get(id);
+  if (!L) { if (brooks.size > 400) brooks.clear(); brooks.set(id, L = PW.streamsIn(S.region, seed, k * 512 - 900, k * 512 + 1412).map((x) => { const sw = Math.round(x), hv = (n) => hash01(sw * 7 + n * 131, seed + 700 + n); return { x: sw, a: 7 + hv(2) * 9, k1: 5 + hv(3) * 5, b: 2 + hv(1) * 3, k2: 13 + hv(10) * 8, drift: (hv(11) - 0.5) * 14, ph: hv(12) * 6.3, ws: 1.05 + hv(4) * 0.75, end: 1.5 + 1.3 * hv(13), side: hv(14) - 0.5 }; })); }
+  let best = 99; const u = 1 / p, u0 = 1 / BOT, far = Math.max(0, u - u0), q = Math.log(CAM.lens.dOf(p) / NEAR);
+  for (const s of L) { if (q > s.end) continue; const c = s.x + (s.a * Math.sin(u * s.k1 + s.ph) + s.b * Math.sin(u * s.k2 + s.ph * 2)) + s.drift * (u0 - u) + far * (260 * s.side + 95 * Math.sin(far * 2.1 + s.ph)), hw = 8.6 * s.ws * (1 - 0.55 * sm(s.end - 0.7, s.end, q)); best = Math.min(best, Math.abs(U - c) / hw); }
   return best;
 }
 /* The field a place lies in: its cell, what grows there, how near its edge (in the cell's own breadth). */
@@ -280,7 +291,7 @@ function standing(S, seed, U0, U1, p0, p1) {
     for (let i = Math.floor(U0 / gap) - 1; i <= Math.ceil(U1 / gap) + 1; i++) {
       const h1 = hash2(i, j, seed + 2141), h2 = hash2(i, j, seed + 2142), h3 = hash2(i, j, seed + 2143), U = (i + h1 * 0.9) * gap, q = qj + (h2 - 0.5) * dq * 0.9; if (q < -0.42) continue;
       const p = CAM.lens.parOf(NEAR * Math.exp(q)); if (U < U0 || U >= U1 || p < p0 || p >= p1) continue;
-      const f = fieldAt(S, seed, U, p); if (f.kind === "mere") continue; if (f.kind === "marsh") { if (h1 > 0.35) out.push([U, p, 1.7 + 1.1 * h2, h3 > 0.93 && S.wet ? S.wet[0] : "reeds", Math.floor(h3 * 1e6)]); continue; }
+      const f = fieldAt(S, seed, U, p), wb = p < 0.60 ? streamAt(S, seed, U, p) : 99; if (f.kind === "mere" || wb < 2) continue; if (wb < 4.5 && h1 > 0.80) { out.push(h3 > 0.72 ? [U, p, 6 + 4 * h2, (S.wet || S.trees)[Math.floor(h2 * (S.wet || S.trees).length)], Math.floor(h3 * 1e6)] : [U, p, 1.2 + h2, h3 > 0.3 ? "reeds" : "bush", Math.floor(h3 * 1e6)]); continue; } if (f.kind === "marsh") { if (h1 > 0.35) out.push([U, p, 1.7 + 1.1 * h2, h3 > 0.93 && S.wet ? S.wet[0] : "reeds", Math.floor(h3 * 1e6)]); continue; }
       const edge = Math.min(f.fa, 1 - f.fa) * S.field * 15 / px, edgeR = Math.min(f.fr, 1 - f.fr) * 0.52 / dq, sd = Math.floor(h3 * 1e6);
       if (farmIn(S, seed, f.i, f.j) && Math.abs(f.fa - 0.5) * S.field < 13 && Math.abs(f.fr - 0.5) < 0.3) continue;   // (the yard)
       // the country opens and closes along the road: long stretches of open land, the distance in full view, then trees about it
@@ -367,9 +378,10 @@ function piece(region, season, key, b, k, seed, vistas) {
       if (!snowy && f.kind === "grass" && p > 0.40 + 0.12 * hash2(wx >> 1, j, seed + 2153)) { c = turf(F, Math.round(U), Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * p), p, seed); const dress = R.dress;
         if (dress && fbm2(U / 20, (CAM.GV + (PW.FEET_Y - CAM.GV) * p) / 6, seed + 78, 2) > 0.60 && hash2(wx, j, seed + 2154) > 0.972) { c = dress[Math.floor(hash2(wx, j, seed + 2155) * dress.length)]; } }
       // still water: the sky low over it, streaked by the air; its banks; a flooded terrace; a terrace's stone face
-      let face = null; const pool = f.kind === "mere" || (sown && sown.col === "water" && !snowy && p < 0.5);
+      let face = null; const brook = f.kind === "mere" ? 99 : streamAt(S, seed, U, p), pool = f.kind === "mere" || brook < 1 || (sown && sown.col === "water" && !snowy && p < 0.5);
 let tread = 1; if (S.terrace && p < 0.5) { const t = Math.max(0, H1[i + 1]) / stepOf(S, p), ft = t - Math.floor(t); if (t > 0.05) { tread = ft > 0.52 ? 1 : 0; if (!tread) { face = "bank"; c = ramp(R.grass, (ft < 0.10 ? 0.52 : 0.66) + 0.08 * (patch - 0.5)); } else if (ft > 0.93) c = ramp(R.grass, 1.12); } }   // (from the road a stepped hill is bands along its contours: a bank in its own shade, a lit lip of what is grown above it)
-      if (pool && !face) { const st = fbm2(X / 9, q * 60, seed + 2202, 2), sky = mix(R.sky[1], R.sky[0], 0.35 + 0.4 * sm(0.15, 0.5, p)); face = snowy ? "ice" : "water"; c = snowy ? (st > 0.55 ? [214, 226, 240] : [188, 206, 228]) : ramp(sky, st > 0.58 ? 1.04 : st < 0.40 ? 0.74 : 0.88); if (f.kind !== "mere" && hash2(wx, j, seed + 2204) > 0.72) c = [122, 186, 96]; }
+      if (pool && !face) { const st = fbm2(X / 9, q * 60, seed + 2202, 2), sky = mix(R.sky[1], R.sky[0], 0.35 + 0.4 * sm(0.15, 0.5, p)); face = snowy ? "ice" : "water"; c = snowy ? (st > 0.55 ? [214, 226, 240] : [188, 206, 228]) : ramp(sky, st > 0.58 ? 1.04 : st < 0.40 ? 0.74 : 0.88); if (f.kind !== "mere" && brook >= 1 && hash2(wx, j, seed + 2204) > 0.72) c = [122, 186, 96]; }
+      if (!pool && brook < 1.9) c = brook < 1.35 ? ramp(dirt, 0.72) : F.deep;                        // (its banks)
       if (S.seams && !snowy && p < 0.62) { const e = Math.abs(fbm2(X / 34 + q, q * 3.2, seed + 2206, 2) - 0.5), w = 0.034 * sm(0.50, 0.66, fbm2(X / 46, q * 1.8, seed + 2207, 2)); if (e < w) { face = "lava"; c = e < w * 0.45 ? [255, 196, 92] : [236, 96, 44]; } else if (e < w * 2.2) c = F.deep; }
       if (face) { const bank = face === "bank"; L.material(bank ? (snowy ? "snow" : "grass") : face, () => L.faced(bank ? [nx, -0.18] : [0, -0.85], () => L.px(i, j, c, face === "lava" ? true : undefined))); continue; }
       if (lane < 1.05 + (cl - 0.5) * 0.4) { const mid = lane < 0.2 && cl > 0.3; if (!mid) { c = snowy ? [206, 212, 226] : lane > 0.42 && lane < 0.72 ? ramp(dirt, 0.84) : dirt; mat = snowy ? "snow" : "earth"; } }

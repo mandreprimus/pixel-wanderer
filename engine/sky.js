@@ -184,8 +184,8 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, n
 // all the way lights dawn and dusk as noon, and only the painted sky changes. Photographs and
 // painters of a low sun (references: Claude's Sea Port at Sunset, Turner's Temeraire, Monet's Impression) keep the land
 // well under the bright sky - darker and warmer, toward a silhouette at the sun's going - so the curve falls faster below
-// about 20,000 lux: golden hour (5-10 klux) about 0.65, the sun at the horizon about 0.45, civil twilight's end 0.17)
-const KEY_SHOW = [[-3.5, 0.06], [-2.5, 0.07], [-0.8, 0.15], [0.5, 0.17], [1.3, 0.22], [2.3, 0.33], [3.0, 0.43], [3.5, 0.53], [4.0, 0.67], [4.3, 0.8], [4.9, 1.08], [5.3, 1.1]];
+// about 20,000 lux: golden hour (5-10 klux) about 0.65, the sun at the horizon about 0.45, civil twilight's end 0.2: the blue hour, when windows are lit and the land can still be made out)
+const KEY_SHOW = [[-3.5, 0.06], [-2.5, 0.07], [-0.8, 0.155], [0.5, 0.205], [1.3, 0.28], [2.3, 0.38], [3.0, 0.46], [3.5, 0.54], [4.0, 0.67], [4.3, 0.8], [4.9, 1.08], [5.3, 1.1]];
 PX.exposeSources = function (S, on) {
   const sum = (f) => [0, 1, 2].map((i) => f("sun", i) + f("moon", i) + f("sky", i));
   const bounce = (s, i) => ALBEDO * (S[s].H[i] + S[s].Hu[i]);               // the ground's light back up: its own light from the sun's beam and the dome
