@@ -9,7 +9,8 @@ const white=[241,230,204],red=[188,52,42],gold=[232,171,68],wood=[133,84,51],
 const fair=w=>day(w)&&!["rain","storm"].includes(w.weather);
 const evening=w=>dusk(w)||night(w);
 function date(season,n,test=fair){
-  const holiday=w=>w.season===season && Math.floor(n<0?w.seasonLeft:w.seasonSince)===(n<0?-n-1:n);
+  // (a holiday is one whole waking day, 5 am to 5 am, whatever hour the season itself turned at: counted at that day's noon)
+  const holiday=w=>{const toNoon=(7-(w.hour()+19)%24)/24;return w.season===season && Math.floor(n<0?w.seasonLeft-toNoon:w.seasonSince+toNoon)===(n<0?-n-1:n);};
   return Object.assign(w=>holiday(w)&&test(w),{holiday});
 }
 const mirror=w=>PW.seasonReg(w.region,w.scene[1]).mirror;

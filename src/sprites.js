@@ -68,20 +68,6 @@ function unpack(p, inks) {
 const NPCS = {}; for (const k in PW.TRAVELLERS) if (!CHARS[k] && k !== "lamp") NPCS[k] = { cycle: PW.TRAVELLERS[k].cycle };
 
 
-/* Shadow keys along the ramp: a lowercase key that is a darker shade of its capital keeps its value
- * but takes the ramp's cooler hue. Different materials that merely share a letter are left alone. */
-function rampPalette(pal) {
-  const out = Object.assign({}, pal), lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
-  for (const k of Object.keys(pal)) {
-    const U = k.toUpperCase();
-    if (k === U || !pal[U] || !Array.isArray(pal[k])) continue;
-    const lo = pal[k], hi = pal[U], hl = rgb2hsv(lo[0] / 255, lo[1] / 255, lo[2] / 255), hh = rgb2hsv(hi[0] / 255, hi[1] / 255, hi[2] / 255);
-    const dh = Math.abs(((hl[0] - hh[0] + 540) % 360) - 180);
-    if (lum(lo) >= lum(hi) || (hh[1] > 0.1 && dh > 30)) continue;
-    out[k] = ramp(hi, Math.max(0.35, lum(lo) / Math.max(1, lum(hi))));
-  }
-  return out;
-}
 
 
 /* The same selective outline for any RGBA image (props, buildings): each edge pixel is a dark,

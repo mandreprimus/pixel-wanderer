@@ -1748,19 +1748,6 @@ function paintLand(L, ctx, R, crest, sd, k = 1, only = null) {
 /* Each country's own middle distance (the mid detail different in every environment), drawn over the
  * painted land and under the woods. */
 const onLand = (L, x, y) => x >= 0 && x < L.W && y >= 0 && y < L.H && L.a[y * L.W + x] > 0 && !L.emit[y * L.W + x];
-const MID_FEATURE = {
-  saltglass(L, ctx, R, crest, sd) {                      // the salt crust cracked into plates, mirror pools between
-    const line = [246, 238, 240], pool = PW.waterBody("water", [255, 255, 255], 0.03, PW.material("salt").colour);   // (a film over the salt: the sky in it the mirror's)
-    for (let x = 0; x < L.W; x++) for (let y = Math.ceil(crest[x]) + 2; y < L.H; y++) {
-      if (!onLand(L, x, y)) continue; const wx = x + ctx.x0, d = y - crest[x], cw = 10 + d * 0.8, ch = 3 + d * 0.15;   // plates widen toward us
-      const gx = Math.floor((wx + hash01(Math.floor(y / ch), sd) * cw) / cw), gy = Math.floor(y / ch);
-      const ex = posmod(wx + hash01(gy, sd) * cw, cw), ey = posmod(y, ch);
-      // (a rim only round some plates, so they group into larger shapes: every plate's rim was a field of 1-px speckle)
-      if ((ex < 1 || ey < 0.6) && hash2(gx, gy, sd + 3) > 0.4) L.faced([0, -0.85], () => L.px(x, y, hash2(gx, gy, sd + 1) > 0.8 ? ramp(line, 0.9) : line));   // the plates' raised rims, the brine between: flat to the sky
-      else if (hash2(gx, gy, sd + 2) > 0.9) L.material("water", () => L.faced([0, -0.92], () => L.px(x, y, ey > ch - 1.2 ? ramp(pool, 0.9) : pool)));
-    }
-  },
-};
 
 
 /* From the catalog: things on the middle distance, rare enough to notice. */
