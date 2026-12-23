@@ -41,6 +41,7 @@ let el = null, canvas = null, engine = null, world = null, quiet = false, cap = 
 let motion;
 let raf = 0, last = 0, speed = 1, shown = false, shownAt = 0, warmStart = 0, skip = false, live = false, openPins = null;
 let probed = false, lastSong = "", drawn = [], logged = false, lite = false, liteAt = 0, liteBack = 600000, liteMine = [], triedAt = -1e9, slowRun = 0, lastRate = 0, rates = [], lastTick = 0;
+const FLOOR = 24;                                      // frames a second below which the picture gives something up (30 the aim)
 const LITE = ["mist", "waves", "shafts", "dew", "bounce"];   // what goes first when the Pi is pressed (names the code still asks for)
 
 function timeOfDay(w) {
@@ -126,7 +127,7 @@ function loop(now) {
   PW.ui.draw(engine.g, engine.S);                         // the clock, captions, the settings window
   try { waterWatch(dt); } catch (err) { WW.n = 40; }   // (a tool: never the frame's undoing)
   const ms = engine.frameMs;
-  // Once the scenery has settled (20 s in): is the screen holding 30? If not, the optional extras go.
+  // Once the scenery has settled (20 s in): is the screen holding its floor? If not, the optional extras go.
   if (shown && now - shownAt > 20000) {             // after the start-up rush of building scenery, not during it
     // Measured over separate two-second windows, and acted on only when the screen has fallen behind
     // for four in a row: one slow moment (a burst of new scenery, a texture upload) is not a slow
@@ -134,7 +135,7 @@ function loop(now) {
     if (drawn.length === 120) {
       cap = 119000 / (drawn[119] - drawn[0]);           // frames drawn per second (30 when all is well)
       lastRate = cap; drawn = []; rates.push(cap);
-      slowRun = cap < 28.5 ? slowRun + 1 : 0;           // can't hold 30: let the optional extras go
+      slowRun = cap < FLOOR ? slowRun + 1 : 0;           // can't hold the floor: let the optional extras go
       if (slowRun >= 4 && !lite) { slowRun = 0; lite = true;
         liteBack = now - triedAt < 180000 ? Math.min(7200000, liteBack * 2) : 600000; liteAt = now;   // (back off when the try failed at once)
         const off = window.PW.off || new Set(); liteMine = LITE.filter((k) => !off.has(k)); window.PW.off = new Set([...off, ...liteMine]); }

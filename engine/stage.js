@@ -926,7 +926,7 @@ class Stage {
    * and loads it back (made in two parts it costs 10-30 ms a frame). */
   gbChip(td, from = 0, to = this.gb.rec.length, last = false) {   // from, to: the records this part makes (from 0: a new frame's, cleared first); last: the frame's whole now (packed for gbAsk)
     const C = this.gbGL, gb = this.gb, SI = PX.GB_STAGE_ID, K = PX.GBufGL.K, GW = W, GH = H, o = this.gbQ || (this.gbQ = {});
-    const set = (kind, z, st, ft) => { for (const k in o) o[k] = undefined; o.kind = kind; o.z = z; o.st = st; o.ft = ft; return o; };
+    const set = (kind, z, st, ft) => { o.kind = kind; o.z = z; o.st = st; o.ft = ft; o.ox = o.oy = o.cox = o.coy = o.nox = o.noy = o.gx = o.cw = o.sc = o.flipW = o.shK = 0; o.c = o.n = o.s = o.a = o.m = null; o.col = false; o.face = o.word = o.mid = undefined; return o; };
     // a source's facings: the chip light's own copy when it has one (in its atlas, at nox, noy), not a second upload of the same bytes
     // (and its own colour, albedo, the chip light's base beside its facings at the same place; none: worked out from its lit colour)
     const nrmOf = (src, w, h) => { const M = src.chipM; if (M && M.owner === this.chip && M.nrm) return [M.nrm, M.sx || 0, M.sy || 0, M.base || null, M.aux || null];

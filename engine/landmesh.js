@@ -62,6 +62,39 @@ void main() { float p; ivec2 t = texel(vx, p); vec4 c = texelFetch(PIC, t + PO, 
   oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; oZ = vec4(p, ST, -1.0, floor(x.g * 255.0 + 0.5)); oA = vec4(texelFetch(BASE, t + SO, 0).rgb, x.a); }`;
 const U = { PIC: 0, NRM: 1, BASE: 2, AUX: 3 };
 
+/* What a standing thing covers, by the screen's rows CELL at a time (a thing never changes its row): how far across anything of it reaches, and the
+ * runs where every pixel of them is solid. Worked out from its picture the first time it comes into view. */
+const CELL = 2, SPARE = 60, SLACK = 1;                  // a cell's side, px; a box's spare cells; how far the camera goes before what is seen is worked out again, px
+function coverOf(t) {
+  if (t.cover !== undefined) return t.cover; if (!t.rgba || t.y !== Math.round(t.y)) return (t.cover = null);
+  const { w, h, y, rgba } = t, r0 = Math.max(0, Math.floor(y / CELL)), r1 = Math.min(Math.ceil(PX.H / CELL), Math.ceil((y + h) / CELL)), rows = [];
+  for (let r = r0; r < r1; r++) { const v0 = r * CELL - y, runs = []; let from = w, to = 0, at = -1;
+    for (let i = 0; i <= w; i++) { let solid = i < w;
+      if (i < w) for (let v = v0; v < v0 + CELL; v++) { const a = v >= 0 && v < h ? rgba[(v * w + i) * 4 + 3] : v + y >= PX.H ? 255 : 0; if (a) { if (i < from) from = i; if (i >= to) to = i + 1; } if (a !== 255) solid = false; }
+      if (solid) { if (at < 0) at = i; } else if (at >= 0) { if (i - at > 4) runs.push(at, i); at = -1; } }
+    rows.push([from, to, runs]); }
+  return (t.cover = { r0, rows });
+}
+/* The boxes, in its own pixels and one below another, where a thing whose left is at x shows past what covers the screen so far (M, nx cells a row); null: nowhere.
+ * Rows are joined in one box as long as that paints little for nothing (SPARE cells: about what one picture more costs the processor). pad: how far its
+ * parts may lie from their place - a bough's swing, a step between two pixels, the camera's slack. */
+function boxesOf(t, x, M, nx, slack, pad) {
+  const { r0, rows } = t.cover, out = []; let box = null;                              // box: [left, top, right, bottom] in cells, the right and bottom ones outside it; own: the cells of it that show
+  for (let k = 0; k < rows.length; k++) { const [from, to] = rows[k]; if (to <= from) continue; const y = r0 + k, o = y * nx;
+    let a = Math.max(0, Math.floor((x + from - pad) / CELL)), b = Math.min(nx - 1, Math.floor((x + to + pad) / CELL));
+    while (a <= b && M[o + a]) a++; if (a > b) continue; while (M[o + b]) b--; b++;
+    const l = box ? Math.min(box[0], a) : a, r = box ? Math.max(box[2], b) : b;
+    if (box && (r - l) * (y + 1 - box[1]) - box.own - (b - a) <= SPARE) { box[0] = l; box[2] = r; box[3] = y + 1; box.own += b - a; }
+    else { out.push(box = [a, y, b, y + 1]); box.own = b - a; } }
+  const px = out.map(([l, u, r, v]) => [Math.max(0, Math.floor(l * CELL - x - slack) - 1), Math.max(0, u * CELL - t.y), Math.min(t.w, Math.ceil(r * CELL - x + slack) + 1), Math.min(t.h, v * CELL - t.y)]).filter(([l, u, r, v]) => r > l && v > u);
+  return px.length ? px : null;
+}
+/* What a thing whose left is at x hides, marked on the screen's cells. */
+function coverWith(t, x, M, nx, slack) {
+  const { r0, rows } = t.cover, inset = 1 + slack;
+  for (let k = 0; k < rows.length; k++) { const runs = rows[k][2], o = (r0 + k) * nx;
+    for (let n = 0; n < runs.length; n += 2) { const a = Math.max(0, Math.ceil((x + runs[n] + inset) / CELL)), b = Math.min(nx, Math.floor((x + runs[n + 1] - inset) / CELL)); if (b > a) M.fill(1, o + a, o + b); } }
+}
 class LandMesh {
   constructor(E) {
     this.E = E; this.lit = new Set(); const gl = this.gl = E.g.gl;
@@ -97,13 +130,28 @@ class LandMesh {
   /* ---- the picture. scene [country, land]; alpha; LS the light's state */
   draw(scene, alpha, LS) {
     const E = this.E, g = E.g; if (PX.off && PX.off.has("land")) return;
-    for (let b = 0; b < PX.landBandsGiven.length; b++) this.drawBand(scene, b, alpha, LS);
+    const bands = PX.landBandsGiven.map((_, b) => this.gather(scene, b, LS)); this.sight(bands, alpha >= 1 && !(PX.off && PX.off.has("sight")));
+    for (const G of bands) this.drawBand(scene, G, alpha, LS);
     // (a piece gone from view keeps what it is made of, and lets go of its lit pictures: hundreds of trees would lie lit on
     // the chip behind the travelers, for as long as the pieces' cache holds them)
     if ((this.n = (this.n || 0) + 1) % 60 === 0) for (const c of this.lit) if (c.used < E.t - 3) { this.lit.delete(c);
       for (const t of c.standers || []) { E.chip.drop(t.tinted); E.chip.dropSrc(t); t.tinted = null; t.tk = null; } E.chip.drop(c.tinted); E.chip.dropSrc(c); c.tinted = null; c.tk = null; }
   }
-  drawBand(scene, b, alpha, LS) {
+  /* What of each standing thing is seen (t.show: boxesOf): from the nearest to the farthest, each covers what is solid of it, and what lies wholly behind is not
+   * painted at all, the rest only where it shows. A wood is hundreds of crowns one behind another. solid: false while the land fades (all is painted). */
+  sight(bands, solid) {
+    // (kept until the camera has gone SLACK pixels, a thing hidden being hidden by so much and more; what comes into view meanwhile is shown whole)
+    const cam = this.E.world.camXf, all = bands.flatMap((G) => G.stand), whole = (t) => { t.show = [[0, 0, t.w, t.h]]; }, fresh = all.filter(([t]) => t.seenBy !== this.pass);
+    const keep = solid && this.solid && fresh.length < 12 && Math.abs(cam - this.seenAt) < SLACK;
+    if (!keep) { this.seenAt = cam; this.solid = solid; this.pass = (this.pass || 0) + 1; }
+    for (const [t] of keep ? fresh : all) { t.seenBy = this.pass; whole(t); }
+    if (keep || !solid) return;
+    const nx = Math.ceil(PX.W / CELL), M = this.covered || (this.covered = new Uint8Array(nx * Math.ceil(PX.H / CELL))); M.fill(0);
+    for (let q = all.length - 1; q >= 0; q--) { const [t, , x, p] = all[q]; if (!coverOf(t)) continue;
+      const slack = SLACK * p; t.show = boxesOf(t, x, M, nx, slack, slack + (t.branch ? 10 : 1)); if (t.show) coverWith(t, x, M, nx, slack); }
+  }
+  /* A band's pieces in view, lit; and what stands on them in view, in the order it is painted: [thing, its piece's place, its left on the screen, its pace]. */
+  gather(scene, b, LS) {
     const E = this.E, B = PX.landBand(b), cam = E.world.camXf, W = PX.W, lname = "land@" + b, r = E.drawSpan || [0, W], sp = E.drawSpan ? [0, W] : r;
     // the pieces whose farthest ring - the widest look along the road - comes into view
     const U0 = cam + W / 2 - W / 2 / B.p[0], U1 = cam + W / 2 + W / 2 / B.p[0], kA = Math.floor(U0 / B.CW), kB = Math.floor(U1 / B.CW), vis = [];
@@ -123,8 +171,15 @@ class LandMesh {
       if (on && c.tinted) vis.push([c, cam + W / 2 - k * B.CW, k]);
     }
     if (!D.done && vis.every(([c]) => (c.rb && c.rb.k === D.dk) || (c.rbNext && c.rbNext.k === D.dk))) D.done = true;
-    // strip by strip, what stands on each before the next one nearer
-    const gl = this.gl, g = E.g, clip = E.gbClip, keys = new Map(), at = this.shifts(b), step = b < 2 ? STEP * 2 : STEP;   // (far bands in longer strips: less to send, and no eye tells there which of two rings a hedge stands on)
+    const stand = [], step = b < 2 ? STEP * 2 : STEP;   // (far bands in longer strips: less to send, and no eye tells there which of two rings a hedge stands on)
+    for (const [c, off] of vis) for (const t of c.standers || []) { const p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x <= W && x + t.w >= 0 && t.ring < RINGS - 1) stand.push([t, off, x, p]); }
+    stand.sort((m, n) => m[0].ring - n[0].ring);
+    return { b, B, vis, stand, step, sk, sd };
+  }
+  /* One band: strip by strip, what stands on each before the next one nearer. */
+  drawBand(scene, { b, B, vis, stand, step, sk, sd }, alpha, LS) {
+    const E = this.E, W = PX.W; let next = 0;
+    const gl = this.gl, g = E.g, clip = E.gbClip, keys = new Map(), at = this.shifts(b);
     for (let j = 0; j < RINGS - 1; j += step) {
       const j1 = Math.min(RINGS - 1, j + step);
       g.flush(); gl.useProgram(this.scr.pr); gl.enable(gl.BLEND); const s = g.st, u = this.scr.u; g.applyClip(s.clip); g.setBlend("source-over");
@@ -134,29 +189,28 @@ class LandMesh {
         gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
       gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend(s.op);
       if (alpha >= 0.5) E.gb.rec.push([PX.GB_REC.LAND, vis, b, j, j1, clip, at]);
-      const st = []; for (const [c, off] of vis) if (c.standers) for (const t of c.standers) if (t.ring >= j && t.ring < j1) st.push([t, off]);
-      st.sort((m, n) => m[0].ring - n[0].ring); g.globalAlpha = alpha;
-      for (const [t, off] of st) this.stander(t, off, B, LS, sk, sd, keys);
+      g.globalAlpha = alpha; for (; next < stand.length && stand[next][0].ring < j1; next++) this.stander(stand[next], B, LS, sk, sd, keys);
       if (E.alive) for (const [c, off, k] of vis) if (c.living) for (const o of c.living) if (o.ring >= j && o.ring < j1) { o.key ??= scene + b + "|" + k + "|" + o.U; E.alive(o, W / 2 + (o.U - off) * o.p, o.p, LS); }   // (who lives there: the project's, drawn as they go)
       g.globalAlpha = 1;
     }
   }
   /* One standing thing: lit by its own distance's air, drawn at its ring's pace; noted for the G-buffer by the watched context. */
-  stander(t, off, B, LS, sk, sd, keys) {   // keys: the light's keys by haze, worked out once a band
-    const E = this.E, W = PX.W, p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x > W || x + t.w < 0) return; if (t.hor) { if (E.formsAt !== E.g.frameNo) { E.formsAt = E.g.frameNo; E.landforms = []; } E.landforms.push([t, x, p]); }   // (a landform hides the sun from what lies behind it from the sun: stage.js crestTable)
+  stander([t, , x, p], B, LS, sk, sd, keys) {   // keys: the light's keys by haze, worked out once a band
+    const E = this.E, W = PX.W; if (t.hor) { if (E.formsAt !== E.g.frameNo) { E.formsAt = E.g.frameNo; E.landforms = []; } E.landforms.push([t, x, p]); }   // (a landform hides the sun from what lies behind it from the sun: stage.js crestTable)
     const h = Math.round(PX.CAM.lens.hazeOf(LS, p) * 64) / 64; let tk = keys.get(h); if (!tk) keys.set(h, tk = E.lightKeyOf(LS, h) + "|" + sk + [LS.standLie, LS.snowLie].map((q) => "|" + (q ? q.snow : 0)).join("")); t.gfootOff = t.foot - t.y;
     if (t.tinted && t.tinted.isLit && !t.tinted.chip.t) t.tk = null;
     // a landform's own shadows (t.hor: how high the ground stands beside each pixel, to left and right, as a slope in 64ths): what the sun, as low as it now is, does not reach
     let shade = null; if (t.hor && sd) { const [el, az] = E.world.sun(), e = -Math.sin(az * Math.PI / 180), low = el > 0 ? Math.tan(el * Math.PI / 180) / Math.max(0.2, Math.abs(e)) * 64 : 1e9, key = Math.round(Math.log(Math.max(0.5, low)) * 9) + (e > 0 ? "r" : "l");
       if (low < 256) { if (t.shK !== key) { const n = t.w * t.h, a = t.shA = new Uint8Array(n), d = e > 0 ? 1 : 0; for (let i = 0; i < n; i++) { const v = (t.hor[i * 2 + d] - low) * 40; a[i] = v <= 0 ? 0 : v >= 235 ? 235 : v; } t.shK = key; } shade = t.shA; tk += "|h" + key; } }
-    if (t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, t.hor ? LS.snowLie : LS.standLie); t.tk = tk; }   // (a landform is ground: what lies on the ground lies on it)
+    if (t.show && t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, t.hor ? LS.snowLie : LS.standLie); t.tk = tk; }   // (a landform is ground: what lies on the ground lies on it)
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
     if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? PX.lampAt(E.lampOn, t.lampS) * PX.upLate(lx, ly, (LS.asleep || 0) * (t.sleeps || 0), t.pane) : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
-    const was = E.gbPar; E.gbPar = p + 0.0005; const sn = E.snap(x), gk = PX.glideAt(p), X = sn + (x - sn) * gk, rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null;   // (a tree large enough to have boughs bends by them)
-    E.g.glide = gk > 0;
-    if (rects) { E.g.drawImage(t.tinted, X, t.y); E.env.drawBoughs(t.tinted, x, t.y, rects); }   // (over itself at rest: where a bough swings off, the leaves behind it show, not the sky)
-    else if (t.bits) { for (const [bx, by, bw, bh] of t.bits) if (X + bx < W && X + bx + bw > 0) E.g.drawImage(t.tinted, bx, by, bw, bh, X + bx, t.y + by, bw, bh); }   // (bits: only where its things are, when its builder says)
-    else E.g.drawImage(t.tinted, X, t.y);
+    const was = E.gbPar, sn = E.snap(x), gk = PX.glideAt(p), X = sn + (x - sn) * gk;
+    if (t.show) { E.gbPar = p + 0.0005; E.g.glide = gk > 0;
+      const rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null, whole = t.bits && !rects ? t.bits : [[0, 0, t.w, t.h]];   // (bits: only where its things are, when its builder says)
+      for (const [x0, y0, x1, y1] of t.show) for (const [bx, by, bw, bh] of whole) { const a = Math.max(bx, x0), u = Math.max(by, y0), b = Math.min(bx + bw, x1), v = Math.min(by + bh, y1);
+        if (b > a && v > u && X + a < W && X + b > 0) E.g.drawImage(t.tinted, a, u, b - a, v - u, X + a, t.y + u, b - a, v - u); }
+      if (rects) { const x0 = Math.min(...t.show.map((q) => q[0])), x1 = Math.max(...t.show.map((q) => q[2])); E.env.drawBoughs(t.tinted, x, t.y, rects, [x0 || -99, t.show[0][1], x1 === t.w ? x1 + 99 : x1, t.show[t.show.length - 1][3]]); } }   // (a tree large enough to have boughs bends by them, over itself at rest: where one swings off, the leaves behind it show, not the sky)
     E.g.glide = false; E.gbPar = was; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y); if (t.sheds) E.letGo(t.sheds, x, t.y);
   }
   /* ---- the same strips into the G-buffer (between C.begin and C.end) */

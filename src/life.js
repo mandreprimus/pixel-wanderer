@@ -232,12 +232,11 @@ class Life {
     }
     return c.windRects=rects;
   }
-  drawBoughs(img,x,y,rects,end=Infinity){
+  drawBoughs(img,x,y,rects,box=null){   // box: the part of it that is seen [left, top, right, bottom], in its own pixels
     const g=this.E.g, left=this.E.snap(x);
-    for(const [a,t,b,bot,dx] of rects){
-      if(t>=end) break;
-      const h=Math.min(bot,end)-t;
-      g.drawImage(img,a,t,b-a,h,left+a+dx,y+t,b-a,h);
+    for(const [a0,t0,b0,bot,dx] of rects){
+      const a=box?Math.max(a0,box[0]-dx):a0, b=box?Math.min(b0,box[2]-dx):b0, t=box?Math.max(t0,box[1]):t0, h=(box?Math.min(bot,box[3]):bot)-t;
+      if(b>a&&h>0) g.drawImage(img,a,t,b-a,h,left+a+dx,y+t,b-a,h);
     }
   }
   // A crown is a volume: where a bough swings off its place, the leaves behind it show, not the sky. So under the moving

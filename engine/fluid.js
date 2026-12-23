@@ -6,7 +6,7 @@
  * cell at a time as the camera walks (the cells that come in filled by the caller's far field). Two kinds of fluid:
  *   - "volume" (air, smoke, steam, the water's body): incompressible, solved as Stam's "Stable Fluids" (SIGGRAPH 1999) -
  *     semi-Lagrangian advection of the velocity by itself and of whatever it carries, viscous diffusion (implicit), then a
- *     pressure projection (Jacobi, warm-started) so it neither piles up nor thins: it goes round, over and between.
+ *     pressure projection (successive over-relaxation, warm-started) so it neither piles up nor thins: it goes round, over and between.
  *   - "surface" (a sea's or pond's waves, a fall's sheet, a lava flow): the shallow-water equations on a plan (x across,
  *     z away; nz rows) - a depth h over a bed b, its velocity advected, pushed by g grad(h + b) in place of the pressure
  *     (Saint-Venant), held back by the bed through the material's viscosity (a laminar film: 3 nu u / h^2, Jeffreys 1925),
@@ -31,7 +31,7 @@ class Fluid {
     const nx = this.nx = o.nx || 32, ny = this.ny = o.ny || 1, nz = this.nz = o.nz || 1;
     this.dx = o.dx || 1; this.dy = o.dy || this.dx; this.dz = o.dz || this.dx;
     this.kind = o.kind || "volume"; this.material = o.material || "air"; this.floor = o.floor ?? (this.kind === "volume" && ny > 1);   // floor: a ground under row 0 (nothing goes down through it)
-    this.sweeps = o.sweeps || 10; this.warm = o.warm ?? 0.9;
+    this.sweeps = o.sweeps || 5; this.over = o.over || 1.5; this.warm = o.warm ?? 0.9;   // (over-relaxed: five sweeps at 1.5 leave less undone than ten plain ones)
     const n = this.n = nx * ny * nz, F = () => new Float32Array(n);
     this.u = F(); this.v = F(); this.w = F(); this.u2 = F(); this.v2 = F(); this.w2 = F(); this.p = F(); this.div = F();
     this.solid = o.solid ? new Uint8Array(n) : null;
@@ -100,17 +100,20 @@ class Fluid {
   project() {
     const { nx, ny, nz, dx, dy, dz, u, v, w, p, div } = this, fl = this.floor, ax = 1 / (dx * dx), ay = ny > 1 ? 1 / (dy * dy) : 0, az = nz > 1 ? 1 / (dz * dz) : 0;
     const den = 1 / (2 * (nx > 1 ? ax : 0) + 2 * ay + 2 * az), S = this.solid;
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const q = this.id(i, j, k), xm = i > 0 ? q - 1 : q, xp = i < nx - 1 ? q + 1 : q, ym = j > 0 ? q - nx : q, yp = j < ny - 1 ? q + nx : q, zm = k > 0 ? q - nx * ny : q, zp = k < nz - 1 ? q + nx * ny : q;
-      div[q] = (u[xp] - u[xm]) / (2 * dx) + (ny > 1 ? (fl && j === 0 ? (v[yp] + v[q]) / (2 * dy) : (v[yp] - v[ym]) / (2 * dy)) : 0) + (nz > 1 ? (w[zp] - w[zm]) / (2 * dz) : 0); p[q] *= this.warm; }
-    for (let it = 0; it < this.sweeps; it++) for (let k = 0; k < nz; k++) { const zm = k > 0 ? -nx * ny : 0, zp = k < nz - 1 ? nx * ny : 0;   // (each neighbour a fixed step away along a row)
+    // (by rows: across, up and away each a fixed step; at the grid's faces the cell itself stands for its missing neighbour)
+    const rows = (f) => { for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) f((k * ny + j) * nx, j, j > 0 ? -nx : 0, j < ny - 1 ? nx : 0, k > 0 ? -nx * ny : 0, k < nz - 1 ? nx * ny : 0); };
+    const hx = 1 / (2 * dx), hy = ny > 1 ? 1 / (2 * dy) : 0, hz = nz > 1 ? 1 / (2 * dz) : 0, warm = this.warm;
+    rows((q0, j, ym, yp, zm, zp) => { const low = fl && j === 0 && ny > 1; for (let i = 0; i < nx; i++) { const q = q0 + i;
+      div[q] = (u[i < nx - 1 ? q + 1 : q] - u[i > 0 ? q - 1 : q]) * hx + (low ? v[q + yp] + v[q] : v[q + yp] - v[q + ym]) * hy + (w[q + zp] - w[q + zm]) * hz; p[q] *= warm; } });
+    const over = this.over; for (let it = 0; it < this.sweeps; it++) for (let k = 0; k < nz; k++) { const zm = k > 0 ? -nx * ny : 0, zp = k < nz - 1 ? nx * ny : 0;   // (each neighbour a fixed step away along a row)
       for (let j = 0; j < ny; j++) { const ym = j > 0 ? -nx : 0, yp = j < ny - 1 ? nx : 0, q0 = (k * ny + j) * nx, q1 = q0 + nx - 1;
-        for (let q = q0; q <= q1; q++) { if (S && S[q]) { p[q] = 0; continue; }
-          p[q] = ((p[q > q0 ? q - 1 : q] + p[q < q1 ? q + 1 : q]) * ax + (p[q + ym] + p[q + yp]) * ay + (p[q + zm] + p[q + zp]) * az - div[q]) * den; } } }
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const q = this.id(i, j, k), xm = i > 0 ? q - 1 : q, xp = i < nx - 1 ? q + 1 : q, ym = j > 0 ? q - nx : q, yp = j < ny - 1 ? q + nx : q, zm = k > 0 ? q - nx * ny : q, zp = k < nz - 1 ? q + nx * ny : q;
-      u[q] -= (p[xp] - p[xm]) / (2 * dx); if (nz > 1) w[q] -= (p[zp] - p[zm]) / (2 * dz); if (ny > 1) v[q] -= (p[yp] - p[ym]) / (2 * dy);
-      if (fl && j === 0 && v[q] < 0) v[q] = 0; if (S && S[q]) u[q] = v[q] = w[q] = 0; }
+        let left = p[q0], here = left;                    // (the cell behind, as just solved, and this one: carried along the row, not read again)
+        for (let q = q0; q <= q1; q++) { const next = q < q1 ? p[q + 1] : here;
+          left = S !== null && S[q] ? 0 : here + over * (((left + next) * ax + (p[q + ym] + p[q + yp]) * ay + (p[q + zm] + p[q + zp]) * az - div[q]) * den - here);
+          p[q] = left; here = next; } } }
+    rows((q0, j, ym, yp, zm, zp) => { const low = fl && j === 0; for (let i = 0; i < nx; i++) { const q = q0 + i;
+      u[q] -= (p[i < nx - 1 ? q + 1 : q] - p[i > 0 ? q - 1 : q]) * hx; w[q] -= (p[q + zp] - p[q + zm]) * hz; v[q] -= (p[q + yp] - p[q + ym]) * hy;
+      if (low && v[q] < 0) v[q] = 0; if (S !== null && S[q]) u[q] = v[q] = w[q] = 0; } });
   }
   /* A free surface's step (surface): the depth h over the bed b on the plan (x across, z the rows), Saint-Venant -
    * velocity pushed down the slope of the surface (g grad(h + b)) and held by the bed (a laminar film, 3 nu u / h^2, by the

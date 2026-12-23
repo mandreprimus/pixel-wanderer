@@ -68,9 +68,11 @@ PX.materialTexture = function (gl) {
   gl._matV = v; return gl._matT; };
 PX.SAMPLER_LIMIT = 16;   // WebGL2's guaranteed MAX_TEXTURE_IMAGE_UNITS: no shader of the engine's may use more, whatever this chip allows
 if (Object.values(ROLE).reduce((n, [, k]) => n + k, 0) > PX.SAMPLER_LIMIT) throw new Error("gbgl: the G-buffer shader samples more than " + PX.SAMPLER_LIMIT + " textures");
-const FS = `#version 300 es
+/* The shader of every kind of surface; plain: the same with its kind known - a picture with no shade of its own, from PLAIN pages of each sort at most,
+ * as nearly everything that stands is. The Pi's chip runs a small shader on more pixels at once. */
+const PLAIN = 2, fsOf = (plain) => `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D ${Object.values(ROLE).flatMap(([a, n]) => Array.from({ length: n }, (_, i) => "T" + (a + i))).join(", ")};
+uniform highp sampler2D ${Object.values(plain ? Object.fromEntries(Object.entries(ROLE).filter(([k]) => k !== "s").map(([k, [a]]) => [k, [a, PLAIN]])) : ROLE).flatMap(([a, n]) => Array.from({ length: n }, (_, i) => "T" + (a + i))).join(", ")};
 uniform vec2 R;
 uniform vec2 GS;     // cells an art pixel, across and down
 uniform float FOC;   // the lens's focal length, art px (PX.CAM.F): a pixel's relief in px of its picture is FOC-ths of its distance
@@ -79,7 +81,7 @@ uniform vec4 SNOWM[64]; uniform float SNOW;   // (SNOWM: each material's snow ho
 uniform vec3 MULT;   // (the light on a surface facing out, shown: what a colour not lit on the chip was lit by - its albedo is its colour over it)
 flat in vec4 b0, b1, b2, b3, b4; flat in vec2 b5, b6;
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
-${Object.entries(ROLE).map(([r, [a, n]]) => `vec4 at_${r}(int s, ivec2 q) {
+${Object.entries(ROLE).map(([r, [a, n]]) => [r, [a, plain ? (r === "s" ? 0 : PLAIN) : n]]).map(([r, [a, n]]) => `vec4 at_${r}(int s, ivec2 q) {
   ${Array.from({ length: n }, (_, i) => `if (s == ${i}) return texelFetch(T${a + i}, q, 0);`).join("\n  ")}
   return vec4(0.0);
 }`).join("\n")}
@@ -88,7 +90,7 @@ vec4 unpre(vec4 c) { return c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0); }   
 void main() {
   vec2 fa = gl_FragCoord.xy / GS;                     // where this cell lies, in art pixels (b0's origin is on the screen's grid)
   ivec2 px = ivec2(floor(fa)), t = ivec2(floor(fa - b0.xy));
-  int kind = int(b0.z + 0.5), cs = int(b1.z + 0.5), ns = int(b1.w + 0.5), ss = int(b2.x + 0.5);
+  ${plain ? "const int kind = 1; int" : "int kind = int(b0.z + 0.5),"} cs = int(b1.z + 0.5), ns = int(b1.w + 0.5), ss = int(b2.x + 0.5);
   float z = b0.w, sh = 0.0;
   vec4 N = word(b3.x, b3.y), C = word(b3.z, b3.w), A = vec4(-1.0); int as_ = int(b6.x + 0.5), ms = int(b6.y + 0.5); float mid = b6.y < -1.5 ? -b6.y - 2.0 : 0.0;   // mid: its material id (materials.js; a fill's given)
   if (kind == 1) {
@@ -98,7 +100,7 @@ void main() {
     if (b6.y >= 0.0) mid = floor(at_m(ms, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5)).a * 255.0 + 0.5);   // its material (the chip light's aux, a)
     if (b6.x >= 0.0) A = at_a(as_, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5));   // its own colour (the chip light's base: as drawn, by its rules)
     C = b2.z > 0.5 ? unpre(c) : vec4(0.0);
-    if (b2.x >= 0.0) { float q = at_s(ss, fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t).r; if (b2.w < 1.0) z *= pow(b2.w, q); else sh = floor(q * 255.0 + 0.5); }   // (how far off each pixel of a wide place is, from its nearest to its furthest: PX.farBytes; else a land piece's own shade, baked into its light)
+    if (${!plain} && b2.x >= 0.0) { float q = at_s(ss, fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t).r; if (b2.w < 1.0) z *= pow(b2.w, q); else sh = floor(q * 255.0 + 0.5); }   // (how far off each pixel of a wide place is, from its nearest to its furthest: PX.farBytes; else a land piece's own shade, baked into its light)
   } else if (kind == 2) {
     float u = R.x * 0.5 + (fa.x - R.x * 0.5) / b2.w - b4.x;   // the source column under this cell (blitGround)
     ivec2 q = ivec2(int(clamp(floor(u), 0.0, b4.y - 1.0)), px.y);
@@ -162,6 +164,7 @@ class LateGB {
   m(j) { return this.u32[this.at(j)] >>> 24; }
 }
 
+const ASK = 10;                                         // a read-back for the processor every so many frames: three a second
 class GBufGL {
   constructor(g2d, W, H, GS = 1) {                   // GS: cells an art pixel, across and down ([gx, gy], or one number for both)
     const gl = this.gl = g2d.gl; this.g2d = g2d; this.W = W; this.H = H;
@@ -169,15 +172,17 @@ class GBufGL {
     if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("no float render targets");
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-    const pr = this.prog = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
-    gl.bindAttribLocation(pr, 0, "p"); gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
-    gl.useProgram(pr); gl.uniform2f(gl.getUniformLocation(pr, "R"), W, H); gl.uniform2f(gl.getUniformLocation(pr, "GS"), GX, GY); gl.uniform1f(gl.getUniformLocation(pr, "FOC"), PX.CAM ? PX.CAM.F : 0);
-    for (const [a, n] of Object.values(ROLE)) for (let i = a; i < a + n; i++) gl.uniform1i(gl.getUniformLocation(pr, "T" + i), i);
-    this.uMult = gl.getUniformLocation(pr, "MULT"); this.uSnow = ["SNOWM", "SNOW", "SNOWC", "SNOWR"].map((n) => gl.getUniformLocation(pr, n));
+    const vsh = sh(gl.VERTEX_SHADER, VS), NAMES = ["p", "a0", "a1", "a2", "a3", "a4", "a5", "a6"], program = (plain) => {
+      const pr = gl.createProgram(); gl.attachShader(pr, vsh); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fsOf(plain)));
+      NAMES.forEach((n, i) => gl.bindAttribLocation(pr, i, n)); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+      const u = (n) => gl.getUniformLocation(pr, n); gl.useProgram(pr); gl.uniform2f(u("R"), W, H); gl.uniform2f(u("GS"), GX, GY); gl.uniform1f(u("FOC"), PX.CAM ? PX.CAM.F : 0);
+      for (const [a, n] of Object.values(ROLE)) for (let i = a; i < a + n; i++) gl.uniform1i(u("T" + i), i);
+      return [pr, u]; };
+    const [pr, u] = program(false), [plain, up] = program(true); this.prog = pr; this.plain = plain; this.uMultP = up("MULT");
+    this.uMult = u("MULT"); this.uSnow = ["SNOWM", "SNOW", "SNOWC", "SNOWR"].map(u);
     this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
     this.vbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf); gl.bufferData(gl.ARRAY_BUFFER, MAXQ * 4 * FLOATS * 4, gl.DYNAMIC_DRAW);
-    const at = (name, n, off) => { const l = gl.getAttribLocation(pr, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, off * 4); };
+    const at = (name, n, off) => { const l = NAMES.indexOf(name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, off * 4); };
     at("p", 2, 0); at("a0", 4, 2); at("a1", 4, 6); at("a2", 4, 10); at("a3", 4, 14); at("a4", 4, 18); at("a5", 2, 22); at("a6", 2, 24);
     const idx = new Uint16Array(MAXQ * 6); for (let q = 0, v = 0; q < MAXQ; q++, v += 4) idx.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6);
     this.ibuf = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
@@ -215,7 +220,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   begin(clear) {
     const gl = this.gl; this.g2d.flush();                   // (what the 2D stand-in holds is drawn first, with its own state)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, this.W * this.GX, this.H * this.GY);
-    gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.useProgram(this.prog); gl.bindVertexArray(this.vao);
+    gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.useProgram(this.plain); gl.uniform3fv(this.uMultP, this.mult || [1, 1, 1]); gl.useProgram(this.prog); gl.bindVertexArray(this.vao);
     if (clear) { const f = this.FACE_OUT; gl.clearBufferfv(gl.COLOR, 0, [(f & 255) / 255, ((f >> 8) & 255) / 255, ((f >> 16) & 255) / 255, (f >>> 24) / 255]);
       gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 2, [0, 0, -1, 0]); gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]); }
     gl.uniform3fv(this.uMult, this.mult || [1, 1, 1]);
@@ -225,7 +230,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   end(pack = false) {   // pack: the frame's G-buffer is whole: packed and read back for the processor (late; this.cam: the camera it was made under, LateGB)
     this.flush(); const gl = this.gl, g = this.g2d;
     const free = this.ring.find((r) => !r.fence);
-    if (pack && free && (this.asks = (this.asks || 0) + 1) % 2 && !(PX.off && PX.off.has("gbread"))) {   // (every other frame: a read-back costs the Pi some 4 ms, and what the processor asks of it is reprojected by the camera's move anyway - LateGB)
+    if (pack && free && (this.asks = (this.asks || 0) + 1) % ASK === 1 && !(PX.off && PX.off.has("gbread"))) {   // (one frame in ASK: the browser fetches it behind everything still queued for the chip, so each one stops the script until the picture is done; what the processor asks of it is reprojected by the camera's move - LateGB)
         // (all three still out: this frame's is not asked for; PX.off "gbread": none, to measure it)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbP); gl.viewport(0, 0, this.W, this.H); gl.useProgram(this.packProg); gl.bindVertexArray(this.noVao);
       gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[0]); gl.bindTexture(gl.TEXTURE_2D, this.tN); gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[1]); gl.bindTexture(gl.TEXTURE_2D, this.tZ); gl.activeTexture(gl.TEXTURE0 + PACK_UNITS[2]); gl.bindTexture(gl.TEXTURE_2D, this.tA);
@@ -251,6 +256,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     // (its pictures need units: when the batch has too few left, it is drawn first)
     if (this.full("c", o.c) || this.full("n", o.n) || this.full("s", o.s) || this.full("a", o.a) || this.full("m", o.m)) this.flush();
     const cs = this.slot("c", o.c), ns = this.slot("n", o.n), ss = this.slot("s", o.s), as = this.slot("a", o.a), ms = this.slot("m", o.m);
+    if (o.kind !== K.IMAGE || o.s) this.mixed = true;
     const V = this.verts, b = this.nq * 4 * FLOATS, f = (o.face ?? this.FACE_OUT) >>> 0, w = (o.word ?? 0) >>> 0;
     V[b] = x0; V[b + 1] = y0; V[b + FLOATS] = x1; V[b + FLOATS + 1] = y0; V[b + 2 * FLOATS] = x1; V[b + 2 * FLOATS + 1] = y1; V[b + 3 * FLOATS] = x0; V[b + 3 * FLOATS + 1] = y1;
     const q = b + 2;   // the rest, the same at the four corners: written once and copied
@@ -272,7 +278,8 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     // (the buffer given new storage each draw, not written over: writing into one the last draw still reads makes the
     // driver wait for the chip - ~2 ms a draw on the Pi)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf); gl.bufferData(gl.ARRAY_BUFFER, this.verts, gl.STREAM_DRAW, 0, this.nq * 4 * FLOATS);
-    gl.drawElements(gl.TRIANGLES, this.nq * 6, gl.UNSIGNED_SHORT, 0);
+    const plain = !this.mixed && S.c.length <= PLAIN && S.n.length <= PLAIN && S.a.length <= PLAIN && S.m.length <= PLAIN; this.mixed = false;
+    if (plain) gl.useProgram(this.plain); gl.drawElements(gl.TRIANGLES, this.nq * 6, gl.UNSIGNED_SHORT, 0); if (plain) { gl.useProgram(this.prog); this.plains = (this.plains || 0) + 1; }
     this.nq = 0; S.c.length = S.n.length = S.s.length = S.a.length = S.m.length = 0; this.draws++;
   }
 

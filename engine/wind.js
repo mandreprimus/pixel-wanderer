@@ -4,7 +4,7 @@
  * under it (terrain-following), z away from the eye (the distance). Cells DX metres across and deep, DY tall; the grid is
  * fixed in the world and scrolls a cell at a time as the camera walks, the new cells filled from the far field. Solved
  * as Stam's "Stable Fluids" (SIGGRAPH 1999): semi-Lagrangian advection of the velocity by itself, then a pressure
- * projection (Jacobi) so the air neither piles up nor thins - it goes round, over and between. Driven by:
+ * projection so the air neither piles up nor thins - it goes round, over and between. Driven by:
  *   - the day's wind (the ten-metre speed U and its slow-turning direction) coming in at the upwind face, with the log
  *     profile of a wind over rough land (slow at the ground, faster with height) and gusts carried in on it;
  *   - eddies: whirls of the size of the cells shed into it as a wind over rough ground does (turbulence a fifth to a

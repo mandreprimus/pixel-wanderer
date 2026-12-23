@@ -18,7 +18,7 @@
 "use strict";
 const PX = G.PX;
 const UNIT = { BASE: 21, NRM: 22, AUX: 23 };
-const SPAGE = 1024, SPAGES = 2, SMAX = 64;   // the small sources' atlas: page size, pages, the largest side that goes in it
+const SPAGE = 2048, SPAGES = 2, SMAX = 256;   // the small sources' atlas: page size, pages, the largest side that goes in it
 const SPARE = 24 << 20;   // the most bytes of let-go large textures kept for reuse (pieces of land are mostly of a few sizes)
 /* The lit pictures are kept in a few big pages (an atlas), not a texture each: the picture's drawing (gl2d) takes one
  * picture a batch - a choice among several cost every pixel all their lookups on this chip - so pictures that share a
@@ -323,7 +323,7 @@ class ChipLight {
         if (!pg) { if (this.spages.length >= SPAGES) return null;
           pg = { base: this.tex(SPAGE, SPAGE, 4, null), nrm: this.tex(SPAGE, SPAGE, 4, null), aux: this.tex(SPAGE, SPAGE, 4, null), shelves: [], top: 0 };
           this.bytes -= SPAGE * SPAGE * 10; this.spages.push(pg); }
-        for (const sh of pg.shelves) if (sh.h >= h && sh.h <= h + 4 && sh.x + w <= SPAGE) { const r = { pg, x: sh.x, y: sh.y, key }; sh.x += w; return r; }
+        for (const sh of pg.shelves) if (sh.h >= h && sh.h <= h + 4 + (h >> 3) && sh.x + w <= SPAGE) { const r = { pg, x: sh.x, y: sh.y, key }; sh.x += w; return r; }
         if (pg.top + h <= SPAGE) { pg.shelves.push({ y: pg.top, h, x: w }); const r = { pg, x: 0, y: pg.top, key }; pg.top += h; return r; } }
       return null; };
     let r = take();
