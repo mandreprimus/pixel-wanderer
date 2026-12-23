@@ -43,6 +43,7 @@ function fineOf(img) {
   }
   return (img._fine = f);
 }
+const ROOF = PX.ROOF;
 const CW = 256, LEAF = 0.725, CLOUD = 0.7, SOFT_K = 6, NEAR_HW = 40;   // NEAR_HW: how deep a near-layer thing may be, px (half a run: nearOp)
    // CLOUD: what of the direct light a low cloud keeps off (a cumulus lets about a third through)
 PX.CLOUD_KEEP = CLOUD;
@@ -383,6 +384,19 @@ class Shadow {
   /* ---------------------------------------------------------------- the question (gather) */
   /* How much of the sun reaches screen point (x, y) lifted ht pixels (0 none .. 1 all): the near layer, the still things
    * of the ground pieces around it, the moving things (but not skip, the one asking), and the clouds overhead. */
+  /* The roof: crowns that stand above the picture shade what is in it all the same. A map of the land from overhead, U (world px at the road's pace, RU a column, round and
+   * round) by the log of the distance: how much of the sun the leaves hold at four heights (ROOF, m), asked by the sun's ray where it passes each (gpass.js FS_RAY). Drawn again when another piece's crowns come into view. */
+  over(c) { (this.roofNow || (this.roofNow = [])).push(c); }
+  roof() {
+    const now = this.roofNow || []; this.roofNow = []; if (!now.length) return null;
+    if (this.roofOf && now.length === this.roofOf.length && now.every((c, i) => c === this.roofOf[i])) return this.roofMap;
+    this.roofOf = now; const { w, h, RU, d0, d1, tall } = ROOF, m = new Uint8Array(w * h * 4), seen = new Set(), L = PX.CAM.lens, F = PX.CAM.F, step = Math.log(d1 / d0) / h;
+    for (const c of now) for (const [U, d, r, lo, hi, taper, holds] of c.crowns) { const id = U + "|" + d; if (seen.has(id)) continue; seen.add(id);
+      for (let b = 0; b < 4; b++) { const t = (tall[b] - lo) / (hi - lo); if (t < -0.04 || t > 1) continue; const rr = r * (taper ? Math.pow(1 - t, 0.9) + 0.08 : Math.sqrt(Math.max(0.15, 1 - (2 * t - 1) ** 2)));
+        for (let j = Math.max(0, Math.floor(Math.log(Math.max(d0, d - rr) / d0) / step - 0.5)); j < h; j++) { const e = d0 * Math.exp((j + 0.5) * step), z = (e - d) / rr; if (z > 1 && e > d + d * step) break;
+          const half = rr * Math.sqrt(Math.max(0.05, 1 - z * z)) * F / d / L.parOf(d) / RU; for (let i = Math.floor(U / RU - half); i <= U / RU + half; i++) { const o = (j * w + ((i % w) + w) % w) * 4 + b, on = Math.min(1, half + 0.5 - Math.abs(i + 0.5 - U / RU)); if (on > 0) m[o] = Math.max(m[o], 255 * holds * on); } } } }
+    return (this.roofMap = { data: m, id: (this.roofId = (this.roofId || 0) + 1) });
+  }
   reach(x, y, ht, skip = null, list = null, sd = this.E.sdFrame) {   // (sd: another direction - straight down, for shelter from rain: life.js)
     const E = this.E, sun = sd === E.sdFrame; if (!sd || (sun && sd.alpha < 0.05) || (PX.off && PX.off.has("envshadows"))) return 1;
     if (sun && ht <= 1 && !list) { const g = this.groundAt(x, y, skip); if (g != null) return 1 - g; }   // (at the ground: the ground's own field)

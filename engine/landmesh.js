@@ -64,7 +64,7 @@ const U = { PIC: 0, NRM: 1, BASE: 2, AUX: 3 };
 
 /* What a standing thing covers, by the screen's rows CELL at a time (a thing never changes its row): how far across anything of it reaches, and the
  * runs where every pixel of them is solid. Worked out from its picture the first time it comes into view. */
-const CELL = 2, SPARE = 60, SLACK = 1;                  // a cell's side, px; a box's spare cells; how far the camera goes before what is seen is worked out again, px
+const CELL = 2, SPARE = 60, SLACK = 1, RELIT = 16;                  // a cell's side, px; a box's spare cells; how far the camera goes before what is seen is worked out again, px; things lit again a frame
 function coverOf(t) {
   if (t.cover !== undefined) return t.cover; if (!t.rgba || t.y !== Math.round(t.y)) return (t.cover = null);
   const { w, h, y, rgba } = t, r0 = Math.max(0, Math.floor(y / CELL)), r1 = Math.min(Math.ceil(PX.H / CELL), Math.ceil((y + h) / CELL)), rows = [];
@@ -130,7 +130,7 @@ class LandMesh {
   /* ---- the picture. scene [country, land]; alpha; LS the light's state */
   draw(scene, alpha, LS) {
     const E = this.E, g = E.g; if (PX.off && PX.off.has("land")) return;
-    const bands = PX.landBandsGiven.map((_, b) => this.gather(scene, b, LS)); this.sight(bands, alpha >= 1 && !(PX.off && PX.off.has("sight")));
+    this.relit = 0; const bands = PX.landBandsGiven.map((_, b) => this.gather(scene, b, LS)); this.sight(bands, alpha >= 1 && !(PX.off && PX.off.has("sight")), scene);
     for (const G of bands) this.drawBand(scene, G, alpha, LS);
     // (a piece gone from view keeps what it is made of, and lets go of its lit pictures: hundreds of trees would lie lit on
     // the chip behind the travelers, for as long as the pieces' cache holds them)
@@ -139,16 +139,23 @@ class LandMesh {
   }
   /* What of each standing thing is seen (t.show: boxesOf): from the nearest to the farthest, each covers what is solid of it, and what lies wholly behind is not
    * painted at all, the rest only where it shows. A wood is hundreds of crowns one behind another. solid: false while the land fades (all is painted). */
-  sight(bands, solid) {
+  sight(bands, solid, scene) {
     // (kept until the camera has gone SLACK pixels, a thing hidden being hidden by so much and more; what comes into view meanwhile is shown whole)
     const cam = this.E.world.camXf, all = bands.flatMap((G) => G.stand), whole = (t) => { t.show = [[0, 0, t.w, t.h]]; }, fresh = all.filter(([t]) => t.seenBy !== this.pass);
     const keep = solid && this.solid && fresh.length < 12 && Math.abs(cam - this.seenAt) < SLACK;
     if (!keep) { this.seenAt = cam; this.solid = solid; this.pass = (this.pass || 0) + 1; }
     for (const [t] of keep ? fresh : all) { t.seenBy = this.pass; whole(t); }
     if (keep || !solid) return;
-    const nx = Math.ceil(PX.W / CELL), M = this.covered || (this.covered = new Uint8Array(nx * Math.ceil(PX.H / CELL))); M.fill(0);
+    const nx = Math.ceil(PX.W / CELL), M = this.covered || (this.covered = new Uint8Array(nx * Math.ceil(PX.H / CELL))); M.fill(0); this.nearer(scene, M, nx);
     for (let q = all.length - 1; q >= 0; q--) { const [t, , x, p] = all[q]; if (!coverOf(t)) continue;
       const slack = SLACK * p; t.show = boxesOf(t, x, M, nx, slack, slack + (t.branch ? 10 : 1)); if (t.show) coverWith(t, x, M, nx, slack); }
+  }
+  /* What is drawn after the land and stands before all of it hides it as surely: the trees and houses by the road, and what is at the eye. (Their place taken to a pixel or two: SLACK more.) */
+  nearer(scene, M, nx) {
+    const E = this.E, W = PX.W, CW = 256; if (E.drawSpan || (PX.off && (PX.off.has("ground") || PX.off.has("fg")))) return;
+    const has = (name) => { const sx = E.world.camX * PX.PAR[name], out = []; if ((E.layerAlpha(name) ?? 1) < 1) return out; for (let k = Math.floor((sx - W) / CW); k * CW < sx + 2 * W; k++) { const c = E.chunks.get(E.key(scene, E.pieceName(name), k)); if (c && c.rgba) out.push([c, k * CW - sx]); } return out; };
+    for (const [c, x] of has("ground")) for (const t of c.standers || []) { if (t.h < 40 || (t.boughs && t.boughs.some((b) => b.wood))) continue; const left = E.groundX(x + t.ax, t.foot) - (t.ax - t.x); if (left < W && left + t.w > 0 && coverOf(t)) coverWith(t, left, M, nx, 2); }
+    for (const [c, x] of has("fg")) { c.y ??= 0; if (x < W && x + c.w > 0 && coverOf(c)) coverWith(c, x, M, nx, 2); }
   }
   /* A band's pieces in view, lit; and what stands on them in view, in the order it is painted: [thing, its piece's place, its left on the screen, its pace]. */
   gather(scene, b, LS) {
@@ -202,7 +209,8 @@ class LandMesh {
     // a landform's own shadows (t.hor: how high the ground stands beside each pixel, to left and right, as a slope in 64ths): what the sun, as low as it now is, does not reach
     let shade = null; if (t.hor && sd) { const [el, az] = E.world.sun(), e = -Math.sin(az * Math.PI / 180), low = el > 0 ? Math.tan(el * Math.PI / 180) / Math.max(0.2, Math.abs(e)) * 64 : 1e9, key = Math.round(Math.log(Math.max(0.5, low)) * 9) + (e > 0 ? "r" : "l");
       if (low < 256) { if (t.shK !== key) { const n = t.w * t.h, a = t.shA = new Uint8Array(n), d = e > 0 ? 1 : 0; for (let i = 0; i < n; i++) { const v = (t.hor[i * 2 + d] - low) * 40; a[i] = v <= 0 ? 0 : v >= 235 ? 235 : v; } t.shK = key; } shade = t.shA; tk += "|h" + key; } }
-    if (t.show && t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, t.hor ? LS.snowLie : LS.standLie); t.tk = tk; }   // (a landform is ground: what lies on the ground lies on it)
+    // (the day's light goes by steps, and each would light a whole wood again in one frame: what has its picture waits its turn, RELIT of them a frame)
+    if (t.show && t.tk !== tk && (!t.tk || !t.tinted || this.relit++ < RELIT)) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, t.hor ? LS.snowLie : LS.standLie); t.tk = tk; }   // (a landform is ground: what lies on the ground lies on it)
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
     if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? PX.lampAt(E.lampOn, t.lampS) * PX.upLate(lx, ly, (LS.asleep || 0) * (t.sleeps || 0), t.pane) : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
     const was = E.gbPar, sn = E.snap(x), gk = PX.glideAt(p), X = sn + (x - sn) * gk;

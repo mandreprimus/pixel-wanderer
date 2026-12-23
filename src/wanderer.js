@@ -109,7 +109,7 @@ function loop(now) {
   // by the time since the last drawn frame, not by flipping every display frame: after one slow frame the flip lost its
   // step and frames came 16, 50, 33 ms apart (the judder); this holds 33 and recovers on the next frame
   skip = !PW.noHalve && now - last < 25;      // PW.noHalve: the bench measures true capacity
-  if (skip) return;
+  if (skip || engine.behind()) return;
   last = now;
   drawn.push(now);
   if (drawn.length > 120) drawn.shift();

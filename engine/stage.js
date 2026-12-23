@@ -694,6 +694,7 @@ class Stage {
       if (k > k1 || k < k0) { c.used = this.t; this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); continue; }   // a piece made ahead: its base (and its shadows laid) before it is needed
       c.used = this.t; this.shown(scene, lname, k);
       const x = k * CW - sx;
+      if (c.crowns && name === "near") this.shadow.over(c);
       if (c.shafts && c.empty && name === "near" && !this.noted.has(c)) { this.noted.add(c); for (const [gx, gy, gw] of c.shafts) this.shafts.gap(x + gx, gy, gw, gx + k * CW); }   // (a piece with nothing drawn in it but its gaps)
       if (c.empty) continue;
       vis.push(c);
@@ -1001,6 +1002,12 @@ class Stage {
       for (let u = 0; u <= c.w; u++) { const lb = u < c.w ? c.lake[u * 2 + 1] : 0, on = !!lb && v >= Math.max(0, c.lake[u * 2] - 1) && v <= lb;
         if (on && u0 < 0) u0 = u; else if (!on && u0 >= 0) { r.push(u0, u); u0 = -1; } } }
     return (c.lakeRows = rows);
+  }
+  /* Whether the chip still has `most` frames before it: the page's loop then waits a display frame rather than sending another. Sent faster than they are drawn,
+   * frames pile up unseen, the world goes on in small steps and then, when something has to wait for the chip, in one great one. */
+  behind(most = 3) {
+    const gl = this.g.gl, F = this.sent || []; while (F.length && gl.clientWaitSync(F[0], 0, 0) !== gl.TIMEOUT_EXPIRED) gl.deleteSync(F.shift());
+    return F.length >= most;
   }
   /* The G-buffer as last made: the chip's, read back, when it makes one (tools: slow), else the processor's. */
   gbRead() { return this.gbGL ? this.gbGL.read() : this.gb; }
@@ -1955,7 +1962,7 @@ class Stage {
     const md = LS.raw.moonDir;                         // (the brightest moon: its light the direct term's, its shadows the baked ones)
     LS.sunL = LS.raw.moonSun
       ? offL("src-moon") ? null : PX.sunLight(md.el, md.az, clearK * 0.6 * md.illum)
-      : offL("src-sun") ? null : PX.sunLight(sel, saz, clearK * (LS.canopy ? 0.45 : 1));
+      : offL("src-sun") ? null : PX.sunLight(sel, saz, clearK);
     this.lastLS = LS;                                   // (the light's side for facets drawn live)
     this.lightBlend(LS);
     // the mountains (step 7): the sun past the land behind, pixel by pixel (crestTable, the crests where they lie this frame), the
@@ -2096,7 +2103,8 @@ class Stage {
     if (!PX.off || !PX.off.has("fx")) this.fx.draw(g, LS.night, LS, this);
     this.effectsAfter(LS, dtWorld); this.flushGlows();
     this.mark("fxdraw");
-    g.endFrame(); this.chip.sweep();                    // (gl2d: the frame handed to the chip; the chip's lit pictures past their budget let go)
+    g.endFrame(); { const gl = g.gl, F = this.sent || (this.sent = []); F.push(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)); if (F.length > 4) gl.deleteSync(F.shift()); }   // (behind)
+    this.chip.sweep();                    // (gl2d: the frame handed to the chip; the chip's lit pictures past their budget let go)
     if(this.pieceTrace) this.pieceTrace.end(this);
     // a method of the drawing context wrapped again every frame (patched over and "set back" with a bound copy: each repeat
     // one layer deeper, every draw slower frame on frame, down to 5 fps). Wrapping once is fine (the

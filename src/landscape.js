@@ -77,7 +77,7 @@ const LANDSCAPE = PW.LANDSCAPE = {
   saltglass: { tool: "rake", herd: ["crane"], land: [["swell", 0.35, 90]], stands: [["mesa", 22, 40, 420, 1.7, 2.5, 0.4], ["mesa", 70, 130, 520, 2.6, 3.5, 0.85]], rock: { rock: [138, 106, 118], turf: [158, 128, 136], scree: [170, 144, 152] }, field: 60, slant: 12, edge: "none", crust: true, mere: [0.30, 70],
     crops: [["grass", 0.94], ["rakes", 0.06]], fields: { rakes: { col: [250, 240, 238], rows: true } }, farms: ["saltdome"], byre: "saltdome", cottages: ["saltdome"], farmed: 0.04, trees: ["own:quartz", "own:blade"], near: ["own:druse"], sparse: 0.25, bushes: 0.5, rocks: "all" },
   deepwood: { tool: "basket", herd: ["elk"], land: [["swell", 2.4, 26], ["hill", 7, 60, 0.7, 1.6, 0.4, 0.72]], rock: { rock: [104, 110, 96] }, field: 40, slant: 14, edge: "none", mere: [0.10, 30],
-    crops: [["wood", 0.80], ["grass", 0.20]], fields: {}, farms: ["stump"], byre: "stump", cottages: ["stump"], farmed: 0.02, trees: ["fir", "fir", "fir", "oldoak", "fir", "spruce"], high: ["fir", "spruce"], wet: ["alder", "fir"], near: ["fir", "oldoak", "spruce"], sparse: 3.4, bushes: 2.6, rocks: true, wooded: 0.44 },
+    crops: [["wood", 1]], fields: {}, farms: ["stump"], byre: "stump", cottages: ["stump"], farmed: 0.02, trees: ["fir", "fir", "oldoak", "fir", "fir"], high: ["fir"], wet: ["fir"], near: ["spruce", ""], sparse: 0.5, bushes: 2.6, rocks: true, wooded: 2 },
   mycelium: { tool: "basket", land: [["swell", 6, 17], ["hill", 13, 30, 0.7, 1.5, 0.34, 0.66]], field: 34, slant: -18, edge: "none",
     crops: [["grass", 0.60], ["wood", 0.30], ["felt", 0.10]], fields: { felt: { col: [150, 116, 176] } }, farms: ["caphouse"], byre: "caphouse", cottages: ["caphouse"], farmed: 0.1, trees: ["toadstool", "toadstool", "toadstool", "toadstool"], near: ["toadstool"], sparse: 2.4, bushes: 1.2 },
 };
@@ -152,7 +152,7 @@ function fieldAt(S, seed, U, p) {
   const X = U / 15, q = Math.log(CAM.lens.dOf(p) / NEAR), wob = (fbm2(X / 26, q * 2, seed + 2121, 2) - 0.5) * 9;
   const r = q / 0.52 + (fbm1(X / 48, seed + 2122, 2) - 0.5) * 0.9, j = Math.floor(r), a = (X + S.slant * q + wob) / S.field + hash01(j, seed + 2123), i = Math.floor(a);
   let v = hash2(i, j, seed + 2124), kind = "grass"; for (const [k, s] of S.crops) { if (v < s) { kind = k; break; } v -= s; }
-  if (j < 1 || inTown(S, seed, U, p)) kind = "grass";                            // (the meadow by the road is meadow)
+  if (inTown(S, seed, U, p) || (j < 1 && S.crops.some(([k]) => k === "grass"))) kind = "grass";   // (the land by the road is meadow, in a country that has any)
   if (S.mere) { const m = mereAt(S, seed, U, p); if (m < 0) kind = "mere"; else if (m < 0.03 && !S.crust) kind = "marsh"; }
   if (S.sea) { const m = seaAt(S, seed, U, p); if (m > 0.11) kind = "mere"; else if (m > -0.09) kind = "beach"; }   // (the sand runs on down under the water's edge)
   return { i, j, kind, fa: a - i, fr: r - j, v: hash2(i, j, seed + 2125) };
@@ -165,7 +165,11 @@ function turf(F, wx, y, p, seed) {
   return patch > 0.6 ? F.hi : patch < 0.36 ? F.lo : F.g;
 }
 /* What stands on the road's own ground, nearer than the land (regions.js ground): [U, p, h m, kind, seed]. */
-PW.vergeTrees = (region, seed, U0, U1) => { const S = LANDSCAPE[region]; return S ? standing(S, seed, U0, U1, BOT, 0.84).filter(([U, p]) => p >= joinAt(region, seed, U)) : []; };
+PW.vergeTrees = (region, seed, U0, U1) => { const S = LANDSCAPE[region]; return S ? standing(S, seed, U0, U1, BOT, 0.91).filter(([U, p]) => p >= joinAt(region, seed, U)) : []; };
+/* What stands on this side of the road, between it and the eye: trees of a wood it runs through, drawn at the front layer's pace, on the strip of ground that pace stands for. */
+PW.raiseFront = (L, ctx, R, snowy) => { const { region, seed, season } = ctx, S = LANDSCAPE[region]; if (!S) return; const P = PW.PAR.fg, gy = Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * P), toU = (n) => PW.W / 2 + (n - PW.W / 2) / P;
+  for (const [U, , hm, kind, sd] of standing(S, seed, toU(ctx.x0 - 190), toU(ctx.x0 + L.W + 190), P - 0.18, P + 0.25)) { if (!(formOf(kind)[5] || {}).tall || openIn(ctx.vistas || [], seed, U, P) > 0.12) continue;
+    const x = Math.round(PW.W / 2 + (U - PW.W / 2) * P - ctx.x0); raise(L, x, gy, { h: hm * mPx(P), kind, sd, bare: bareNow(kind, sd, season) }, { R, S, region, season, snowy }); } };
 
 /* ---------------------------------------------------------------- trees */
 /* A tree as lobes of leaf round its limbs, in the round, drawn with its foot at (x, gy), h pixels tall. Its facings are
@@ -190,9 +194,9 @@ const FORM = {                                         // breadth, where the cro
   gnarl: [0.46, 0.36, 13, 0.150, 0.088, { bark: [92, 74, 70], tint: [0.90, 0.92, 0.98], lean: 0.16 }],
   // pine: a bare red stem and flat clouds of needles at its head; spruce: tier under tier to the ground. Neither loses its leaf.
   pine: [0.33, 0.58, 10, 0.135, 0.034, { bark: [158, 98, 64], fol: [[70, 104, 72], [82, 112, 70]], flat: 0.55, evergreen: true }],
-  // fir and oldoak: the trees of an old wood, several times the height of any other (tall); a fir clean-stemmed for half of it, from the road a trunk that leaves the picture
-  fir: [0.16, 0.40, 7, 0.0, 0.040, { bark: [104, 74, 58], fol: [[44, 84, 62], [56, 96, 60]], tiers: true, evergreen: true, tall: 3.4 }],
-  oldoak: [0.42, 0.40, 24, 0.140, 0.062, { bark: [96, 84, 66], tint: [0.86, 0.98, 0.84], tall: 2.1 }],
+  // fir and oldoak: the trees of an old wood, several times the height of any other (tall), and as far apart as such trees come to stand (stand: m^2 each); clean-stemmed for half of it, their lower boughs long shaded out: from the road a trunk that leaves the picture
+  fir: [0.16, 0.56, 7, 0.0, 0.040, { bark: [104, 74, 58], fol: [[44, 84, 62], [56, 96, 60]], tiers: true, evergreen: true, tall: 3.4, stand: 110 }],
+  oldoak: [0.42, 0.50, 24, 0.140, 0.062, { bark: [96, 84, 66], tint: [0.86, 0.98, 0.84], tall: 2.1, stand: 160 }],
   spruce: [0.27, 0.07, 10, 0.0, 0.030, { bark: [92, 68, 54], fol: [[50, 90, 74], [60, 98, 72]], tiers: true, evergreen: true }],
 };
 const TAME = new Set(["sheep", "black-sheep", "goat", "pony"]);   // (what is minded)
@@ -287,7 +291,7 @@ function crown(L, x, gy, h, kind, seed, fol, o = {}) {
     for (let b = 0; b < nb; b++) { const own_ = lobes.filter((q, k) => boughOf[k] === b), mx = own_.reduce((s, q) => s + q[0], 0) / own_.length, my = own_.reduce((s, q) => s + q[1], 0) / own_.length; L.boughs.push({ x: mx, y: my, root: gy, travel: clamp(h * 0.030 * (0.6 + (gy - my) / h) * (own.hang || own.airy ? 1.7 : 1), 0.8, 5), omega: clamp(9 - h * 0.035, 3.4, 8) * (0.88 + 0.24 * r(b + 90)), wood: false }); }
     if (!L.branch) L.branch = new Uint16Array(L.W * L.H); }
   const put = (X, Y, z, nx, ny, col, k) => { L.hit(X, Y, z, nx, ny, col); if (nb && X >= 0 && Y >= 0 && X < L.W && Y < L.H) L.branch[Y * L.W + X] = first + boughOf[k] + 1; };
-  L.material("foliage", () => { for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
+  L.material("foliage", () => { for (let Y = Math.max(0, y0); Y <= Math.min(L.H - 1, y1); Y++) for (let X = Math.max(0, x0); X <= Math.min(L.W - 1, x1); X++) {   // (what of it is on the canvas)
     const gu = (X + (hash2(X, Y, seed + 23) - 0.5) * 1.3) / cw, gv = (Y + (hash2(X, Y, seed + 24) - 0.5) * 1.1) / ch, iu = Math.floor(gu), iv = Math.floor(gv); let cd = 9, cell = iu, row = iv, ku = 0, kv = 0;
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const cu = iu + a, cv = iv + b, du = gu - cu - 0.15 - 0.7 * hash2(cu, cv, seed + 1), dv = gv - cv - 0.15 - 0.7 * hash2(cu, cv, seed + 21), sl = (hash2(cu, cv, seed + 22) - 0.5) * 1.5, u = du + sl * dv * 0.5, v = dv - sl * du * 0.5, e = own.stroke ? u * u * 2.2 + v * v * 0.5 : u * u * 0.8 + v * v * 1.15; if (e < cd) { cd = e; cell = cu; row = cv; ku = u; kv = v; } }
     const cn = hash2(cell, row, seed + 2), rag = 1 + 0.42 * (cn - 0.5) + 0.12 * (hash2(X >> 1, Y, seed + 3) - 0.5);
@@ -346,6 +350,10 @@ PW.canopyGaps = (region, seed, x0, w) => { const S = LANDSCAPE[region], k = PW.P
   const shut = standing(S, seed, toU(x0 - P), toU(x0 + w + P), 0.40, 0.84).filter((o) => (formOf(o[3])[5] || {}).tall).map((o) => { const r = formOf(o[3])[0] * o[2] * mPx(o[1]) * 0.8; return [toN(o[0]) - r, toN(o[0]) + r]; }).sort((a, b) => a[0] - b[0]);
   let to = x0 - P; for (const [a, b] of shut.concat([[x0 + w + P, x0 + w + P]])) { for (let g = to; a - g > 12; g += 64) { const wide = Math.min(48, a - g), x = Math.round(g + wide / 2 - x0); if (x >= 0 && x < w) out.push([x, 27, Math.round(wide)]); } to = Math.max(to, b); }
   return out; };
+/* The crowns of the tall trees about a piece of the near layer (w columns from x0), seen or above the picture: [U, d m, radius m, their foot and their head m up, how much sun they hold], for the roof they make (shadow.js roof). */
+PW.crownsOver = (region, seed, x0, w, season) => { const S = LANDSCAPE[region], k = PW.PAR.near / PW.PAR.ground, toU = (n) => PW.W / 2 + (n - PW.W / 2) / k, out = [];
+  for (const [U, p, h, kind, sd] of standing(S, seed, toU(x0) - 700, toU(x0 + w) + 700, 0.36, 1.9)) { const f = formOf(kind); if (!(f[5] || {}).tall || (p > 0.91 && p < PW.PAR.fg - 0.18)) continue; out.push([Math.round(U), CAM.lens.dOf(p), f[0] * h, f[1] * h, h, f[5].tiers ? 1 : 0, bareNow(kind, sd, season) ? 0.3 : 0.94]); }
+  return out; };
 /* Whoever keeps a house, about its yard and garden: [kind, how far along from the house]. */
 const keepers = (S, kind, sd) => kind !== "cottage" && kind !== "farm" ? [] : [0, 1].filter((n) => (n === 0 || kind === "farm") && hash01(sd + n * 17, 2170) > 0.3).map((n) => [hash01(sd + n, 2171) > 0.5 && S.tool ? "folk:" + S.tool : "folk", (n ? -1 : 1) * (6.5 + 4 * hash01(sd + n, 2172)) * 15]);
 PW.raiseVerge = (L, U0, w, seed, region, season, R, snowy, vistas = []) => { const S = LANDSCAPE[region]; if (!S) return;   // (what stands this side of the land, on the road's own ground: a piece of it w wide from U0)
@@ -369,9 +377,9 @@ function standing(S, seed, U0, U1, p0, p1) {
   const HT = S.hedge || ["oak", "lime", "birch", "thorn"], NR = S.near || ["thorn", "birch", ""], many = S.sparse || 1, bushy = S.bushes || 1;
   const out = [], q0 = Math.log(CAM.lens.dOf(p1) / NEAR), q1 = Math.log(CAM.lens.dOf(p0) / NEAR), dq = 0.055, clear = (U, p, m) => laneAt(S, seed, U, p) < m;
   for (let j = Math.floor(q0 / dq) - 1; j <= Math.ceil(q1 / dq) + 1; j++) {
-    const qj = j * dq, pj = CAM.lens.parOf(NEAR * Math.exp(Math.max(-0.45, qj))), px = mPx(pj) / pj, gap = Math.max(2.6 * px, 4.5 / pj);   // (a place every few metres, never closer than a few pixels)
+    const qj = j * dq, pj = CAM.lens.parOf(NEAR * Math.exp(qj)), px = mPx(pj) / pj, gap = Math.max(2.6 * px, 4.5 / pj);   // (a place every few metres, never closer than a few pixels)
     for (let i = Math.floor(U0 / gap) - 1; i <= Math.ceil(U1 / gap) + 1; i++) {
-      const h1 = hash2(i, j, seed + 2141), h2 = hash2(i, j, seed + 2142), h3 = hash2(i, j, seed + 2143), U = (i + h1 * 0.9) * gap, q = qj + (h2 - 0.5) * dq * 0.9; if (q < -0.42) continue;
+      const h1 = hash2(i, j, seed + 2141), h2 = hash2(i, j, seed + 2142), h3 = hash2(i, j, seed + 2143), U = (i + h1 * 0.9) * gap, q = qj + (h2 - 0.5) * dq * 0.9;
       const p = CAM.lens.parOf(NEAR * Math.exp(q)); if (U < U0 || U >= U1 || p < p0 || p >= p1 || inTown(S, seed, U, p)) continue;
       const f = fieldAt(S, seed, U, p), wb = p < 0.60 ? streamAt(S, seed, U, p) : 99; if (f.kind === "mere" || wb < 2 || (f.kind === "beach" && seaAt(S, seed, U, p) > -0.01)) continue; if (wb < 4.5 && h1 > 0.80) { out.push(h3 > 0.72 ? [U, p, 6 + 4 * h2, (S.wet || S.trees)[Math.floor(h2 * (S.wet || S.trees).length)], Math.floor(h3 * 1e6)] : [U, p, 1.2 + h2, h3 > 0.3 ? "reeds" : "bush", Math.floor(h3 * 1e6)]); continue; } if (f.kind === "marsh") { if (h1 > 0.35) out.push([U, p, 1.7 + 1.1 * h2, h3 > 0.93 && S.wet ? S.wet[0] : "reeds", Math.floor(h3 * 1e6)]); continue; }
       const edge = Math.min(f.fa, 1 - f.fa) * S.field * 15 / px, edgeR = Math.min(f.fr, 1 - f.fr) * 0.52 / dq, sd = Math.floor(h3 * 1e6);
@@ -380,7 +388,9 @@ function standing(S, seed, U0, U1, p0, p1) {
       const shut = sm(0.44, 0.60, fbm1(U / 15 / 90, seed + 2146, 2)), close = p > (S.wooded || 0.27);
       const hedge = f.j >= 1 && (edge < 1.7 || edgeR < 0.5) && S.edge !== "none" && hash2(f.i, f.j, seed + 2144) < (S.edges ?? 0.88);
       if (hedge) { if (clear(U, p, 2) || h1 < 0.12) continue; out.push(h3 > (close ? 0.985 - 0.08 * shut : 0.93) ? [U, p, 8 + 6 * h2, HT[sd % HT.length], sd] : S.edge === "wall" ? [U, p, 1.35, "wall", sd] : [U, p, 1.8 + 1.3 * h2, "bush", sd]); continue; }
-      if (f.kind === "wood" && !close) { if (h1 < 0.75 && !clear(U, p, 3)) out.push([U, p, 9 + 6 * h2, speciesAt(S, seed, U, p, sd), sd]); continue; }
+      if (f.kind === "wood" && !close && !(q < 0.3 && nearCottage(S, seed, U, p))) { const kd = speciesAt(S, seed, U, p, sd), own = (formOf(kd)[5] || {}).stand, many = own ? Math.min(gap / px * dq * CAM.lens.dOf(pj) / own, gap * pj / (3 * formOf(kd)[0] * 12 * formOf(kd)[5].tall * mPx(pj))) : 0.75;   // (a place's own ground over what one such tree takes; and in one rank no closer than a crown and a half: far off the ranks behind close the gaps)
+        if (h1 < Math.min(0.75, many)) { if (!clear(U, p, 3)) out.push([U, p, 9 + 6 * h2, kd, sd]); continue; } if (!own) continue; }
+      if (q < -0.42) continue;   // (a wood comes up to the road on both its sides; all else keeps back from it)   // (between giants there is room for all that grows small)
       // by the road itself: now and then a tree on this side of everything, a thorn or a young one the nearer it stands
       if (q < 0.3 && nearCottage(S, seed, U, p)) { if (h1 > 0.96 && q < 0.1) out.push([U, p, 0.8 + 0.7 * h2, "bush", sd]); continue; }   // (its garden)
       if (q < 0.12) { const t = townAt(S.region, seed, U); if (t < 0.05 && h1 < (0.0045 + 0.012 * shut) * many && !clear(U, p, 5)) out.push([U, p, q < -0.2 ? 4.5 + 2.5 * h2 : 6.5 + 5 * h2, q < -0.2 ? (NR[Math.floor(h3 * NR.length)] || speciesAt(S, seed, U, p, sd)) : speciesAt(S, seed, U, p, sd), sd]);
@@ -511,7 +521,7 @@ function piece(region, season, key, b, k, seed, vistas) {
     st.root = -(st.x + a); st.y += row - h - 2; st.foot += row - h - 2; st.U = U - U0; st.pace = p; st.ring = clamp(Math.floor(jOf(p)), 0, J - 2); out.standers.push(st); }
   for (const [U, p, hm, kind, sd, lot] of standing(S, seed, U0 - pad, U0 + B.CW + pad, B.p[0] - pp, B.p[J - 1] + pp)) {
     if (kind.startsWith("massif:")) continue;
-    const h = hm * mPx(p), wd = lot ? PW.homeModel(lot.kind, lot.seed).r * lot.size / hm : kind.startsWith("own:") && PW.TREES[region] ? ownSize(kind.slice(4), sd, region, season, R).broad * 0.75 : formOf(kind)[0] + formOf(kind)[3] * 0.8, bare = bareNow(kind, sd, season);
+    const h = hm * mPx(p), wd = lot ? PW.homeModel(lot.kind, lot.seed).r * lot.size / hm : kind.startsWith("own:") && PW.TREES[region] ? ownSize(kind.slice(4), sd, region, season, R).broad * 0.75 : formOf(kind)[0] + ((formOf(kind)[5] || {}).tiers ? 0.03 : formOf(kind)[3] * 0.8), bare = bareNow(kind, sd, season);
     if (U < U0 || U >= U0 + B.CW || p < B.p[0] || p >= B.p[J - 1] || (p > BOT && p >= joinAt(region, seed, U))) continue;
     if (cleared(S, vistas, seed, U, p)) continue;
     const ring = clamp(Math.floor(jOf(p)), 0, J - 2), it = { U, p, h, wd, kind, sd, bare, ring, lot, row: Math.round(rowAt(S, seed, U, p)) + 1 };

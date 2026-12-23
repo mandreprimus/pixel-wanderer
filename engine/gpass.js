@@ -28,8 +28,10 @@ const { W, H, G0, PAR } = PX;
 const MATS = `uniform highp sampler2D MATT;   // the materials' properties by id (materials.js PX.materialTable, gbgl.js PX.materialTexture)
 vec4 matRow(float id, int row) { return texelFetch(MATT, ivec2(int(id), row), 0); }
 `;
-const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22, MAT: 23, RAY: 26 };   // texture units of the passes (gl2d batches use 0-1, gbgl 0-15 and 24-25; the materials 27: gbgl.js PX.MAT_UNIT)
+const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22, MAT: 23, RAY: 26, ROOF: 28 };   // texture units of the passes (gl2d batches use 0-1, gbgl 0-15 and 24-25; the materials 27: gbgl.js PX.MAT_UNIT)
 const HW = W >> 1;
+/* The map of the crowns overhead (shadow.js roof draws it, FS_RAY asks it): its columns, each RU world px of the road, its rows from d0 to d1 m by the log, and the heights it is known at. */
+PX.ROOF = { w: 256, h: 64, RU: 12, d0: 14, d1: 120, tall: [14, 21, 28, 35] };
 /* A pass's source put on the G-buffer's lattice (see the head): every read of the G-buffer (and of the lamps' sum, LUM,
  * at its size too) by an art pixel q reads the cell q * GS + PH; the fragment's own art pixel c is gl_FragCoord / GS;
  * APOS(q) is where the lattice's cell of q lies, in art pixels (a continuous place: a ray's start, a cloud's shadow).
@@ -155,12 +157,24 @@ float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN
 // so it throws a body's shadow and not a card's - when the sun is square to the side too, when a card has none; land is solid behind its face (past what a ring of it is deep there: far off its distance is known only so closely). What is off
 // the picture is not known, and throws none. No list of what casts: what is drawn, casts.
 uniform vec4 SUNR, SUNL;
+// and the leaves overhead that are off the picture, from the map of the crowns (shadow.js roof): the ray asks it at each of its heights, and what holds the most of the sun counts. Through a roof
+// the sun comes in flecks: each chink an image of its disc, half a metre to a metre across where the crowns part a little, drifting as the boughs stir (ROOFU: the road's place round its map's length twenty times, on or off, the boughs' swing, m)
+uniform highp sampler2D ROOFT; uniform vec4 ROOFU; uniform vec3 LENS;
+float die(vec2 i) { vec3 p = fract(i.xyx * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }   // (no sine: the Pi's chip makes a poor one of a large number)
+float cell(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(die(i), die(i + vec2(1, 0)), f.x), mix(die(i + vec2(0, 1)), die(i + vec2(1, 1)), f.x), f.y); }
+float roofAt(float X, float d0, float Y) {
+  if (ROOFU.y <= 0.0 || Y > 13.0) return 0.0; float s = 0.0;
+  for (int b = 0; b < 4; b++) { float t = ${PX.ROOF.tall[0]}.0 + float(b) * ${PX.ROOF.tall[1] - PX.ROOF.tall[0]}.0 - Y, d = max(4.0, d0 + SUNR.y * t), par = d <= LENS.y ? CAM.y / d : LENS.x * pow(d / LENS.y, -LENS.z), U = ROOFU.x + (X - SUNR.x * t) * CAM.x / d / par;
+    s = max(s, textureLod(ROOFT, vec2(U / ${(PX.ROOF.w * PX.ROOF.RU).toFixed(1)}, log(d / ${PX.ROOF.d0.toFixed(1)}) / ${Math.log(PX.ROOF.d1 / PX.ROOF.d0).toFixed(5)}), 0.0)[b]); }
+  vec2 P = vec2(ROOFU.x / 15.0 + X - SUNR.x * (20.0 - Y) + ROOFU.z, d0 + SUNR.y * (20.0 - Y) + ROOFU.z * 0.4); float n = cell(P * vec2(0.9, 0.62)) * 0.62 + cell(P * vec2(0.27, 0.19) + 7.3) * 0.38, far = clamp((d0 - 60.0) / 60.0, 0.0, 1.0);
+  return s * (1.0 - mix(smoothstep(0.60, 0.70, n), 0.2, far)) * (1.0 - smoothstep(9.0, 13.0, Y));
+}
 float rayShade(ivec2 c, vec4 z) {
   if (SUNR.z <= 0.0 || z.x < 0.12) return 0.0;
   float F = CAM.x, d0 = CAM.y / z.x, u = d0 / F, lens = length(vec3(SUNR.x, 1.0, SUNR.y)); vec2 q = APOS(c);
   vec4 n0 = texelFetch(gN, c, 0); float face = 1.0; bool stands = z.z >= 0.0;
   if (stands) { vec2 nn = n0.xy * 2.0 - 1.0; float nz = sqrt(max(0.0, 1.0 - dot(nn, nn))); face = clamp(dot(vec3(nn, nz), SUNL.xyz) * 3.0 + 0.5, 0.0, 1.0); if (face <= 0.0) return 0.0; }   // (what is turned from the sun has none of it to lose)
-  float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = 0.0;
+  float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = roofAt(X, d0, Y); if (kept > 0.95) return kept * face;
   for (int i = 0; i < 46; i++) {
     t += px * u / lens; px = min(px * 1.16, 6.0);   // (never a stride a chimney could stand between)
    
@@ -947,7 +961,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr); const u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
-    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["RAYT", UNIT.RAY], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
+    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["RAYT", UNIT.RAY], ["ROOFT", UNIT.ROOF], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
     gl.useProgram(this.g2d.prog);
     return { pr, u };
   }
@@ -1004,7 +1018,11 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     // the sun's ray from each art pixel 
     { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, on = sd && S && sd.alpha >= 0.03 && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray"))); u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
       if (!on) { if (!this.rayOff) gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); this.rayOff = true; }
-      else { this.rayOff = false; gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd.ax, sd.ay, sd.alpha, 0); gl.uniform4f(u.SUNL, S.x, S.y, S.z, 0); gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+      else { this.rayOff = false; gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd.ax, sd.ay, sd.alpha, 0); gl.uniform4f(u.SUNL, S.x, S.y, S.z, 0);
+        { const R = this.E.shadow.roof(), Q = PX.ROOF; if (R && R.id !== this.roofId) { this.roofId = R.id; if (!this.tRoof) this.tRoof = this.texture(gl.RGBA8, Q.w, Q.h); this.bindTex(UNIT.ROOF, this.tRoof); gl.activeTexture(gl.TEXTURE0 + UNIT.ROOF); gl.bindTexture(gl.TEXTURE_2D, this.tRoof); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, Q.w, Q.h, gl.RGBA, gl.UNSIGNED_BYTE, R.data); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+          if (R) this.bindTex(UNIT.ROOF, this.tRoof); const w = this.E.world, wd = this.E.env ? this.E.env.U || 0 : 0, s = performance.now() / 1000; const at = w.camXf * PAR.ground + W / 2, round = Q.w * Q.RU * 20; gl.uniform4f(u.ROOFU, at - Math.floor(at / round) * round, R && !(PX.off && PX.off.has("roof")) ? 1 : 0, (0.05 + 0.02 * Math.min(12, Math.abs(wd))) * Math.sin(s * 0.9) * (1 + 0.5 * Math.sin(s * 0.37)), 0); gl.uniform3f(u.LENS, PAR.near, C.lens.dNear, C.lens.g); }
+        gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
       this.bindTex(UNIT.RAY, this.tRay); if (lap) lap("sun ray"); }
     // the shadows and the mirrors into one picture
     u = this.offscreen(this.fbG, this.GW, this.GH, this.groundProg); gl.bindVertexArray(this.noVao); gl.disable(gl.BLEND);

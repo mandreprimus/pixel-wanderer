@@ -181,7 +181,9 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
   const vg = air && air.glow || 0; if (vg > 0) { const vh = hueOf([1.0, 0.42, 0.18]); sky.Hu = sky.Hu.map((v, i) => v + vh[i] * VENT_LUX / 1e5 * vg); }
   // the day's dome belongs to the sky (what the sky gives), the direct beams to the sun and the moon
   sky.Hu = sky.Hu.map((v, i) => v + sun.Hu[i] + moon.Hu[i]); sun.Hu = [0, 0, 0]; moon.Hu = [0, 0, 0];
-  return { sun, moon, sky, moon2, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN) };
+  // under a roof of leaves most of the dome is shut out, and what comes down has come through them, greener; the sun strikes the floor in flecks, so little of it is thrown back up; and the eye opens to the shade it stands in (seen)
+  const roof = air && air.roof || 0, through = [0.30, 0.42, 0.24].map((v) => 1 + (v - 1) * roof); sky.Hu = sky.Hu.map((v, i) => v * through[i]); for (const q of [sun, moon]) q.H = q.H.map((v) => v * (1 - 0.7 * roof));
+  return { sun, moon, sky, moon2, seen: 1 - 0.5 * roof, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN) };
 };
 /* The bounce and the sum, the sources switched as asked (on: { sun, moon, sky }), and the exposure from the whole scene
  * (so a source's picture alone and the whole add up). The exposure: the eye adapting to the scene's key (the light on a
@@ -201,7 +203,7 @@ const KEY_SHOW = [[-3.5, 0.06], [-2.5, 0.07], [-0.8, 0.155], [0.5, 0.205], [1.3,
 PX.exposeSources = function (S, on) {
   const sum = (f) => [0, 1, 2].map((i) => f("sun", i) + f("moon", i) + f("sky", i));
   const bounce = (s, i) => ALBEDO * (S[s].H[i] + S[s].Hu[i]);               // the ground's light back up: its own light from the sun's beam and the dome
-  const m2 = S.moon2, key = sum((s, i) => S[s].D[i] + (S[s].Hu[i] + bounce(s, i)) / 2 + (s === "moon" && m2 ? m2.D[i] + ALBEDO * m2.H[i] / 2 : 0)), kl = Math.max(1e-12, lumOf(key));
+  const m2 = S.moon2, key = sum((s, i) => S[s].D[i] * (S.seen ?? 1) + (S[s].Hu[i] + bounce(s, i)) / 2 + (s === "moon" && m2 ? m2.D[i] + ALBEDO * m2.H[i] / 2 : 0)), kl = Math.max(1e-12, lumOf(key));
   const show = PX.srgb2lin(interp(KEY_SHOW, Math.log10(kl * 1e5))), X = show / kl;
   const wb = key.map((v) => Math.pow(Math.max(1e-6, v / kl), -0.5));       // half the key's colour taken out
   const part = (s) => { const k = on[s] ? 1 : 0; return { D: S[s].D.map((v, i) => v * X * wb[i] * k), Hu: S[s].Hu.map((v, i) => v * X * wb[i] * k), Hd: [0, 1, 2].map((i) => bounce(s, i) * X * wb[i] * k) }; };

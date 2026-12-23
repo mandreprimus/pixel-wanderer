@@ -278,19 +278,21 @@ function climateAt(region, t, seed, sky) {
  *   tauA  the aerosol's optical depth at the zenith (Angstrom), for the sun's colour and strength through it;
  *   lie   how much of it lies low (mist in still damp air at dawn, under a canopy, over a fen): it thickens toward the ground;
  *   col   its own colour, a tint on the light it scatters (green under leaves, warm in dust and ash, grey in rain);
- *   scat  how much of the sun it scatters toward the eye (the beams' and halos' strength) }.
+ *   scat  how much of the sun it scatters toward the eye (the beams' and halos' strength);
+ *   roof  how much of the sky is shut out by leaves overhead (0 open land, 1 a closed wood: sky.js lightSources) }.
  * The parts, each from a cause: the haze that damp air grows on its specks (humidity, Hanel's swelling: beta rises
  * steeply past 80%), a fog's droplets, rain and snow, dust lifted by a dry wind, a volcano's ash; mist lies low when
  * the air is still and near its dew point. Hand-set from tables (feedback_hand_weights): a clear dry day about 0.25, a
  * humid summer day 0.6, a fog 2 or more. PX.off "src-air": none at all (clear air: no haze, no beams, the clearest sky). */
 function airState(region, cl, el = 30, weather = "clear", canopy = 0, ash = 0) {   // ash: what a volcano has put into the air now (the world's: an eruption loads it, it settles over half an hour)
   if (PX.off && PX.off.has("src-air")) return { beta: 0, T: 2, tauA: 0, lie: 0, col: [1, 1, 1], scat: 0, deep: 22, parts: {} };
-  const c = of(region), rh0 = cl ? cl.rh : 0.6, wind = cl ? cl.wind : 6, wx = weather || (cl && cl.weather) || "clear";
+  // (under a closed roof of leaves the air is the wood's own: a good part of the way to its dew point, all but still, and no sun to burn off its mist)
+  const c = of(region), open = cl ? cl.rh : 0.6, rh0 = open + (1 - open) * 0.45 * canopy, wind = (cl ? cl.wind : 6) * (1 - 0.8 * canopy), wx = weather || (cl && cl.weather) || "clear";
   const parts = {};
   parts.haze = 0.18 + 0.4 * Math.pow(clamp((rh0 - 0.3) / 0.7, 0, 1), 2.2);      // the specks swelling with the damp
   parts.fog = wx === "fog" ? 1.9 : 0;
   // mist: the air near its dew point and still, most at dawn (the night's cooling), lying low (a damp wood: its humidity's)
-  const dawn = el < 10 ? 1 - clamp(el / 10, 0, 1) : 0, still = clamp(1 - wind / 8, 0, 1);
+  const dawn = Math.max(0.6 * canopy, el < 10 ? 1 - clamp(el / 10, 0, 1) : 0), still = clamp(1 - wind / 8, 0, 1);
   parts.mist = (wx !== "fog" ? 0.9 * clamp((rh0 - 0.85) / 0.15, 0, 1) * still * (0.25 + 0.75 * dawn) : 0);
   parts.precip = wx === "rain" ? 0.45 : wx === "snow" ? 0.75 : wx === "storm" ? 0.85 : 0;
   parts.dust = rh0 < 0.4 && wind > 9 ? Math.min(0.35, (0.4 - rh0) * (wind - 9) * 0.12) : 0;
@@ -301,12 +303,12 @@ function airState(region, cl, el = 30, weather = "clear", canopy = 0, ash = 0) {
   let col = [1, 1, 1]; const tint = (t, k) => { col = col.map((v, i) => v + (t[i] - v) * k); };
   if (parts.dust + parts.smoke > 0) tint([1.12, 1.0, 0.82], clamp((parts.dust + parts.smoke) / beta, 0, 1));
   if (parts.precip) tint([0.94, 0.97, 1.0], 0.5);
-  if (canopy) tint([0.70, 1.0, 0.62], 0.7);
+  if (canopy) tint([0.70, 1.0, 0.62], 0.7 * Math.pow(1 - (parts.precip + parts.fog) / beta, 2));   // (the light that came through the leaves, on the wood's own air: what falls or drifts in from outside is lit by the open sky)
   const T = clamp(2 + beta * 4.2, 2, 9), tauA = 0.03 + 0.16 * Math.max(0, beta - 0.15);
   const scat = Math.min(1.6, (parts.haze - 0.18) * 1.6 + parts.mist * 1.2 + parts.fog * 0.4 + parts.dust * 2.3 + parts.smoke * 1.5 + 0.3 * (beta > 0 ? 1 : 0));
   // how deep it lies, m: a still night's mist a few metres on the ground, the heads of the trees standing out of it; the climbing sun lifts it as it thins; a fog's low part and a damp wood's air deeper
   const low = parts.mist + parts.fog * 0.3, deep = canopy ? 40 : low > 0 ? (parts.mist * (6 + 1.6 * clamp(el, 0, 10)) + parts.fog * 0.3 * 22) / low : 22;
-  return { beta, T, tauA, lie, deep, col, scat, parts };
+  return { beta, T, tauA, lie, deep, col, scat, parts, roof: canopy };
 }
 /* A spell's sky from a weather name (a pinned weather, an old name): what the air then makes of it. */
 const skyOf = (wx) => wx === "rain" || wx === "snow" || wx === "shower" ? "wet" : wx === "gale" ? "storm" : wx || "clear";

@@ -606,6 +606,7 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   if (L.treeN) out.trees = [L.treeN, L.treeOut || 0];     // how many of the country's trees this piece holds, and how many of them stepped out (checks 19)
   out.guessed = L.guessed || 0;
   if (L.shafts && L.shafts.length) out.shafts = L.shafts;   // the gaps in a canopy, where shafts of sun come down           // things standing on the ground, each with its foot row (Layer.stand)
+  if (L.crowns && L.crowns.length) out.crowns = L.crowns;   // (the crowns overhead: what they keep the sun from, shadow.js roof)
   if (L.lake) out.lake = L.lake;
   if (L.nearShade) out.shade = L.nearShade;            // the nearest things stand in the shade the eye stands in (lit so, engine.drawLayer)
   if (L.water) out.water = Int16Array.from(L.water);   // a stream's open water, cell by cell, and the stones the current breaks round (water.js)
@@ -2797,7 +2798,7 @@ function fgGround(L, ctx, R) {
 
 function fg(L, ctx, R) {
   const rg = ctx.region, fgc = R.fg, snowy = !!R.snow;
-  fgGround(L, ctx, R);
+  fgGround(L, ctx, R); PW.raiseFront(L, ctx, R, snowy);
   for (const [x, i, a, b] of scatter(ctx, 9, ctx.seed + 90)) {
     if (a < 0.35) continue;
     const clump = PW.recedes && PW.recedes(rg) ? fbm1((x + ctx.x0) / 46, ctx.seed + 98, 2) : 1; if (clump < 0.5) continue;   // (in clumps with the road open between them, not a fence along the frame)
@@ -2971,7 +2972,7 @@ function farFalls(L, ctx, R) {
   }
 }
 const BUILDERS = { skyfar, far: (L, ctx, R, lights, stones) => { far(L, ctx, R, lights, stones); farFalls(L, ctx, R); },
-  near: (L, ctx, R) => { if (R.canopy) L.shafts = PW.canopyGaps(ctx.region, ctx.seed, ctx.x0, L.W); }, fg,   // (nothing is drawn at this pace: only where the light comes down between the crowns)
+  near: (L, ctx, R) => { if (R.canopy) { L.shafts = PW.canopyGaps(ctx.region, ctx.seed, ctx.x0, L.W); L.crowns = PW.crownsOver(ctx.region, ctx.seed, ctx.x0, L.W, ctx.season); } }, fg,   // (nothing is drawn at this pace: only the roof of a closed wood, and where the light comes down through it)
   // and its street, or its beach. The ground is a plane facing up: whatever is painted on it - turf, road,
   // sand, setts, flowers, roots lying flat, the water of a stream - records that facing as it is painted; things with a
   // shape of their own (a bank, a rock, a bridge's edge) record theirs inside, and things standing on it (Layer.stand)
