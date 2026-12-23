@@ -80,7 +80,7 @@ const FS = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D uBase, uNrm, uAux; uniform ivec2 uSrc;   // uSrc: where the source lies in its textures (a small one shares an atlas page)   // aux: r the pixel's rule (0 none, 1..8 model visibility, 9 calibrated, else its tone x100), g its shade, b the sky shut out
 uniform ivec2 uSize, uOff; uniform bool uFlip; uniform int uAx;   // uOff: where the picture lies in its page
-uniform vec3 uZl, uAdd, uD, uHu, uHd; uniform float uK, uMt, uH, uHFar, uWoodAir;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
+uniform vec3 uZl, uAdd, uD, uHu, uHd; uniform float uK, uMt, uH, uHFar;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
 uniform vec3 uWarm, uCool, uNight, uSkyH; uniform float uFill, uTerm, uFlatS, uFlatD, uScot, uAerial;   // the painter (sky.js painterParams)
 uniform vec3 uAlpen; uniform float uAlpenY;   // the peaks' afterglow after sunset (engine step 7), by the pixel's height above the horizon
 uniform bool uSun, uRelight, uKeys; uniform vec3 uSunV, uSunH, uSunCol; uniform float uSunKK, uSunK;
@@ -208,10 +208,6 @@ void main() {
     // (a piece that recedes - landmesh.js - stands deeper in the air toward its first row: uHFar there, uH at its last)
     float hRow = uHFar >= 0.0 ? max(0.0, mix(uHFar, uH, float(y) / max(1.0, float(uSize.y - 1)))) : uH;
     float trans = uHFar >= 0.0 ? 1.0 - hRow : uMt, air = uHFar >= 0.0 ? hRow / max(1e-4, uH) : 1.0;
-    if(uWoodAir>0.0 && ru>=1.0 && ru<=8.0 && b255(N.b)<128.0) {
-      trans*=exp(-uWoodAir*(128.0-b255(N.b))*0.5);
-      air=(1.0-trans)/uH;
-    }
     L=max(L,0.0)*trans+uZl*air;
     if (uAerial > 0.0) { float Y = dot(L, LW), q = uAerial * uH; L = L + (Y * uSkyH - L) * q; }   // the painter's distance
     vec3 r = l2s(L) * uK + uAdd;
@@ -382,7 +378,7 @@ class ChipLight {
     { const pa = P.paint; gl.uniform3fv(u.uWarm, pa.warm); gl.uniform3fv(u.uCool, pa.cool); gl.uniform3fv(u.uNight, pa.night); gl.uniform3fv(u.uSkyH, pa.sky);
       gl.uniform1f(u.uFill, pa.fill); gl.uniform1f(u.uTerm, pa.term); gl.uniform1f(u.uFlatS, pa.flatS); gl.uniform1f(u.uFlatD, pa.flatD); gl.uniform1f(u.uScot, pa.scot); gl.uniform1f(u.uAerial, pa.aerial); }
     gl.uniform3fv(u.uAlpen, P.alpen || [0, 0, 0]); gl.uniform1f(u.uAlpenY, P.alpenY ?? PX.HORIZON - 70);
-    gl.uniform3fv(u.uD, P.D); gl.uniform3fv(u.uHu, P.Hu); gl.uniform3fv(u.uHd, P.Hd); gl.uniform1f(u.uMt, P.mt); gl.uniform1f(u.uWoodAir,P.woodAir || 0);
+    gl.uniform3fv(u.uD, P.D); gl.uniform3fv(u.uHu, P.Hu); gl.uniform3fv(u.uHd, P.Hd); gl.uniform1f(u.uMt, P.mt);
     const s = P.sun; gl.uniform1i(u.uSun, s ? 1 : 0);
     if (s) { gl.uniform3f(u.uSunV, s.x, s.y, s.z); gl.uniform3f(u.uSunH, s.hx, s.hy, s.hz); gl.uniform3fv(u.uSunCol, s.col); gl.uniform1f(u.uSunKK, s.kk); gl.uniform1f(u.uSunK, s.k);
       gl.uniform1i(u.uSunLow, s.g ? 1 : 0); if (s.g) { gl.uniform3fv(u.uSunG, s.g); gl.uniform3fv(u.uSunR, s.r); } }

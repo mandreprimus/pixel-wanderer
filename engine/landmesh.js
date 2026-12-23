@@ -107,7 +107,7 @@ class LandMesh {
     const E = this.E, B = PX.landBand(b), cam = E.world.camXf, W = PX.W, lname = "land@" + b, r = E.drawSpan || [0, W], sp = E.drawSpan ? [0, W] : r;
     // the pieces whose farthest ring - the widest look along the road - comes into view
     const U0 = cam + W / 2 - W / 2 / B.p[0], U1 = cam + W / 2 + W / 2 / B.p[0], kA = Math.floor(U0 / B.CW), kB = Math.floor(U1 / B.CW), vis = [];
-    const lie = [LS.snowLie, LS.rimeLie].find((q) => q && q.snow > 0) || null;   // (what lies on the ground lies on the land beyond it: snow, else rime; the road's trodden rows are the near ground's alone)
+    const lie = LS.snowLie && LS.snowLie.snow > 0 ? LS.snowLie : null;   // (what lies on the ground lies on the land beyond it: snow, else rime; the road's trodden rows are the near ground's alone)
     const h = [0, 1].map((e) => PX.CAM.lens.hazeOf(LS, B.p[e ? RINGS - 1 : 0])), tk = E.lightKeyOf(LS, h[1]) + "|" + h[0].toFixed(3) + (lie ? "|sn" + lie.snow + "," + (lie.thaw || 0) : "");
     const CL = E.chipL || (E.chipL = {}); let CP = CL[lname + "|P"];
     if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h[1], true, true); if (lie) Object.assign(P, lie, { snowRow: [0, 0, 1] }); P.hFar = h[0];
@@ -144,12 +144,12 @@ class LandMesh {
   /* One standing thing: lit by its own distance's air, drawn at its ring's pace; noted for the G-buffer by the watched context. */
   stander(t, off, B, LS, sk, sd, keys) {   // keys: the light's keys by haze, worked out once a band
     const E = this.E, W = PX.W, p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x > W || x + t.w < 0) return; if (t.hor) { if (E.formsAt !== E.g.frameNo) { E.formsAt = E.g.frameNo; E.landforms = []; } E.landforms.push([t, x, p]); }   // (a landform hides the sun from what lies behind it from the sun: stage.js crestTable)
-    const h = Math.round(PX.CAM.lens.hazeOf(LS, p) * 64) / 64; let tk = keys.get(h); if (!tk) keys.set(h, tk = E.lightKeyOf(LS, h) + "|" + sk + (LS.rimeLie ? "|" + LS.rimeLie.snow : "")); t.gfootOff = t.foot - t.y;
+    const h = Math.round(PX.CAM.lens.hazeOf(LS, p) * 64) / 64; let tk = keys.get(h); if (!tk) keys.set(h, tk = E.lightKeyOf(LS, h) + "|" + sk + [LS.standLie, LS.snowLie].map((q) => "|" + (q ? q.snow : 0)).join("")); t.gfootOff = t.foot - t.y;
     if (t.tinted && t.tinted.isLit && !t.tinted.chip.t) t.tk = null;
     // a landform's own shadows (t.hor: how high the ground stands beside each pixel, to left and right, as a slope in 64ths): what the sun, as low as it now is, does not reach
     let shade = null; if (t.hor && sd) { const [el, az] = E.world.sun(), e = -Math.sin(az * Math.PI / 180), low = el > 0 ? Math.tan(el * Math.PI / 180) / Math.max(0.2, Math.abs(e)) * 64 : 1e9, key = Math.round(Math.log(Math.max(0.5, low)) * 9) + (e > 0 ? "r" : "l");
       if (low < 256) { if (t.shK !== key) { const n = t.w * t.h, a = t.shA = new Uint8Array(n), d = e > 0 ? 1 : 0; for (let i = 0; i < n; i++) { const v = (t.hor[i * 2 + d] - low) * 40; a[i] = v <= 0 ? 0 : v >= 235 ? 235 : v; } t.shK = key; } shade = t.shA; tk += "|h" + key; } }
-    if (t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, LS.rimeLie); t.tk = tk; }
+    if (t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, t.hor ? LS.snowLie : LS.standLie); t.tk = tk; }   // (a landform is ground: what lies on the ground lies on it)
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
     if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? PX.lampAt(E.lampOn, t.lampS) * PX.upLate(lx, ly, (LS.asleep || 0) * (t.sleeps || 0), t.pane) : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
     const was = E.gbPar; E.gbPar = p + 0.0005; const sn = E.snap(x), gk = PX.glideAt(p), X = sn + (x - sn) * gk, rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null;   // (a tree large enough to have boughs bends by them)

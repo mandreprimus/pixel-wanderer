@@ -80,24 +80,17 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   const gm = (top[0] + top[1] + top[2] + mid[0] + mid[1] + mid[2] + bot[0] + bot[1] + bot[2]) / 9;
   const gl = [gm, gm * 1.02, gm * 1.06].map((v) => v * (weather === "storm" ? 0.62 : weather === "rain" ? 0.74 : 1.05));   // the cloud's grey (no floor: a cloud at night is as dark as the night)
   top = v3(top, sc3(gl, 0.95), grey * 0.9); mid = v3(mid, gl, grey); bot = v3(bot, sc3(gl, 1.05), grey * 0.85);
-  // under a closed canopy (the Deepwood) the sun reaches the floor only through its gaps (the shafts, engine), the sky is
-  // mostly shut out by the leaves and what comes through them is green, and the depths fade into green
-  const canopy = R && R.canopy ? 1 : 0;
   const gold = smooth(-6, -1, el) * (1 - smooth(5, 10, el)) * (1 - grey);     // golden hour: the last ~6 degrees and the first of twilight
   // the air (climate.js airState): how thick it is gives the haze by depth (Koschmieder: a layer d deep keeps exp(-beta d)
   // of its light, hazeAt) and a paler, whiter sky; its colour tints the airlight
   const beta = air.beta, clear3 = [top, mid, bot];
   bot = bot.map((v, i) => clamp(v * air.col[i], 0, 1));
-  if (canopy) { bot = [bot[0] * 0.8, bot[1] * 0.95, bot[2] * 0.78];
-    // (the sky in the canopy's gaps is seen through the wood's own air: in fog or haze it takes the air's green, by how thick
-    // the air is - grey gaps over green-fogged trunks were "a grey hole in the sky")
-    const fk = clamp((beta - 0.3) * 0.9, 0, 0.85); top = v3(top, bot, fk); mid = v3(mid, bot, fk); }
   const hazeK = 1 - Math.exp(-beta);
   let contrast = CONTRAST[weather];
   if (night > 0.5) contrast *= 0.94;
   const off = PX.off, has = (t) => !!(off && off.has(t));
   const cover = clamp(air.cover || 0, 0, 1) * 0.28 * (1 - smooth(5, 14, el)) * smooth(-7, -3, el), under = v3(v3(top, mid, 0.4), cloudsBy(D, el, tint(12), dfac, [ntop, nbot], dark)(5, 0).lit, cover);   // (a sky of lit cloud lights the land in its own colour)
-  const S = PX.lightSources(el, moonEl, moonIllum, dfac, afac, canopy, under, sc3(v3(top, mid, 0.5), 1), air);
+  const S = PX.lightSources(el, moonEl, moonIllum, dfac, afac, under, sc3(v3(top, mid, 0.5), 1), air);
   // the light's books (pw ledger: PX.off src-sun, src-moon, src-sky): a source switched off gives nothing; the exposure is
   // the whole scene's whatever is off, so the sources' pictures add up to the whole
   const on = { sun: !has("src-sun"), moon: !has("src-moon"), sky: !has("src-sky") };
@@ -108,9 +101,9 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   const lin2s = PX.lin2srgb, mult = [0, 1, 2].map((i) => lin2s(E.D[i] + (E.Hu[i] + E.Hd[i]) / 2));   // the light on a surface facing out, in the sun (what every flat colour is lit by)
   const lightcol = (() => { const c = E.Dc, m = Math.max(c[0], c[1], c[2]) || 1; return c.map((v) => lin2s(v / m)); })();   // the sun's (or moon's) colour as it looks
   const out = { top: clip3(top), mid: clip3(mid), bot: clip3(bot), mult, haze: clip3(bot), hazeK, beta, air, gold, night, parts: E.parts, src: E, raw: S,
-    horizon: hz, contrast, grey, light: lightcol, diffuse: E.sunShare, canopy,
+    horizon: hz, contrast, grey, light: lightcol, diffuse: E.sunShare,
     // the whole dome, for the sky's drawing (renderSky): its colours by height (VIEW) and round from the sun (ROUND), what weather and leaves do to the three above done to it all
-    dome: (() => { const o = new Float32Array(VIEW.length * ROUND.length * 3), veil = clamp(grey * 0.92 + canopy, 0, 1); VIEW.forEach((v, j) => { const t = clamp(v / HIGH, 0, 1), now = v3(bot, top, t); ROUND.forEach((a, i) => { const c = v3(seenAt(v, a), now, veil); for (let n = 0; n < 3; n++) o[(j * ROUND.length + i) * 3 + n] = clamp(c[n], 0, 1); }); }); return o; })(), sunAz: from,
+    dome: (() => { const o = new Float32Array(VIEW.length * ROUND.length * 3), veil = clamp(grey * 0.92, 0, 1); VIEW.forEach((v, j) => { const t = clamp(v / HIGH, 0, 1), now = v3(bot, top, t); ROUND.forEach((a, i) => { const c = v3(seenAt(v, a), now, veil); for (let n = 0; n < 3; n++) o[(j * ROUND.length + i) * 3 + n] = clamp(c[n], 0, 1); }); }); return o; })(), sunAz: from,
     // the sun's light as it reaches the clouds some kilometres up, after it has left the ground: their glow at sunset and sunrise, in whatever colour the air has left it
     glow: (() => { const c = D.up, m = Math.max(...c, 1e-6); return c.map((v) => PX.lin2srgb(v / m)); })(), afterglow: (1 - smooth(1.5, 6, el)) * (1 - grey) * Math.min(1.1, Math.max(...D.up) * 7) };
   Object.defineProperty(out, "cloudLight", { value: cloudLight });   // (not for the workers: they are sent its colours)
@@ -133,8 +126,7 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
  *  - starlight, airglow and zodiacal light: 0.002 lux, about a hundredth of the full moon;
  *  - weather: cloud takes the direct light and gives part of it back as the sky's (WEATHER_DIM: what is left direct, how
  *    much of the clear sky and of the cloud-scattered sun the dome gives);
- *  - the bounce: the ground's light back up, its albedo 0.18.
- * Under a canopy the direct light is the gaps' (0.35, its openness) and the sky is mostly the leaves' (0.3, greened). */
+ *  - the bounce: the ground's light back up, its albedo 0.18. */
 const SKY_LUX = [[-20, 0.0004], [-18, 0.0008], [-15, 0.002], [-12, 0.008], [-9, 0.3], [-6, 3.4], [-4, 15], [-2, 80], [0, 400], [2, 1500], [4, 3000],
   [6, 5000], [10, 8000], [20, 13000], [30, 16000], [45, 19000], [60, 21000], [90, 22000]];
 const lerpLog = (keys, x) => { if (x <= keys[0][0]) return keys[0][1]; for (let i = 0; i < keys.length - 1; i++) { const [a, va] = keys[i], [b, vb] = keys[i + 1];
@@ -146,7 +138,7 @@ const NREF = 0.6, ALBEDO = 0.18, STARS_LUX = 0.002, AURORA_LUX = 0.02, VENT_LUX 
 /* The sources before exposure: D (direct, on the reference facing), Hu (the dome, on flat ground), Hd (the bounce), each by
  * where it comes from, linear RGB in units of 100 klux. skyHue, nightHue: the drawn sky's colours (display), whose hue
  * the dome's light takes (each country's own sky). */
-PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, nightHue, air = null) {
+PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue, air = null) {
   const s2l = PX.srgb2lin, hueOf = (c) => { const l = c.map(s2l), y = lumOf(l) || 1; return l.map((v) => v / y); };
   const up = (e) => smooth(-0.6, 0.6, e);                                   // the disc above the horizon
   // the air's specks (air.tauA, Angstrom's exponent 1.3) on top of the clean air's Rayleigh depth: thick air a weaker, redder sun
@@ -189,10 +181,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, canopy, skyHue, n
   const vg = air && air.glow || 0; if (vg > 0) { const vh = hueOf([1.0, 0.42, 0.18]); sky.Hu = sky.Hu.map((v, i) => v + vh[i] * VENT_LUX / 1e5 * vg); }
   // the day's dome belongs to the sky (what the sky gives), the direct beams to the sun and the moon
   sky.Hu = sky.Hu.map((v, i) => v + sun.Hu[i] + moon.Hu[i]); sun.Hu = [0, 0, 0]; moon.Hu = [0, 0, 0];
-  const cv = canopy ? { d: 0.35, s: 0.3, tint: [0.8, 1.0, 0.62] } : { d: 1, s: 1, tint: [1, 1, 1] };   // (the canopy's leaves: shadow.js canopy)
-  for (const s of [sun, moon, sky]) { s.D = s.D.map((v) => v * cv.d); s.H = s.H.map((v) => v * cv.d); s.Hu = s.Hu.map((v, i) => v * cv.s * cv.tint[i]); }
-  if (moon2) { moon2.D = moon2.D.map((v) => v * cv.d); moon2.H = moon2.H.map((v) => v * cv.d); }
-  return { sun, moon, sky, moon2, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN), canopy };
+  return { sun, moon, sky, moon2, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN) };
 };
 /* The bounce and the sum, the sources switched as asked (on: { sun, moon, sky }), and the exposure from the whole scene
  * (so a source's picture alone and the whole add up). The exposure: the eye adapting to the scene's key (the light on a
@@ -463,8 +452,8 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
 function cloudMask(kind, seed, size) {
   // headroom, so tall puffs are never cut flat - grown with the cloud: a high-summer cumulus is drawn up to ~3.8 times the
   // size these were made for, and ran off its canvas (flat tops, a straight right edge)
-  const tw = kind === "tower" || kind === "congestus", k = Math.max(1, size), [Wc, Hc] = (tw ? [180, 130] : [200, 84]).map((v) => Math.ceil(v * k));
-  const base = Hc * (tw ? 0.93 : 0.7);
+  const form = kind.puffs, tw = kind === "tower" || kind === "congestus", k = form ? size : Math.max(1, size), [Wc, Hc] = (form ? [1.3, 0.7] : tw ? [180, 130] : [200, 84]).map((v) => Math.ceil(v * k));   // (form: a given shape - genCloud)
+  const base = Hc * (form ? 0.5 : tw ? 0.93 : 0.7);
   const L = new Layer(Wc, Hc), N = Wc * Hc;
   L.cloudGeo = { dx: new Float32Array(N), dy: new Float32Array(N), alt: new Float32Array(N), on: new Uint8Array(N) };   // (each puff's shape, where it shows: engine drawClouds lights it by the light's true side)
   genCloud(L, Wc / 2, base, seed, [255, 255, 255], [0, 0, 0], size, kind);
@@ -472,6 +461,7 @@ function cloudMask(kind, seed, size) {
   let x0 = Wc, x1 = -1, y0 = Hc, y1 = -1;
   for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++)
     if (L.a[y * Wc + x] > 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (form) { x0 = y0 = 0; x1 = Wc - 1; y1 = Hc - 1; }   // (it moves as it goes: one size of picture, whatever its pose)
   if (x1 < 0) return { g: new Float32Array(1), a: new Float32Array(1), ox: 0, oy: 0, w: 1, h: 1 };
   const w = x1 - x0 + 1, h = y1 - y0 + 1, g = new Float32Array(w * h), gL = new Float32Array(w * h), a = new Float32Array(w * h), G = L.cloudGeo;
   let geo = null; for (let i = 0; i < N && !geo; i++) if (G.on[i]) geo = { dx: new Float32Array(w * h), dy: new Float32Array(w * h), alt: new Float32Array(w * h), on: new Uint8Array(w * h) };

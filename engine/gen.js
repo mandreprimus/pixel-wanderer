@@ -203,6 +203,15 @@ function strHash(s) {
 
 /* ------------------------------------------------------------------ the layer */
 
+/* How far off each pixel of a picture is (deep, m: 0 where nothing is drawn), a byte each for the chip: from the nearest
+ * (0) to the furthest (255) by equal shares of its distance. src gets farB, the bytes, and farR, [nearest, furthest] m. */
+PX.farBytes = (src, deep) => {
+  let a = 1e9, b = 0; for (const z of deep) if (z > 0) { if (z < a) a = z; if (z > b) b = z; }
+  if (!b) return src;
+  b = Math.max(b, a * 1.001); const k = 255 / Math.log(b / a), B = src.farB = new Uint8Array(deep.length);
+  for (let i = 0; i < B.length; i++) if (deep[i] > 0) B[i] = Math.round(Math.log(deep[i] / a) * k);
+  src.farR = [a, b]; return src;
+};
 /* A low-res drawing surface: unlit colour (0..1), coverage, and an emissive mask - pixels
  * that glow and are left untinted by the light. Colours passed in are 0..255 triples. */
 class Layer {
@@ -217,6 +226,7 @@ class Layer {
   set(i, r, g, b, emit, alpha = 1) {
     const j = i * 3;
     if (this.modelZ) this.modelZ[i] = 0;
+    if (this.deep) this.deep[i] = this.deepZ;              // (a picture of a place whose painter says how far off each thing in it is, m)
     if (this.branch) this.branch[i] = 0;
     if (this.rec) this.rec.mark(this, i);                 // (a kit record listening: which call drew this pixel - PX.KitRecord)
     this.rgb[j] = r; this.rgb[j + 1] = g; this.rgb[j + 2] = b;
@@ -314,7 +324,7 @@ class Layer {
       for (let x = 0; x < o.w; x++) { const tx = dx + x; if (tx < 0 || tx >= this.W) continue;
         const j = y * o.w + x, al = o.rgba[j * 4 + 3] / 255; if (al <= 0.01) continue; const i = ty * this.W + tx, under = this.a[i];
         for (let c = 0; c < 3; c++) this.rgb[i * 3 + c] = (o.rgba[j * 4 + c] / 255) * al + this.rgb[i * 3 + c] * (1 - al);
-        if (al >= under) { if(this.modelZ && !o.modelZ) this.modelZ[i]=0; this.emit[i] = o.emit ? o.emit[j] : 0; for (const k in per) if (o[k]) for (let c = 0; c < per[k]; c++) this[k][i * per[k] + c] = o[k][j * per[k] + c]; }
+        if (al >= under) { if(this.modelZ && !o.modelZ) this.modelZ[i]=0; if (this.deep) this.deep[i] = this.deepZ; this.emit[i] = o.emit ? o.emit[j] : 0; for (const k in per) if (o[k]) for (let c = 0; c < per[k]; c++) this[k][i * per[k] + c] = o[k][j * per[k] + c]; }
         this.a[i] = al + under * (1 - al); } }
   }
   /* A part of the layer as its own picture, with everything recorded about its pixels; every opaque pixel lit (rule 9
@@ -455,6 +465,7 @@ class Layer {
     x=Math.round(x); y=Math.round(y);
     if(x<0 || y<0 || x>=this.W || y>=this.H) return;
     const i=y*this.W+x, was=this.facing0();
+    const long=nx*nx+ny*ny; if(long>1){ const k=1/Math.sqrt(long); nx*=k; ny*=k; }   // (a facing is a direction: edge on at most)
     this.cn=true; this.cf=null; this.cnx=nx; this.cny=ny; this.cr=8;
     this.hitDepth=z;
     this.put(i,col,emit);
@@ -1096,35 +1107,6 @@ function specimen(L,x,y,h,seed,kind,col,o={}) {
       if(id) (L.branch ||= new Uint16Array(L.W*L.H))[(y-p.j)*L.W+x+p.i]=id;
     }
   });
-}
-
-function floatingIsland(L, x, y, w, seed, grass = [150, 170, 70], rock = [196, 156, 106]) {
-  x=Math.round(x); y=Math.round(y);
-  const depth=Math.max(2,trunc(w*(.6+hash01(seed,26)*.7))), taper=.8+hash01(seed,27)*1.1;
-  const tip=(hash01(seed,28)-.5)*w*.6, band=mul(rock,.87);
-  L.material("stone",()=>lathe(L,x,y,depth,j=>{
-    const f=clamp(j/depth,0,1);
-    return [tip*f,Math.max(.7,w*(1-f)**taper+(fbm1(j/5,seed+29,2)-.5)*3)];
-  },(px,py,z,nx,ny,j)=>L.hit(px,py,z,nx,ny,Math.floor((j+.16*z)/4)%2?band:rock)));
-  L.material("grass",()=>lathe(L,x,y-2,4,j=>[0,(w+1.5)*Math.sqrt(Math.max(.01,1-((j-1.5)/2.5)**2))],
-    (px,py,z,nx,ny)=>L.hit(px,py,z,nx,ny,grass)));
-  // what grows on top, each island its own: none to five trees of their own heights and crowns (a few tall, a crowd of
-  // low ones, one leaning out over the edge), a standing stone or a bush on some (three like lollipops on every island
-  // read as copies)
-  const n = Math.floor(hash01(seed, 15) * 6 * Math.min(1, w / 10));
-  for (let k = 0; k < n; k++) {
-    const tx = x - w + 2 + trunc(hash01(seed * 3 + k, 6) * (2 * w - 4)), th = 3 + trunc(hash01(seed * 5 + k, 16) * 7);
-    const kind = hash01(seed + k * 11, 19) > .7 ? "poplar" : "oak";
-    canopy(L,tx,y-1,seed+k,kind,th+5,[mul(grass,.88)],{});
-
-  }
-  if(hash01(seed,21)>.7) boulder(L,x+trunc((hash01(seed,22)-.5)*w),y-1,2,3,rock,seed);
-  if(!n || hash01(seed,23)>.6) specimen(L,x+trunc((hash01(seed,24)-.5)*w),y-1,4,seed,"gorse",grass);
-  if (hash01(seed, 7) > 0.35) {                         // a waterfall off one edge: its lip (it falls on the page: falls.js)
-    const wx = x + trunc((hash01(seed, 8) - 0.5) * w), len = 40 + trunc(hash01(seed, 11) * 30);
-    L.material("water",()=>{ for(let i=0;i<3;i++) L.hit(wx+i,y,Math.sqrt(Math.max(0,w*w-(wx+i-x)**2)),0,-.6,[150,186,214]); });
-    L.fall(wx, y + 1, 3, len);
-  }
 }
 
 function jitter(col, rng, amt = 0.07) {
@@ -2102,12 +2084,13 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
   // (congestus: the fair-weather afternoon's towering heap - a tower's body with no anvil; the anvil is the storm's. Drawn
   // with one, a clear summer sky held a mushroom cloud)
   const towerish = kind === "tower" || kind === "congestus";
-  if (kind === "cumulus" || towerish) {
+  const form = kind.puffs;                              // (a cloud of a given shape: its puffs, [across, up, radius] in shares of its span - size, px)
+  if (kind === "cumulus" || towerish || form) {
     // a cauliflower of round puffs painted from the bottom up; each puff is shaded on its own toward
     // the sun (upper right), so the boundaries between puffs show inside the cloud as lit rims over
     // the shaded flank of the puff below. The base is flat and in shadow.
-    const w = rng.uniform(30, 56) * size, base = y, puffs = [];
-    const n = !towerish ? rng.integers(14, 20) : rng.integers(32, 42);
+    const w = rng.uniform(30, 56) * size, base = form ? Hd : y, puffs = form ? form.map(([u, v, r]) => [x + u * size, y - v * size, r * size]) : [];
+    const n = form ? 0 : !towerish ? rng.integers(14, 20) : rng.integers(32, 42);
     const height = !towerish ? rng.uniform(10, 18) * size : rng.uniform(34, 52) * size;
     for (let k = 0; k < n; k++) {
       let u, hfrac, r;
@@ -2140,8 +2123,8 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
     }
     puffs.sort((p, q) => (q[1] + q[2]) - (p[1] + p[2]));   // lowest first, so upper puffs overlap them
     if (L.rec) L.rec.cloud = { puffs: puffs.map((p) => [p[0], p[1], p[2]]), base, x, kind };   // (a kit record listening: the puffs, the cloud's own shape)
-    let ytop = Infinity;
-    for (const p of puffs) ytop = Math.min(ytop, p[1] - p[2]);
+    let ytop = Infinity, low = form ? 0 : base;           // (low: its underside, in its own shadow)
+    for (const p of puffs) { ytop = Math.min(ytop, p[1] - p[2]); if (form) low = Math.max(low, p[1] + p[2]); }
     const LX = 0.55 * side, LY = -0.83;                 // toward the light (the sun's side: shaded both ways, blended by where it is)
     for (const [cx, cy, r] of puffs) {
       const xa = Math.max(0, Math.floor(cx - r - 1)), xb = Math.min(Wd - 1, Math.ceil(cx + r + 1));
@@ -2152,7 +2135,7 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
           const dx = (xx - cx) / r, dy = (yy - cy) / r, d2 = dx * dx + dy * dy;
           if (d2 >= 1 + (vnoise2(xx / 4.0, yy / 4.0, seed) - 0.5) * 0.18) continue;
           const q = (dx * LX + dy * LY) / Math.max(0.35, Math.sqrt(d2));          // facing the light, 0 at the terminator
-          const alt = clamp((base - yy) / Math.max(1, base - ytop), 0, 1);
+          const alt = clamp((low - yy) / Math.max(1, low - ytop), 0, 1);
           if (L.cloudGeo) { const G = L.cloudGeo, j = yy * Wd + xx; G.dx[j] = dx; G.dy[j] = dy; G.alt[j] = alt; G.on[j] = 1; }   // (its puff's shape here: lit by the light's true side when drawn - cloudTone)
           let k = d2 > 0.62 && q > 0.35 ? 3 : q > 0.05 ? 2 : q > -0.45 ? 1 : 0;
           if (alt < 0.22 && k > 0) k--;                 // the underside is in its own shadow
@@ -2330,7 +2313,7 @@ specimen = kitRec("specimen", specimen);
 boulder = kitRec("boulder", boulder);
 blob = kitRec("blob", blob); leafBundle = kitRec("leafBundle", leafBundle); limb = kitRec("limb", limb); stampLine = kitRec("stampLine", stampLine);
 fillRidge = kitRec("fillRidge", fillRidge); rollingHills = kitRec("rollingHills", rollingHills); leafyTree = kitRec("leafyTree", leafyTree);
-farTree = kitRec("farTree", farTree); mushroom = kitRec("mushroom", mushroom); crystal = kitRec("crystal", crystal); willow = kitRec("willow", willow); floatingIsland = kitRec("floatingIsland", floatingIsland);
+farTree = kitRec("farTree", farTree); mushroom = kitRec("mushroom", mushroom); crystal = kitRec("crystal", crystal); willow = kitRec("willow", willow); 
 vein = kitRec("vein", vein); mineral = kitRec("mineral", mineral); canopy = kitRec("canopy", canopy); genTree = kitRec("genTree", genTree); growTree = kitRec("growTree", growTree); quiltLand = kitRec("quiltLand", quiltLand); genMushroom = kitRec("genMushroom", genMushroom); oneMushroom = kitRec("oneMushroom", oneMushroom);
 const buildRelic=genRelic;
 genRelic=kitRec("genRelic",(L,...args)=>L.panel("stone",1,()=>buildRelic(L,...args))); genFire = kitRec("genFire", genFire); genCloud = kitRec("genCloud", genCloud); shadeForms = kitRec("shadeForms", shadeForms);
@@ -2341,14 +2324,14 @@ PX.KitRecord = KitRecord;
 const madeOfK = (name, f) => function (L, ...a) { return L && L.madeOf ? L.madeOf(name, () => f.call(this, L, ...a)) : f.call(this, L, ...a); };
 genTree = madeOfK("bark", genTree); leafyTree = madeOfK("bark", leafyTree); willow = madeOfK("bark", willow); farTree = madeOfK("bark", farTree);   // (not limb: it draws ferns and reeds too - its caller says)
 genMushroom = madeOfK("fungus", genMushroom); oneMushroom = madeOfK("fungus", oneMushroom); mushroom = madeOfK("fungus", mushroom);
-crystal = madeOfK("crystal", crystal); genCloud = madeOfK("cloud", genCloud); genRelic = madeOfK("stone", genRelic); floatingIsland = madeOfK("stone", floatingIsland);
+crystal = madeOfK("crystal", crystal); genCloud = madeOfK("cloud", genCloud); genRelic = madeOfK("stone", genRelic); 
 
 /* The engine's own pass on a piece's toned base (px.js setup posts; lighting.js ruleBase): flat shapes given form. */
 PX.formPost = (L, post, side) => shadeForms(L, post.seed, post.form, post.near, side);
 Object.assign(PX, { specimen, lathe, fungus, shelfFungus, recordGenerator: kitRec, treeBare, treeBloom, detailAt, barkDetail, GLOSS, glossOf: GLOSS_OF_ID, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, ramp01, beamFlash, limb, rgb2hsv, hsv2rgb,
   posmod, clamp, hash01, hash2, zoneAt, shadeForms, leafBundle, vnoise1, fbm1, vnoise2, fbm2, bayer, smooth1d, lerp, C, mul,
   Rng, strHash, Layer, Ctx, scatter, ridgeTops, fillRidge, leafyTree, farTree, mushroom, crystal, mineral, vein, mineralHabits, willow,
-  boulder, floatingIsland, jitter, stampLine, blob, canopy, treeHabits:Object.keys(habits), genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire, genCloud,
+  boulder, jitter, stampLine, blob, canopy, treeHabits:Object.keys(habits), genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire, genCloud,
   inPoly, segDist,
 });
 })(typeof self !== "undefined" ? self : this);

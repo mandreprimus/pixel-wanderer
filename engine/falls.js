@@ -122,13 +122,13 @@ class Falls {
       const SR = Math.max(0.3, Math.min(6, VT / (8 * mpp)));   // (streak phases a second: a streak ~8 px long)
       const depth=.16+.58*flow, discharge=PX.lipDischarge(depth);
       const sheet = S.frozen?Math.min(len, Math.round(40/mpp)):len, end=sheet;
-      let firstBreak=end;
+      let firstBreak=end, flown=0, was=0;   // (flown: how far through the air the spray has come since it broke, down and sideways, px)
       for (let r = 0; r < end; r++) {
-        const T = fallTime((r + 0.5) * mpp), dx = drift(T);   // (the wind taken up as it falls)
+        const T = fallTime((r + 0.5) * mpp), dx = drift(T), aside = r ? dx - was : 0; was = dx;   // (the wind taken up as it falls)
         const thickness=discharge/Math.hypot(Math.sqrt(GRAV*depth),GRAV*T);
         if(!S.frozen && !whole && PX.brokenSheet(thickness,1)) firstBreak=Math.min(firstBreak,r);
-        const out=Math.max(0,r-firstBreak), y=y0+dir*r;
-        for (let k = 0; k < wpx + (out > 0 ? Math.floor(out * 0.12) : 0); k++) {
+        const out=Math.max(0,r-firstBreak), y=y0+dir*r; if (out > 0) flown += Math.hypot(1, aside); if (Math.exp(-flown / (14 + 26 * flow)) < 0.04) break;
+        for (let k = 0; k < wpx + (out > 0 ? Math.floor(flown * 0.12) : 0); k++) {
           // the streaks carried down at the water's speed, each some 8 px long at any distance (the water's time down a pixel is
           // mpp / its speed: at a fixed 6 a second a near fall's phase changed every row or two - a curtain of speckle, the)
           const ph = Math.floor((t - T) * SR + PX.hash01(k * 31 + y0 * 7, 81) * 3);
@@ -139,10 +139,10 @@ class Falls {
           else {                                        // spray: the sheet broken into falling drops, spreading and thinning into a
             // veil that the air takes (a long fall's water reaches the ground as mist, if at all): streaks, not dots, fading
             // with the water (they ended in dotted dashes)
-            const fa = Math.exp(-out / (14 + 26 * flow)); if (PX.hash2(k + r * 13, ph, 83) > fa * 0.9) continue;
-            xx += (PX.hash2(k, ph, 85) - 0.5) * out * 0.3; col = C1;
-            g.fillStyle = `rgba(${col},${(0.2 + 0.5 * fa).toFixed(2)})`; g.fillRect(E.snap(xx), y, 1, 2); o?.spray?.(E.snap(xx), y, fa); continue; }
-          g.fillStyle = `rgb(${col})`; g.fillRect(E.snap(xx), y, 1, 1);
+            const fa = Math.exp(-flown / (14 + 26 * flow)); if (PX.hash2(k + r * 13, ph, 83) > fa * 0.9) continue;
+            xx += (PX.hash2(k, ph, 85) - 0.5) * flown * 0.3; col = C1; const run = Math.max(1, Math.round(Math.abs(aside)));   // (blown aside, a streak runs on to the next row's)
+            g.fillStyle = `rgba(${col},${(0.2 + 0.5 * fa).toFixed(2)})`; g.fillRect(E.snap(xx), y, run, 2); o?.spray?.(E.snap(xx), y, fa); continue; }
+          g.fillStyle = `rgb(${col})`; g.fillRect(E.snap(xx), y, S.frozen || whole ? 1 : Math.max(1, Math.round(Math.abs(aside))), 1);
         }
       }
       // its foot (o.foot: it lands on the land there): the water broken on the rock to white churn and spray thrown back up,

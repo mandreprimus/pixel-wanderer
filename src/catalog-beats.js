@@ -274,11 +274,14 @@ PW.CATALOG.push(
         const c = cols[Math.floor(cols.length / 2)]; e.r = Math.round((c[1] + c[2]) / 2); e.wx = e.a; }
       const span = e.b - e.a, u = (e.t * 0.6 % (span * 2)) / span, along = u < 1 ? u : 2 - u, wx = e.a + along * span, face = u < 1 ? 1 : -1;
       const y = e.r, x = E.groundX(wx - sx, y), len = Math.round(PW.personAt(y) * 3), k = fade(e, 30) * 0.32;
-      for (let i = 0; i < len; i++) { const q = i / len, th = Math.max(1, Math.round(3 * Math.sin(Math.PI * Math.min(1, q * 1.2)))), xx = x - face * Math.round(i - len / 2);
-        g.fillStyle = PW.litCss([30, 40, 52], LS, k); g.fillRect(xx, y - Math.floor(th / 2), 1, th);
-        if (i % 5 === 2 && q < 0.8) { g.fillStyle = PW.litCss([120, 140, 120], LS, k * 0.8); g.fillRect(xx, y - Math.floor(th / 2), 1, 1); } }
-      const tx = x - face * Math.round(len / 2 + 1), sw = Math.round(Math.sin(e.t * 1.2) * 1.5);   // the tail, sweeping slowly
-      g.fillStyle = PW.litCss([30, 40, 52], LS, k); g.fillRect(tx - face, y - 2 + sw, 1, 2); g.fillRect(tx - face * 2, y - 3 + sw, 1, 2); g.fillRect(tx - face * 2, y + sw, 1, 2);
+      // from above, foreshortened by the low sight line: blunt head, broadest behind it, drawn out to a slow tail; the stroke
+      // runs back along it, growing, as a fish swims; its fins held out, and windows of light along its back
+      const deep = 0.75 + 0.25 * Math.sin(e.t * 0.13), wave = (q) => Math.sin(e.t * 1.3 - q * 4.6) * q * q * len * 0.045, dark = PW.litCss([26, 38, 52], LS, k * deep), edge = PW.litCss([26, 38, 52], LS, k * deep * 0.45), win = PW.litCss([190, 214, 170], LS, k * deep);
+      for (let i = 0; i < len; i++) { const q = i / len, xx = x - face * Math.round(i - len / 2), body = q < 0.3 ? Math.sqrt(1 - (1 - q / 0.3) ** 2) : Math.pow(1 - (q - 0.3) / 0.7, 0.8),
+          fin = q > 0.26 && q < 0.42 ? (0.42 - q) / 0.16 * 0.9 : 0, fluke = q > 0.88 ? (q - 0.88) / 0.12 * 0.85 : 0, half = len * 0.055 * Math.max(body, fluke), mid = y + wave(q), top = Math.round(mid - half), th = Math.max(1, Math.round(half * 2));
+        g.fillStyle = dark; g.fillRect(xx, top, 1, th); g.fillStyle = edge; g.fillRect(xx, top - 1, 1, 1); g.fillRect(xx, top + th, 1, 1);   // (its edge soft: the ice scatters it)
+        if (fin) { const f = Math.round(fin * len * 0.07); g.fillRect(xx - face * f, top - f, 1, f); g.fillRect(xx - face * f, top + th, 1, f); }
+        if (i % 7 === 3 && q > 0.12 && q < 0.8) { g.fillStyle = win; g.fillRect(xx, Math.round(mid), 2, 1); } }
     } },
 
   /* ---- Common: a paper boat down a stream - folded by someone upstream, carried down past the road on the current */

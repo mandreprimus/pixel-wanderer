@@ -31,7 +31,7 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
     sun.g = [s.x, s.y, s.z];
     sun.r = [Math.SQRT1_2 / n, -Math.SQRT1_2 / n, 0.7 / n];
   }
-  const lampOn = PX.off && PX.off.has("src-lamps") ? 0 : Math.min(1, Math.max(0, LS.night * 1.6 - 0.15, dimOf(LS)) + (LS.canopy ? 0.35 : 0) + (LS.grey > 0.6 ? 0.2 : 0));   // lamps lit by how dim it is out: from the sun's going, all of them by the time the first stars show (earlier under a canopy or a dark sky)
+  const lampOn = PX.off && PX.off.has("src-lamps") ? 0 : Math.min(1, Math.max(0, LS.night * 1.6 - 0.15, dimOf(LS)) + (LS.grey > 0.6 ? 0.2 : 0));   // lamps lit by how dim it is out: from the sun's going, all of them by the time the first stars show (earlier under a dark sky)
   // the one light (sky.js): D the direct light (sun or moon) on a surface facing out, Hu / Hd the sky's from above and the
   // bounce from below, linear and exposed; mt what the air leaves of it and zl the air's own light (Koschmieder, in linear
   // light: seen = surface x (1 - h) + airlight x h), then the grade (k, add). m, z: the same light for a flat colour drawn
@@ -43,7 +43,7 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
   const lumS = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], sunOn = LS.sunL && E ? lumS(E.D) * LS.sunL.k * Math.max(0, LS.sunL.z) : 0, skyOn = E ? lumS(E.Hu) : 1;
   const AL = Math.max(0.25, Math.min(1, skyOn / Math.max(1e-4, skyOn + sunOn))) * PX.airLum;
   return { m: LS.mult.map((v) => v * (1 - h) * k), z: LS.haze.map((v, i) => v * h * 255 * k * AL + add[i]), add, k, sun, paint: LS.paint || PX.painterParams(LS, false), h, keys: LS.keys || null, relight, lampOn, wet: LS.wet || 0, tilt: LS.rainTilt || 0, dry: LS.dry || 0,
-    D: E.D.map((v, i) => v * tint[i]), Hu: E.Hu.map((v, i) => v * tint[i]), Hd: E.Hd.map((v, i) => v * tint[i]), woodAir: LS.canopy && h>0 ? LS.beta/14 : 0, mt: 1 - h, zl: LS.haze.map((v) => PX.srgb2lin(v) * h * AL) };
+    D: E.D.map((v, i) => v * tint[i]), Hu: E.Hu.map((v, i) => v * tint[i]), Hd: E.Hd.map((v, i) => v * tint[i]), mt: 1 - h, zl: LS.haze.map((v) => PX.srgb2lin(v) * h * AL) };
 };
 /* The sky shut out of a picture, as the chip keeps it (chiplight aux b): what its drawing marked and its contact, the most. */
 PX.skyOcc = (occ, ao) => { if (!occ && !ao) return null; const n = (occ || ao).length, o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.max(occ ? occ[i] : 0, ao ? ao[i] : 0); return o; };
@@ -331,12 +331,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     }
     if (P.alpen) { const wy = Math.max(0, Math.min(1, ((P.alpenY ?? PX.HORIZON - 70) - y) / 6 + 0.5)); if (wy > 0) L = L.map((v, c) => v + s2l([nr, ng, nb][c]) * P.alpen[c] * wy); }   // the last sun on what stands high enough to see it (engine: alpenY)
     if (pa.scot) { const Ys = 0.05 * L[0] + 0.62 * L[1] + 0.33 * L[2]; L = L.map((v, c) => v + (Ys * pa.night[c] - v) * pa.scot); }   // the rods' sight
-    // Under a canopy the scattering path extends behind the layer
-    // plane. Integrate that extra distance against the same airlight.
-    const path = P.woodAir && ru===8 && nrm ? Math.max(0,(128-nrm[o+2])*.5) : 0;
-    const trans = path ? mt*Math.exp(-P.woodAir*path) : mt;
-    const air = path ? (1-trans)/P.h : 1;
-    L = L.map((v,c)=>Math.max(0,v)*trans+zl[c]*air);
+    L = L.map((v, c) => Math.max(0, v) * mt + zl[c]);
     if (pa.aerial) { const Y = lum3(L), q = pa.aerial * P.h; L = L.map((v, c) => v + (Y * pa.sky[c] - v) * q); }   // the painter's distance
     let r = l2s(L[0]) * k + add[0], g = l2s(L[1]) * k + add[1], b = l2s(L[2]) * k + add[2];
     if (lifted) {
@@ -369,7 +364,7 @@ PX.litCss = (c, LS, a = 1, left = null, air = null) => { let v = c.map((x, i) =>
   if (a < 1) { const s = `rgba(${v},${Math.max(0, a).toFixed(2)})`; return PX.noteThinStyle ? PX.noteThinStyle(s) : s; }   // (a thin medium, lit: gbuffer.js)
   const hex = "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join("");   // (the form the canvas hands back)
   return left || !PX.noteLitStyle ? hex : PX.noteLitStyle(hex, v); };   // (in the sun's light only: a fill of it on the ground takes the shade where it stands, engine.shadeFill)   // a matte colour in the scene's light (a: a thin medium's share - mist, fog)
-/* A lamp's glass as the hour has it (on: E.lampOn, the one answer to whether the lamps are lit - night, a canopy, a grey
+/* A lamp's glass as the hour has it (on: E.lampOn, the one answer to whether the lamps are lit - night, a grey
  * sky): unlit, the glass lit by the scene; lit, its own light (what it gives off: emit.js), in between both. */
 PX.lampCss = (lit, unlit, LS, on, mat = "lamp glass") => on < 0.02 ? PX.litCss(unlit, LS) : PX.glowCss(lit.map((v, i) => unlit[i] * Math.min(1, LS.mult[i]) * (1 - on) + v * on), LS, 1, mat);
 /* A colour that is its own light (a flame, a star, a spark, a glowing wisp): not lit (what glows is not lit),

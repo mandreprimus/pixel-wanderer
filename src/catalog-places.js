@@ -233,7 +233,7 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
     } },
   { id: "waterfall-up", name: "Waterfall falling up", tier: "rare", regions: ["skyreach"], when: () => true, dur: 900, layer: "far",
     // (its island's own water rises: the one rule of falling water turned over, falls.js - not a stripe pattern of its own)
-    init(e, E) { e.x = startFar(E); prop("up-island", 70, 40, (L) => { PW.floatingIsland(L, 35, 10, 26, 91); L.falls = null; }); },
+    init(e, E) { e.x = startFar(E); prop("up-island", 70, 48, (L) => { PW.skyIsland(L, 35, 18, 26, 91, PW.seasonReg(E.world.region, E.world.scene[1]), E.world.scene[1]); L.falls = null; }); },
     draw(e, E, LS) {
       const [x, foot] = EV.onSkyline(E, e);
       blitProp(E, "up-island", x, 70, LS, { par: PW.PAR.far });

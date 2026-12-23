@@ -75,7 +75,7 @@ class Life {
       this.historyQ = q; this.historyRegion = w.region; this.historyLean = lean;
       this.history = PW.historyAt(w.region,w.now,w.seed,lean);
     }
-    const flux = w.precipitation(this.E.events.mods?.forceRain,LS.canopy);
+    const flux = w.precipitation(this.E.events.mods?.forceRain);
     this.snow = pin ? +(pin === "snow") : Math.min(1,this.history.snow);
     this.wet = Math.max(pin ? 0 : this.history.wet, Math.min(1,flux.rain));
     // how the rain that wet things leaned: the wind it came on at a wall's height (0.74 of the ten-metre wind) over a drop's
@@ -640,7 +640,12 @@ class Life {
     return k > 0 ? { snow: k } : null;
   }
 
-  /* The rime on what stands (LS.rimeLie, laid as the snow is: chiplight.js snowAt): the night's frost on whatever faces the open
+  /* The snow on what stands (LS.standLie): where the land lies in snow, or it has come down on it, every top that faces the open sky carries it - boughs, hedges, copings, posts -
+   * in its own colour's place, thin on a slope and none on an upright face; by the same light as the ground's. */
+  snowStands() { const w = this.E.world, k = Math.round(Math.max((w.land && w.land.snow) || 0, this.snow) * 0.8 * 8) / 8;
+    return k > 0 ? { snow: k, snowSide: 0.06, snowRow: [G0 - 2, H, 0] } : null; }
+
+  /* The rime on what stands (LS.standLie where no snow lies, laid as the snow is: chiplight.js snowAt): the night's frost on whatever faces the open
    * sky - roofs, walls' copings, the tops of crowns - where the ground has it; an upright wall, which sees as much warm land as
    * cold sky, takes none (the ground's own: groundRime). The sun takes it first off the faces it stands on (thaw), the warming air off the rest. */
   rimeLie() {

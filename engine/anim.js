@@ -50,10 +50,11 @@ PX.defineComponent("animator", { system: "animation",
     for (const tr of (S && S.to) || []) if (tr.when(e, c)) { c.prev = c.state; c.state = tr.to; c.entered = false; const N = c.states[tr.to]; if (N && N.clip) PX.play(e, N.clip, true); if (N && N.enter) N.enter(e); c.entered = true; break; } } });
 /* a number in an entity at a path ("pos.0", "comps.light.strength") */
 const getP = (o, path) => path.split(".").reduce((a, k) => a[k], o), setP = (o, path, v) => { const ks = path.split("."), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
+/* (kept by its easing's name, so a game saved half way through a move goes on with it) */
 PX.tween = function (e, path, to, secs, how = "inOut", done = null) { const c = e.comps.tweens || e.add("tweens", { list: [] });
-  c.list = c.list.filter((t) => t.path !== path); c.list.push({ path, from: getP(e, path), to, secs, t: 0, f: ease(how), done }); return e; };
+  c.list = c.list.filter((t) => t.path !== path); c.list.push({ path, from: getP(e, path), to, secs, t: 0, how, done }); return e; };
 PX.defineComponent("tweens", { system: "animation", defaults: { list: [] },
-  update(c, e, dt) { for (const tw of c.list) { tw.t = Math.min(tw.secs, tw.t + dt); const k = tw.f(tw.secs ? tw.t / tw.secs : 1); setP(e, tw.path, tw.from + (tw.to - tw.from) * k); }
+  update(c, e, dt) { for (const tw of c.list) { tw.t = Math.min(tw.secs, tw.t + dt); const k = ease(tw.how)(tw.secs ? tw.t / tw.secs : 1); setP(e, tw.path, tw.from + (tw.to - tw.from) * k); }
     const fin = c.list.filter((t) => t.t >= t.secs); c.list = c.list.filter((t) => t.t < t.secs); for (const t of fin) if (t.done) t.done(e); } });
 /* a timeline: tracks of keys [time, value], each eased between its keys; the whole looped or held at its end */
 PX.timelineAt = function (track, t) { const K = track.keys; if (t <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (t <= K[i][0]) { const [t0, v0] = K[i - 1], [t1, v1] = K[i]; return v0 + (v1 - v0) * ease(K[i][2] || track.ease)((t - t0) / (t1 - t0)); } return K[K.length - 1][1]; };

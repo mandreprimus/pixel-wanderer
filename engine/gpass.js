@@ -354,6 +354,10 @@ vec3 skyAlong(int x, float ry) {
 // sky the ray points at (what shows between the strokes when open water breaks what it mirrors)
 float gotMat = 0.0;   // (what the last march met: its material byte - a lamp's 254, its own light 255)
 int gotRow = -1; float gotDR = 0.0;   // (and the row it met it on, and the water's distance over the thing's there)
+// how far off a surface is, m: by its pace; the far range's by the lens, which draws a range kilometres off at the pace the art
+// scrolls it (camera.js CAM.lens) - by its pace alone the hills stand in the middle of any wide water before them
+uniform vec4 FARL;   // (the near layer's pace and distance, the lens's exponent, the far range's stage)
+float awayOf(vec4 z, float pace) { return abs(z.y - FARL.w) < 0.5 && pace < FARL.x ? FARL.y * pow(FARL.x / max(1e-4, pace), 1.0 / FARL.z) : CAM.y / max(1e-4, pace); }
 vec4 marchLevel(int x, int y, float zc, float tilt, out float h, out vec3 skyc) {
   gotMat = 0.0; gotRow = -1;
   float GV = LEVEL, F = CAM.x, Hc = (GP.w - GV) * CAM.y / (F * GP.z), yc = float(y) + 0.5;
@@ -366,8 +370,9 @@ vec4 marchLevel(int x, int y, float zc, float tilt, out float h, out vec3 skyc) 
     // (one texel a row for most: a thing the ray is still short of, at its nearest, is not met - its relief, facing and
     // material are asked only where the ray has reached it)
     vec4 zq = texelFetch(gZ, ivec2(x, yr), 0); if (zq.x <= 0.0 || zr * reachZ(zq.x) < CAM.y) { zp = zr; continue; }
-    float dq = CAM.y / drawnZ(ivec2(x, yr), zq.x);
-    if (dq > d + 0.5 && zr >= dq && (zp < dq || zr - dq < max(1.5, 0.06 * dq))) {
+    float dq = awayOf(zq, drawnZ(ivec2(x, yr), zq.x));
+    if (dq <= d + 0.5) continue;                       // (something nearer than the water hides what is there: the ray's place is kept, so the land it goes behind meanwhile is met where it shows again)
+    if (zr >= dq && (zp < dq || zr - dq < max(1.5, 0.06 * dq))) {
       float mq = matAt(ivec2(x, yr));
       if (matRow(mq, 0).x >= 0.5 && floor(texelFetch(gN, ivec2(x, yr), 0).g * 255.0 + 0.5) < 60.0) { zp = zr; continue; }   // (another smooth sheet lying level - water, ice: the rising ray passes over it - a mere on its card is not a wall)
       vec4 cc = texelFetch(gC, ivec2(x, yr), 0); if (cc.a <= 0.0) { zp = zr; continue; }   // (its colour not known: seen past)
@@ -996,8 +1001,8 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
         gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); if (lap) lap("dome"); }
       bent = this.bends(); if (lap) lap("bends");
     }
-    // the sun's ray from each art pixel (none under a closed canopy: its shade is its openness, sky.js)
-    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, on = sd && S && !LS.canopy && sd.alpha >= 0.03 && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray"))); u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
+    // the sun's ray from each art pixel 
+    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, on = sd && S && sd.alpha >= 0.03 && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray"))); u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
       if (!on) { if (!this.rayOff) gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); this.rayOff = true; }
       else { this.rayOff = false; gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd.ax, sd.ay, sd.alpha, 0); gl.uniform4f(u.SUNL, S.x, S.y, S.z, 0); gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
       this.bindTex(UNIT.RAY, this.tRay); if (lap) lap("sun ray"); }
@@ -1007,7 +1012,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
     gl.uniform1i(u.SHAD, sb ? 1 : 0);
     { const cd = (sh && sh.clouds) || null, n = cd ? Math.min(6, cd.discs.length) : 0, C = PX.CAM; gl.uniform1i(u.NCL, n);
-      gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform1f(u.AOK, PX.off && PX.off.has("envshadows") ? 0 : 150 / 255);   // (AOK: as the painted contact was, 150 of 255)
+      gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); { const L = C.lens; gl.uniform4f(u.FARL, L ? PAR.near : 0, L ? L.dNear : 1, L ? L.g : 1, PX.GB_STAGE_ID.far ?? -1); } gl.uniform1f(u.AOK, PX.off && PX.off.has("envshadows") ? 0 : 150 / 255);   // (AOK: as the painted contact was, 150 of 255)
       if (n) { gl.uniform4f(u.CLA, cd.A, cd.ax, cd.ay, cd.pen); gl.uniform1f(u.CLOUDK, cd.k);
         const f = new Float32Array(24); cd.discs.slice(0, 6).forEach((d, i) => f.set(d, i * 4)); gl.uniform4fv(u["CLD[0]"], f); } }
     if (sh) { gl.uniform4f(u.SB, ...(sb || [0, 0, -1, -1])); gl.uniform3f(u.Q, ...sh.q); { const v = this.E.lsLast && this.E.lsLast.sunL; gl.uniform3f(u.SUNAT, v ? v.x : 0, v ? v.y : 0, v ? v.z : -9); } gl.uniform3f(u.QG, ...(sh.qg || sh.q)); gl.uniform3fv(u["ZS[0]"], sh.zs); gl.uniform3f(u.ADD, ...sh.add); gl.uniform1f(u.GK, sh.k); gl.uniform1f(u.NEAR, PX.GB_STAGE_ID.near); }

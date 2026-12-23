@@ -8,9 +8,8 @@
  * surface the flow runs on because they are the shapes that drew them; nothing is modelled twice.
  *   PX.surfaceOf(src, { x0, y0, par, win: [u0, v0, u1, v1], cell: [cx, cy] }) -> S { w, h, u0, v0, cx, cy, X, Y, Z (Float32,
  *     metres), solid, mid, still } - a cell cx by cy of its pixels (a wide fall's flow need not be solved pixel by pixel);
- *     o.relief(u, v): px toward the eye, from the shape that drew it, where its painter knows it (the facings' integral flattens
- *     a cone into a bas-relief, and on it the steepest way down was always straight down the picture); o.bed(u, v): px of
- *     carving down (gullies)
+ *     o.depth: how far off each of the picture's pixels truly is, m, where its painter knows it (the facings' integral flattens
+ *     a cone into a bas-relief, and on it the steepest way down is always straight down the picture)
  *     src: a picture with rgba (and nrmPacked whose relief byte is laid in, or its facings to solve it from); x0, y0: where
  *     its corner lies on the screen (art px); par: its pace; win: the part of it (its pixels) to take
  *
@@ -61,7 +60,7 @@ PX.surfaceOf = function (src, o = {}) {
   const s = C.lens ? C.lens.size(o.par) : C.dist(o.par) / C.F, D = C.lens ? C.lens.dOf(o.par) : C.dist(o.par), x0 = o.x0 || 0, y0 = o.y0 || 0;
   const S = { w, h, u0, v0, cx, cy, x0, y0, par: o.par, m: s, X: new Float32Array(N), Y: new Float32Array(N), Z: new Float32Array(N), solid: new Uint8Array(N), mid: new Uint8Array(N) };
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) { const i = v * w + u, pu = u0 + u * cx + (cx >> 1), pv = v0 + v * cy + (cy >> 1), q = pv * W0 + pu;   // (a cell cx by cy pixels: its middle pixel's place)
-    const d = D - (o.relief ? o.relief(pu, pv) : rel[q]) * s;   /* (the shape's own depth where its painter knows it: a cone's round, not the facings' bas-relief) */ S.X[i] = (x0 + pu + 0.5 - PX.W / 2) * d / C.F; S.Y[i] = (C.HOR - (y0 + pv + 0.5)) * d / C.F; S.Z[i] = d;   // (height from the eye's level)
+    const d = o.depth && o.depth[q] || D - rel[q] * s;   /* (how far off it truly is, where its painter knows: a cone's round, its gullies; else the facings' bas-relief) */ S.X[i] = (x0 + pu + 0.5 - PX.W / 2) * d / C.F; S.Y[i] = (C.HOR - (y0 + pv + 0.5)) * d / C.F; S.Z[i] = d;   // (height from the eye's level)
     S.solid[i] = rgba[q * 4 + 3] >= 128 ? 1 : 0; S.mid[i] = src.mid ? src.mid[q] : 0; }
   // the ground's roughness below what the picture draws: real land is rough at every scale (fractal - its relief in
   // proportion to the span, Mandelbrot 1983; a mountain flank's metre-scale hummocks, its ten-metre swells), and it is
@@ -71,9 +70,7 @@ PX.surfaceOf = function (src, o = {}) {
   const vn = (x, y, sc, k) => { const X = x / sc, Y = y / sc, i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
     return (hsh(i, j, k) * (1 - sx) + hsh(i + 1, j, k) * sx) * (1 - sy) + (hsh(i, j + 1, k) * (1 - sx) + hsh(i + 1, j + 1, k) * sx) * sy; };
   const span = s * cx;
-  // the shape's own carving where its painter knows it (a cone's gullies, a channel): o.bed(u, v) px of its picture, down
-  if (o.bed) for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) S.Y[v * w + u] += o.bed(u0 + u * cx + (cx >> 1), v0 + v * cy + (cy >> 1)) * s;
-  if (o.rough !== 0) for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) { const i = v * w + u; S.Y[i] += span * (0.2 * vn(u, v, 1, 1) + 0.6 * vn(u, v, 4, 2) * 2 + 1.2 * vn(u, v, 16, 3) * 4) * (o.rough ?? 1); }
+  if (o.rough !== 0) for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) { const i = v * w + u; S.Y[i] += span * (0.2 * vn(u, v, 1, 1) + 0.6 * vn(u, v, 4, 2) * 2 + 1.2 * vn(u, v, 16, 3) * 4) * (o.rough ?? (o.depth ? 0.25 : 1)); }   // (ground given by its true depth has its own swells: only what is finer than its pixels is added)
   // still water lies level (a paddy, a pool, a lake's edge: water facing up - its facing is the painter's tilt toward us,
   // its surface is flat): each column's run of it at the height of its lowest cell; and the edge that holds it (the cell
   // below the run that is not water: a bund, a lip) stands a hand (0.15 m) above it - it is why the water stands there.

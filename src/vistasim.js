@@ -36,6 +36,9 @@ PW.flockOn = function (holder, key, n, home, oo, E, ctx = {}) { const st = holde
   if (!f) f = st[key] = new PX.Flock(n, Object.assign({ x: home[0] + (oo.from || 0), y: home[1] + (oo.fromY || 0), rx: 40, ry: 10, speed: 10, seed: 4600 + n }, oo));
   f.o.x = home[0]; f.o.y = home[1]; if (oo.rx) f.o.rx = oo.rx;
   f.step((E.dtLast ?? 1 / 30), Object.assign({ wind: (x) => E.life ? E.life.driftAt(x, oo.p ?? .3) : 0 }, ctx)); return f; };
+const FIRE = PX.matId("flame"), CRUST = PX.matId("stone");
+/* The crust of a flow: a smooth field across it (u) and along its parcels (v), whose middle value runs in seams between plates. */
+const plates = (u, v) => { const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, x = a * a * (3 - 2 * a), y = b * b * (3 - 2 * b), q = (m, n) => hash01(m * 57 + n * 131, 77); return (q(i, j) * (1 - x) + q(i + 1, j) * x) * (1 - y) + (q(i, j + 1) * (1 - x) + q(i + 1, j + 1) * x) * y; };
 PW.vistaSim = {
   budget: 6,   // ms a frame for running a new flow on to where it would be (a tool's shot: all at once)
   /* what it is doing, for the tools */
@@ -86,14 +89,14 @@ PW.vistaSim = {
     S.t += dt;
     const flowDeadline = performance.now() + PW.vistaSim.budget;
     // ---- what flows
-    for (const fl of S.flows) { const sp = fl.spec, c = sp.card; if (c.x == null) continue;
+    for (const fl of S.flows) { const sp = fl.spec, c = sp.card; if (c.x == null || c.later) continue;
       if (!fl.F) {   // made once its picture's relief is in (a few frames after it is first drawn), or after a while without it
         fl.wait = (fl.wait || 0) + 1; if (!c.a.nrmV && fl.wait < 90) continue;
         const [u0, v0, u1, v1] = sp.win || [0, 0, c.w, c.h];
-        const Sf = PX.surfaceOf(c.a, { x0: c.x, y0: c.y, par: c.p, win: [u0, v0, u1, v1], cell: sp.cell, seed: e.seed, bed: c.bedAt || null, relief: c.reliefAt || null }); fl.F = new PX.FlowGrid(Sf); fl.u0 = u0; fl.v0 = v0; fl.cx = Sf.cx; fl.cy = Sf.cy;
+        const Sf = PX.surfaceOf(c.a, { x0: c.x, y0: c.y, par: c.p, win: [u0, v0, u1, v1], cell: sp.cell, seed: e.seed, depth: c.a.deep || null }); fl.F = new PX.FlowGrid(Sf); fl.u0 = u0; fl.v0 = v0; fl.cx = Sf.cx; fl.cy = Sf.cy;
         if (sp.still) fl.F.fillStill();
         fl.srcs = sp.src.map(([u, v]) => fl.F.source(clamp(Math.floor((u - u0) / Sf.cx), 0, Sf.w - 1), clamp(Math.floor((v - v0) / Sf.cy), 0, Sf.h - 1), 0, sp.kind, sp.T));
-        fl.steep = new Uint8Array(fl.F.N); for (let i = 0; i < fl.F.N; i++) { const L = fl.F.L[i * 8 + 1], n = fl.F.to[i * 8 + 1]; fl.steep[i] = n === -2 || fl.F.fallP[i * 8 + 1] || (n >= 0 && (Sf.Y[i] - Sf.Y[n]) / L > 0.6) ? 1 : 0; } }
+        fl.steep = new Uint8Array(fl.F.N); for (let i = 0; i < fl.F.N; i++) { const L = fl.F.L[i * 8 + 1], n = fl.F.to[i * 8 + 1]; fl.steep[i] = n === -2 || fl.F.fallP[i * 8 + 1] || (n >= 0 && (Sf.Y[i] - Sf.Y[n]) / L > (sp.kind === "lava" ? 0.9 : 0.6)) ? 1 : 0; } }
       const F = fl.F, env = { Tair };
       // the supply now: the scene's rate, by its moment and the weather
       const rate = sp.rate({ live: m.live, k: m.k, wet, Tair }); for (const s of fl.srcs) s.rate = rate / fl.srcs.length;
@@ -108,8 +111,8 @@ PW.vistaSim = {
       // px more, so it shines on the rock round it from in front, not from behind the card)
       // (its reach at least the span of the block it stands for: shorter, each block's glow in the air stood apart, a grid of dots in fog)
       const NP = c.a.nrmPacked, FC = PX.CAM.F, reachM = Math.max(30, 1.3 * 10 * Math.max(fl.cx, fl.cy) * (PX.CAM.lens ? PX.CAM.lens.size(c.p) : 1));
-      for (const [i, j, P, T] of F.lights(10, 6)) { const u = Math.round(fl.u0 + (i + 0.5) * fl.cx), v = Math.round(fl.v0 + (j + 0.5) * fl.cy), rel = (NP ? (NP[(v * c.w + u) * 4 + 2] - 128) / 2 : 0) + 20;   /* (in the hot air over it, where its glow hangs: lit from there, the rock round it is not shut off by its own swell) */
-        const l = [c.x + u, c.y + v, PX.blackbody(T).map((q) => q / 255), reachM, clamp(P / 1e7, 0.2, 2) * (PW.lavaK || 1)]; l.far = true; l.ext = 5 * Math.max(fl.cx, fl.cy); l.z = c.p / Math.max(0.25, 1 - rel / FC); l.set = [0, 0, -1, 0]; E.light(l); }   /* (set in nothing: it shines every way, not out of the surface as a window does - gpass VS_PL) */
+      for (const [i, j, P, T] of F.lights(10, 6)) { const u = Math.round(fl.u0 + (i + 0.5) * fl.cx), v = Math.round(fl.v0 + (j + 0.5) * fl.cy), rel = (NP && !c.a.deep ? (NP[(v * c.w + u) * 4 + 2] - 128) / 2 : 0) + 20;   /* (in the hot air over it, where its glow hangs: lit from there, the rock round it is not shut off by its own swell) */
+        const l = [c.x + u, c.y + v, PX.blackbody(T).map((q) => q / 255), reachM, clamp(P / 1e7, 0.2, 2) * (PW.lavaK || 1)]; l.far = true; l.ext = 5 * Math.max(fl.cx, fl.cy); l.z = (c.a.deep && c.a.deep[v * c.w + u] ? PX.CAM.par(c.a.deep[v * c.w + u]) : c.p) / Math.max(0.25, 1 - rel / FC); l.set = [0, 0, -1, 0]; E.light(l); }   /* (set in nothing: it shines every way, not out of the surface as a window does - gpass VS_PL) */
       // where lava runs off its card's foot into a lava lake: it pours in there (an upwelling of new lava: lavalake.js)
       if (sp.kind === "lava" && S.lake && F.outs.length) { const lc = S.lake.spec.card; for (let q = 0; q < F.outs.length; q += 3) if (F.outs[q+2] === 2) (S.lake.pours ||= []).push([c.x + fl.u0 + ((F.outs[q] % w0(F)) + 0.5) * fl.cx - lc.x, F.outs[q+1]]); }
       // where lava runs off its card's foot into the scene's water: steam (lava meeting water)
@@ -191,7 +194,7 @@ PW.vistaSim = {
   /* a flow from its state: lava by its heat and crust, water falling in streaks, standing level and mirroring, ice */
   drawFlow(E, g, LS, fl, c, lit) {
     const eye = 3.5 + 60 * LS.night * LS.night;   // (the eye's adaptation: how much a faint glow shows by day and by night)
-    const F = fl.F, { w } = F, x0 = c.x + fl.u0, y0 = c.y + fl.v0, t = F.t, cx = fl.cx, cy = fl.cy, ice = lit([222, 234, 246], c.p), pool = lit([132, 168, 186], c.p), wa = lit([206, 222, 234], c.p), wb = lit([246, 250, 252], c.p), crustC = lit([58, 40, 40], c.p);
+    const F = fl.F, { w } = F, x0 = c.x + fl.u0, y0 = c.y + fl.v0, t = F.t, cx = fl.cx, cy = fl.cy, ice = lit([222, 234, 246], c.p), pool = lit([132, 168, 186], c.p), wa = lit([206, 222, 234], c.p), wb = lit([246, 250, 252], c.p), crustK = lit([58, 40, 40], c.p).match(/\d+/g).map(Number);
     // (each pixel samples the cells round it, weighted by where it lies between their middles - a cell's flow shown as a
     // smooth field, so a curtain's edges, its crusted streaks and its gaps follow the flow pixel by pixel, not in the cells'
     // squares; a dry cell counts as no depth, so an edge thins out between a wet cell's middle and a dry one's)
@@ -200,32 +203,40 @@ PW.vistaSim = {
     // relief, as the card's own pixel is, and a hair in front: at the card's flat pace it lay behind its own rock, and the
     // chip, keeping the nearest, and the processor, keeping the last, disagreed; at the far layer's it stood a long way back)
     const NP = c.a.nrmPacked, FC = PX.CAM.F, zAt = (pu, pv) => { const uu = fl.u0 + pu, vv = fl.v0 + pv, rel = NP && uu >= 0 && uu < c.w && vv >= 0 && vv < c.h ? (NP[(vv * c.w + uu) * 4 + 2] - 128) / 2 : 0; return c.p / Math.max(0.25, 1 - (rel + 0.5) / FC); };   // (at its card's depth in the G-buffer: it was the far layer's)
+    // (what is molten is one picture of its own, made again a few times a second - it creeps - and laid on the ground it runs over, each pixel as far off as that ground)
+    let pic = null; if (fl.spec.kind === "lava") { const pw = w * cx, ph = h * cy; pic = fl.pic;
+      if (!pic) { const cv = document.createElement("canvas"); cv.width = pw; cv.height = ph; const img = cv.getContext("2d").createImageData(pw, ph); pic = fl.pic = { w: pw, h: ph, rgba: img.data, img, cv, one: true, emit: new Uint8Array(pw * ph), mid: new Uint8Array(pw * ph), nrmPacked: new Uint8Array(pw * ph * 4).fill(128), at: -1 }; cv.gsrc = pic;
+        if (c.a.deep) { const Z = new Float32Array(pw * ph); for (let v = 0; v < ph; v++) for (let u = 0; u < pw; u++) Z[v * pw + u] = c.a.deep[(fl.v0 + v) * c.w + fl.u0 + u] * 0.999; PX.farBytes(pic, Z); } }
+      if (t - pic.at < 0.2 && t >= pic.at) { this.layFlow(E, g, fl, c, x0, y0); return; }
+      pic.at = t; pic.rgba.fill(0); pic.spans = null; }
     for (const i of fl.cells) { if (D[i] < 0.004) continue; const u = i % w, v = (i - u) / w, k = F.k[i], steep = fl.steep[i];
-      for (let py = 0; py < cy; py++) for (let px = 0; px < cx; px++) { const pu = u * cx + px, pv = v * cy + py, X = E.snap(x0 + pu), Y = Math.round(y0 + pv); if (X < 0 || X >= W) continue;
+      for (let py = 0; py < cy; py++) for (let px = 0; px < cx; px++) { const pu = u * cx + px, pv = v * cy + py, X = E.snap(x0 + pu), Y = Math.round(y0 + pv); if (!pic && (X < 0 || X >= W)) continue;
         const fu = (px + 0.5) / cx - 0.5, fv = (py + 0.5) / cy - 0.5, iu = fu < 0 ? -1 : 0, iv = fv < 0 ? -1 : 0, au = fu - iu, av = fv - iv;
-        let d = 0, wd = 0, Tc = 0, Tsk = 0, cr = 0, ag = 0;
+        let d = 0, wd = 0, in_ = 0, Tc = 0, Tsk = 0, cr = 0, ag = 0;
         for (let q = 0; q < 4; q++) { const uu = u + iu + (q & 1), vv = v + iv + (q >> 1), wq = ((q & 1) ? au : 1 - au) * ((q >> 1) ? av : 1 - av); if (wq <= 0) continue;
           const j = uu >= 0 && uu < w && vv >= 0 && vv < h ? vv * w + uu : -1; if (j < 0 || F.k[j] !== k || D[j] <= 0) continue;
-          d += wq * D[j]; const m = wq * D[j]; wd += m; Tc += m * TT[j]; Tsk += m * TS[j]; cr += m * CR[j]; ag += m * AG[j]; }
-        if (wd <= 0) continue; Tc /= wd; Tsk /= wd; cr /= wd; ag /= wd; E.gbPar = zAt(pu, pv);
+          in_ += wq; d += wq * D[j]; const m = wq * D[j]; wd += m; Tc += m * TT[j]; Tsk += m * TS[j]; cr += m * CR[j]; ag += m * AG[j]; }
+        if (wd <= 0) continue; Tc /= wd; Tsk /= wd; cr /= wd; ag /= wd; if (!pic) E.gbPar = zAt(pu, pv);
         if (steep) d *= 0.55 + 0.9 * hash01(pu, 57);   // (a curtain is strands: each pixel's column carries more or less of it - its edges ragged down their length)
-        if (k === 2) { if (d < 0.004) continue;   // (its surface's heat is what shows: the skin, dark once crusted; through the cracks, the core's)
+        if (k === 2) { if (d < 0.004 || in_ < 0.5) continue;   // (a corner of a cell with nothing round it is not in the flow: its edge is round)
+            // (its surface's heat is what shows: the skin, dark once crusted; through the cracks, the core's)
           // (how bright it shows: its visible radiance by Wien's law, exp(-hc / lambda k T) at 600 nm, against the light the eye
           // is set for - by day only the freshest lava and the cracks into the core outshine the sunlit rock round them; by
           // night, the eye opened, the whole flow shows red)
-          // (falling - a curtain over a cliff: strands carried down at the flow's own speed, hotter and cooler by turns, each
-          // pixel's column its own, as the water's streaks; on the slope, its crust and the cracks into the core)
-          const strand = steep ? (((t - ag) * 0.1 + hash01(pu, 31) * 0.8 + 0.25 * hash01(pu >> 2, 33)) % 1 + 1) % 1 : 0.5;   // (a strand hotter or cooler along a good length of it: the lava down a face ages a second every few px, so a fast phase made a checker)
-          // (on a curtain the skin is carried down whole strands - a column crusted from the lip down, its neighbour bright: streaks,
-          // not a speckle; on a slope, cracks in the crust, a few pixels apart)
-          const crack = steep ? hash01(pu, 91 + (Math.floor((t - ag) / 25) & 3)) > cr * 0.8 : cr > 0.15 && hash01((pu >> 1) * 7 + (pv >> 1) * 131, 77 + (Math.floor(ag / 40) & 7)) > 0.25 + 0.7 * cr;
-          const T = (crack ? Tc - 100 : Tsk) - (steep && strand < 0.35 ? 140 : 0);
-          const lv = Math.min(1.2, Math.exp(24000 / 1400 - 24000 / Math.max(600, T)) * eye);
-          g.fillStyle = crustC; g.fillRect(X, Y, 1, 1); if (lv > 0.06) E.emit(X, Y, 1, 1, PX.blackbody(T), lv); continue; }
+          // (falling, it is drawn out into strands, thick and thin by turns down their length, carried down at the flow's own
+          // speed: the thin ones lose their heat soonest, and the thinnest tear and let the rock show; on a slope the skin breaks in plates, and the fire shows in the seams between: laid out across the flow and
+          // along it by when each parcel left the vent, so they ride down with it, stretched where it runs and crowded where it slows; the thicker the crust, the finer the seams)
+          const open = steep ? clamp(1.7 * (0.6 * plates(pu / 1.9, (t - ag) / 9) + 0.4 * plates(pu / 5 + 40, (t - ag) / 17)) - 0.3 - 0.5 * cr, 0, 1) : Math.abs(plates(pu / 4.5, (t - ag) / 32) - 0.5) < 0.30 * (1 - cr) ** 1.4 + 0.035 ? 1 : 0;
+          if (steep && open < 0.06) continue; const hotT = Math.max(steep ? 0 : Tsk, Tc - (steep ? 40 : 100)), cold = steep ? Math.min(Tsk, Tc - 380) : Tsk, T = cold + (hotT - cold) * open ** 0.7;
+          // (past what the eye is set for it does not stop at one colour: it burns through from red to orange to yellow, ever more slowly)
+          const lq = Math.exp(24000 / 1400 - 24000 / Math.max(600, T)) * eye, lv = lq < 1 ? lq : Math.min(1.7, 1 + 0.3 * Math.log(lq));
+          const q = (pv * pic.w + pu) * 4, o = q >> 2, hot = PX.blackbody(T), shine = lv > 0.06 ? lv : 0; for (let v = 0; v < 3; v++) pic.rgba[q + v] = Math.min(255, crustK[v] + hot[v] * shine); pic.rgba[q + 3] = 255; pic.nrmPacked[q + 3] = shine > 0.3 ? 255 : 0; pic.mid[o] = shine > 0.3 ? FIRE : CRUST; continue; }
         if (F.ice[i]) { if (d < 0.004) continue; g.fillStyle = ice; g.fillRect(X, Y, 1, 1); continue; }   // (a paddy as drawn is the water standing in it; frozen, it is ice)
         if (steep) { if (d < 0.01) continue; const ph = (t - ag) * 1.4 + hash01(pu, 31) * 0.6; g.fillStyle = (ph - Math.floor(ph)) < 0.3 ? wb : wa; g.fillRect(X, Y, 1, 1); continue; }   // (falling: streaks carried down at its own speed - a parcel's phase is when it left the lip)
         if (d < 0.03 || F.S.still[i]) continue; E.gbFace = "water"; g.fillStyle = pool; g.fillRect(X, Y, 1, 1); E.gbFace = null; } }   // (standing: level, its mirror the G-buffer's)
     E.gbPar = null;
+    if (pic) { pic.cv.getContext("2d").putImageData(pic.img, 0, 0); pic.nrmV = (pic.nrmV || 0) + 1; this.layFlow(E, g, fl, c, x0, y0); }
   },
+  layFlow(E, g, fl, c, x0, y0) { E.gbPar = c.p; g.drawImage(fl.pic.cv, E.snap(x0), Math.round(y0)); E.gbPar = null; },
 };
 })(typeof self !== "undefined" ? self : this);

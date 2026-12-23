@@ -48,8 +48,7 @@ function economize(a) {
  * (a rug, a blanket, a rock shelf). By name or the start of one (made names: "fallen2|...", "knoll|..."). */
 const PROP_SHAPES = {
   round: ["ghost", "stranger", "dancer", "child", 
-    "leviathan",
-    "up-island", "sit-rock", "fallen", "knoll|", 
+    "sit-rock", "fallen", "knoll|", 
     ],
   low: ["story-field"],
 };

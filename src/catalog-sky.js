@@ -3,10 +3,21 @@
 (function (G) {
 "use strict";
 const PW = G.PW;
-const { W, H, HORIZON, HW, HH, Rng, EV } = PW;
+const { W, H, HORIZON, HW, HH, Rng, EV } = PW, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const { day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, fade } = EV;
 const any = null;
 
+/* The leviathan's body at moment t, as puffs of cloud in shares of its length: strung nose to tail along a spine that bends as a
+ * swimming whale's does, more toward the tail; blunt-headed, a long fin under the shoulder that sweeps down and back, two flukes. */
+function leviathanPose(t, dir) {
+  const P = [], put = (u, v, r) => P.push([dir * u, v, r]), sin = Math.sin, bend = (s) => 0.05 * s ** 1.6 * sin(2 * Math.PI * (0.85 * s - t / 26)), thick = (s) => 0.088 * sin(Math.PI * Math.min(1, 0.1 + 0.9 * s ** 0.62)) ** 0.8;
+  for (let k = 0; k < 26; k++) { const s = k / 25 * 0.9, r = Math.max(0.016, thick(s)); put(0.5 - s, bend(s), r); if (k > 1 && k < 17) put(0.5 - s - 0.012, bend(s) + 0.035 * (k % 3 - 0.6), r * 0.72); }
+  const beat = 0.5 + 0.5 * sin(2 * Math.PI * t / 26 + 0.8), at = bend(0.3);
+  for (let k = 0; k < 8; k++) { const f = k / 7; put(0.2 - 0.17 * f ** 1.2, at - 0.05 - (0.07 + 0.1 * beat) * f, 0.04 * (1 - 0.6 * f)); }
+  const tail = bend(0.92), lift = 0.03 * sin(2 * Math.PI * (0.8 - t / 26));
+  for (const side of [-1, 1]) for (let k = 0; k < 6; k++) { const f = k / 5; put(-0.4 - 0.1 * f, tail + lift * f + side * 0.075 * f ** 0.8, 0.03 * (1 - 0.6 * f)); }
+  return P;
+}
 PW.CATALOG.push(
   /* ---- sky */
   { id: "moon-occult", name: "Moon slips behind moon", tier: "legendary", regions: any,
@@ -38,19 +49,15 @@ PW.CATALOG.push(
       }
       return !e.got || w.holdLeft > 0;
     } },
-  { id: "leviathan", name: "Cloud leviathan", tier: "rare", regions: ["skyreach", "frostspire"], when: all(day, is("overcast")), dur: 150, layer: "sky",
-    init(e) { e.y = new Rng(e.seed).uniform(H * 0.1, H * 0.25); },
-    draw(e, E, LS) {
-      PW.prop("leviathan", 120, 40, (L) => {
-        for (let x = 0; x < 120; x++) {
-          const t = x / 120, th = Math.sin(Math.PI * Math.min(1, t * 1.25)) * 15 * (t < 0.8 ? 1 : (1 - t) * 5);
-          for (let y = Math.round(20 - th * 0.8); y < 20 + th; y++) L.put(y * 120 + x, y > 20 + th * 0.4 ? [90, 96, 110] : [70, 76, 90]);
-        }
-        for (let k = 0; k < 9; k++) L.line(100 + k, 20, 112 + k * 0.8, 6 + (k % 3) * 3, [70, 76, 90]);     // the tail flukes
-        L.material("glowcap", () => L.px(18, 16, [200, 220, 240], true));
-      }, false);
-      PW.blitProp(E, "leviathan", W + 70 - e.t * 3.8, e.y + Math.sin(E.t * 0.2) * 3, LS, { flip: true, par: PW.PAR.skyfar, alpha: 0.32 * fade(e, 15) });
-    } },
+  // a cloud among the clouds (stage.js CloudField.add): its body puffs strung along a spine that swims, slow as weather
+  { id: "leviathan", name: "Cloud leviathan", tier: "rare", regions: ["skyreach", "frostspire"], when: all(day, is("clear")), dur: 900, layer: "sky",
+    init(e, E) {
+      const r = new Rng(e.seed), sd = E.sdFrame, CF = E.clouds, dir = CF.rightward ? 1 : -1, A = r.uniform(2200, 2600);
+      // (as far off as puts its shadow over the land here, when the sun is low enough for that to be in view)
+      const rise = clamp(sd ? 1 / Math.max(0.1, sd.ay) : r.uniform(0.2, 0.3), 0.2, 0.31), Z = A / rise;
+      e.cloud = CF.add({ A, Z, span: Z / PX.CAM.F * r.uniform(125, 150), speed: r.uniform(19, 24), beat: 0.7, seed: e.seed & 0xffff, pose: (t) => leviathanPose(t, dir) });
+    },
+    draw(e) { return !e.cloud.gone; } },
   { id: "moonbow", name: "Moonbow", tier: "rare", regions: ["glimmerfen", "greenmere", "bramblemoor"],
     when: (w) => night(w) && w.sky.moon(w.now)[0] > 5 && ["rain", "storm"].includes(w.weatherPrev) && w.weatherT < 1 && w.weather !== "rain", dur: 300, layer: "sky",
     draw(e, E) {

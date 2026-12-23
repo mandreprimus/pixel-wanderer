@@ -301,7 +301,7 @@ function airState(region, cl, el = 30, weather = "clear", canopy = 0, ash = 0) {
   let col = [1, 1, 1]; const tint = (t, k) => { col = col.map((v, i) => v + (t[i] - v) * k); };
   if (parts.dust + parts.smoke > 0) tint([1.12, 1.0, 0.82], clamp((parts.dust + parts.smoke) / beta, 0, 1));
   if (parts.precip) tint([0.94, 0.97, 1.0], 0.5);
-  if (canopy) tint([0.86, 1.06, 0.8], 0.6);
+  if (canopy) tint([0.70, 1.0, 0.62], 0.7);
   const T = clamp(2 + beta * 4.2, 2, 9), tauA = 0.03 + 0.16 * Math.max(0, beta - 0.15);
   const scat = Math.min(1.6, (parts.haze - 0.18) * 1.6 + parts.mist * 1.2 + parts.fog * 0.4 + parts.dust * 2.3 + parts.smoke * 1.5 + 0.3 * (beta > 0 ? 1 : 0));
   // how deep it lies, m: a still night's mist a few metres on the ground, the heads of the trees standing out of it; the climbing sun lifts it as it thins; a fog's low part and a damp wood's air deeper

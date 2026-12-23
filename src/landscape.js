@@ -61,7 +61,7 @@ const LANDSCAPE = PW.LANDSCAPE = {
     trees: ["willow", "poplar", "alder", "willow", "oak"], high: ["oak", "lime"], wet: ["willow", "alder"], near: ["willow", "alder"], hedge: ["poplar", "willow"] },
   glimmerfen: { tool: "scythe", herd: ["heron", "crane", "heron"], land: [["swell", 1.4, 26]], afloat: true, field: 36, slant: 14, edge: "none", mere: [0.82, 34],
     crops: [["grass", 0.80], ["berry", 0.10], ["wood", 0.10]], fields: { berry: { col: [150, 74, 78] } }, farms: ["stilt"], byre: "stilt", cottages: ["stilt"], farmed: 0.08, trees: ["alder", "willow", "birch", "alder"], wet: ["alder", "willow"], near: ["alder", "willow"], bushes: 1.6 },
-  jadestep: { tool: "basket", herd: ["crane", "crane", "goat"], land: [["swell", 0.8, 60], ["hill", 13, 130, 0.7, 1.6, 0.46, 0.80, 2.2, 2.9]], stands: [["karst", 40, 84, 125, 1.3, 2.2, 0.62], ["karst", 80, 170, 230, 2.2, 3.5, 0.8]], rock: { rock: [172, 176, 164], turf: [92, 142, 92] }, field: 46, slant: 10, edge: "none", terrace: 2.2, mere: [0.46, 40],
+  jadestep: { tool: "basket", herd: ["crane", "crane", "goat"], land: [["swell", 0.8, 60], ["hill", 9, 210, 0.7, 2.3, 0.44, 0.84, 2.4, 3.0]], stands: [["karst", 40, 84, 125, 1.3, 2.2, 0.62], ["karst", 80, 170, 230, 2.2, 3.5, 0.8]], rock: { rock: [172, 176, 164], turf: [92, 142, 92] }, field: 46, slant: 10, edge: "none", terrace: 2.2, mere: [0.46, 40],
     crops: [["paddy", 0.44], ["flood", 0.18], ["tea", 0.16], ["grass", 0.12], ["wood", 0.10]], fields: { paddy: { col: [122, 186, 96], rows: true }, flood: { col: "water" }, tea: { col: [74, 134, 88], rows: true } }, farms: ["horsehead"], byre: "horsehead", cottages: ["horsehead"], farmed: 0.1,
     trees: ["bamboo", "bamboo", "maple", "bamboo"], high: ["pine", "bamboo"], wet: ["bamboo", "willow"], near: ["bamboo"], sparse: 1.8 },
   frostspire: { herd: ["goat", "elk", "goat"], land: [["swell", 4, 40], ["hill", 16, 90, 0.9, 1.7, 0.30, 0.66]], stands: [["alp", 110, 210, 260, 1.7, 2.35, 0.74], ["alp", 260, 480, 460, 2.45, 3.5, 0.9]], rock: { rock: [116, 124, 144], scree: [150, 152, 156], snow: 0.56 }, field: 60, slant: 24, edge: "none", mere: [0.16, 60],
@@ -174,7 +174,7 @@ PW.vergeTrees = (region, seed, U0, U1) => { const S = LANDSCAPE[region]; return 
 const OWN = [0.55, 0, 0, 0, 0];                        // (one of a country's own things: its half breadth)
 const FORM = {                                         // breadth, where the crown begins, lobes, lobe size, trunk; and what else is the species' own
   oak: [0.45, 0.34, 21, 0.150, 0.052], beech: [0.40, 0.26, 20, 0.150, 0.045, { bark: [150, 142, 130], tint: [0.96, 1.05, 0.88] }], lime: [0.31, 0.24, 17, 0.140, 0.040, { tint: [1.06, 1.05, 0.9] }],
-  thorn: [0.56, 0.24, 13, 0.170, 0.040, { bark: [94, 80, 70], bloom: [248, 246, 236] }], poplar: [0.13, 0.12, 12, 0.105, 0.030, { early: true }], bush: [0.62, 0.12, 8, 0.230, 0], farm: [1.45, 0, 0, 0, 0], cottage: [0.8, 0, 0, 0, 0],
+  thorn: [0.56, 0.24, 13, 0.170, 0.040, { bark: [94, 80, 70], bloom: [248, 246, 236] }], poplar: [0.13, 0.12, 12, 0.105, 0.030, { early: true }], bush: [0.62, 0.12, 8, 0.230, 0], farm: [2.2, 0, 0, 0, 0], cottage: [0.8, 0, 0, 0, 0],
   // birch: slight and airy, its small leaves in loose sprays on a white stem; willow: a dome whose boughs hang to the ground in
   // curtains; gnarl: an old pollard, thick and leaning, its crown gone to one side
   birch: [0.23, 0.26, 17, 0.095, 0.026, { bark: [222, 216, 206], tint: [1.14, 1.09, 0.92], airy: 0.30, marks: true, early: true }],
@@ -206,12 +206,17 @@ function beastAt(L, x, gy, h, kind, seed) {
   const F = PW.BEASTS[kind], yaw = (hash01(seed, 2208) > 0.5 ? 1 : -1) * (0.8 + 0.7 * hash01(seed, 2209)), graze = hash01(seed, 2210) > 0.35, size = Math.pow(1.13, Math.round(Math.log(h / (F.h / 15)) / Math.log(1.13)));
   PW.drawSolid(L, x, gy, PW.folkModel(F, { yaw, graze }), { size, yaw: Math.round(yaw * 5) / 5, line: size > 7 ? 1 : 0, detail: 2, key: ["beast", kind, graze].join() });
 }
-/* One of the country's own things that stand (regions.js TREES), h pixels high: each kind's height at its own scale found once. */
-const ownHigh = new Map();
+/* One of the country's own things that stand (regions.js TREES), h pixels high. ownSize: how high it is at its own scale and how broad to its farther side, in heights, measured once for each of its forms. */
+const ownSizes = new Map();
+function putOwn(L, x, gy, s, kind, seed, region, season, R) { PW.TREES[region].draw(L, x, gy, s, kind, seed % 5 * 7919 + 1, { ctx: { season: season || "summer", region, seed: 7, x0: 0 }, R, lights: [], a: 0, i: 0 }); }
+function ownSize(kind, seed, region, season, R) {
+  const id = region + kind + (seed % 5); let v = ownSizes.get(id); if (v) return v;
+  const W = 420, M = new Layer(W, 220); M.x0 = 0; putOwn(M, W / 2, 210, 1, kind, seed, region, season, R); let top = 206, far = 2;
+  for (let y = 0; y < 210; y++) for (let x = 0; x < W; x++) if (M.a[y * W + x] > 0.4) { top = Math.min(top, y); far = Math.max(far, Math.abs(x - W / 2) + 1); }
+  ownSizes.set(id, v = { high: 210 - top, broad: far / (210 - top) }); return v;
+}
 function ownThing(L, x, gy, h, kind, seed, o) {
-  const T = PW.TREES[o.region]; if (!T) return; const put = (M, X, Y, s, sd) => T.draw(M, X, Y, s, kind, sd, { ctx: { season: o.season || "summer", region: o.region, seed: 7, x0: 0 }, R: o.R, lights: [], a: 0, i: 0 }), id = o.region + kind + (seed % 5);
-  let hi = ownHigh.get(id); if (hi === undefined) { const M = new Layer(260, 220); M.x0 = 0; put(M, 130, 210, 1, seed % 5 * 7919 + 1); let top = 210; for (let i = 0; i < 260 * 210 && top === 210; i++) if (M.a[i] > 0.4) top = Math.floor(i / 260); ownHigh.set(id, hi = Math.max(4, 210 - top)); }
-  put(L, Math.round(x), Math.round(gy), clamp(h / hi, 0.12, 2.2), seed % 5 * 7919 + 1);
+  if (PW.TREES[o.region]) putOwn(L, Math.round(x), Math.round(gy), clamp(h / ownSize(kind, seed, o.region, o.season, o.R).high, 0.12, 2.2), kind, seed, o.region, o.season, o.R);
 }
 /* A palm: a bare stem, ringed, curving a little up to a head of fronds that rise, arch over and hang, their leaflets drooping either side of the rib; dates or nuts under the crown. */
 function palm(L, x, gy, h, seed, fol) {
@@ -506,7 +511,7 @@ function piece(region, season, key, b, k, seed, vistas) {
     st.root = -(st.x + a); st.y += row - h - 2; st.foot += row - h - 2; st.U = U - U0; st.pace = p; st.ring = clamp(Math.floor(jOf(p)), 0, J - 2); out.standers.push(st); }
   for (const [U, p, hm, kind, sd, lot] of standing(S, seed, U0 - pad, U0 + B.CW + pad, B.p[0] - pp, B.p[J - 1] + pp)) {
     if (kind.startsWith("massif:")) continue;
-    const h = hm * mPx(p), wd = lot ? PW.homeModel(lot.kind, lot.seed).r * lot.size / hm : formOf(kind)[0] + formOf(kind)[3] * 0.8, bare = bareNow(kind, sd, season);
+    const h = hm * mPx(p), wd = lot ? PW.homeModel(lot.kind, lot.seed).r * lot.size / hm : kind.startsWith("own:") && PW.TREES[region] ? ownSize(kind.slice(4), sd, region, season, R).broad * 0.75 : formOf(kind)[0] + formOf(kind)[3] * 0.8, bare = bareNow(kind, sd, season);
     if (U < U0 || U >= U0 + B.CW || p < B.p[0] || p >= B.p[J - 1] || (p > BOT && p >= joinAt(region, seed, U))) continue;
     if (cleared(S, vistas, seed, U, p)) continue;
     const ring = clamp(Math.floor(jOf(p)), 0, J - 2), it = { U, p, h, wd, kind, sd, bare, ring, lot, row: Math.round(rowAt(S, seed, U, p)) + 1 };
@@ -522,6 +527,7 @@ function piece(region, season, key, b, k, seed, vistas) {
     G.sort((a, c) => a.row - c.row); const foot = G[G.length - 1].row - Y0;
     T.stand(foot, (Q) => { for (const o of G) raise(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o, ground); }, 0);
     const st = T.standers && T.standers[0]; if (!st) continue;
+    st.cut = (st.x <= 0 || st.x + st.w >= T.W) && G.map((o) => [o.kind, o.lot && o.lot.kind, Math.round(o.h), +o.wd.toFixed(2)]).join(" ");   // (sliced by its own canvas: never, check 19)
     st.root = -(st.x + X0); st.y += Y0; st.foot += Y0; st.U = 0; st.pace = pc; st.ring = Math.max(...G.map((o) => o.ring)); st.bits = bitsOf(st); out.standers.push(st);
     if (G.some((o) => o.lot || o.kind === "farm" || o.kind === "cottage")) { st.sleeps = 1; st.pane = Math.max(3, Math.round(2.4 * mPx(pc))); st.emitListed = true; st.lit = PW.emitLights(st, 0, 0, 1 / mPx(pc), []); }   // (its windows, lights by night)
   }

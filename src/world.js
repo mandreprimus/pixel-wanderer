@@ -432,13 +432,13 @@ class World {
   weatherMix() { return this.weatherPrev && this.weatherT < 1 ? [this.weatherPrev, 1 - this.weatherT] : null; }
   /* What is falling and how hard, [kind, 0..1]: rain, a storm or snow builds through a change of weather and eases
    * off through the change after it, never switching on or off at once. */
-  precipitation(forced = 0, canopy = false) {
+  precipitation(forced = 0) {
     const t = this.weatherT, k = t * t * (3 - 2 * t), prev = this.weatherPrev || this.weather;
     const rate = w => w === "rain" ? 1 : w === "storm" ? 2 : 0;
     const shower = this.weather === "clear" ? this.sunshower() * k : 0;
     const rain = Math.max(forced, rate(prev) * (1 - k) + rate(this.weather) * k + shower * 0.25);
     const snow = (prev === "snow" ? 1 - k : 0) + (this.weather === "snow" ? k : 0);
-    const pass = canopy ? 0.3 : 1;
+    const pass = PW.REG[this.region]?.canopy ? 0.3 : 1;   // (the leaves of a closed wood hold the rest)
     return { rain: rain * pass, snow: snow * pass, shower, intercepted: (rain + snow) * (1 - pass) };
   }
   /* A sunshower (cute and delicate): now and then in fair weather with the sun well up, a few

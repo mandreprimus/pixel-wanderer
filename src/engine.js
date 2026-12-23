@@ -103,8 +103,8 @@ class Engine extends PW.Stage {
     LS.wet = Math.round(this.life.wet * 4) / 4;
     LS.rainTilt = LS.wet ? Math.round(this.life.rainTilt * 4) / 4 : 0;   // the slant it came on (the light's: which faces are wet)
     LS.dry = LS.wet && !this.life.raining && LS.sunL ? Math.round((1 - this.life.wet) * LS.sunL.k * (1 - (LS.night || 0)) * 8) / 8 : 0;   // drying sun-first
-    LS.rimeLie = this.life.rimeLie();                    // and the rime on what stands
-    LS.snowLie = this.life.snowLie() || this.life.groundRime(LS.rimeLie);   // the snow lying on the ground, else its rime: in its own colour (life.snowLie)
+    const rime = this.life.rimeLie(); LS.standLie = this.life.snowStands() || rime;   // the snow on what stands, else the night's rime
+    LS.snowLie = this.life.snowLie() || this.life.groundRime(rime);   // the snow lying on the ground, else its rime: in its own colour (life.snowLie)
     LS.asleep = this.life.asleep();                      // how many have gone to bed
     LS.iceUnder = this.life.iceUnder();                  // and what lies on open ice
     const under = this.events.mods && this.events.mods.engine.underlight; this.under = under ? Math.round(under * 8) / 8 : 0;   // (the shadow-only stretch: the light from above failing, in steps)          // how wet everything is (rain, then drying over the next twenty minutes): wet stone shines
@@ -198,7 +198,7 @@ class Engine extends PW.Stage {
   }
   envFx(LS) { if (!PW.off || !PW.off.has("lifefx")) this.life.fx(LS); }
   fxUpdate(LS, dtWorld) {
-    const w = this.world, [sel] = w.sun(), flux = w.precipitation(this.events.mods?.forceRain, LS.canopy);
+    const w = this.world, [sel] = w.sun(), flux = w.precipitation(this.events.mods?.forceRain);
     PX.motionSteps(dtWorld, dt => this.fx.update(dt, w.weather, 1, w.wind, seasonal(REG[w.region].particles, w), LS.night, new Set(Object.keys(w.events)), w.speed,
       Object.assign({}, this.events.mods, { flux, fauna: { fly: sel > 6 && w.temp >= 12 && !w.night && !PW.seasonReg(w.region, w.scene[1]).snow && ["clear", "overcast"].includes(w.weather) && this.life.strength < 0.6 && !["saltglass", "cinderveil", "frostspire"].includes(w.region),
         bats: sel < -1 && sel > -12 && w.weather !== "rain" && w.weather !== "storm" && w.date().getHours() > 12 }, gust: this.life.gust, airAt: (x) => this.life.airAt(x), airAt3: (x, z, h) => this.life.airAt3(x, z, h), airV3: (x, z, h) => this.life.airV3(x, z, h), landed: (x, y, z, speed) => this.dropLands(x, y, z, speed), spatter: (x, y) => this.rainHits(x, y), gustAt: (x, z, h) => this.life.gustAt(x, z, h), strength: this.life.strength, settle: (x, y, col) => this.settleAt(x, y, col), shed: () => this.shed(), shedAmount: () => this.shedAmount(), drips: flux.rain > 0 || flux.snow > 0 ? 0 : this.life.wet, dripAt: () => this.dripAt(), wetAt: (x, y) => this.wetAt(x, y), current: this.lakes?.field?.current || 0, canopy: !!LS.canopy, pulse: this.life.listen.active ? this.life.listen.pulse : 0, beat: this.life.listen.active && this.life.listen.beat })));

@@ -151,12 +151,11 @@ class Shadow {
     const m = Math.max(1, Math.hypot(1, sd.ax, sd.ay) / Math.SQRT2);
     return 1 - Math.pow(1 - LEAF, m);
   }
-  /* How much of the sun caster c keeps off at its pixel (row, col): a leaf some (under a closed canopy none - the canopy's
-   * own shade is its openness, sky.js), anything else all. */
+  /* How much of the sun caster c keeps off at its pixel (row, col): a leaf some, anything else all. */
   op(c, row, col) {
     // (detail finer than two pixels - a lattice, a railing, a fence's pickets - casts its average, not its pattern: the
     // sun's disc and the eye both blur it, and sampled pixel by pixel it aliases into a checkerboard on the ground)
-    const i = row * c.w + col, f = fineOf(c.img), k = c.img.leaf && c.img.leaf[i] ? (this.canopy() ? 0 : this.leafOp()) : 1;
+    const i = row * c.w + col, f = fineOf(c.img), k = c.img.leaf && c.img.leaf[i] ? this.leafOp() : 1;
     if (f[i] >= 0) return f[i] * k;
     if (c.img.rgba[i * 4 + 3] <= 60) return 0;
     return k;
@@ -181,7 +180,7 @@ class Shadow {
         const r = Math.max(0, a - h), uw = W / 2 + (gx - W / 2) * Pn / Pg - sd.ax * h, kn = Math.floor(uw / CW), n = nearAt(kn); if (!n) continue;
         const i = Math.floor(r) * n.w + Math.floor(uw - kn * CW); if (n.rgba[i * 4 + 3] <= 60) continue;
         if (S.need > 0 && this.runHW(n)[i] < S.need) continue;
-        const op = n.leaf && n.leaf[i] ? (this.canopy() ? 0 : this.leafOp(sd)) : 1; if (op > best) { best = op; if (best >= 1) break; } }
+        const op = n.leaf && n.leaf[i] ? this.leafOp(sd) : 1; if (op > best) { best = op; if (best >= 1) break; } }
       sum += best; }
     return sum / m;
   }
@@ -190,7 +189,7 @@ class Shadow {
    * slice's ray goes over the near layer's crest (open sky above the wood: most of the ground at a high sun). to(gx, op). */
   nearRow(nearAt, x0, y, sd, m, to) {
     const a = this.a, Pn = PAR.near, Pg = PAR.ground, flat = PX.off && PX.off.has("neardepth"), SL = flat ? this.nearSlices().slice(0, 1) : this.nearSlices(); if (flat) m = 1;
-    const ns = SL.length, canopy = this.canopy(), LO = canopy ? 0 : this.leafOp(sd), ax = sd.ax, k = Pn / Pg;
+    const ns = SL.length, LO = this.leafOp(sd), ax = sd.ax, k = Pn / Pg;
     const best = this.nrBest || (this.nrBest = new Float32Array(CW)), sum = this.nrSum || (this.nrSum = new Float32Array(CW)); sum.fill(0);
     let any = false;
     for (let j = 0; j < m; j++) { best.fill(0); const yy = y + (m > 1 ? j / m : 0);
@@ -366,13 +365,6 @@ class Shadow {
       for (let dy = 0; dy <= 1; dy++) { const yy = sy + dy; if (yy > G0 && yy < H) this.lay(sx, yy, dy ? 120 : 190); } }
     void E;
   }
-  /* Under a closed canopy (the Deepwood) the leaves' shade is the canopy's openness, on the direct light itself (sky.js:
-   * the gaps' share), everywhere alike: so nothing's leaves cast there again, only the trunks. And an upright thing there
-   * (a trunk, a traveler) takes the shade of the ground at its foot, column by column, the whole way up (bodyShade): the
-   * trunks behind it are as tall as the wood, so their shadows on it are bands, never ending part way up - asked pixel by
-   * pixel through the side view's projection, every trunk was cut straight across where its rays met the gap under a
-   * crown behind it, plain once a shadow took the whole sun. */
-  canopy() { const LS = this.E.lsLast; return !!(LS && LS.canopy); }
   beginFrame() { this.moving.length = 0; this.pending.length = 0; this.pendingUp.length = 0; if (this.frame) this.frame.A.fill(0); }
   /* ---------------------------------------------------------------- one edge */
   /* The ground's own field at screen (x, y): its piece's baked shade (the still things, softened by height) and the moving
@@ -423,10 +415,6 @@ class Shadow {
   bodyShade(x0, w, top, feet, skip, still = false) {
     const E = this.E, sd = E.sdFrame, hgt = feet - top + 1, out = new Float32Array(w * hgt);
     if (!sd || sd.alpha < 0.05 || (PX.off && PX.off.has("envshadows"))) return out;
-    if (this.canopy()) {   // under a closed canopy: each column the ground's shade at its foot, all the way up (see canopyBody)
-      for (let i = 0; i < w; i++) { const v = 1 - this.reach(x0 + i, feet, 0, skip, still ? this.stillsNear(Math.floor(this.gw(x0 + i, feet) / CW)).list : null); for (let j = 0; j < hgt; j++) out[j * w + i] = v; }
-      return out;
-    }
     const list = this.around(x0, x0 + w, feet, hgt, skip, still), g0 = this.gw(x0, feet), dg = 1 / E.groundScale(feet), S = this.stillsNear(Math.floor(g0 / CW)), a = this.a;
     for (let j = 0; j < hgt; j++) {
       const ht = feet - (top + j), o = j * w;

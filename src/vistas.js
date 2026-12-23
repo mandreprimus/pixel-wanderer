@@ -34,6 +34,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 /* The one ground plane: the row a thing at pace p stands on, and how hazed it is. */
 const footOf = (p) => Math.round(HORIZON + (A - HORIZON) * p / NEAR);
+/* The row where a thing of pace p floats on a view's water, seen from the height that view is seen from. */
+const afloat = (sc, p) => Math.round(HORIZON + ((sc.water && sc.water.eye) || PW.OVERLOOK) * PW.CAM.F / PW.CAM.dist(p));
 const hazeOf = (LS, p) => PW.CAM.lens.hazeOf(LS, p);   // (the lens: the air from where a thing at pace p truly stands)
 const SIT_X = PW.VISTA.sit;                             // where the clearing's middle is on screen when they sit (world.js)
 const MID = PW.VISTA.mid;                               // the valley in the middle land at the sit (the land's own: regions.js openingsOf)
@@ -70,32 +72,6 @@ const trees = (L, topAt, R, season, seed, n, x0, x1, s0, s1) => {
     PW.genTree(L, x, y, seed + k * 131, R.fol, 1, season, { size: s0 + hash01(k, seed + 7) * (s1 - s0) });
   }
 };
-/* Rock standing up out of the valley: steep-sided, flat-topped, its faces facets (lit to the right of a wandering edge,
- * shaded to the left, as the mountains are: gen.js fillRidge), in strata; grass on the top and the scree. */
-function crag(L, cx, base, w, h, seed, rock, grass) {
-  const lean = (hash01(seed, 21) - 0.5) * 0.3, TOP = 0.56, g = [PW.ramp(grass, 1.1), grass, PW.ramp(grass, 0.88)], scree = mixc(rock, grass, 0.45);
-  const RB = rockBlocks(seed + 8, clamp(h / 3, 10, 22), 0.9);   // (big planes: a few to a flank, not a net of cells)
-  const tOf = (x) => clamp((Math.abs((x - cx) / (w / 2) - lean) - TOP) / (1 - TOP), 0, 1);
-  const topAt = (x) => { const t = tOf(x); if (t >= 1) return base + 1;
-    return base - h * (t <= 0 ? 1 : 1 - 0.94 * Math.pow(t, 2.4)) * (0.95 + 0.1 * PW.fbm1(x / 13, seed + 1, 2)) - (t <= 0 ? 2 * PW.fbm1(x / 5, seed + 2, 2) : 0); };
-  for (let x = Math.max(0, Math.floor(cx - w / 2 - 2)); x < Math.min(L.W, cx + w / 2 + 2); x++) {
-    const top = topAt(x); if (top >= base) continue;
-    const t = tOf(x), u = (x - cx) / (w / 2) - lean, skirt = base - h * (0.16 + 0.3 * t) * (0.6 + 0.8 * PW.fbm1(x / 19, seed + 9, 2));
-    for (let y = Math.max(0, Math.ceil(top)); y < Math.min(L.H, base + 1); y++) {
-      const k = y - top;
-      if (t <= 0 && k < 2.5 + (hash01(x, seed + 3) > 0.7 ? 1.5 : 0)) {                                  // turf on the top, tufts hanging over the lip
-        L.cn = true; L.cnx = clamp(u * 0.4, -0.5, 0.5); L.cny = -0.8; L.px(x, y, g[k < 1.2 ? 0 : 1]); L.cn = false; continue; }
-      if (y > skirt) {                                                                                 // the scree and grass banked against its foot
-        const gr = PW.fbm2(x / 9, y / 4, seed + 4, 2) > 0.45 - (y - skirt) * 0.03;
-        L.cn = true; L.cnx = clamp(u * 0.7, -0.7, 0.7); L.cny = -0.55;
-        L.px(x, y, gr ? g[PW.fbm2(x / 14, y / 5, seed + 5, 2) > 0.5 ? 1 : 2] : PW.ramp(scree, y - skirt < 1.5 ? 1.1 : 1)); L.cn = false; continue; }
-      // the cliff: rock in blocks (rockPx), the face turned toward the light on the lit flank and away on the other, grass
-      // on a block's top lip here and there
-      if (rockPx(L, x, y, rock, RB, { lean: u * 0.6, brow: k < 1.5, grass: g[1] })) continue;
-    }
-  }
-  return topAt;
-}
 /* Rock in blocks (not upright buttress stripes; references: Sea of Stars'
  * cliffs - rounded chunks stacked, each with its lit top and its dark crack below - and the moonlit canyon's big planes).
  * The face is broken into blocks of many sizes (a cell pattern: each pixel belongs to the nearest of points scattered over
@@ -118,83 +94,11 @@ const rockBlocks = (seed, bs, bed = 1.3) => {
   };
 };/* One pixel of rock in blocks (rockBlocks rb): col its colour; o.lean: which way the whole face is turned (-1 left .. 1
  * right), o.brow: the very top of the mass (lit, facing up), o.grass: grass on some of the lips. Returns true when drawn. */
-function rockPx(L, x, y, col, rb, o = {}) {
-  const [id, py, gap, a, b] = rb(x, y), lean = o.lean || 0, up = rb(x, y - 1)[0], dn = rb(x, y + 1)[0];
-  // the mass first (its lit flank and its shaded flank: what the eye reads from across the valley), each block turned a
-  // little its own way; only some joints open (a net of cracks over all of it reads as paving)
-  const face = (a - 0.5) * 0.9 + lean * 1.0 > 0 ? 1 : -1, tone = 0.92 + 0.14 * b, open = (j) => hash01(Math.min(id, j) * 7 + Math.max(id, j), 4521) < (o.joints ?? 0.22);   // (o.joints: the share of joints that show - fewer on rock seen from far off, where a net of them reads as paving)
-  if (o.brow || (up !== id && open(up))) {                // a lip: the block's top standing out, catching the light
-    if (o.grass && !o.brow && hash01(x >> 2, id) > 0.6) { L.cn = true; L.cnx = 0; L.cny = -0.8; L.px(x, y, o.grass); if (hash01(x, id + 3) > 0.5) L.px(x, y - 1, o.grass); L.cn = false; return true; }   // grass and bushes that found the ledge
-    facet(L, x, y, col, face, -0.85, tone * 1.06); return true; }
-  if (dn !== id && open(dn)) { facet(L, x, y, col, -1, 0.3, tone * 0.74); return true; }   // the shadow under the lip above
-  if (gap < 0.6 && open(id + 1)) { facet(L, x, y, col, -1, -0.1, tone * 0.82); return true; }   // an upright joint, a narrow dark
-  // (each plane in its own light: the lit ones a little warm, the shaded ones a little cool - hue pushed,
-  // not just value)
-  facet(L, x, y, face > 0 ? mixc(col, [222, 196, 150], 0.12) : mixc(col, [112, 124, 156], 0.16), face, -0.25, tone * (y > py + 4 ? 0.97 : 1));
-  return true;
-}
-
-/* ------------------------------------------------------------------ the valley floor */
-
-/* The floor as a map seen from above, laid on the ground plane row by row (so the near fields pass faster than the far
- * ones). R: the land as it lies. A farmed land has fields in its colours with hedges between; a wild one (FARMED below)
- * its own ground in drifts and patches, no hedge, no furrow.
- * A river wanders away across it. */
-const VMW = 1536, VMD = 72, VQ = 2;
-const FARMED = new Set(["greenmere", "applewick", "reedwater", "tidewatch", "rustfield", "jadestep", "emberwood"]);
-const rowOfZ = (Z) => (1 - 1 / Z) * VMD * 1.02;           // the map's row at depth Z (draw(): dd), and back
-const zOfRow = (d) => 1 / (1 - d / (VMD * 1.02));
-function floorMap(R, region, seed) {
-  const rng = new Rng(seed), rgba = new Uint8ClampedArray(VMW * VMD * 4), emit = new Uint8Array(VMW * VMD);
-  const snow = !!R.snow, dk = (c, k) => c.map((v) => Math.round(v * k));
-  const pal = snow ? [[236, 240, 246], [222, 228, 238], [210, 218, 230], [244, 246, 250]]
-    : [R.grass, R.grass, R.mid, dk(R.grass, 0.9), mixc(R.grass, R.dirt, 0.35), ...(rng.random() < 0.6 && R.dress ? [mixc(R.dress[0], R.grass, 0.55)] : [])];
-  const put = (x, d, c) => { if (d < 0 || d >= VMD) return; x = ((Math.round(x) % VMW) + VMW) % VMW; const o = (d * VMW + x) * 4; rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = 255; };
-  const hedge = snow ? [170, 178, 190] : dk(R.fg || R.mid, 1.25), tree = snow ? [130, 140, 150] : dk(R.fol ? R.fol[0] : R.mid, 0.72);
-  if (FARMED.has(region)) for (let d0 = 0; d0 < VMD;) {
-    const dh = 4 + rng.integers(0, 6) + Math.floor(d0 / 8), d1 = Math.min(VMD, d0 + dh);
-    for (let x0 = 0; x0 < VMW;) {
-      const fw = 22 + rng.integers(0, 60), c = rng.choice(pal), furrow = rng.random() < 0.3, j = rng.random() * 0.06 - 0.03;
-      for (let d = d0; d < d1; d++) for (let x = x0; x < Math.min(VMW, x0 + fw); x++) put(x, d, c.map((v) => Math.min(255, v * (furrow && (d - d0) % 2 ? 0.94 : 1) * (1 + j))));
-      if (rng.random() < 0.5) for (let d = d0; d < d1; d++) put(x0, d, hedge);
-      if (rng.random() < 0.5) for (let i = 0; i < 2; i++) { const tx = x0 + rng.integers(0, fw), td = d0 + rng.integers(0, dh); put(tx, td, tree); put(tx + 1, td, tree); }
-      x0 += fw;
-    }
-    d0 = d1;
-  } else {                                                // wild ground: drifts of its colours, long across and thin in depth as a plain seen from above is
-    const wild = [R.grass, R.mid || R.grass, dk(R.grass, 0.92), mixc(R.grass, R.dirt || R.grass, 0.25)], dens = R.fol ? 0.012 : 0.002;
-    for (let d = 0; d < VMD; d++) for (let x = 0; x < VMW; x++) { const a = x / VMW * Math.PI * 2, sc = 3 + d * 0.12;
-      const v = PW.fbm2(Math.cos(a) * 14 + 30, d / sc + Math.sin(a) * 14, seed + 41, 3), q = PW.fbm2(Math.cos(a) * 40 + 9, d / (sc * 0.5) + Math.sin(a) * 40, seed + 42, 2);
-      put(x, d, wild[v > 0.6 ? 1 : v < 0.38 ? 2 : q > 0.66 ? 3 : 0]);
-      if (hash01(x * 131 + d, seed + 43) < dens * (1 + 2 * v)) { put(x, d, tree); put(x + 1, d, tree); } }
-  }
-  const water = snow ? [196, 210, 226] : [170, 204, 228], bank = snow ? [176, 186, 198] : dk(R.dirt, 0.95);
-  const blot = (x, d, hw) => { for (let q = -hw - 1; q <= hw + 1; q++) { const v = Math.abs(q) > hw ? bank : water; put(x + q, d, v); } };
-  const bx = rng.integers(0, VMW), a1 = 30 + rng.random() * 40, p1 = rng.random() * 6, f1 = 7 + rng.random() * 6, dir = rng.random() < 0.5 ? -1 : 1;
-  for (let d = 0; d < VMD; d++) {                                         // the river: wide near, a thread far off
-    const cx = Math.round(bx + a1 * Math.sin(d / f1 + p1) + 10 * Math.sin(d / 2.9 + p1 * 2) + d * 3 * dir), hw = Math.max(1, Math.round(5 - d / 15));
-    for (let x = cx - hw - 1; x <= cx + hw + 1; x++) put(x, d, Math.abs(x - cx) > hw ? bank : water);
-  }
-  return { w: VMW, h: VMD, rgba, emit };
-}
 
 /* ------------------------------------------------------------------ the compositions */
 
 /* A facet of rock, ice or glass: lit to the right of its edge, shaded to the left (as crag's faces are). */
 const facet = (L, x, y, col, face, ny = -0.3, k = 1) => L.facetPx(x, y, PW.ramp(col, (face > 0 ? 1.1 : 0.66) * k), face * 0.55, face > 0 ? 1 : 1 / 0.6, face > 0 ? 0.6 : 1, ny);
-/* A peak or a needle: w wide at its foot, h high, its edge between light and shade wandering; pow < 1 swells it, > 1
- * thins it to a point; a cap of another colour (snow) over its top part. */
-function peak(L, cx, base, w, h, col, seed, o = {}) {
-  const pow = o.pow || 1, rough = o.rough || 0;
-  for (let y = Math.max(0, base - h); y <= base; y++) {
-    const t = (y - (base - h)) / h, hw = (w / 2) * Math.pow(t, pow) * (1 + rough * (PW.fbm1(y / 6, seed + 1, 2) - 0.5)) + 0.5, ox = (o.lean || 0) * (1 - t) * h;
-    const edge = cx + ox + (PW.fbm1(y / 9, seed + 2, 2) - 0.5) * hw * (o.wander ?? 0.9) - hw * 0.12;
-    for (let x = Math.ceil(cx + ox - hw); x <= cx + ox + hw; x++) {
-      const cap = o.cap && t < (o.capK || 0.3) * (0.8 + 0.5 * PW.fbm1(x / 5, seed + 3, 2));
-      facet(L, x, y, cap ? o.cap : col, x > edge ? 1 : -1, -0.3, o.strata && Math.floor((y + PW.fbm1(x / 20, seed + 4, 2) * 5) / 4) % 3 === 0 ? 0.93 : 1);
-    }
-  }
-}
 
 /* A mountain with its real form (as the far ranges are painted, gen.js fillRidge: structure before texture): under
  * topAt, a spur running down from each summit parts the lit face from the shaded one and wanders as a real spur does;
@@ -234,111 +138,6 @@ const peakTop = (cx, base, w, h, seed, pow = 0.8, sh = 0.3) => (x) => {
   const sd = hash01(seed, 31) < 0.5 ? -1 : 1, v = (u * sd - 0.42) / 0.3, bump = sh * Math.exp(-v * v);
   return base - h * Math.min(1, Math.pow(1 - a, pow) + bump * (1 - a)) * (0.92 + 0.16 * PW.fbm1(x / 13, seed + 1, 3)) + (PW.fbm1(x / 4, seed + 2, 2) - 0.5) * 2;
 };
-/* A round tower of coursed stone, standing or leaning (lean: px sideways per px of height), its top whole or broken: a
- * cylinder (lit side, body, shaded side), joints here and there, moss creeping up from the foot, dark slits. */
-function roundTower(L, cx, gy, w, h, col, seed, o = {}) {
-  const lean = o.lean || 0, moss = o.moss || null;
-  for (let yy = 0; yy < h; yy++) {
-    const y = gy - yy, mx = cx + lean * yy, course = Math.floor(yy / 3), sh = Math.floor(hash01(course, seed + 61) * 5);
-    for (let xx = Math.round(mx - w / 2); xx < Math.round(mx + w / 2); xx++) {
-      const u = (xx + 0.5 - mx) / (w / 2);
-      if (o.ruin && yy > h - 4 - 12 * PW.fbm1((xx - mx) / 5, seed + 62, 2) - (u * (lean < 0 ? 1 : -1) > 0.2 ? 0 : 7)) continue;   // the broken top, higher on the side it leans from
-      let c = col, kk = [0.95, 1, 1.05][Math.floor(hash01(course * 31 + Math.floor((xx - Math.round(lean * yy) + sh) / 5), seed + 63) * 3)];
-      if (yy % 3 === 0 && hash01(xx >> 1, course + seed, 64) > 0.55) kk = 0.8;                                 // a joint under the course
-      if (moss && PW.fbm2(xx / 5, y / 4, seed + 65, 2) > 0.34 + 0.5 * yy / h) c = mixc(col, moss, 0.7);
-      if (yy < 3) kk *= 0.8;                                                                                   // dark where the water has stood
-      L.facet3Px(xx, y, PW.ramp(c, kk), u, 1.14, 1, 0.7, 0.3, -0.35, -0.15);
-    }
-  }
-  // its windows at their true size (o.win: [w, h] px - a window a metre wide and two high; 2 x 4 px slits on a 30 m tower
-  // read as "tiny windows?"): round-headed, dark inside, a lit sill, staggered up the stair
-  const [ww, wh] = o.win || [2, 4];
-  for (let k = 0; k < (o.slits || 0); k++) { const yy = Math.round(h * (0.22 + 0.6 * k / Math.max(1, o.slits - 1 || 1))), wx = Math.round(cx + lean * yy + ((k % 2) * 2 - 1) * w * 0.14 - ww / 2), wy = gy - yy - wh;
-    if (o.ruin && yy > h - 10) continue;
-    for (let r = 0; r < wh; r++) { const inset = r === 0 && ww > 2 ? 1 : 0; L.rect(wx + inset, wy + r, wx + ww - inset, wy + r + 1, r < 2 ? [28, 26, 32] : [40, 36, 40]); }
-    L.faced([0, -0.85], () => L.rect(wx - 1, gy - yy, wx + ww + 1, gy - yy + 1, PW.ramp(col, 1.15))); }
-}
-/* A pagoda fungus grown giant (not a large version of a small thing but
- * something that has grown to be large: mushrooms make all sorts of weird and fantastic
- * shapes). After Podoserpula, the real pagoda fungus - caps in tiers up one stem - and the fungal forest of Nausicaä: a
- * fluted stem, a tier of shelf-caps every few metres narrowing upward, each seen from below as we stand under it (its rim
- * lit, its gills fanning in to the stem, glowing a little after dark), a small cone on top, and at its foot no flared
- * "foot" but the mycelium's cords running out over the ground like roots. h: its height in px. */
-function pagodaFungus(L, cx, gy, h, col, seed, o = {}) {
-  const R = (n) => hash01(n, seed + 1500), stem = o.stem || [226, 214, 200], sw = Math.max(3, h * 0.075), bend = (R(1) - 0.5) * h * 0.16;
-  const sxAt = (t) => cx + bend * Math.sin(t * Math.PI * 0.9) + (R(2) - 0.5) * h * 0.04 * t;   // the stem's line, t 0 foot .. 1 top
-  for (let i = 0; i < 9; i++) { const sd = i % 2 ? 1 : -1, len = h * (0.14 + R(10 + i) * 0.22); let px = cx + sd * sw * 0.3, py = gy;   // the cords
-    for (let t = 1; t <= 8; t++) { const u = t / 8, x = cx + sd * (sw * 0.3 + len * u), y = gy - 1 + Math.round(Math.sin(u * 5 + i) * 1.2) + Math.round(u * 2);
-      PW.limb(L, px, py, x, y, Math.max(1.2, sw * 0.42 * (1 - u * 0.8)), PW.ramp(stem, 0.9), sd); px = x; py = y; } }
-  const segs = 12; for (let t = 0; t < segs; t++) { const a = t / segs, b = (t + 1) / segs;   // the stem, tapering a little, fluted
-    PW.limb(L, sxAt(a), gy - h * a, sxAt(b), gy - h * b, sw * (1.25 - 0.45 * a), stem, 1); }
-  for (let y = Math.round(gy - h); y < gy; y++) { const t = (gy - y) / h, x0 = sxAt(t), hw = sw * (1.25 - 0.45 * t) / 2;
-    for (let f = -1; f <= 1; f += 2) if (R(y >> 2) < 0.8) L.faced([f * 0.5, 0], () => L.px(Math.round(x0 + f * hw * 0.4), y, PW.ramp(stem, 0.84))); }   // its flutes
-  const n = o.tiers || 5 + Math.floor(R(3) * 2);
-  for (let i = 0; i < n; i++) { const t = 0.3 + 0.62 * Math.pow(i / (n - 1), 0.95), y0 = Math.round(gy - h * t), x0 = sxAt(t), wi = h * (0.4 - 0.26 * i / (n - 1)) * (0.9 + R(20 + i) * 0.2);
-    const dep = Math.max(2, Math.round(wi * 0.16)), droop = Math.max(1, Math.round(wi * 0.08)), th = Math.max(2, Math.round(wi * 0.06));
-    const rim = (u) => droop * u * u + Math.round((PW.fbm1(u * 6, seed + i * 17, 2) - 0.5) * 2);   // its edge drooping toward the rim, wavy
-    for (let dx = -Math.round(wi); dx <= Math.round(wi); dx++) { const u = Math.abs(dx) / wi, yt = Math.round(y0 - th + rim(u)), yb = Math.round(y0 + rim(u) + dep * Math.sqrt(Math.max(0, 1 - u * u)));
-      for (let y = yt; y <= yb; y++) { const X = Math.round(x0 + dx);
-        if (y < yt + th) { L.facet3Px(X, y, y === yt ? PW.ramp(col, 1.14) : col, dx / wi, 1.12, 1, 0.8, 0.2, -0.3, -0.7); continue; }   // its rim and top edge
-        const gill = Math.round((Math.atan2(y - y0 + 1, dx) * 9)) % 2 === 0;                         // the gills, fanning in to the stem
-        L.faced([0, 0.8], () => L.material("glowcap", () => L.px(X, y, PW.ramp(col, gill ? 0.46 : 0.58), true))); } } }
-  const tx = sxAt(1), ty = gy - h, cw = h * 0.07;                                                   // the cone on top
-  for (let r2 = 0; r2 < Math.round(cw * 1.5); r2++) { const hw = Math.round(cw * (r2 + 1) / (cw * 1.5)); for (let dx = -hw; dx <= hw; dx++) L.facet3Px(Math.round(tx + dx), Math.round(ty - cw * 1.5 + r2), col, dx / Math.max(1, hw), 1.14, 1, 0.78, 0.3, -0.3, -0.6); }
-}
-/* A great mushroom (the Hollow's own "great tree"), drawn at its size, not scaled up: a stem as a column, a domed cap
- * lit round its form, the gills in shade under its rim, pale spots that glow faintly after dark. */
-function greatShroom(L, cx, gy, capW, h, col, seed, o = {}) {
-  const stem = o.stem || [232, 222, 210], sw = Math.max(3, capW * 0.2), bend = (hash01(seed, 81) - 0.5) * capW * 0.5, tx = cx + bend, ty = gy - h, ch = Math.round(capW * 0.62);
-  PW.limb(L, cx, gy, cx + bend * 0.3, gy - h * 0.5, sw * 1.25, stem, 1); PW.limb(L, cx + bend * 0.3, gy - h * 0.5, tx, ty + 2, sw, stem, 1);
-  for (let k = -1; k <= 1; k += 2) PW.limb(L, cx, gy, cx + k * sw * 1.1, gy + 1, sw * 0.6, stem, 1);          // its foot spreading
-  const sy = Math.round(gy - h * 0.72), sx = cx + bend * 0.62;                                                 // the skirt
-  for (let r = 0; r < 3; r++) L.rect(sx - sw / 2 - 1 - r, sy + r, sx + sw / 2 + 2 + r, sy + r + 1, PW.ramp(stem, r === 2 ? 0.8 : 0.94));
-  const gh = Math.max(2, Math.round(capW * 0.09));                                                              // gills: under the cap, in its shade
-  for (let r = 0; r < gh; r++) { const w = capW * (0.94 - 0.5 * (r + 1) / gh);
-    for (let dx = -Math.round(w); dx <= Math.round(w); dx++) L.material("glowcap", () => L.px(tx + dx, ty + r, PW.ramp(col, (Math.abs(dx) + r) % 3 === 0 ? 0.42 : 0.54), true)); }   // (glowing as the Hollow's caps do)
-  for (let r = 0; r < ch; r++) {
-    const f = (r + 1) / ch, w = Math.round(capW * Math.sqrt(f * (2 - f))), y = ty - ch + r;
-    for (let dx = -w; dx <= w; dx++) L.facet3Px(Math.round(tx) + dx, y, r === ch - 1 ? PW.ramp(col, 0.86) : col, dx / Math.max(1, w), 1.16, 1, 0.76, 0.3, -0.3, -0.9 + 0.75 * f);
-  }
-  const pale = o.spots || [250, 240, 222];
-  for (let k = 0; k < Math.round(capW * 0.5); k++) {                                                            // spots, crowded and narrow toward the rim as a dome shows them
-    const a = (hash01(k, seed + 82) - 0.5) * 2.6, ev = hash01(k, seed + 83) * 0.9, r = Math.floor((1 - Math.cos(ev * 1.5)) * ch * 0.95), f = (r + 1) / ch, w = capW * Math.sqrt(f * (2 - f));
-    const x = Math.round(tx + Math.sin(a) * w * 0.92), y = ty - ch + r, big = hash01(k, seed + 84) > 0.5 && Math.abs(Math.sin(a)) < 0.7;
-    if (r >= ch - 2) continue;
-    L.material("glowcap", () => L.px(x, y, pale, true)); if (big) { L.material("glowcap", () => L.px(x + 1, y, pale, true)); if (capW > 30) L.material("glowcap", () => L.px(x, y + 1, PW.ramp(pale, 0.9), true)); }
-  }
-}
-/* A bank of cloud seen across the cloud sea: billows standing up in a row, each round, lit on top by the sun and blue
- * in its underside (the sea's own swells near enough to stand up: a flat pale band reads as either water or cloud).
- * r0..r1: the billows' sizes (smaller far off). */
-function cloudBank(L, seed, r0, r1, tone = [246, 246, 250]) {
-  // its billows live (stage.js "billow": each churning on its own slow clock, drawn at the bank's own depth); the bank's
-  // body under them drawn here, still
-  const lumps = []; for (let x = -10; x < L.W + 10;) { const r = r0 + hash01(x, seed) * (r1 - r0); lumps.push([x, L.H - 1 - r * (0.3 + 0.5 * hash01(x, seed + 1)), r]); x += r * (0.9 + 0.6 * hash01(x, seed + 2)); }
-  lumps.sort((a, b) => a[1] - b[1]);                      // (the higher ones behind)
-  for (let x = 0; x < L.W; x++) { let top = L.H; for (const [cx, cy, r] of lumps) if (Math.abs(x - cx) < r * 0.85) top = Math.min(top, Math.round(cy + r * 0.1));
-    for (let y = top; y < L.H; y++) { L.cn = true; L.cnx = 0; L.cny = 0.3; L.px(x, y, PW.ramp(tone, y - top < 2 ? 0.93 : 0.86)); L.cn = false; } }
-  lumps.forEach(([cx, cy, r], i) => L.live(["billow", Math.round(cx), Math.round(cy), r, (seed * 7 + i) % 997, tone], () => {   // (still, where nothing is drawn live)
-    for (let y = Math.max(0, Math.floor(cy - r)); y < Math.min(L.H, cy + r * 0.45); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(L.W - 1, cx + r); x++) {
-      const dx = (x - cx) / r, dy = (y - cy) / r; if (dy < 0 && dx * dx + dy * dy > 1) continue; if (Math.abs(dx) > 1 - Math.max(0, dy) * 0.25) continue;
-      L.cn = true; L.cnx = clamp(dx * 0.8, -0.9, 0.9); L.cny = clamp(dy - 0.2, -0.95, 0.6); L.px(x, y, dy > 0.15 ? PW.ramp(tone, 0.86) : tone); L.cn = false; } }));
-}
-/* The sea of cloud as a map seen from above (laid on the ground plane as the valley floor is, so it recedes): billows
- * in three tones, their lit tops in long runs, calmer and paler toward the horizon. */
-function mistMap(seed) {
-  // four tones a real step apart (three near-whites read as a blank white plane): the billows' lit
-  // tops, their bodies, the blue shade between them, the troughs; the shade narrowing toward the horizon
-  const rgba = new Uint8ClampedArray(VMW * VMD * 4), emit = new Uint8Array(VMW * VMD), tones = [[250, 248, 244], [226, 230, 242], [192, 202, 226], [168, 180, 210]];
-  for (let d = 0; d < VMD; d++) for (let x = 0; x < VMW; x++) {
-    const a = x / VMW * Math.PI * 2, v = PW.fbm2(Math.cos(a) * 9 + 20, d / (5 + d * 0.12) + Math.sin(a) * 9, seed + 95, 3), far = d / VMD;   // (round a circle: the map meets itself)
-    const b = PW.fbm2(Math.cos(a) * 26 + 7, d / (2.5 + d * 0.06) + Math.sin(a) * 26, seed + 96, 2);   // the billows' own lumps within the swell
-    const t = v + (b - 0.5) * 0.35 * (1 - far), c = tones[t > 0.6 - far * 0.18 ? 0 : t > 0.47 - far * 0.2 ? 1 : t > 0.36 - far * 0.25 ? 2 : 3], o = (d * VMW + x) * 4;
-    rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = 255;
-  }
-  return { w: VMW, h: VMD, rgba, emit };
-}
-
 /* Each region has its own view (each place its own vista; no two share a subject). */
 /* The pace of screen row Y of a card's lying rows (c.flat: its first lying row; c.flatFar: the pace of what its far edge meets).
  * On a level surface a row's pace goes linearly with the row (1/Z is linear down the picture): from the card's own pace at
@@ -346,37 +145,12 @@ function mistMap(seed) {
 PW.flatPar = (c, Y) => { const foot = c.y + c.h - 0.5, top = c.y + c.flat + 0.5;
   if (c.flatFar != null) return c.flatFar + (c.p - c.flatFar) * clamp((Y + 0.5 - top) / Math.max(1, foot - top), 0, 1);
   return c.p * Math.max(0.3, Y + 0.5 - HORIZON) / Math.max(0.3, foot - HORIZON); };
-// the lavafall's curtain: lava over the wall's lip where the strands run, falling by its own physics (vistasim.js, flow.js)
-const LAVA_FLOWS = (cr, h, w) => [{ card: cr, kind: "lava", T: 1400, src: cr.lips, win: [Math.max(0, cr.fx0 - cr.fw - 30), 0, Math.min(w, cr.fx0 + cr.fw + 30), h], cell: [3, 3], spin: 60, rate: (q) => (q.live === "surge" ? 40 + 80 * Math.sin(Math.PI * q.k) : 40) }];
 const mkCard = (id, w, h, p, sx, draw, o = {}) => {
   const L = new PW.Layer(w, h); L.liveOK = true; const r = draw(L) || {}, a = L.arrays(); if (L.anim) a.anim = L.anim;
   if (L.glints) a.glints = L.glints;                    // a crystal's tips glint on a card as they do in the land (engine.glints)
   return Object.assign({ id, a, w, h, p, sx, y: (o.foot ?? footOf(p)) - h + 1, land: true }, o, r);
 };
 
-/* Each city its own architecture (no two cities, and no two houses, built alike): a style
- * is the city's walls, roofs, windows and the forms of its tops, after its real models - and within it every house its
- * own colour, width, height, roof and windows by its own dice.
- *   tuscan   the hill town (Emberwood; San Gimignano, Volterra, Corot's and Turner's Italy): ochre, cream and rose
- *            stucco, low hipped roofs of terracotta seen from above, green shutters, square towers
- *   dutch    the canal city (Glimmerfen; Amsterdam's Herengracht, Vermeer's Delft): tall narrow brick fronts in
- *            browns, reds and dark green, each with its own gable - stepped, bell, neck or spout - picked out in white,
- *            big white-framed windows, a hoist beam at the top
- *   jade     the karst city (Jadestep; Guilin, the Hanging Temple): white walls, dark tiled roofs with swept eaves, red
- *            posts, wooden galleries
- *   sky      the floating city (Skyreach; Mont-Saint-Michel's spires, the castles of illustration): pale stone, slender
- *            towers with tall slate cones, blue
- *   glass    the glass city (Saltglass): crystal towers, facets catching the sky */
-const STYLES = {
-  tuscan: { walls: [[230, 200, 152], [218, 174, 124], [236, 218, 182], [206, 156, 116], [240, 228, 200], [224, 186, 150], [196, 140, 104]],
-    roofs: [[178, 92, 62], [162, 82, 58], [192, 112, 78], [150, 98, 78], [170, 100, 70]], roof: "hip", pitch: 0.34, shutters: [[96, 112, 78], [126, 96, 70], [86, 100, 90]], win: [0.9, 1.5], bay: 3.0 },
-  dutch: { walls: [[146, 72, 58], [120, 62, 52], [96, 74, 62], [206, 196, 176], [62, 76, 64], [168, 94, 72], [110, 88, 80], [184, 120, 92]], trim: [240, 236, 226],
-    roofs: [[72, 66, 70], [90, 70, 64]], roof: "front", gables: ["step", "bell", "neck", "spout", "step", "bell"], win: [1.1, 1.9], bay: 1.9 },
-  jade: { walls: [[236, 232, 222], [226, 222, 210], [240, 236, 228]], roofs: [[70, 72, 80], [84, 84, 92], [60, 64, 74]], post: [176, 58, 46], roof: "swept", win: [0.9, 1.3], bay: 2.6 },
-  sky: { walls: [[236, 232, 222], [226, 222, 214], [216, 214, 210], [238, 230, 214]], roofs: [[86, 108, 156], [96, 120, 170], [74, 92, 140]], roof: "cone", win: [0.8, 1.6], bay: 2.8 },
-  fisher: { walls: [[240, 238, 230], [236, 206, 150], [214, 226, 236], [232, 180, 160], [200, 218, 196], [170, 160, 150], [236, 222, 186], [196, 120, 96]], roofs: [[62, 74, 100], [166, 72, 54], [84, 90, 110], [186, 120, 80], [110, 104, 98]], roof: "gable", pitch: 0.4, shutters: [[70, 100, 140], [60, 110, 100]], win: [0.9, 1.3], bay: 2.6 },
-  glass: { walls: [[176, 214, 226], [160, 200, 216], [190, 222, 230], [150, 188, 210]], roofs: [[200, 230, 238]], roof: "glass", win: [1.4, 2.2], bay: 2.0, glass: true },
-};
 /* True size (nothing stretched: everything the correct size for a
  * person like the wanderers to enter): art pixels a metre at pace p, by the one lens (camera.js CAM.lens) - a thing is
  * made bigger by standing nearer or having more storeys, never by drawing it larger than it is. */
@@ -386,112 +160,12 @@ const pxm = (p) => 1 / PW.CAM.lens.size(p);
  * the sky caught in its upper panes (glossy glass), a glint off some, curtains drawn back in some, a box of flowers on some
  * sills; each window its own by its dice. */
 const CURTAINS = [[222, 210, 190], [176, 70, 60], [96, 120, 90], [210, 190, 120], [120, 100, 150], [236, 232, 222]];
-function glassWindow(L, x, y, w, h, sd, lit) {
-  const d = (n) => hash01(sd, 5300 + n);
-  L.faced([0, 0], () => {
-    L.material("lamp glass", () => L.rect(x, y, x + w, y + h, [255, 214, 140], true));                                       // the room behind: lit after dusk (some), dark glass by day
-    if (!lit && d(9) < 0.5) L.rect(x, y, x + w, y + h, [52, 58, 70]);                          // (not every room lit at night)
-    L.material("glass", () => { L.rect(x, y, x + w, y + 1, [176, 196, 214]); if (h >= 5) L.rect(x, y + 1, x + Math.ceil(w / 2), y + 2, [150, 172, 194]);   // the sky in the upper panes
-      if (d(1) < 0.4) L.px(x, y, [240, 246, 250]); });                                         // a glint
-    if (w >= 3 && h >= 4) L.rect(x, y + Math.floor(h / 2), x + w, y + Math.floor(h / 2) + 1, [70, 60, 56]);   // the transom
-    if (d(2) < 0.45) { const c = CURTAINS[Math.floor(d(3) * CURTAINS.length)];                  // curtains drawn back to the sides
-      L.rect(x, y + 1, x + 1, y + h, c); if (w >= 3) L.rect(x + w - 1, y + 1, x + w, y + h, PW.ramp(c, 0.85)); }
-    if (d(4) < 0.12 && w >= 2) L.px(x + Math.floor(w / 2), y + h - 1, [190, 140, 110]);        // someone at the window, a cat on the sill, a vase
-  });
-  if (d(5) < 0.22 && w >= 2) L.faced([0, -0.7], () => { L.rect(x - 1, y + h, x + w + 1, y + h + 1, [120, 84, 56]);   // a window box, flowering
-    for (let i = -1; i <= w; i++) L.px(x + i, y + h - 1, hash01(i, sd) < 0.5 ? [80, 130, 70] : [[230, 90, 90], [250, 210, 90], [240, 240, 240], [200, 110, 200]][Math.floor(d(6) * 4)]); });
-}
 /* A shop's front on a town house's ground floor: a wide window with its goods, its door, a striped awning over it and a
  * sign board (little storefronts, awnings at the first floor). */
 const AWNINGS = [[176, 52, 48], [52, 96, 150], [70, 120, 80], [200, 150, 60], [130, 70, 120]];
-function shopFront(L, x, gy, w, sh, k, seed, wall) {
-  const d = (n) => hash01(seed, 5400 + n), top = Math.round(gy - sh * 0.92), aw = AWNINGS[Math.floor(d(1) * AWNINGS.length)], x0 = x + 1, x1 = x + w - 1;
-  L.faced([0, 0], () => { L.rect(x0, top, x1, gy, PW.ramp(wall, 0.62));                    // the shopfront's frame (painted wood)
-    const gx0 = x0 + 1, gx1 = Math.round(x0 + (x1 - x0) * 0.66), gy0 = top + Math.round(sh * 0.3), gy1 = gy - 1;
-    L.material("lamp glass", () => L.rect(gx0, gy0, gx1, gy1, [255, 214, 140], true));                                   // its window: lit at dusk
-    L.material("glass", () => L.rect(gx0, gy0, gx1, gy0 + 1, [176, 196, 214]));
-    for (let i = gx0 + 1; i < gx1; i += 2) L.px(i, gy1 - 1, [[200, 120, 80], [230, 200, 120], [150, 170, 90], [210, 90, 80]][Math.floor(hash01(i, seed) * 4)]);   // the goods in it
-    L.rect(gx1 + 1, gy0 - 1, x1 - 1, gy, [86, 60, 46]);                                    // the door
-    L.rect(x0, top, x1, top + Math.max(1, Math.round(0.5 * k)), [44, 40, 40]);             // the sign board
-    for (let i = x0 + 1; i < x1 - 1; i++) if (hash01(i, seed + 1) < 0.6) L.px(i, top, [226, 200, 120]); });   // its lettering
-  const ay = top + Math.max(1, Math.round(0.5 * k)), ah = Math.max(2, Math.round(0.9 * k));
-  L.faced([0, 0.6], () => { for (let r2 = 0; r2 < ah; r2++) for (let i = x0 - 1; i <= x1; i++) L.px(i, ay + r2, ((i - x0) >> 1) % 2 ? [240, 234, 222] : aw); });   // the awning, striped, sloping out
-  L.faced([0, 0.9], () => { for (let i = x0 - 1; i <= x1; i += 2) L.px(i, ay + ah, aw); });   // its scalloped edge
-}
 /* A windmill (homes.js, in the round) at k px a metre, its sails turning live (stage.js "mill"). */
 function windmill(L, x, gy, k, seed) { const m = PW.homeModel("windmill", seed), size = k * 1.35, yaw = 0.35; PW.home(L, x, gy, "windmill", { size, yaw, seed });
   L.live(["mill", Math.round(x + m.hub[2] * Math.sin(yaw) * size), Math.round(gy - m.hub[1] * size), hash01(seed, 7) * Math.PI, Math.max(4, Math.round(8.4 * size))]); }
-/* A building at its true size: wM metres wide, n storeys of 3.2 m, at k px a metre, standing on gy at x (its left).
- * o: style (STYLES key; its dice pick wall, roof, gable by o.seed), or wall, roof (colours) and kind ("gable" | "hip" |
- * "flat" | "dome" | "spire" | "pagoda" | "glass" | "tower" | "front" | "swept" | "cone"); lit (share of windows lit
- * after dusk); side (its shaded side: -1 left); deep (metres of its side wall seen, on the shaded side); top (seen
- * from above: its roof's plane shown deeper). Windows at their true size where a storey has room (a pixel each when
- * small), lit after dusk ("lamp"); a door; the eave's shadow on the wall. Returns its top's row. */
-function building(L, x, gy, wM, n, k, o = {}) {
-  const st = STYLES[o.style] || {}, seed = o.seed || 0, pick = (arr, q) => arr[Math.floor(hash01(seed * 7 + q, 5101) * arr.length)];
-  const w = Math.max(2, Math.round(wM * k)), sh = 3.2 * k, h = Math.max(2, Math.round(n * sh)), top = gy - h, sd = o.side || -1;
-  const wall = o.wall || (st.walls ? pick(st.walls, 1) : [222, 212, 192]), rf = o.roof || (st.roofs ? pick(st.roofs, 2) : [150, 80, 60]);
-  const kind = o.kind || st.roof || "gable", cx = x + w / 2, dark = st.glass ? [120, 170, 196] : [52, 50, 60];
-  // the side wall going back, on the shaded side (a box, not a flat card)
-  const dw = o.deep ? Math.max(1, Math.round(o.deep * k * 0.35)) : 0;
-  if (dw) L.faced([sd * 0.85, 0], () => L.rect(sd < 0 ? x - dw : x + w, top + 1, sd < 0 ? x : x + w + dw, gy, PW.ramp(wall, 0.9)));
-  L.faced([0, 0], () => { L.rect(x, top, x + w, gy, wall);
-    if (w >= 6 && !st.glass) for (let y = top; y < gy; y++) for (let xx = x; xx < x + w; xx++) if (PW.fbm2(xx / 4, y / 3, seed + 5102, 2) > 0.68) L.px(xx, y, PW.ramp(wall, 0.95)); });   // (stucco and brick weather unevenly)
-  // windows: rows of them, a bay apart, each its true size; shutters beside them where there is room; lit after dusk
-  const ww = Math.max(1, Math.round((st.win || [0.9, 1.5])[0] * k)), wh = Math.max(1, Math.round((st.win || [0.9, 1.5])[1] * k)), bay = Math.max(ww + (ww >= 2 ? (st.trim ? 4 : 3) : 1), Math.round((st.bay || 3) * k));   // (wall between framed windows: at one px their frames ran together into white strips)
-  const blank = o.blank ?? kind === "tower";   // (a stone tower is blank but for a few openings near its top: window grids up a tower read as flats)
-  if (sh >= 2.2 && w >= 3) { const nb = Math.max(1, Math.floor((w - 1) / bay)), x0 = x + Math.round((w - (nb - 1) * bay - ww) / 2), shut = st.shutters && ww >= 1 && k >= 2.2 && hash01(seed, 5103) < 0.7 ? pick(st.shutters, 3) : null;
-    for (let q = 0; q < n; q++) { const y = gy - Math.round(q * sh + sh * 0.3) - wh; if (y <= top + 1) continue; if (blank && q < n - 2 && !(q === 0 && k >= 1.2)) continue;
-      for (let b = 0; b < nb; b++) { const wx = x0 + b * bay; if (q === 0 && b === Math.floor(nb / 2) && k >= 1.2) continue;   // (the door's place)
-        const lit = hash01(wx * 31 + q, seed + 7) < (o.lit ?? 0.35);
-        if (st.trim && ww >= 2) L.rect(wx - 1, y - 1, wx + ww + 1, y + wh + 1, st.trim);
-        if (ww >= 2 && wh >= 3) glassWindow(L, wx, y, ww, wh, seed * 13 + wx * 7 + q, lit);
-        else L.rect(wx, y, wx + ww, y + wh, lit ? [255, 214, 140] : dark, lit ? "lamp" : false);
-        if (shut) { L.rect(wx - 1, y, wx, y + wh, shut); L.rect(wx + ww, y, wx + ww + 1, y + wh, PW.ramp(shut, 1.1)); } } } }
-  if (o.shops && k >= 2 && w >= 4 * k && n >= 2) shopFront(L, x, gy, w, sh, k, seed, wall);   // (a town's ground floor: shops, their awnings)
-  if (k >= 1.2 && !st.glass) { const dW = Math.max(1, Math.round(1.3 * k)), dH = Math.max(2, Math.round(2.3 * k)), dx = Math.round(cx - dW / 2);   // the door
-    L.madeOf("wood", () => L.rect(dx, gy - dH, dx + dW, gy, [92, 64, 48])); if (dW >= 2) L.rect(dx, gy - dH, dx + dW, gy - dH + 1, PW.ramp(wall, 0.7)); }
-  // the top, by the style's forms (each house its own by its dice)
-  // (its roof's material: slate on a cone, a spire and the swept eaves' dark tiles; glass on the glass city's; tile on the rest -
-  // a tower's battlements, a flat roof and a front gable are its walls')
-  if (!/^(tower|flat|front)$/.test(kind)) L.matDef = PW.material(kind === "glass" ? "glass" : /cone|spire|swept/.test(kind) ? "slate" : kind === "dome" ? "metal" : "tile").id;   // (madeOfP restores it)
-  const eaveShade = () => L.faced([0, 0.5], () => L.rect(x, top, x + w, top + 1, PW.ramp(wall, 0.72)));
-  if (kind === "hip" || kind === "gable") { const pitch = st.pitch || (kind === "gable" ? 0.42 : 0.3), rh = Math.max(1, Math.round(w * pitch * (o.above ? 1.5 : 1))), ov = w >= 6 ? 1 : 0;
-    const ridge = kind === "hip" ? Math.max(0, Math.round(w * (0.2 + 0.4 * hash01(seed, 5104)))) : 0;
-    for (let r = 0; r < rh; r++) { const t = (r + 1) / rh, hw = Math.round(ridge / 2 + (w / 2 + ov - ridge / 2) * t), y = top - rh + r;
-      for (let dx = -hw; dx <= hw; dx++) { const sideP = Math.abs(dx) > ridge / 2 + (hw - ridge / 2) * 0.5;
-        L.facetPx(Math.round(cx) + dx, y, r === rh - 1 ? PW.ramp(rf, 0.84) : (r + (dx >> 1)) % 3 === 0 && w >= 8 ? PW.ramp(rf, 0.93) : rf, sideP ? (dx > 0 ? 0.55 : -0.55) : 0, 1.14, 0.8, -0.65); } }
-    eaveShade(); return top - rh; }
-  if (kind === "front") {                                  // a gable front standing above the eaves, by its dice
-    const g = pick(st.gables || ["step"], 4), gh = Math.max(2, Math.round(w * (g === "spout" ? 0.8 : 1.0))), trim = st.trim || PW.ramp(wall, 1.2);
-    for (let r = 0; r < gh; r++) { const t = (r + 1) / gh; let hw;   // (t: 0 at its top, 1 where it meets the eaves)
-      if (g === "step") hw = w / 2 * Math.ceil(t * 4) / 4; else if (g === "bell") hw = w / 2 * (t < 0.12 ? 0.22 : t < 0.7 ? 0.38 : 0.38 + 0.62 * Math.pow((t - 0.7) / 0.3, 0.6));
-      else if (g === "neck") hw = w / 2 * (t < 0.62 ? 0.4 : 0.4 + 0.6 * Math.pow((t - 0.62) / 0.38, 0.5)); else hw = w / 2 * (0.12 + 0.88 * t);
-      hw = Math.max(0.5, hw); const y = top - gh + r, xa = Math.round(cx - hw), xb = Math.round(cx + hw);
-      L.faced([0, 0], () => { L.rect(xa, y, xb, y + 1, wall); L.px(xa, y, trim); L.px(xb - 1, y, trim); }); }
-    L.faced([0, -0.8], () => L.rect(Math.round(cx - w * 0.2), top - gh - 1, Math.round(cx + w * 0.2) + 1, top - gh, trim));   // its coping
-    if (gh >= 6) L.rect(Math.round(cx), top - Math.round(gh * 0.55), Math.round(cx) + 1, top - Math.round(gh * 0.55) + 2, [52, 44, 40]);   // the hoist beam
-    return top - gh - 1; }
-  if (kind === "tower") { L.faced([0, -0.85], () => { L.rect(x - 1, top - 1, x + w + 1, top, PW.ramp(wall, 1.08)); for (let xx = x - 1; xx < x + w + 1; xx += 2) L.px(xx, top - 2, PW.ramp(wall, 1.08)); });
-    eaveShade(); return top - 2; }
-  if (kind === "swept") { const rh = Math.max(2, Math.round(w * 0.3)), ov = Math.max(1, Math.round(w * 0.12));   // dark tiles, the eaves swept up at the ends, red posts
-    for (let r = 0; r < rh; r++) { const t = (r + 1) / rh, hw = Math.round(w * 0.22 + (w / 2 + ov - w * 0.22) * t * t), y = top - rh + r;
-      for (let dx = -hw; dx <= hw; dx++) L.facetPx(Math.round(cx) + dx, y, r % 2 ? PW.ramp(rf, 0.9) : rf, dx > w * 0.22 ? 0.55 : dx < -w * 0.22 ? -0.55 : 0, 1.14, 0.8, -0.65); }
-    L.facetPx(Math.round(cx - w / 2 - ov - 1), top - 2, rf, -0.55, 1.14, 0.8, -0.65); L.facetPx(Math.round(cx + w / 2 + ov), top - 2, rf, 0.55, 1.14, 0.8, -0.65);
-    if (st.post && k >= 1.5) for (const px of [x, x + w - 1]) L.rect(px, top, px + 1, gy, st.post);
-    eaveShade(); return top - rh; }
-  if (kind === "cone") { const rh = Math.round(w * (1.6 + hash01(seed, 5105) * 0.8));   // a slender cone of slate
-    for (let r = 0; r < rh; r++) { const hw = (w / 2 + 1) * (r + 1) / rh, y = top - rh + r;
-      for (let dx = Math.round(-hw); dx <= Math.round(hw); dx++) L.facetPx(Math.round(cx) + dx, y, r % 4 === 3 ? PW.ramp(rf, 0.88) : rf, clamp(dx / Math.max(1, hw), -0.9, 0.9), 1.16, 0.74, -0.4); }
-    L.rect(Math.round(cx), top - rh - 3, Math.round(cx) + 1, top - rh, PW.ramp(rf, 0.7)); return top - rh - 3; }
-  if (kind === "flat") { L.faced([0, -0.85], () => L.rect(x - 1, top - 1, x + w + 1, top, PW.ramp(wall, 1.1))); return top - 1; }
-  if (kind === "dome") { const r = Math.max(2, Math.round(w * 0.45)); L.faced([0, -0.6], () => { for (let dy = 0; dy <= r; dy++) { const hw = Math.round(Math.sqrt(r * r - dy * dy)); L.rect(cx - hw, top - dy, cx + hw + 1, top - dy + 1, dy < r * 0.4 ? rf : PW.ramp(rf, 1.15)); } });
-    L.rect(Math.round(cx), top - r - 3, Math.round(cx) + 1, top - r, PW.ramp(rf, 1.2)); return top - r - 3; }
-  if (kind === "spire") { const rh = Math.round(w * 2.2); L.faced([0, -0.4], () => { for (let r = 0; r < rh; r++) { const hw = Math.round((w / 2 + 1) * (1 - r / rh)); L.rect(cx - hw, top - r, cx + hw + 1, top - r + 1, r % 5 === 0 ? PW.ramp(rf, 0.85) : rf); } }); return top - rh; }
-  if (kind === "pagoda") { const t = Math.max(1, Math.round(sh * 0.6)); L.faced([0, -0.7], () => { L.rect(x - t * 2, top - t, x + w + t * 2, top, rf); L.px(x - t * 2 - 1, top - t - 1, rf); L.px(x + w + t * 2, top - t - 1, rf); }); return top - t; }
-  if (kind === "glass") { const rh = Math.round(w * (0.8 + hash01(seed, 5106) * 1.4)); L.faced([0, -0.3], () => { for (let r = 0; r < rh; r++) { const hw = Math.round((w / 2) * (1 - r / rh)); L.rect(cx - hw, top - r, cx + hw + 1, top - r + 1, PW.ramp(wall, 1.1)); } }); return top - rh; }
-  return top;
-}
 /* A floating island: a flat crown of grass, its underside rock tapering to a point, roots and stones hanging from it. */
 function isle(L, cx, cy, w, h, grass, rock, seed) {
   for (let x = Math.round(cx - w / 2); x <= Math.round(cx + w / 2); x++) { const u = (x - cx) / (w / 2), tp = cy - 3 * (1 - u * u) - PW.fbm1(x / 7, seed, 2) * 2, dn = cy + h * Math.pow(Math.max(0, 1 - Math.abs(u)), 1.4) * (0.7 + 0.5 * PW.fbm1(x / 9, seed + 1, 2));
@@ -499,23 +173,23 @@ function isle(L, cx, cy, w, h, grass, rock, seed) {
       if (k < 3) { L.cn = true; L.cnx = u * 0.4; L.cny = -0.8; L.px(x, y, k < 1 ? PW.ramp(grass, 1.1) : grass); L.cn = false; }
       else facet(L, x, y, rock, u > -0.1 + 0.2 * PW.fbm1(y / 5, seed + 2, 1) ? 1 : -1, -0.2, 1 - 0.15 * (k / (dn - tp + 1))); } }
 }
-/* The whole view for one place: { kind, plane | water | mist, cards (far to near), life }. Made once, as the place comes near. */
+/* The whole view for one place: { kind, water, cards (far to near), life }. Made once, as the place comes near. */
 /* What each painter's shapes are made of (every pixel has an XYZ location
  * and an X and Y tilt and a material; nothing dead): the least said about every pixel it draws (Layer.madeOf) - a leaf,
  * a glossy pane or an explicit material inside it says more and wins. The land's cover by the country's soil
  * (land.js soilOf): bare ash, salt or sand where nothing grows, else the green that does; snow over all when it lies. */
 let LAND_MAT = "grass";
 const madeOfP = (f, mat) => function (L, ...a) { return L.madeOf(typeof mat === "function" ? mat(L, ...a) : mat, () => f.call(this, L, ...a)); };
-peak = madeOfP(peak, "stone"); massif = madeOfP(massif, "stone"); roundTower = madeOfP(roundTower, "stone");
-greatShroom = madeOfP(greatShroom, "fungus");
-land = madeOfP(land, () => LAND_MAT); rockPx = madeOfP(rockPx, "stone"); crag = madeOfP(crag, "stone");
-isle = madeOfP(isle, "stone"); pagodaFungus = madeOfP(pagodaFungus, "fungus");
-cloudBank = madeOfP(cloudBank, "cloud"); windmill = madeOfP(windmill, "plaster");
-glassWindow = madeOfP(glassWindow, "glass"); shopFront = madeOfP(shopFront, "wood");
+ massif = madeOfP(massif, "stone");
+
+land = madeOfP(land, () => LAND_MAT);
+isle = madeOfP(isle, "stone");
+windmill = madeOfP(windmill, "plaster");
+
 // a house: its walls by its style (brick along the canals, glass in the glass city, else plaster and stucco); its roof,
 // door and windows their own (inside building)
-building = madeOfP(building, (L, x, gy, wM, n, k, o = {}) => ({ dutch: "brick", glass: "glass" })[o.style] || "plaster");
-function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: the floor map's texel under the screen's middle at the sit
+
+function compose(region, season, seed, kindWanted) {
   // the land as it lies now (the scene's season with its phase: snow lying, leaves turning - the vista made from the bare
   // season stood summer green beside the snowy road: the ice vista's green strip)
   const R = PW.seasonReg(region, season), r = (k) => hash01(seed * 13 + k, 1700);
@@ -526,23 +200,18 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   const roofs = PW.roofsOf(region) || [[176, 74, 52], [150, 96, 70], [120, 110, 120]];
   { const so = PW.soilOf ? PW.soilOf(region) : null; LAND_MAT = R.snow ? "snow" : ["ash", "salt", "sand"].includes(so) ? so : "grass"; }   // (what the land's cover is made of: madeOfP)   // (land.js: what the land gives to build with)
   const cards = [], life = { smoke: [], birds: null, boats: [] };
+  if (kind === "mirror" || kind === "glasscity") life.waders = { kind: "flamingo", n: 14 + Math.floor(26 * r(29)), x: W * (0.2 + 0.6 * r(30)) };   // (the salt lakes' flamingos, feeding in the shallows in a loose flock)
   const water = { caldera: { refl: 0.5 }, oxbow: { refl: 0.6 }, cataract: { refl: 0.45 }, lake: { refl: 0.5 }, canalcity: { refl: 0.55 }, glacier: { refl: 0.5 }, glasscity: { refl: 0.85, still: true }, karstcity: { refl: 0.5 },
     lighthouse: { refl: 0.5 }, harbour: { refl: 0.55 }, drowned: { refl: 0.5 }, ice: { refl: R.snow || R.frozen ? 0.3 : 0.6, ice: !!(R.snow || R.frozen) },   // (frozen when the land is: a frozen lake beside summer grass broke the place's own rules)
     mirror: { refl: 0.85, still: true } }[kind] || null;
   // (a land with hot springs colours its lakes as its ponds: the caldera's pond was mineral blue beside a plain lake -
   // a mineralized lake kept consistent)
   if (water && !water.ice && PW.hotSpring && PW.hotSpring(region)) water.tint = PW.hotSpring(region);
-  const mist = kind === "cloudsea" || kind === "skycity";
+  if (water) water.eye = PW.AFAR[kind] ? PW.planOf(kind, 0).eye : PW.OVERLOOK;   // (how high over it the road runs, m)
   // what each card is made of where its painters do not say (step 0: every pixel a material) - by the vista and the card's
   // name (its number dropped: row3 is a row): the land's cover, the rock, the ice, the falling water, the lava
-  const CARD_MAT = { "mills/ridge": LAND_MAT, "mills/dyke": LAND_MAT, "caldera/cone": "stone", "terraces/terrace": LAND_MAT,
-    "glacier/glacier": "ice",
-    "lavafall/columns": "stone",
-    "lavafall/lavalake": "lava", "canyon/nearrim": "stone",
-    "castle/crag": "stone", "stones/tor": "stone", "drowned/ruin": "stone", "drowned/farruin": "stone", "ice/spires": "ice",
-    "mirror/spire": "crystal", "glacier/floe": "ice", "glacier/range": "stone",
-    "canyon/farwall": "stone", "canyon/butte": "stone", "harbour/isle": "stone", "harbour/headland": "stone",
-    "harbour/moorings": "wood", "pithead/pit": "earth",  };
+  const CARD_MAT = { "caldera/cone": "stone", "lavafall/columns": "stone", "lavafall/lavalake": "lava",
+    "harbour/isle": "stone", "harbour/headland": "stone", "harbour/moorings": "wood" };
   const add = (id, w, h, p, sx, draw, o) => { const m = CARD_MAT[kind + "/" + id.replace(/\d+$/, "")], dr = m ? (L) => L.madeOf(m, () => draw(L)) : draw;
     const c = mkCard(id, w, h, p, Math.round(sx), dr, o); cards.push(c);
     for (const [x, y] of c.smokeAt || []) life.smoke.push({ card: c, x, y });
@@ -555,67 +224,28 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   const hx = W / 2 + side * (70 + r(20) * 40);          // where the subject stands at the sit: a third of the way in, not the middle
   // (a sea has no far shore: drawing one stacks sea, shore line, water and beach in bands -
   // shores don't stack so)
-  if (water && !["harbour", "lighthouse"].includes(kind)) add("shore", 1500, 9, PW.AFAR[kind] && PW.planOf(kind, 0).sea ? PW.CAM.par(PW.CAM.F * PW.planOf(kind, 0).eye / 2) : NEAR * 2 / (A - HORIZON), -500, (L) => {  // the far shore: a line of low land at the water's end, as far off as its foot, two rows under the horizon, says it is
+  if (water && !["harbour", "lighthouse"].includes(kind)) add("shore", 1500, 9, PW.CAM.par(PW.CAM.F * water.eye / 2), -500, (L) => {  // the far shore: a line of low land at the water's end, as far off as its foot, two rows under the horizon, says it is
     const dark = R.snow ? [150, 160, 176] : PW.ramp(R.fol ? R.fol[0] : R.mid, 0.8);
     land(L, (x) => 9 - 2.5 - 5 * PW.fbm1(x / 60, seed + 800, 3) - 1.5 * PW.fbm1(x / 7, seed + 801, 2), dark, seed + 10);
   }, { foot: Math.round(HORIZON) + 2 });
 
-  const forged = PW.forgeCard ? PW.forgeCard(kind, R) : null;   // (generated art on trial, ?forge=KIND:NAME: forgeart.js)
-  // (a vista whose moving parts are the engine's keeps its own code, the forged piece standing in for its painted wall: FORGE_INTO)
-  const FORGE_INTO = new Set(["lavafall", "cloudsea"]);
-  // (its live parts - a mill's sails - where its model put them: forged.anim [band, screen x, y, phase, sail px])
-  const forgedAnim = (i, C) => { const an = (forged.anim || []).filter((q) => q[0] === i).map(([, x, y, ...rest]) => ["mill", Math.round(x - C.sx), Math.round(y - C.y), ...rest]);   // (numbers only in the model's data: mills so far)
-    return an.length ? Object.assign({}, C.a, { anim: an }) : C.a; };
-  // (a forged card's lying rows, from its model's facings: up from its foot, each row whose drawn pixels mostly face the sky
-  // - a field, a lake, a terrace floor lying back - so they go into the G-buffer at the depth of each row, not the card's one:
-  // PW.flatPar - painted cards and forged floors alike)
-  const lyingFrom = (a, w, h) => { if (!a || !a.nrec || !a.rgba) return null; let top = h;
-    for (let y = h - 1; y >= 0; y--) { let n = 0, up = 0; for (let x = 0; x < w; x++) { const i = y * w + x; if (a.rgba[i * 4 + 3] < 128) continue; n++; if (a.nrec[i * 2 + 1] < -0.6) up++; }
-      if (n < w * 0.2 || up < n * 0.6) break; top = y; }
-    return h - top >= 3 ? top : null; };
-  // (a band standing on the floor moves at the floor's pace where its foot is, as a thing stands at the depth of its foot:
-  // the model's own pace for the band can put a spire (the mirror flat's, 0.273) nearer than the water at its foot, and the
-  // mirror would pass it by. Bands that end above the floor, or stand further than the floor at their foot - a range behind the far shore - keep the model's.)
-  const footPace = (C) => { const a = C.a; if (!a || !a.rgba) return null; let foot = -1;
-    for (let y = C.h - 1; y >= 0 && foot < 0; y--) for (let x = 0; x < C.w; x++) if (a.rgba[(y * C.w + x) * 4 + 3] >= 128) { foot = y; break; }
-    const Y = C.y + foot + 1; return foot >= 0 && Y > HORIZON + 2 && Y < A ? NEAR * (Y - HORIZON) / (A - HORIZON) : null; };
-  const pushForged = () => forged.cards.forEach((C, i) => { const fl = lyingFrom(C.a, C.w, C.h), fp = fl == null ? footPace(C) : null;
-    cards.push(Object.assign({ id: "forged" + i, a: forgedAnim(i, C), w: C.w, h: C.h, p: fp != null && fp < C.p - 0.02 ? fp : C.p, sx: C.sx, y: C.y, land: true }, fl != null ? { flat: fl } : {})); });   // (a card a band of its model)
-  if (forged && forged.cards && !FORGE_INTO.has(kind)) pushForged();
-  else if (forged && !forged.fit && !forged.cards) { const p = forged.p || 0.3; { const fl = lyingFrom(forged.a, forged.w, forged.h); cards.push(Object.assign({ id: "forged", a: forged.a, w: forged.w, h: forged.h, p, sx: Math.round(hx - forged.w / 2), y: footOf(p) - forged.h + 1, land: true }, fl != null ? { flat: fl } : {})); }
-    const c = cards[cards.length - 1]; for (const [x, y] of forged.smoke || []) life.smoke.push({ card: c, x, y });   // (its chimneys, from its block model)
-    if (forged.walk && forged.walk.length > 1) (life.walk || (life.walk = [])).push({ card: c, pts: forged.walk, n: 5, k: forged.pxm || pxm(p), carts: 0.3 });   // (its road)
-    if (kind === "castle") life.birds = { x: hx, y: c.y + 10, p, n: 5, rx: 44, ry: 9 }; }
-  else if (PW.AFAR[kind] && kind !== "harbour" && kind !== "cataract") {       // a place drawn whole from its plan (fartown.js)
-    const P = PW.planOf(kind, 0), p = PW.CAM.par(PW.shoreOf(P)), w = P.wide, FOOT = P.sea ? Math.ceil(HORIZON + P.eye * PW.CAM.F / P.front) + 1 : 210, h = FOOT - 9, flip = -side, eye = { x0: w / 2, hy: HORIZON - (FOOT - h + 1), E: P.eye, flip }; if (water && P.sea) water.eye = eye.E;
-    if (mist) for (const [q, pp, r0, r1, foot] of [[0, 0.07, 3, 7], [1, 0.1, 5, 11], [2, 0.2, 8, 16, FOOT + 6]]) add("bank" + q, W + 500, r1 * 2 + 4, pp, -250, (L) => cloudBank(L, seed + 2790 + q, r0, r1), foot && { foot });   // (the cloud it stands in, heaped before it and behind)
+  if (PW.AFAR[kind] && kind !== "harbour" && kind !== "cataract") {       // a place drawn whole from its plan (fartown.js)
+    const P = PW.planOf(kind, 0), p = PW.CAM.par(PW.shoreOf(P)), w = P.wide, FOOT = Math.ceil(HORIZON + P.eye * PW.CAM.F / P.near) + 1, h = FOOT - 9, flip = -side, eye = { x0: w / 2, hy: HORIZON - (FOOT - h + 1), E: P.eye, flip };
     const c = add(kind, w, h, p, hx - w / 2, () => {}, { foot: FOOT, later: ["fartown", kind, Math.floor(r(21) * 40), eye, w, h, region, season, seed] });
     for (const way of PW.waysSeen(P, eye, w, h)) (life.walk || (life.walk = [])).push(Object.assign({ card: c }, way));   // (its people, on its ways)
+    if (P.wisps) life.wisps = { x: hx, p, n: 7, col: P.wisps };   // (lights drifting over it at dusk)
     if (P.beam) { const [x, z, high] = P.beam, k = PW.CAM.F / z; c.beam = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k)]; life.lamp = c; }   // (a light turning on it)
     if (P.fall) { const [x, z, high, wide] = P.fall, k = PW.CAM.F / z; c.fall = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k), h - 2, Math.max(3, Math.round(wide * k))]; life.fall = { card: c }; }   // (a river going over an edge of it)
-    life.birds = { x: hx, y: HORIZON - P.birds * 2, p, n: 5, rx: 50, ry: 9 };
-    if (kind === "lake") life.boats.push({ x0: W / 2 - side * (60 + r(26) * 60), p: 0.3, ph: r(27) * 6, sail: r(28) < 0.5 ? [244, 238, 224] : [214, 96, 70] });
-  } else if (kind === "shroom") {                          // the Hollow: the pagoda fungi
-    // a grove of them, the great one near (p 0.3: nearer than the land's own far caps, so it stands larger than they do in
-    // the picture - by perspective not much bigger than the giant caps out in the
-    // distance), two more behind it, and ordinary caps, a person's height, at their feet for scale; lanterns of the folk
-    // who live under them
-    const p = 0.3, k = pxm(p), cols = R.fol && R.fol.length ? R.fol : [[226, 120, 96]], H0 = Math.round(66 * k), w = 520, h = H0 + 40;
-    add("pagodas", w, Math.round(h * 0.8), 0.24, hx - w / 2 - side * 60, (L) => {                   // the two behind, smaller with distance
-      const top = hillTop(2, w / 2, w - 2, L.H - 1, 8, seed + 640); land(L, top, landCol, seed + 9);
-      for (const [fx, hh, c] of [[0.3, 0.62, 1], [0.72, 0.5, 2]]) { const x = Math.round(w * fx); pagodaFungus(L, x, Math.round(top(x)) + 3, Math.round(L.H * hh), cols[c % cols.length], seed + 660 + c, { tiers: 4 }); } });
-    const cr = add("tree", w, h, p, hx - w / 2, (L) => {
-      const mound = hillTop(2, w / 2, w - 2, h - 1, 10, seed + 600); land(L, mound, landCol, seed + 8);
-      const gy = Math.round(mound(w / 2)) + 3;
-      pagodaFungus(L, w / 2, gy, H0, cols[0], seed + 610);
-      for (let q = 0; q < 16; q++) { const x = Math.round(30 + r(631 + q) * (w - 60)); if (Math.abs(x - w / 2) < 14) continue;   // ordinary caps, a person high and less
-        const cw = Math.max(1, Math.round((0.5 + r(640 + q) * 1.2) * k)); greatShroom(L, x, Math.round(mound(x)) + 2 + Math.round(r(650 + q) * 4), cw, Math.round(cw * 1.6) + 1, cols[(q + 1) % cols.length], seed + 650 + q); }
-      for (let q = 0; q < 8; q++) { const x = Math.round(w / 2 + (r(700 + q) - 0.5) * 140), y = Math.round(mound(x)) + 1;   // lanterns on posts along the path
-        L.rect(x, y - Math.round(2 * k), x + 1, y, [70, 54, 44]); L.material("lamp glass", () => L.px(x, y - Math.round(2 * k) - 1, [255, 206, 120], true)); }
-      const py = Math.round(mound(w / 2)) + 6;
-      return { topY: gy - H0 - 6, paths: [{ pts: [[w / 2 - 160, py + 2], [w / 2 - 40, py], [w / 2 + 40, py], [w / 2 + 160, py + 2]], n: 3, k }] };
-    });
-    life.birds = { x: hx, y: cr.y + 14, p, n: 4, rx: 60, ry: 12 };
+    const seen = (x, z) => { const k = PW.CAM.F / z; return [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - P.hill(x, z)) * k)]; };   // (where a place of it shows on its card)
+    if (P.vents) { const V = P.vents, src = V.at.map(([x, z]) => seen(x, z)).map(([x, y]) => [x, y + 1]), us = src.map((q) => q[0]), wide = V.reach * PW.CAM.F / V.at[0][1];   // (molten rock comes out of it, and runs where the ground takes it: vistasim.js)
+      life.flows = [{ card: c, kind: "lava", T: V.T, src, cell: [V.cell, V.cell], spin: V.spin, win: [Math.max(0, Math.round(Math.min(...us) - wide)), 0, Math.min(w, Math.round(Math.max(...us) + wide)), h], rate: (q) => V.rate + (q.live === V.when ? V.more * Math.min(1, 6 * q.k, 6 * (1 - q.k)) : 0) }];
+      if (P.lavalake) { const row = (z) => Math.round(HORIZON + P.eye * PW.CAM.F / z), lf = row(PW.CAM.dist(0.26)), lh = lf - row(V.at[0][1]) + 3, lk = add("lavalake", w, lh, 0.26, hx - w / 2, (L) => {   // (the lake it falls into: its skin of crust, whose plates and cracks are lavalake.js's; lying, each row at its own depth, its far shore the wall's foot)
+          L.material("stone", () => L.faced([0, -0.9], () => { for (let x = 0; x < w; x++) for (let y = 1 + Math.round(2 * PW.fbm1(x / 40, seed + 1940, 2)); y < lh; y++) L.px(x, y, [62, 46, 50]); })); }, { foot: lf, flat: 0, flatFar: p });
+        life.lake = { card: lk, ups: [[0.2, 0.55, 40], [0.86, 0.35, 30], [0.12, 0.7, 25], [0.9, 0.5, 25]].map(([u, v, q]) => [Math.round(w * u), Math.round(lh * v), q]) };   // (where it wells up of itself, m2/s of new surface; and where the fall pours in)
+        life.steam = { card: c, x: Math.round((Math.min(...us) + Math.max(...us)) / 2), y: h - 4 }; } }
+    if (P.plume) { const [x, y] = seen(...P.plume); life.plume = { card: c, x, y, size: 3 }; }   // (its smoke)
+    if (P.birds) life.birds = { x: hx, y: HORIZON - P.birds * 2, p, n: 5, rx: 50, ry: 9 };
+    if (kind === "lake") life.boats.push({ x0: W / 2 - side * (60 + r(26) * 60), p: 0.17, ph: r(27) * 6, rig: PW.RIGS[Math.floor(r(28) * 6)] });
   } else if (kind === "harbour") {                      // Tidewatch: the steep coast's town across its bay, seen from the high path: towns.js "rockharbour", one plan drawn as it lies
     const p = 0.3, flip = -side, FOOT = 199, w = 760, h = 160, x0 = flip > 0 ? 470 : w - 470, eye = { x0, hy: HORIZON - (FOOT - h + 1), E: PW.OVERLOOK, flip };
     const cr = add("headland", w, h, p, W / 2 - x0, () => {}, { foot: FOOT, later: ["fartown", "rockharbour", Math.floor(r(21) * 40), eye, w, h, region, season, seed] }), hx0 = W / 2 - flip * 55;
@@ -629,330 +259,8 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     }, { foot: FOOT + 5 });
     life.birds = { x: hx0, y: cr.y + 6, p, n: 6, rx: 80, ry: 10 };
     for (let k = 0; k < 2 + Math.floor(r(80) * 2); k++)
-      life.boats.push({ x0: W / 2 - side * (30 + k * 70 + r(81 + k) * 40), p: 0.14 + k * 0.05, ph: r(85 + k) * 6, rig: PW.RIGS[Math.floor(r(90 + k) * 6)], sail: [244, 238, 224] });
-  } else if (kind === "drowned") {                       // Glimmerfen: the drowned tower leaning in the mere, lights over the water at dusk
-    const p = 0.38, k = pxm(p), w = 260, h = Math.round(34 * k) + 10, lean = -side * 0.13, th = Math.round((26 + r(21) * 6) * k), moss = R.snow ? [214, 222, 232] : [78, 112, 80];   // (a ruined round tower 26-32 m, 11 m across: nearer, not larger)
-    const cr = add("ruin", w, h, p, hx - w / 2, (L) => {
-      const bx = w * (0.5 + side * 0.24), top = hillTop(bx - 46, bx, bx + 46, h - 1, 5, seed + 1000); land(L, top, landCol, seed + 13, bx - 46, bx + 46);   // a mudbank beside it
-      const tx = Math.round(w * (0.5 - side * 0.1));
-      for (let k = 0; k < 3; k++) { const x = Math.round(tx - side * (22 + k * 9)), wh = 13 - k * 4;
-        roundTower(L, x, h - 1, 7, wh + Math.round(r(30 + k) * 4), PW.ramp(rock, 0.92), seed + 1010 + k, { ruin: true, moss }); }   // what is left of its wall, going under
-      roundTower(L, tx, h - 1, Math.round(11 * k), th, rock, seed + 1001, { lean, ruin: true, moss, slits: 4, win: [Math.max(2, Math.round(1.1 * k)), Math.round(2.2 * k)] });
-      for (let k = 0; k < 3; k++) { const x = bx - 16 + k * 15, gy = Math.round(top(x)) + 1, hh = 15 + k * 4;
-        PW.limb(L, x, gy, x + side * (2 - k) * 2, gy - hh, 2.6, [70, 64, 70], 1);
-        PW.limb(L, x + side * (2 - k), gy - hh * 0.55, x + 7 - k * 6, gy - hh - 2, 1.5, [70, 64, 70], 1);
-        PW.limb(L, x + side * (2 - k) * 0.6, gy - hh * 0.3, x - 6 + k * 3, gy - hh * 0.7, 1.2, [70, 64, 70], 1); }   // drowned trees
-      trees(L, top, R, season, seed + 1030, 2, bx + 6, bx + 40, 0.3, 0.42);
-    });
-    // the drowned town beyond it (tilted ruins out into the distance): stumps of towers,
-    // an arcade, a church's gable, each leaning its own way as the mud took it, at their true size for their distance
-    const fr = [[0.21, -0.42], [0.25, 0.3], [0.29, -0.14], [0.31, 0.44], [0.23, 0.06]];
-    fr.forEach(([pp, fx], q) => { const kk = pxm(pp), lq = (r(1200 + q) - 0.5) * 0.36, ww = Math.round(26 * kk) + 12, hh = Math.round(24 * kk) + 6, xs = W / 2 + fx * W * (side > 0 ? -1 : 1) * 0.9;
-      if (Math.abs(xs - (hx - side * 0.1 * w)) < 50) return;
-      add("farruin" + q, ww, hh, pp, xs - ww / 2, (L) => { const mm = (v) => Math.max(1, Math.round(v * kk)), cxq = Math.round(ww / 2), kind2 = q % 3;
-        if (kind2 === 0) roundTower(L, cxq, hh - 1, mm(7 + r(1210 + q) * 3), mm(12 + r(1220 + q) * 10), PW.ramp(rock, 0.95), seed + 1230 + q, { lean: lq, ruin: true, moss, slits: 2 });
-        else if (kind2 === 1) { for (let a = 0; a < 3; a++) { const px = Math.round(cxq + (a - 1) * mm(5)), ph = mm(6 + (a === 1 ? 2 : 0) - a);   // an arcade going under, its arches broken
-            PW.limb(L, px, hh - 1, px + lq * ph, hh - 1 - ph, Math.max(1.5, mm(1.2)), PW.ramp(rock, 0.95), 1);
-            if (a < 2) for (let t = 0; t <= 1; t += 0.08) { const x2 = px + mm(5) * t + lq * ph, y2 = hh - 1 - ph - Math.sin(t * Math.PI) * mm(2); if (a === 1 && t > 0.6) break; L.px(Math.round(x2), Math.round(y2), PW.ramp(rock, 1.05)); } } }
-        else { const gw = mm(8), gh = mm(13);                                                            // a church's west front, its gable and window
-          for (let y = 0; y < gh; y++) { const hwid = y < gw / 2 ? y : gw / 2, yy = hh - 1 - gh + y; for (let x = -hwid; x <= hwid; x++) { const X = Math.round(cxq + x + lq * (gh - y));
-            L.faced([0, 0], () => L.px(X, yy, (x + y) % 5 ? PW.ramp(rock, 0.98) : PW.ramp(rock, 0.88))); } }
-          const wy = hh - 1 - Math.round(gh * 0.55); for (let y = wy; y < wy + mm(3); y++) L.faced([0, 0], () => L.px(Math.round(cxq + lq * (hh - 1 - y)), y, [52, 56, 60])); }
-        for (let x = 0; x < ww; x++) if (hash01(x, seed + q) < 0.2) L.px(x, hh - 1, moss);
-      }); });
-    life.birds = { x: hx - side * 10, y: cr.y + 10, p, n: 3, rx: 30, ry: 6 };
-    life.wisps = { x: hx, p, n: 7, col: [176, 255, 204] };
-  } else if (kind === "ice") {                           // Frostspire: the ice-bound keep on its rock in the frozen lake, needles of ice grown round it
-    const p = 0.2, w = 210, h = 128, ice = PW.through("ice", 1, PW.material("ice").colour), snow = PW.material("snow").colour, stone = PW.ramp(rock, 0.86);
-    const cr = add("spires", w, h, p, hx - w / 2, (L) => {
-      const ns = [];
-      for (let k = 0; k < 8; k++) ns.push([w * (0.14 + 0.72 * (k + r(30 + k) * 0.6) / 8), k === 3 ? 104 : k === 5 ? 78 : 30 + r(40 + k) * 40, 9 + r(50 + k) * 9, (r(60 + k) - 0.5) * 0.24]);
-      const needle = ([x, nh, nw, lean]) => peak(L, Math.round(x), h - 4, nw, nh, PW.ramp(ice, 0.9 + 0.2 * (nh / 100)), seed + Math.round(x), { pow: 0.8, lean, wander: 0.5 });
-      ns.filter((q) => q[1] > 60).forEach(needle);                                                        // the tall ones behind the keep
-      const top = hillTop(8, w * 0.5, w - 8, h - 1, 16, seed + 1100); massif(L, top, 8, w - 8, h - 1, PW.ramp(rock, 0.8), seed + 1101, { cap: snow, capD: 5, ribs: 2 });
-      const kx = Math.round(w * 0.5 + side * 8), ky = Math.round(top(kx)) + 3;
-      PW.tower(L, kx - 17, ky + 1, 9, 24, { col: stone, seed: seed % 71, roof: roofs[0], slits: 1 });
-      PW.tower(L, kx + 15, ky + 2, 8, 17, { col: stone, seed: seed % 67, slits: 1 });
-      L.rect(kx - 13, ky - 11, kx + 12, ky + 1, stone); for (let x = kx - 13; x < kx + 12; x += 4) L.rect(x, ky - 13, x + 2, ky - 11, stone);
-      L.rect(kx - 13, ky - 11, kx + 12, ky - 10, PW.ramp(stone, 0.8));   // the curtain wall
-      PW.tower(L, kx, ky, 14, 36, { col: stone, seed: seed % 73, slits: 2 });
-      L.rect(kx - 2, ky - 24, kx + 1, ky - 19, [58, 50, 46]); L.material("lamp glass", () => L.rect(kx - 1, ky - 23, kx + 1, ky - 20, [255, 206, 120], true));   // someone keeps a light (a window you can see)
-      L.material("lamp glass", () => L.rect(kx - 15, ky - 14, kx - 13, ky - 11, [255, 200, 110], true));
-      for (const [x0, x1, y] of [[kx - 8, kx + 8, ky - 41], [kx - 13, kx + 12, ky - 14], [kx + 11, kx + 20, ky - 20]]) for (let x = x0; x < x1; x++) { L.px(x, y, snow);
-        if (hash01(x, seed + 1105) > 0.6) L.px(x, y + 1, PW.ramp(ice, 1.1)); if (hash01(x, seed + 1106) > 0.82) L.px(x, y + 2, ice); }   // snow on the wall heads, ice hanging from them
-      ns.filter((q) => q[1] <= 60).forEach(needle);                                                       // the lesser ones round its foot
-      for (let x = 2; x < w - 2; x++) { const d = Math.abs(x - w / 2) / (w / 2); if (d < 0.97) L.px(x, h - 1, snow);
-        if (d < 0.8 && PW.fbm1(x / 9, seed + 1107, 1) > 0.4) L.px(x, h - 2, snow); }   // drifted snow where it meets the ice
-    });
-    life.birds = { x: hx, y: cr.y + 14, p, n: 3, rx: 30, ry: 6 };
-  } else if (kind === "cloudsea") {                      // Skyreach: peaks standing out of a sea of cloud, a ruin on the nearest
-    // The peaks
-    // in ridges with snow in their gullies; on the near one's shoulder a monastery clinging to the rock (Taktsang, the
-    // Meteora): white walls, slate cones, a thread of smoke; banks of billowing cloud standing up out of the sea at
-    // three depths, so the sea reads as cloud.
-    const snow = [240, 242, 250];
-    const mk = (id, w, h, p, sx, pw, k, sd, mon) => add(id, w, h, p, sx, (L) => {
-      const top = peakTop(w / 2 + sd * w * 0.06, h - 1, w - 4, h - 6, seed + 1200 + w, pw, 0.34);
-      massif(L, top, 2, w - 2, h - 1, PW.ramp(rock, k), seed + 1201 + w, { cap: snow, capD: 15, capLine: h * 0.55, gullies: true, ribs: 4 });
-      // (at the scale the peak shows - some 700 m of it above the cloud - not at the card's lens: drawn at the lens a house was a
-      // sixth of the mountain: a house on its side barely resolves)
-      if (mon) { const kk = Math.max(0.25, h / 700 * 1.8), smoke = [], mx = Math.round(w / 2 - sd * w * 0.2);
-        for (let q = 0; q < 6; q++) { const x = Math.round(mx - sd * q * 11 * kk), gy = Math.round(top(x + 1)) + 1;   // stepping down the shoulder
-          const t2 = building(L, x, gy, 7 + r(1240 + q) * 5, 2 + Math.floor(r(1250 + q) * 2.5), kk, { style: "sky", kind: q === 2 ? "cone" : "hip", lit: 0.5, seed: seed + 1260 + q, side: -side, deep: 5 });
-          if (q === 1) smoke.push([x + 3, t2]); }
-        return { smokeAt: smoke }; }
-    });
-    for (const [q, pp, r0, r1] of [[0, 0.13, 3, 7], [1, 0.19, 5, 11], [2, 0.27, 8, 16]]) add("bank" + q, W + 500, r1 * 2 + 4, pp, -250, (L) => cloudBank(L, seed + 1270 + q, r0, r1));
-    if (forged && forged.cards) { pushForged(); const c = cards[cards.length - 1];   // (its peaks forged: forge/blockouts/peaks.py; the cloud sea stays the game's)
-      life.birds = { x: c.sx + c.w / 2, y: c.y + 10, p: c.p, n: 5, rx: 50, ry: 10 };
-    } else { mk("pk0", 180, 74, 0.11, hx - side * 200 - 90, 1.25, 1.08, side);
-      mk("pk1", 220, 104, 0.16, hx + side * 70 - 110, 1.15, 1, -side);
-      const c = mk("pk2", 250, 132, 0.22, hx - side * 50 - 125, 1.1, 0.92, side, true);
-      life.birds = { x: hx - side * 50, y: c.y + 10, p: 0.22, n: 5, rx: 50, ry: 10 }; }
-  } else if (kind === "mirror") {                        // Saltglass: the mirror flat, one glass spire and its reflection
-    const p = 0.2, w = 90, h = 176, glass = [142, 214, 226];
-    add("spire", w, h, p, hx - w / 2, (L) => {
-      peak(L, w / 2 - 14, h - 1, 12, 70, PW.ramp(glass, 0.9), seed + 1300, { pow: 0.85, lean: -0.1, wander: 0.4 });
-      peak(L, w / 2 + 15, h - 1, 13, 94, PW.ramp(glass, 0.95), seed + 1301, { pow: 0.85, lean: 0.08, wander: 0.4 });
-      peak(L, w / 2 - 30, h - 1, 7, 34, PW.ramp(glass, 0.86), seed + 1303, { pow: 0.85, lean: -0.16, wander: 0.4 });
-      peak(L, w / 2, h - 1, 22, 172, glass, seed + 1302, { pow: 0.8, wander: 0.4 });
-      for (let k = 0; k < 6; k++) L.px(Math.round(w / 2 - 1 + (r(30 + k) - 0.5) * 3), Math.round(10 + k * 19 + r(40 + k) * 8), [255, 255, 255], 0.5);   // light caught in it
-      // translucent : its edges solid and lit,
-      // its body letting the sky and the far land through, tinted by the glass, light refracted in lines across it
-      for (let y = 0; y < h; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (!L.a[i]) continue;
-        const edge = !L.a[i - 1] || !L.a[i + 1] || (y > 0 && !L.a[i - w]), ref = ((x * 3 + y) % 23 === 0) || ((y - x * 2) % 31 === 0);
-        if (edge) { L.set(i, Math.min(1, L.rgb[i * 3] * 1.12), Math.min(1, L.rgb[i * 3 + 1] * 1.1), Math.min(1, L.rgb[i * 3 + 2] * 1.06), 0, 1); continue; }
-        if (ref) { L.set(i, 0.92, 0.98, 1, 0.3); L.a[i] = 0.9; continue; }
-        L.a[i] = 0.5 + 0.15 * Math.abs(Math.sin(x * 0.7 + y * 0.05)); }   // (set only raises alpha: lowered here)
-    });
-    life.birds = { x: hx, y: footOf(p) - 120, p, n: 3, rx: 26, ry: 6 };
-  } else if (kind === "caldera") {
-    // Cinderveil, after Church's Cotopaxi (1862; references/paintings/volcano--cotopaxi-church): the cone standing pale and
-    // sharp against its own dark canopy of ash, bent downwind across half the sky - the dark behind it is what gives a far,
-    // hazed mountain its edge; a lake before it holding the cone, the ash and the fire; a range behind for another plane;
-    // dark basalt near at one side, a dead tree on it, and a low dark spur at the other, so the light lies in the middle.
-    //
-    const p = 0.13, w = 420, h = 176, cx = 210, dark = mixc(PW.ramp(rock, 0.95), [196, 186, 182], 0.35), crater = 20, ash = [54, 44, 46];
-    add("range", 760, 64, 0.1, hx - 380 - side * 160, (L) => {           // the far range: low, blue with distance, behind the cone
-      const top = (x) => 63 - 34 * Math.pow(0.5 + 0.5 * Math.sin(x / 760 * Math.PI * 3 + seed % 7), 1.6) * (0.7 + 0.3 * PW.fbm1(x / 80, seed + 1410, 3)) - 6 * PW.fbm1(x / 17, seed + 1411, 2);
-      massif(L, top, 0, 759, 63, PW.ramp(mixc(rock, [96, 104, 130], 0.5), 0.8), seed + 1412, { ribs: 3 }); });
-    // the canopy of ash: from the crater up and over, bent across the sky over the view (Church's spreads over half the
-    // picture, the sun burning through it) and spreading, its billows
-    // dark and soft-topped; standing behind the cone, its foot at the crater's height (a card of its own air: hz)
-    const aw = 640, ah = 160, sag = 46, asd = side > 0 ? -1 : 1, ax0 = asd > 0 ? 40 : aw - 40;   // (room all round for its billows and the lobes below the crater's height: cut square by the card's edges before)
-    add("ashcloud", aw, ah, 0.115, hx - cx + cx - ax0, (L) => {
-      // (the column rises, slowing, and turns over where the air stops lifting it - within the picture: rising 72 rows over a
-      // crater ~60 rows from the frame's top, its canopy would lie along the top edge, cut by it, a flat ceiling) Then it is carried downwind, spreading as it goes (an umbrella cloud in the wind: Sparks 1986 -
-      // its depth growing with distance, its base sagging as the ash falls out of it), its underside hanging in lobes (ash
-      // settling out in fingers: mammatus-like, Etna's and Sakurajima's plumes), thinning to separate billows at its far end
-      // (u along it, the column its first fifth)
-      const craterRow = footOf(p) - 112 - 6, base = ah - sag - 6, riseR = clamp(craterRow - 26, 24, 72);   // (its top a little below the frame's top)
-      for (let k = 0; k < 90; k++) { const u = k / 89, rise = Math.min(1, u / 0.22), x = ax0 + asd * (Math.max(0, u - 0.15) * 480 + (hash01(k, seed + 1420) - 0.5) * 26 * u);
-        if (u > 0.75 && hash01(k, seed + 1426) < (u - 0.75) * 2.6) continue;   // (its far end broken into separate billows)
-        const y = base - riseR * Math.sqrt(rise) + (u > 0.22 ? (u - 0.22) * 22 : 0) + (hash01(k, seed + 1421) - 0.5) * 56 * u * u;   // (sagging downwind, deeper and deeper: its billows spread over more height as it goes)
-        const rx = 5 + Math.min(u, 0.6) * 36 + hash01(k, seed + 1422) * 10 * (0.3 + u), ry = rx * (0.55 + 0.25 * hash01(k, seed + 1423)) * (0.85 + 0.6 * u) * (u > 0.75 ? 0.7 : 1);
-        const tone = 0.85 + 0.3 * hash01(k, seed + 1424) + 0.25 * u, X = Math.round(x), Y = Math.round(y);   // each billow: its body, its top lit by the sun above, its underside in its own shade
-        PW.blob(L, X, Y, rx, ry, PW.ramp(ash, tone), { seed: seed + 1425 + k });
-        PW.blob(L, X - asd * Math.round(rx * 0.15), Math.round(Y - ry * 0.35), rx * 0.72, ry * 0.55, PW.ramp(ash, tone * 1.45), { seed: seed + 1525 + k });
-        PW.blob(L, X + asd * Math.round(rx * 0.1), Math.round(Y + ry * 0.4), rx * 0.6, ry * 0.4, PW.ramp(ash, tone * 0.75), { seed: seed + 1625 + k });
-        if (u > 0.3 && u < 0.9 && hash01(k, seed + 1427) < 0.7) { const lx = X + Math.round((hash01(k, seed + 1428) - 0.5) * rx), lr = 2 + hash01(k, seed + 1429) * rx * 0.4;   // a lobe of falling ash hanging beneath
-          PW.blob(L, lx, Math.round(Y + ry * 0.7 + lr * 0.8), lr, lr * 1.5, PW.ramp(ash, tone * 0.7), { seed: seed + 1725 + k }); } } },
-      { foot: footOf(p) - 112 + sag });
-    const cr = add("cone", w, h, p, hx - cx, (L) => {
-      const topAt = (x) => { const u = Math.abs(x - cx);
-        return u < crater ? h - 116 + 3 * Math.cos(u / crater * 1.57) - (x > cx ? 2 : 0) + PW.fbm1(x / 4, seed + 1401, 2) * 2 : h - 1 - 115 * Math.pow(clamp(1 - (u - crater) / (w / 2 - crater), 0, 1), 1.75) * (0.95 + 0.1 * PW.fbm1(x / 30, seed + 1405, 2)) - PW.fbm1(x / 11, seed + 1402, 2) * 3; };
-      massif(L, topAt, 0, w - 1, h - 1, dark, seed + 1400, { ribs: 5.2, cap: R.snow ? [236, 240, 250] : null, capD: 14, capLine: h - 92 });
-      // its crown: crystals grown from the rim, short and leaning out from the heat (the land's own: Cinderveil's gems), the
-      // tallest on its shoulders - a crown, not a forest of spikes
-      const am = PW.GEM.amethyst, op = PW.GEM.opal, crown = [[-1.3, 14, am], [-0.9, 22, am], [-0.55, 12, op], [0.6, 13, am], [1.0, 24, am], [1.4, 12, op], [-2.1, 8, am], [2.0, 9, am]];
-      for (const [u, ht, col] of crown.sort((a, b) => b[1] - a[1])) { const x = cx + u * crater, hh = ht * (0.85 + 0.3 * hash01(Math.round(u * 10), seed + 1408));
-        PW.shard(L, x, Math.round(topAt(Math.round(x))) + 3, hh, Math.max(1.5, hh * 0.12), u * 0.2, col, col === op ? 0.5 : 0.3); }
-      for (let x = cx - crater; x <= cx + crater; x++) { const ty = Math.round(topAt(x)); L.px(x, ty, [255, 176, 76], true);
-        L.px(x, ty + 1, [236, 96, 40], 0.7); if (hash01(x, seed + 1406) > 0.5) L.px(x, ty + 2, [150, 60, 40], 0.35); }   // the fire in the crown, its light on the rim
-      // the lava (plenty of it): not painted - it wells over the crater's rim and runs down the cone's own
-      // surface by its own physics (vistasim.js, engine flow.js: life.flows below)
-      // its gullies (so the lava flows in a more interesting
-      // pattern): channels radiating from the rim down the fall lines, as on Etna's and Fuji's flanks - narrow and shallow
-      // at the top, wider and deeper below, wandering, some forking - grooves in the drawing (their walls facing in, their
-      // floors in shade) and the same grooves in the surface the lava runs on (bedAt: px down, flow.js surfaceOf)
-      const gul = [];
-      for (let k = 0; k < 11; k++) { const u = -1.15 + 2.3 * (k + 0.5 * hash01(k, seed + 1490)) / 11, x0 = cx + u * crater, y0 = Math.round(topAt(Math.round(x0))) + 2, xs = [];
-        const fan = u * (w / 2 - crater) / 115 * (0.75 + 0.3 * hash01(k, seed + 1491)), len = 0.55 + 0.45 * hash01(k, seed + 1492);
-        let x = x0; for (let y = y0; y < h - 3 && y < y0 + (h - y0) * len; y++) { x += fan / Math.max(1, 1 + (y - y0) / 200) + (PW.fbm1(y / 13, seed + 1493 + k, 2) - 0.5) * 1.1; if (!L.alphaAt(Math.round(x), y)) break; xs.push(x); }
-        gul.push({ y0, xs });
-        if (hash01(k, seed + 1494) > 0.55 && xs.length > 40) { const yb = y0 + Math.round(xs.length * (0.35 + 0.3 * hash01(k, seed + 1495))), sb = Math.sign(fan) || 1, xb = [];   // (a fork: a branch off it)
-          let xx = xs[yb - y0]; for (let y = yb; y < h - 3 && y < yb + xs.length * 0.5; y++) { xx += sb * 0.45 + (PW.fbm1(y / 9, seed + 1496 + k, 2) - 0.5); if (!L.alphaAt(Math.round(xx), y)) break; xb.push(xx); } gul.push({ y0: yb, xs: xb }); } }
-      const gw = (t) => 1.2 + t / 45, gd = (t) => 1 + t / 40;   // (its half-width and depth, px, by how far down it is)
-      for (const g of gul) g.xs.forEach((gx, i) => { const y = g.y0 + i, hw = gw(i);
-        for (let dx = -Math.ceil(hw); dx <= Math.ceil(hw); dx++) { const x = Math.round(gx + dx), e = (x + 0.5 - gx) / hw; if (Math.abs(e) > 1 || !L.alphaAt(x, y)) continue;
-          L.faced([-e * 0.6, -0.3 - 0.3 * (1 - Math.abs(e))], () => L.px(x, y, PW.ramp(dark, 0.78 + 0.14 * Math.abs(e)))); } });
-      const bedAt = (u2, v2) => { let b = 0; for (const g of gul) { const i = v2 - g.y0; if (i < 0 || i >= g.xs.length) continue; const hw = gw(i), e = (u2 + 0.5 - g.xs[i]) / hw; if (Math.abs(e) < 1) b = Math.min(b, -gd(i) * (1 - e * e)); } return b; };
-      for (let x = cx - crater + 3; x <= cx + crater - 3; x++) for (let y = Math.round(topAt(x)) + 1; y < Math.round(topAt(x)) + 3; y++) L.material("lava", () => L.px(x, y, PW.blackbody(PW.material("lava").temperature), true));   // the lava lake in the crater, brimming: its own heat's colour
-      // its true round: at each row the cone's radius (its profile, topAt inverted), each pixel as far toward the eye as the
-      // round of the cone there (sqrt(r^2 - dx^2), px) - the surface its lava runs down (flow.js surfaceOf o.relief)
-      const radAt = (y) => { const k = Math.max(0, Math.min(1, (h - 1 - y) / 115)); return crater + (w / 2 - crater) * (1 - Math.pow(k, 1 / 1.75)); };
-      const reliefAt = (u2, v2) => { const r = radAt(v2), dx = u2 + 0.5 - cx; return Math.sqrt(Math.max(0, r * r - dx * dx)); };
-      return { crater: [cx, h - 116], topAt, bedAt, reliefAt, gullies: gul };
-    });
-    // (no spur at the side: it reads as a frame card glued in)
-    // the crater's supply over its rim (an effusive vent's few cubic metres a second; an eruption's many times that)
-    // (over the rim at its two lowest breaches - where a crater brims over, as Kilauea's and Etna's do - not all round it)
-    const lowOn = (sg) => [0.3, 0.42, 0.55].map((a2) => sg * a2).map((u) => [u, cr.topAt(Math.round(cx + u * crater))]).sort((a2, b2) => b2[1] - a2[1])[0];   // (each shoulder's lowest point: the rim's y is down the picture)
-    const head = (x) => { let b = null; for (const g of cr.gullies) if (g.xs.length && (!b || Math.abs(g.xs[0] - x) < Math.abs(b.xs[0] - x))) b = g; return b ? [Math.round(b.xs[0]), b.y0 + 1] : null; };
-    const brim = [lowOn(-1), lowOn(1)].map(([u, y]) => head(cx + u * crater) || [cx + u * crater, Math.round(y) + 2]);   // (one each side of the front, into the head of the gully there: two flows down the face we see - from a shoulder its fall line runs down the silhouette, an outline)
-    life.flows = [{ card: cr, kind: "lava", T: 1420, src: brim, cell: [2, 2], spin: 2400, rate: (q) => (q.live === "eruption" ? 14 + 60 * Math.min(1, q.k * 6) : 14) }];
-    life.plume = { card: cr, x: cx, y: h - 115, size: 3 }; life.birds = null;   // (rising out of the crater, not a ball - an egg - over it)
+      life.boats.push({ x0: W / 2 - side * (30 + k * 70 + r(81 + k) * 40), p: 0.12 + k * 0.03, ph: r(85 + k) * 6, rig: PW.RIGS[Math.floor(r(90 + k) * 6)] });
   } else if (kind === "glade") {                        // the old wood: the land itself, its nearest trees standing back (landscape.js cleared)
-  } else if (kind === "glacier") {                      // Frostspire's second: a glacier coming down its valley to the lake
-    // A valley glacier
-    // as it is (Alaska's and Patagonia's tidewater glaciers, Church's The Icebergs): its tongue pouring down between two dark
-    // mountains, widening toward us; arcs of crevasses across it bowed down-glacier, a dark moraine down its middle and
-    // grey ones along its sides; its snout a cliff of ice in seracs where it meets the water, blue in its cracks; floes,
-    // flat-topped, standing off it.
-    add("range", 900, 70, 0.11, hx - 450, (L) => massif(L, (x) => 69 - 50 * (0.5 + 0.5 * Math.sin(x / 160 + seed % 4)) * (0.7 + 0.3 * PW.fbm1(x / 40, seed + 1860, 3)), 0, 899, 69, [196, 206, 222], seed + 1861, { ribs: 3, cap: [244, 248, 252], capD: 10 }));
-    const IC = PW.material("ice").colour, ice = PW.through("ice", 0.3, IC), blue = PW.through("ice", 3, IC), deepB = PW.through("ice", 6, IC), till = [118, 108, 100], p = 0.17, k = pxm(p), w = 960, h = 210;   // (wide enough for both flanks whole: check 14; its ice as blue as it is deep: materials.js through)
-    const cr = add("glacier", w, h, p, hx - w / 2, (L) => {
-      const cx = w / 2, mR = PW.ramp(rock, 0.62), snout = h - 1 - Math.round(16 * k), head = h - 92;
-      // the mountains either side first; the ice fills the valley between them (where their outlines leave the V open) and,
-      // low down where it spreads out of the valley toward us, lies over their feet
-      // (and behind the ice's far end the wall at the valley's head, a cirque, so the ice ends against rock, not in the sky)
-      massif(L, peakTop(cx + side * 20, h - 40, 260, 128, seed + 1874, 1.1, 0.2), cx - 110, cx + 150, h - 40, PW.ramp(rock, 0.7), seed + 1875, { ribs: 3, cap: [240, 244, 250], capD: 22, capLine: h - 60 });
-      const sides = [-1, 1].map((sd) => { const mx = cx + sd * 250, top = peakTop(mx, snout - 2, 260, 118, seed + 1862 + sd, 0.9, 0.25);
-        massif(L, top, mx - 150, mx + 150, snout - 2, mR, seed + 1864 + sd, { ribs: 3.6, cap: [238, 242, 250], capD: 16, capLine: h - 70 }); return top; });
-      const behind = (x, y) => sides.some((t) => y >= t(x));
-      // (after Perito Moreno and Grey
-      // Glacier from their lakes) Its surface a field of seracs - pinnacles of broken ice, large near the front and smaller up
-      // the valley, each lit on its sunward face, blue-grey on the other, deep blue in the gaps between - with dark moraine
-      // streaks running down its length and converging up the valley; its front a long wall of ice standing in the lake,
-      // its top the front row's pinnacles, its face fractured in blue columns, darker toward the waterline.
-      const hwAt = (y) => 30 + 200 * Math.pow(clamp((y - head) / (snout - head), 0, 1), 1.6);   // (foreshortened: from the shore its surface rises slowly, widening fast only near us)
-      const cxAt = (y) => cx + side * 110 * Math.pow(1 - clamp((y - head) / (snout - head), 0, 1), 2);   // (its valley bending away out of sight)
-      const lit = [240, 246, 252], shd = [176, 198, 222], gap = [104, 148, 196], rowOf = new Float32Array(h);
-      { let acc = 0; for (let y = head; y < snout; y++) { const t = (y - head) / (snout - head); acc += 1 / (1.6 + 7 * Math.pow(t, 1.4)); rowOf[y] = acc; } }
-      for (let y = head; y < snout; y++) { const hw = hwAt(y), t = (y - head) / (snout - head), sz = 1.6 + 7 * Math.pow(t, 1.4), ccx = cxAt(y);
-        for (let x = Math.round(ccx - hw - 6); x <= Math.round(ccx + hw + 6); x++) { if (behind(x, y)) continue;
-          // (the crevasse rows bow and wander across the ice, each pinnacle its own width: in even rows of even wedges it read
-          // as a grid - wedges)
-          const rw = rowOf[y] + 0.9 * (PW.fbm1(x / (14 + 30 * t), seed + 1913, 2) - 0.5) + 0.35 * Math.pow((x - ccx) / Math.max(1, hw), 2), row = Math.floor(rw), fr = rw - row;
-          const u = (x - ccx) / (hw + 6 * (PW.fbm1(y / 9 + (x > ccx ? 5 : 0), seed + 1902, 2) - 0.5)); if (Math.abs(u) > 1) continue; const cw0 = sz * 1.7, xo0 = x + hash01(row, seed + 1890) * cw0, cw = cw0 * (0.6 + 0.9 * hash01(Math.floor(xo0 / (cw0 * 2.3)) * 7 + row, seed + 1914)), xo = x + hash01(row, seed + 1890) * cw, xi = Math.floor(xo / cw), fx = xo / cw - xi;
-          const tall = 0.55 + 0.45 * hash01(xi * 7 + row, seed + 1891), tri = 1 - Math.abs(2 * fx - 1);
-          let c, nx = 0, ny = -0.6;
-          const broken = t > 0.35 + 0.25 * PW.fbm2(x / 50, y / 12, seed + 1903, 2);                // (up the valley, snowfield; broken into seracs only lower down, where it flows fastest)
-          if (!broken) { c = PW.ramp(lit, 0.97 + 0.05 * PW.fbm2(x / 20, y / 5, seed + 1904, 2)); if (hash01(x >> 2, y + seed) < 0.03) c = shd; }
-          else if (fr < 1 - tri * tall) { c = fr > 0.7 ? gap : mixc(gap, shd, 0.5); ny = 0.2; }          // the gap behind the pinnacle: shadow, blue
-          else if (fx > 0.5) { c = lit; nx = 0.6; } else { c = shd; nx = -0.6; }                     // its faces
-          const mor = [-0.46, 0.12].some((o2) => Math.abs(u - o2 - 0.06 * Math.sin(t * 5 + o2 * 9)) < (0.5 + 1.2 * t) / hw);
-          if (mor && hash01(x * 3 + y, seed + 1892) < 0.55) c = mixc(till, c, 0.35);                  // moraine down its length
-          if (Math.abs(u) > 0.93) c = mixc(till, c, 0.5);                                            // and along its sides
-          L.cn = true; L.cnx = nx; L.cny = ny; L.px(x, y, c); L.cn = false; } }
-      // the front: the wall of ice in the lake
-      const sw2 = hwAt(snout - 1), fh = h - snout;
-      // (not in columns - each face, each crack the wall's whole height, its top in repeating triangles: a picket
-      // fence. Perito Moreno's and the Columbia's fronts: blocks in both directions, fractures that start,
-      // wander and stop, seracs of very different heights, the lower wall darker and bluer)
-      const band = (x, y) => Math.floor((y - snout + 9 * PW.fbm1(x / 23, seed + 1905, 2)) / (5 + 4 * hash01(Math.floor(x / 11), seed + 1906)));   // (the wall's layers, wandering)
-      for (let x = Math.round(cx - sw2); x <= Math.round(cx + sw2); x++) { if (behind(x, snout - 1) && behind(x, snout - 6)) continue;
-        // the front's top: seracs of many sizes, each a pinnacle of its own (a block's own peak, off its middle), now and then a great one
-        const big = PW.fbm1(x / 41, seed + 1900, 2), sw3 = 3 + Math.floor(6 * hash01(Math.floor(x / 9), seed + 1909)), si = Math.floor((x + 4 * hash01(Math.floor(x / 23), seed + 1910)) / sw3), sf = ((x + 4 * hash01(Math.floor(x / 23), seed + 1910)) / sw3) % 1, pk = 2 + 9 * Math.pow(hash01(si, seed + 1911), 1.5), off = 0.3 + 0.4 * hash01(si, seed + 1912);
-        const tip = Math.round(1 + 3 * PW.fbm1(x / 6.5, seed + 1896, 2) + pk * Math.max(0, 1 - Math.abs(sf - off) / (sf < off ? off : 1 - off)) + (big > 0.62 ? (big - 0.62) * 40 : 0));
-        for (let y = snout - tip; y < h; y++) { const k2 = (y - snout) / fh, bd = band(x, y);
-          // the block this pixel is in: its own width in its own layer, so faces and edges change down the wall
-          const xo = x + 7 * hash01(bd, seed + 1907), wB = 4 + 7 * hash01(Math.floor(xo / 9) * 13 + bd, seed + 1898), ci = Math.floor(xo / wB), fxB = xo / wB - ci;
-          const face = hash01(ci * 31 + bd * 7, seed + 1894) > 0.45 ? 1 : -1;
-          // a fracture: at a block's edge now and then, running some rows of its own down, wandering a pixel
-          const fr = fxB < 1 / wB + 0.01 && hash01(ci * 17 + bd, seed + 1895) < 0.45, fr2 = hash01(Math.floor((x + Math.round(2 * PW.fbm1(y / 5, seed + 1908, 1))) / 1) * 7 + (y >> 2), seed + 1901) < 0.015 && k2 > 0.1;
-          if ((fr || fr2) && y > snout + 1) { facet(L, x, y, gap, -1, 0, 0.85); continue; }
-          const col = k2 < 0.15 ? lit : k2 < 0.6 ? mixc(lit, [150, 190, 228], (k2 - 0.15) / 0.45) : mixc([150, 190, 228], [92, 136, 186], (k2 - 0.6) / 0.4);
-          facet(L, x, y, col, face * 0.4, y - (snout - tip) < 1.5 ? -0.85 : -0.05, hash01(ci * 13 + bd * 5 + (y >> 2), seed + 1897) < 0.2 ? 0.92 : 1); } }   // (faces turned a little each way: an ice front is near flat to us)
-    });
-    const fl = [[-150, 0.22, 34, 9], [40, 0.25, 22, 6], [170, 0.24, 46, 11]];   // floes off the snout: tabular, a lit top, blue faces, a darker waterline
-    fl.forEach(([dx, pp, fw, fh], q) => add("floe" + q, fw + 8, fh + 4, pp, hx + dx * side - fw / 2, (L) => {
-      for (let x = 4; x < fw + 4; x++) { const tt = fh - Math.round(2 * PW.fbm1(x / 6, seed + 1880 + q, 2)) - (x < 6 || x > fw + 1 ? 2 : 0);
-        for (let y = fh + 3 - tt; y < fh + 4; y++) facet(L, x, y, y - (fh + 3 - tt) < 1.5 ? ice : y > fh + 1 ? deepB : blue, x < fw * 0.45 ? -1 : 1, y - (fh + 3 - tt) < 1.5 ? -0.85 : -0.1); } }));
-    life.birds = { x: hx, y: cr.y + 20, p, n: 3, rx: 50, ry: 8 };
-  } else if (kind === "lavafall" && forged && forged.cards) {   // the lavafall with its wall forged (forge/blockouts/lavafall.py): the wall
-    // a card a band as painted, the notch where the model says (forged.notch: screen px), the lava over its lip and the lake
-    // the engine's as below
-    const w = 900, p0 = 0.21, C = forged.cards[forged.cards.length - 1], a = C.a, fx0 = (forged.notch || [300, 66])[0] - C.sx, fw = (forged.notch || [300, 66])[1];
-    const top = (x) => { for (let y = 0; y < C.h; y++) if (a.rgba[(y * C.w + x) * 4 + 3] > 127) return y; return C.h; };
-    for (let x = 0; x < C.w; x++) for (let y = C.h - 50; y < C.h; y++) { const i = y * C.w + x; if (y < 0 || a.rgba[i * 4 + 3] < 128) continue;   // the lake's light up the columns' feet
-      const g = Math.pow((y - (C.h - 50)) / 50, 2) * (1 - Math.min(1, Math.abs(x - fx0) / 420)); if (g <= 0.08) continue;
-      const c = mixc([a.rgba[i * 4], a.rgba[i * 4 + 1], a.rgba[i * 4 + 2]], [220, 90, 50], g * 0.7); a.rgba[i * 4] = c[0]; a.rgba[i * 4 + 1] = c[1]; a.rgba[i * 4 + 2] = c[2]; }
-    forged.cards.forEach((K, i) => cards.push({ id: "forged" + i, a: K.a, w: K.w, h: K.h, p: K.p, sx: K.sx, y: K.y, land: true }));
-    const cr = cards[cards.length - 1], lips = [];
-    for (let x = Math.max(0, fx0 - fw); x <= Math.min(C.w - 1, fx0 + fw); x += 2) { const u = (x - fx0) / fw; if (PW.fbm1(x / 3.2, seed + 1937, 2) > 0.42 + 0.3 * u * u) lips.push([x, top(x)]); }
-    Object.assign(cr, { lips, fx0, fw, vent: [fx0, C.h - 4] });
-    const lk = add("lavalake", w, 24, 0.26, cr.sx + fx0 - w / 2, (L) => {
-      for (let x = 0; x < w; x++) { const e = 1 + Math.round(2 * PW.fbm1(x / 40, seed + 1940, 2));
-        for (let y = e; y < 24; y++) { L.cn = true; L.cnx = 0; L.cny = -0.9; L.px(x, y, [62, 46, 50]); L.cn = false; } } }, { flat: 0, flatFar: p0 });
-    life.lake = { card: lk, ups: [[Math.round(w / 2 - side * 260), 14, 40], [Math.round(w / 2 + side * 330), 9, 30], [Math.round(w * 0.12), 17, 25], [Math.round(w * 0.9), 12, 25]] };
-    life.flows = LAVA_FLOWS(cr, C.h, C.w);
-    life.plume = null; life.steamAt = cr;
-  } else if (kind === "lavafall") {                     // Cinderveil's second: a curtain of lava over a cliff of basalt columns into a lava lake
-    // (a wide lava fall, basalt spires across the whole wall, into a lava lake)
-    // After Svartifoss and Reynisfjara: the whole wall in columns, hexagonal, standing in
-    // ranks of their own heights, broken into steps along the crest; the lava coming over the lip as a curtain many
-    // strands wide, braided, crusting dark at its edges as it falls; a lake of it at the foot, crust in plates with the
-    // glow in the cracks, brightest where the fall strikes; its light up the columns' feet.
-    const w = 900, h = 190, p = 0.21, basalt = [66, 62, 80];
-    const cr = add("columns", w, h, p, hx - w / 2, (L) => {
-      const fx0 = Math.round(w / 2 + side * 40), fw = 70 + Math.round(r(1935) * 20);
-      const crest = (x) => (h - 26) * (0.62 + 0.3 * Math.pow(0.5 + 0.5 * Math.sin(x / w * Math.PI * 1.6 + seed % 3), 1.3)) - (Math.abs(x - fx0) < fw ? 10 * (1 - Math.pow((x - fx0) / fw, 2)) : 0);   // (the lip a little notched where the lava has cut it)
-      const RB = rockBlocks(seed + 1934, 8, 0.6);                                              // the cliff a solid mass first,
-      for (let x = 0; x < w; x++) { const t0 = h - 1 - crest(x) * 0.92; for (let y = Math.max(0, Math.ceil(t0)); y < h; y++) rockPx(L, x, y, PW.ramp(basalt, 0.85), RB, { lean: 0, joints: 0.1 }); }
-      PW.organPipes(L, 0, w - 1, h - 1, (x) => crest(x) * 0.9, seed + 1931, { cw: 6, col: basalt });   // (organPipes varies each 0.8-1.2: the tallest just reach the crest)   // its face in columns, the whole wall
-      for (let x = 0; x < w; x++) for (let y = h - 50; y < h; y++) { if (!L.alphaAt(x, y)) continue; const g = Math.pow((y - (h - 50)) / 50, 2) * (1 - Math.min(1, Math.abs(x - fx0) / 420));   // the lake's glow on their feet
-        if (g > 0.08) L.px(x, y, mixc(basalt, [220, 90, 50], g * 0.7), g * 0.4); }
-      const top = (x) => Math.round(h - 1 - crest(x)) + 1;
-      // the curtain: not painted - lava comes over the lip where the strands run and falls down the columns' face by its own
-      // physics (vistasim.js, engine flow.js: life.flows below)
-      const lips = []; for (let x = fx0 - fw; x <= fx0 + fw; x += 2) { const u = (x - fx0) / fw; if (PW.fbm1(x / 3.2, seed + 1937, 2) > 0.42 + 0.3 * u * u) lips.push([x, top(x)]); }
-      return { vent: [fx0, h - 4], lips, fx0, fw };
-    });
-    const lk = add("lavalake", w, 24, 0.26, hx - w / 2, (L) => {                                 // the lake: its bed, a skin of crust (its plates and cracks are the
-      // simulation's, drawn each frame: engine lavalake.js, vistasim.js life.lake)
-      for (let x = 0; x < w; x++) { const e = 1 + Math.round(2 * PW.fbm1(x / 40, seed + 1940, 2));   /* (row 0 kept clear: the card's top never cuts the lake) */
-        for (let y = e; y < 24; y++) { L.cn = true; L.cnx = 0; L.cny = -0.9; L.px(x, y, [62, 46, 50]); L.cn = false; } } }, { flat: 0, flatFar: p });   // (from the columns' foot, its far shore)   // (lying: each row at its own depth)
-    life.lake = { card: lk, ups: [[Math.round(w / 2 - side * 260), 14, 40], [Math.round(w / 2 + side * 330), 9, 30], [Math.round(w * 0.12), 17, 25], [Math.round(w * 0.9), 12, 25]] };   // (where it wells up of itself, m2/s of new surface; and where the fall pours in)
-    life.flows = LAVA_FLOWS(cr, h, w);
-    life.plume = null; life.steamAt = cr;
-  } else if (kind === "canyon") {                       // Rustfield's second (after Moran's Grand Canyon of the Yellowstone, 1872)
-    // From the plain's own level a canyon is not
-    // seen into: the plain simply ends at the near rim, and across the gulf the far wall's face drops away below the
-    // horizon - its rim at the plain's level (on the horizon), its ledges and talus slopes stepping down, side ravines
-    // cut back into it in shadow; a butte stands out in the gulf, its flat cap level with the rims; the near rim's broken
-    // edge in front, and where it dips, a glint of the river far down.
-    const red = mixc(rock, [196, 108, 72], 0.6), cream = mixc(red, [236, 214, 176], 0.6), rimY = Math.round(HORIZON) + 1;
-    const wallCard = (id, p, h, sd2, ravines) => add(id, W + 400, h, p, -200, (L) => {
-      const w = W + 400, RB = rockBlocks(seed + sd2, 6, 2.4), top = (x) => 1 + 2 * PW.fbm1(x / 30, seed + sd2 + 1, 2);
-      const rav = (x) => { let d = 0; for (let q = 0; q < ravines; q++) { const rx = (q + 0.5) / ravines * w + (hash01(q, seed + sd2 + 2) - 0.5) * 60, dx = Math.abs(x - rx) / (10 + 12 * hash01(q, seed + sd2 + 3)); if (dx < 1) d = Math.max(d, 1 - dx); } return d; };
-      for (let x = 0; x < w; x++) { const t0 = top(x), rv = rav(x);
-        for (let y = Math.ceil(t0); y < h; y++) {
-          // ledges: cliff bands (steep, lit, in blocks) and talus between them (gentler, shaded, finer), in the rock's own
-          // colours by the beds - the bands broken by the ravines, which cut back in shadow
-          const yy = y + 4 * PW.fbm1(x / 50, seed + sd2 + 4, 2), band = Math.floor(yy / 9), f = (yy % 9 + 9) % 9, cliff = f < 5;
-          const col = mixc([cream, red, PW.ramp(red, 0.85), cream, red][band % 5], [150, 160, 196], clamp(y / h, 0, 1) * 0.35), inRav = rv > 0.15 + 0.5 * (y / h);   // (deeper, bluer: the gulf full of air)
-          if (inRav) { facet(L, x, y, PW.ramp(col, 0.8), x % 7 < 3 ? -1 : 1, -0.1, 0.72); continue; }
-          if (cliff) rockPx(L, x, y, col, RB, { lean: 0.3, brow: f === 0, joints: 0.12 }); else facet(L, x, y, PW.ramp(col, 0.95), -1, -0.7, hash01(x * 5 + y, seed) > 0.85 ? 0.85 : 0.92); } }
-      if (sd2 === 1973) L.material("water", () => { for (let x = 0; x < w; x++) { const y = h - 3 + Math.round(Math.sin(x / 23) * 1.2); L.faced([0, -0.95], () => L.rect(x, y, x + 1, y + 2, [120, 170, 160])); } });   // the river at its foot
-    }, { foot: rimY + h - 2 });
-    wallCard("farwall", 0.13, 32, 1973, 5);
-    const bp = 0.2, k = pxm(bp), bw = Math.round(90 * k) + 20, bh = 30;
-    const BW = Math.round(bw * 1.6) + 70;   // (the card wide enough for its talus skirt, a row of air over its cap: it was cut by its edges - check 14)
-    add("butte", BW, bh + 2, bp, W / 2 - side * 70 - BW / 2, (L) => {   // the butte, its cap level with the rims
-      const cx = BW / 2, RB = rockBlocks(seed + 1980, 6, 2.2);
-      for (let y = 0; y < bh; y++) { const t = y / bh, hw = (bw / 2) * (y < 5 ? 1 : 1 + (t - 0.1) * 0.5) + (y > bh * 0.55 ? (y - bh * 0.55) * 1.6 : 0);   // its cap, its walls, its talus skirt
-        for (let x = Math.round(cx - hw); x <= Math.round(cx + hw); x++) { const u = (x - cx) / hw;
-          if (y < 5) rockPx(L, x, y + 2, cream, RB, { lean: u, brow: y === 0, joints: 0.15 });
-          else if (y > bh * 0.55 && Math.abs(u) > (bw / 2) / hw) facet(L, x, y + 2, PW.ramp(red, 0.9), u > 0 ? 1 : -1, -0.6, 0.9);
-          else rockPx(L, x, y + 2, [red, PW.ramp(red, 0.85)][Math.floor(y / 8) % 2], RB, { lean: u * 1.2, joints: 0.15 }); } }
-    }, { foot: rimY + 4 + bh - 2 });
-    const cr = add("nearrim", W + 400, 30, 0.3, -200, (L) => {                  // the near rim: our plain's broken edge
-      const w = W + 400, dip = W / 2 + 200 + side * 40, RB = rockBlocks(seed + 1990, 5, 1.8);
-      for (let x = 0; x < w; x++) { const t0 = 6 + 4 * PW.fbm1(x / 25, seed + 1991, 3) + 14 * Math.exp(-Math.pow((x - dip) / 36, 2));
-        for (let y = Math.ceil(t0); y < 30; y++) { if (y - t0 < 2) L.faced([0, -0.85], () => L.px(x, y, PW.ramp(landCol, 1.05))); else rockPx(L, x, y, red, RB, { lean: -0.3, joints: 0.2 }); } }
-    }, { foot: A + 20 });   // (the brink at the road's own edge: they sit at the rim, the whole band below the horizon the far wall)
-    life.birds = { x: hx, y: rimY + 6, p: 0.18, n: 3, rx: 80, ry: 10 };
   } else if (kind === "cataract") {                     // Reedwater's second (after Church's Niagara, 1857): the lake pouring over a wide
     // horseshoe of rock in a white wall, the spray rising, the river beyond it shining
     // From below the falls, the land beyond shows over the lip:
@@ -971,33 +279,9 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   // water lets it, then spray; breaking on the rock at its foot into churn and a mist leaning with the wind; the climate's
   // flow, the frost): its lips, each frame (vistasim.js) - a free-falling sheet is that system's, not the surface flow's
   // (a fall has a lip and spray, never a flat slab)
-  if (forged && forged.cards && !FORGE_INTO.has(kind) && forged.fall) { const [b, x, y0, y1, fw] = forged.fall[0], c = cards.find((q) => q.id === "forged" + b);   // (a fall from where its model says: forged.fall [band, screen x, y0, y1, width])
-    if (c) { c.fall = [Math.round(x - (c.sx0 ?? c.sx)), Math.round(y0 - c.y), Math.round(y1 - c.y), fw]; life.fall = { card: c }; } }
-  if (forged && forged.cards && forged.light) { const [b, x] = forged.light[0], c = cards.find((q) => q.id === "forged" + b);   // (a shaft of light down through a gap: forged.light [band, screen x])
-    if (c) { life.light = { card: c, x: Math.round(x - (c.sx0 ?? c.sx)) }; life.birds = null; } }
-  const fcard = (b) => cards.find((q) => q.id === "forged" + b), fx = (c, x) => Math.round(x - (c.sx0 ?? c.sx));
-  if (forged && forged.cards && !FORGE_INTO.has(kind) && forged.lava) { const c = fcard(forged.lava[0][0]);   // (lava from its crater's brim, down the cone: forged.lava [band, screen x, y])
-    if (c) life.flows = [{ card: c, kind: "lava", T: 1420, src: forged.lava.map(([, x, y]) => [fx(c, x), Math.round(y - c.y)]), cell: [2, 2], spin: 2400, rate: (q) => (q.live === "eruption" ? 14 + 60 * Math.min(1, q.k * 6) : 14) }]; }
-  if (forged && forged.cards && forged.plume) { const [b, x, y] = forged.plume[0], c = fcard(b); if (c) { life.plume = { card: c, x: fx(c, x), y: Math.round(y - c.y), size: 3 }; life.birds = null; } }   // (its ash plume: forged.plume)
-  if (forged && forged.cards && forged.lips) { life.lips = []; for (const [b, x, y, w, len] of forged.lips) { const c = fcard(b); if (c) life.lips.push({ card: c, x: fx(c, x), y: Math.round(y - c.y), w, len, wide: true, foot: true }); } }   // (a curtain fall's lip, a piece at a time: forged.lips [band, screen x, y, width, drop])
   if (life.fall && life.fall.card.fall) { const c = life.fall.card, [fx, fy0, fy1, fw] = c.fall; (life.lips || (life.lips = [])).push({ card: c, x: fx, y: fy0, w: fw, len: fy1 - fy0 }); life.fall = null; }
-  // a repaint of one of this vista's own cards (forge.py fit: the same box, pixel for pixel): its pixels and fields in
-  // the card's place, the card's life (smoke, walks, birds) kept
-  if (forged && forged.cards && forged.flow) for (const [b, x, y] of forged.flow) {   // (a stream from where its model says: forged.flow [band, screen x, y])
-    const c = cards.find((q) => q.id === "forged" + b); if (c) (life.flows || (life.flows = [])).push({ card: c, kind: "water", still: true, src: [[Math.round(x - (c.sx0 ?? c.sx)), Math.round(y - c.y)]], spin: 240, rate: (q) => 0.6 * (0.3 + 1.4 * q.wet) }); }   // (a banded piece: a card a band, each at its pace and place)
-  if (forged && forged.cards && forged.beam) { const [b, x, y] = forged.beam[0], c = cards.find((q) => q.id === "forged" + b);   // (a light's beam from its lantern: forged.beam)
-    if (c) { c.beam = [Math.round(x - (c.sx0 ?? c.sx)), Math.round(y - c.y)]; life.lamp = c; } }
-  if (forged && forged.cards && forged.smoke) for (const [b, x, y] of forged.smoke) {   // (its chimneys, from its model: forged.smoke [band, screen x, y])
-    const c = cards.find((q) => q.id === "forged" + b); if (c) life.smoke.push({ card: c, x: Math.round(x - (c.sx0 ?? c.sx)), y: Math.round(y - c.y) }); }
-  // a forged piece keeps the vista's air and water life its branch gave (the branch is skipped): birds over its nearest
-  // card, and on a water vista a sail crossing (the lake's was lost with its branch)
-  if (forged && forged.cards && !FORGE_INTO.has(kind)) { const near = cards.filter((c) => c.id.startsWith("forged")).pop();
-    if (near && !life.birds) life.birds = { x: near.sx + near.w / 2, y: near.y + 8, p: near.p, n: 4 + (seed % 3), rx: Math.min(70, near.w / 3), ry: 9 };
-    if (kind === "drowned" && near) life.wisps = { x: near.sx + near.w / 2, p: near.p, n: 7, col: [176, 255, 204] };   // (the fen's lights at dusk)
-    if (water && !life.boats.length) life.boats.push({ x0: W / 2 - side * (60 + r(26) * 60), p: 0.3, ph: r(27) * 6, sail: r(28) < 0.5 ? [244, 238, 224] : [214, 96, 70] }); }
-  if (forged && forged.fit && !forged.cards) { const c = cards.find((q) => q.id === forged.fit); if (c && c.w === forged.w && c.h === forged.h) c.a = forged.a; }
   cards.sort((a, b) => a.p - b.p);
-  return { kind, water, mist, cards, life, within: kind === "glade", plane:   /* (within: the view is the land itself, no card before it) */ water ? null : mist ? mistMap(seed) : floorMap(R, region, seed), side };
+  return { kind, water, cards, life, side, within: kind === "glade" };   // (within: the view is the land itself, no card before it)
 }
 /* The same with nothing left to the builders: every card drawn before it returns (the sheets and the checks). */
 PW.vistaWhole = (...a) => { const sc = compose(...a); for (const c of sc.cards) if (c.later) { const [maker, ...args] = c.later; c.a = PW.MAKERS[maker](c.id, ...args); c.later = null; } return sc; };
@@ -1021,7 +305,6 @@ const MOMENTS = {
   drowned: [["nothing", 3], ["heron", 2, 150], ["swans", 1, 120]],
   ice: [["nothing", 3], ["aurora", 3, 900], ["ravens", 1, 200]],
   cloudsea: [["nothing", 3], ["eagles", 3, 260]],
-  mirror: [["nothing", 3], ["flamingos", 3, 360]],
   terraces: [["nothing", 3], ["skylanterns", 3, 420], ["herons", 2, 160]],
   pithead: [["nothing", 3], ["storks", 2, 200], ["murmuration", 2, 240]],
   oxbow: [["nothing", 3], ["murmuration", 2, 240], ["hawks", 2, 200]],
@@ -1030,7 +313,7 @@ const MOMENTS = {
   grotto: [["nothing", 3], ["spores", 3, 320], ["lanterns", 1, 420]],
   glacier: [["nothing", 3], ["aurora", 3, 900], ["ravens", 1, 200]],
   storm: [["nothing", 3], ["lightning", 3, 240], ["ravens", 2, 200]],
-  glasscity: [["nothing", 3], ["skylanterns", 2, 420], ["flamingos", 2, 360]],
+  glasscity: [["nothing", 3], ["skylanterns", 2, 420]],
   karstcity: [["nothing", 3], ["skylanterns", 3, 420], ["regatta", 2, 420]],
   hillcity: [["nothing", 3], ["beacon", 2, 300], ["murmuration", 2, 240]],
   skycity: [["nothing", 3], ["eagles", 2, 260], ["skylanterns", 2, 420]],
@@ -1047,6 +330,8 @@ function pickMoment(kind, seed) {
   return m[0] === "nothing" ? null : { id: m[0], dur: m[2], wait: want ? 0 : r.uniform(25, 90), t0: null };
 }
 const swell = (k, a, b) => sm(0, a, k) * (1 - sm(b, 1, k));   // up quickly, held, down at the end
+/* A boat under sail on a view's water, heading the way it goes (props.js sailboat, the sea's own: afloat, its mirror the water's, no shadow laid on it). */
+const afloatUnder = (E, rig, face, x, y, LS, p) => { E.gbPar = p; PW.blitProp(E, `sea-${rig}${face > 0 ? "" : "-l"}`, E.snap(x), y + 1, LS, { haze: hazeOf(LS, p), shadow: false }); E.gbPar = null; };
 /* Each moment's drawing: o { E, g, LS, sc, k (0..1 through it), s (seconds into it) }. */
 const subj = (sc) => sc.cards.find((q) => q.x != null && !/^(wood|frametree|ledge|bank|shore|range|ashcloud|cliff|spur|sh-?1)$/.test(q.id));   // (the subject's card)
 const at = (c, u, v) => [c.x + c.w * u, c.y + c.h * v];
@@ -1079,8 +364,8 @@ const MOMENT = {
   // goes dark, bombs thrown up from the crater on their arcs, glowing and fading as they fall, new lava running down the
   // flanks and slowly crusting over, the vent's glow lighting the ash and the land round it, flickering
   eruption(o) {
-    const { E, sc, k, s } = o, c = sc.cards.find((q) => q.id === "cone"); if (!c || c.x == null) return;
-    const X = c.x + c.crater[0], Y = c.y + c.crater[1], I = swell(k, 0.06, 0.72), hot = [255, 170, 80];
+    const { E, sc, k, s } = o, pl = sc.life.plume, c = pl && pl.card; if (!c || c.x == null) return;
+    const X = c.x + pl.x, Y = c.y + pl.y, I = swell(k, 0.06, 0.72), hot = [255, 170, 80];
     E.chimneySmoke([[X, Y, 6 + Math.round(5 * I), 17]], 0, o.LS, 1);
     E.world.ash = Math.min(0.6, (E.world.ash || 0) + I * 0.004 * (E.dtLast ?? 1 / 30));   // (the ash it puts into the air - the haze, the sun's colour through it, the light's split all follow: climate.js airState)
     for (let x = -18; x <= 18; x += 2) E.emit(X + x, Y - 1, 2, 1, hot, 0.5 + 0.6 * I);   // the crater brimming
@@ -1089,7 +374,7 @@ const MOMENT = {
       const x = X + vx * tau, y = Y - 2 - vy * tau + 22 * tau * tau; if (y > Y + 26 + Math.abs(vx * tau) * 0.6) continue;   // (landed on the flank)
       const lv = I * (1 - 0.7 * tau / P) * 1.5, big = hash01(i, 4414) > 0.7; E.emit(E.snap(x), Math.round(y), big ? 2 : 1, big ? 2 : 1, hot, lv);   // (some big: a bomb, the rest lapilli)
       for (let q = 1; q <= 3; q++) E.emit(E.snap(x - vx * 0.04 * q), Math.round(y + (vy - 44 * tau) * 0.04 * q), 1, 1, [236, 96, 40], lv * (0.6 - q * 0.15)); }   // (its trail)
-    // (the new lava down the flanks is the crater's flow, its supply raised: vistasim.js, the caldera's life.flows)
+    // (the new lava down the flanks is the crater's flow, its supply raised: the plan's vents)
   },
   // a fire lit on the castle's high tower (a beacon - news passing from height to height), its smoke, its light by night
   beacon(o) { const c = subj(o.sc); if (!c) return; const { E } = o, I = swell(o.k, 0.08, 0.85), [x, y] = at(c, 0.5, 0.02);
@@ -1124,25 +409,14 @@ const MOMENT = {
     for (let i = 0; i < 9; i++) { const x = c.x + c.w * (0.36 + 0.28 * (i / 8)), y = c.y + c.h * 0.45 + Math.sin(i) * 3; E.emit(E.snap(x), Math.round(y), 1, 3, [160, 220, 255], F * (0.5 + 0.5 * Math.sin(o.s * 0.8 + i))); } },   // (their light their own: emit.js)
   aurora(o) { if (o.LS.night < 0.5) return; o.E.world.events.aurora = 5; },
   // sails: more boats out (a regatta), crossing slowly, each its reflection
-  regatta(o) { const { E, g } = o, F = swell(o.k, 0.05, 0.95), y = footOf(0.3) + 1;
+  regatta(o) { const { E } = o, y = afloat(o.sc, 0.17);
     // (each boat sailed by the wind: on a broad reach a dinghy makes about half the wind's speed, each by its own trim -
     // the field spreads out as they go; with no wind they lie becalmed)
-    const R = o.sc.regatta || (o.sc.regatta = Array.from({ length: 6 }, (_, i) => ({ x: hash01(i, 4541) * W, eff: 0.35 + 0.25 * hash01(i, 4542) })));
-    const kpx = 1 / PW.CAM.lens.size(0.3), dt = Math.min(0.1, E.dtLast ?? 1 / 30);
-    for (let i = 0; i < 6; i++) { const b = R[i]; b.x += (E.life ? E.life.velocityAt(b.x, .3) : 0) * b.eff * kpx * dt; b.x = ((b.x + 20) % (W + 40) + W + 40) % (W + 40) - 20;
-      const x = b.x, sail = i % 3 ? [244, 238, 224] : [214, 96, 70]; if (F < 0.2) continue;
-      g.fillStyle = litc(o, [92, 70, 54]); g.fillRect(E.snap(x) - 3, y + i % 2 * 3, 7, 1); g.fillStyle = litc(o, sail); for (let k = 0; k < 7; k++) g.fillRect(E.snap(x), y + i % 2 * 3 - 1 - k, Math.max(1, 4 - Math.floor(k * 0.6)), 1); } },
+    const kpx = 1 / PW.CAM.lens.size(0.17), dt = Math.min(0.1, E.dtLast ?? 1 / 30), way = (x) => (E.life ? E.life.velocityAt(x, .17) : 0), from = way(W / 2) < 0 ? 1 : 0;   // (they come in from upwind)
+    const R = o.sc.regatta || (o.sc.regatta = Array.from({ length: 6 }, (_, i) => ({ x: from ? W + 20 + 240 * hash01(i, 4541) : -20 - 240 * hash01(i, 4541), eff: 0.35 + 0.25 * hash01(i, 4542), rig: PW.RIGS[Math.floor(6 * hash01(i, 4543))] })));
+    for (const [i, b] of R.entries()) { const v = way(b.x) * b.eff * kpx; b.x += v * dt; if (b.x > -20 && b.x < W + 20) afloatUnder(E, b.rig, v < 0 ? -1 : 1, b.x, y + i % 2 * 3, o.LS, 0.17 + 0.02 * (i % 2)); } },
   // a tall ship coming in from the sea and turning for the harbour
-  ship(o) { const { E, g } = o, y = footOf(0.2), x = W + 60 - (W * 0.7) * sm(0, 0.8, o.k), sail = litc(o, [240, 234, 220]), hull = litc(o, [58, 48, 44]);
-    g.fillStyle = hull; g.fillRect(E.snap(x) - 14, y - 2, 28, 3); g.fillRect(E.snap(x) - 12, y + 1, 24, 1);
-    g.fillStyle = sail; for (const [mx, mh] of [[-7, 22], [1, 28], [9, 18]]) { g.fillRect(E.snap(x) + mx, y - mh - 2, 1, mh); for (let k = 0; k < mh - 4; k += 5) g.fillRect(E.snap(x) + mx - 4 + (k % 10 ? 1 : 0), y - mh + k, 9 - (k % 10 ? 2 : 0), 4); } },
-  // flamingos wading along the shallows, feeding, each its own way (engine agents.js Crowd: wandering a line of the shore)
-  flamingos(o) { const { E, g } = o, y = footOf(0.24); let C = o.sc.wade;
-    if (!C) { const Gr = new PX.PathGraph(); Gr.polyline(Array.from({ length: 9 }, (_, i) => [W * (0.15 + 0.7 * i / 8), 0]), [], 1); C = o.sc.wade = new PX.Crowd(Gr, { seed: 4551, sepR: 3 });
-      for (let i = 0; i < 12; i++) C.add({ speed: 1.2 + 0.6 * hash01(i, 4552), schedule: [[0, 24, "wander"]] }); }
-    C.step(Math.min(0.1, E.dtLast ?? 1 / 30), { hour: 12 }); g.fillStyle = litc(o, [236, 140, 150]);
-    for (const a of C.agents) { const X = E.snap(a.x), step = a.moving && Math.floor(o.s * 2 + a.x) % 2;
-      g.fillRect(X, y - 6, 2, 2); g.fillRect(X + (a.facing > 0 ? 1 : 0), y - 9, 1, 3); g.fillRect(X + (a.facing > 0 ? 1 : -1), y - 10, 2, 1); g.fillRect(X + (step ? 0 : 1), y - 4, 1, 4); } },
+  ship(o) { afloatUnder(o.E, "brig", -1, W + 60 - (W * 0.7) * sm(0, 0.8, o.k), afloat(o.sc, 0.09), o.LS, 0.09); },
   // fireflies in the low ground after dusk: slow greenish points drifting near the floor, each blinking its own beat
   fireflies(o) { if (o.LS.night < 0.4) return; const { E, s } = o, F = swell(o.k, 0.1, 0.85), y0 = footOf(0.3);
     for (let i = 0; i < 40; i++) { const on = Math.sin(s * (1.5 + hash01(i, 4561)) + i * 2.3); if (on < 0.4) continue;
@@ -1153,7 +427,7 @@ const MOMENT = {
     const n = Math.floor(s / 9), strike = hash01(n, 4571) < 0.6 * F; if (!strike || o.sc.struck === n) return;
     o.sc.struck = n; E.fx.strike([c.x + c.w * (0.2 + 0.6 * hash01(n, 4572)), c.y + c.h * 0.4]); },   // (the one lightning: fx.js strike - its bolt, its flash, where it struck)
   // the lava fall surging: the fall swells, gobbets thrown from its lip, steam bursting off the pool
-  surge(o) { const c = subj(o.sc); if (!c || !c.vent) return; const { E, s } = o, I = swell(o.k, 0.08, 0.75), X = c.x + c.vent[0], Y = c.y + c.vent[1];
+  surge(o) { const st = o.sc.life.steam, c = st && st.card; if (!c || c.x == null) return; const { E, s } = o, I = swell(o.k, 0.08, 0.75), X = c.x + st.x, Y = c.y + st.y;
     E.chimneySmoke([[X, Y, 3 + Math.round(3 * I), 31]], 0, o.LS, 0.9, "steam");
     for (let i = 0; i < 24; i++) { const P = 2 + hash01(i, 4581) * 1.5, tau = (s + hash01(i, 4582) * P) % P, vx = (hash01(i, 4583) - 0.5) * 30, vy = 16 + hash01(i, 4584) * 20;
       const y = Y - vy * tau + 24 * tau * tau; if (y > Y + 2) continue; E.emit(E.snap(X + vx * tau), Math.round(y), 1, 1, [255, 170, 80], I * 1.2); } },
@@ -1176,7 +450,7 @@ const MOMENT = {
   // steam: the ground round the cone breathing - white plumes from vents at its foot and from the lake's edge, rising
   // and leaning with the wind (the same steam as the hot springs')
   steam(o) {
-    const { E, sc, k } = o, c = sc.cards.find((q) => q.id === "cone") || subj(sc); if (!c || c.x == null) return;
+    const { E, sc, k } = o, c = subj(sc); if (!c || c.x == null) return;
     const I = swell(k, 0.15, 0.7), vents = [];
     for (let i = 0; i < 5; i++) vents.push([c.x + c.w * (0.2 + 0.6 * hash01(i, 4430)), c.y + c.h - 2 - hash01(i, 4431) * 6, 3, i * 31]);
     E.chimneySmoke(vents, 0, o.LS, 0.9 * I, "steam");
@@ -1192,7 +466,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
   init(e, E) {
     const w = E.world, un = w.camXf * NEAR, sp = E.pendingVista || { a: un + W + 60 + PW.VISTA.lead, b: un + W + 60 + PW.VISTA.lead + PW.VISTA.len, key: "x" + Math.round(w.camXf), seed: w.seed };
     E.pendingVista = null; e.key = sp.key; e.a = sp.a; e.b = sp.b; e.seed = sp.seed >>> 0; e.camSit = ((sp.a + sp.b) / 2 - SIT_X) / NEAR;
-    e.scene = compose(w.region, w.scene[1], e.seed, PW.vistaKind || sp.kind || null, (e.camSit * NEAR + W / 2) / VQ); w.vistaKey = e.key; w.vistaKind = e.scene.kind;
+    e.scene = compose(w.region, w.scene[1], e.seed, PW.vistaKind || sp.kind || null); w.vistaKey = e.key; w.vistaKind = e.scene.kind;
     // what is slow to draw is asked of the builders, long before it comes into view; its smoke with it
     for (const c of e.scene.cards) if (c.later) { const [maker, ...args] = c.later; E.pool.run("make", [maker, c.id, ...args], (a) => { if (!a) return; c.a = a; c.later = null; for (const [x, y] of a.smoke || []) e.scene.life.smoke.push({ card: c, x, y }); }); }
     const d0 = e.camSit - w.camXf;
@@ -1209,38 +483,10 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     const near = [e.a - un, e.b - un], mid = [MID[0] - d * 0.25, MID[1] - d * 0.25];
     if (d > e.trail || w.prev) { w.vistaMid = null; w.vistaKey = null; w.vistaKind = null; return false; }      // gone by
     w.vistaMid = (near[0] + near[1]) / 2;                // where the clearing's middle is on screen (world.js stops them there)
-    const [a, b] = mid, x0 = Math.max(0, a), x1 = Math.min(W, b), open = x1 > x0, yTop = Math.round(HORIZON) - 8, t = E.t;
-    // the pace of row y of what lies level: on the road's own plane, or - a lake seen from a height (water.eye, m), as the place across it is - on the water's
-    const below = (y) => Math.max(0.6, y - HORIZON + 0.5), rowPar = (y) => (sc.water && sc.water.eye ? PW.CAM.par(PW.CAM.F * sc.water.eye / below(y)) : NEAR * below(y) / (A - HORIZON));
+    const [a, b] = mid, x0 = Math.max(0, a), x1 = Math.min(W, b), open = x1 > x0, t = E.t;
+    // the pace of row y of what lies level: on the road's own plane, or a water's, seen from its height (water.eye, m) as the place across it is
+    const below = (y) => Math.max(0.6, y - HORIZON + 0.5), rowPar = (y) => (sc.water ? PW.CAM.par(PW.CAM.F * sc.water.eye / below(y)) : NEAR * below(y) / (A - HORIZON));
     const P = PW.lightParams(LS, hazeOf(LS, 0.21), false), lit = (c) => `rgb(${c.map((v, i) => Math.round(clamp(v * P.m[i] + P.z[i], 0, 255)))})`;
-    if (open && sc.plane) {
-      // the valley floor on the one ground plane (the road's and the sea's): a row at depth Z moves at PAR.near / Z of
-      // the road's pace and shows Z times as much of the world as at the near trees' foot (1 texel = 2 px there)
-      const img = E.sprite("vistafloor|" + e.key, sc.plane, LS, sc.mist ? 0.12 : hazeOf(LS, 0.4)), Cn = un + W / 2 + (sc.mist ? t * 1.2 : 0), q = VQ;   // (the cloud drifts, slowly)
-      // (its top ragged, a few rows lower or higher by place: at one row across the gap it cut the far hills' feet with a
-      // ruler line)
-      // (across the whole width, not the opening alone: it is the one ground plane, and the middle land - drawn after it -
-      // stands in front of it wherever there is land; cut to the opening, its ends stood in the air as a table where the
-      // land beside the opening was low - the great tree)
-      g.save(); g.beginPath(); for (let cx = 0; cx < W; cx += 3) { const wx = Math.floor((cx + w.camXf * 0.08) / 3);   // (fixed to the far land, moving at its pace)
-        g.rect(cx, yTop + 2 + Math.round(PW.fbm1(wx / 9, 6101, 2) * 6 + PW.hash01(wx, 6102) * 1.5), 3, H); } g.clip();
-      for (let y = yTop; y < LOW; y++) {
-        const Z = (A - HORIZON) / Math.max(0.6, y - HORIZON + 0.5);
-        const dd = Math.min(VMD - 1, Math.floor((1 - 1 / Math.max(1, Z)) * VMD * 1.02)), sw = Math.min(VMW - 2, W * Z / q);
-        const sx = ((((Cn - W / 2 * Z) / q) % VMW) + VMW) % VMW, w1 = Math.min(sw, VMW - sx), dw1 = W * w1 / sw;
-        E.gbPar = rowPar(y); g.drawImage(img, sx, dd, w1, 1, 0, y, dw1, 1);   // (each row into the G-buffer at its own depth's pace, as the cards are: the lamps, the mist and the mirrors meet the floor where it lies)
-        if (w1 < sw) g.drawImage(img, 0, dd, sw - w1, 1, dw1, y, W - dw1, 1);
-      }
-      E.gbPar = null;
-      // air between here and there: the far rows go into the haze - in steps, whole rows, the step edges dithered row by
-      // row (pixel art: no smooth gradient laid over)
-      const hz = LS.haze.map((v, i) => Math.round(Math.min(255, (v * 0.7 + LS.horizon[i] * 0.3) * 255))), steps = [0.62, 0.52, 0.43, 0.35, 0.27, 0.2, 0.14, 0.08, 0.03, 0];   // (eight steps: four read as stripes)
-      for (let y = yTop; y < LOW; y++) {
-        const tt = (y - yTop) / (A - yTop) * 9.4, k = Math.floor(tt), f = tt - k, s = (y % 2) && f > 0.6 ? k + 1 : k, al = steps[Math.min(9, s)];
-        if (al) { g.fillStyle = `rgba(${hz},${al})`; g.fillRect(0, y, W, 1); }
-      }
-      g.restore();
-    }
     const yW = Math.round(HORIZON) + 2;                  // the lake's far edge
     // still water: its own body, lit as the scene is (what it mirrors - the sky nearly whole far off - is the mirror's, by
     // Fresnel: gpass mirrorCol). Each row's colour, for the water itself and for whatever is mixed into it (a sail's)
@@ -1267,7 +513,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
       // the lake on the one wave field of plane water (water.js PlaneWater): rows at their depth's pace, rain, the wind, fish
       const pw = e.pw || (e.pw = new PW.PlaneWater(e.seed));
       pw.frame(E, { x0, x1, yW, yB: LOW, cam: d, rate: rowPar, ruffle: sc.water.still ? 0.05 : 0.3, fish: true, force(fr) {
-          for (const bt of sc.life.boats) if ((!bt.ag || Math.abs(bt.ag.v) > 0.05) && hash01(fr * 7 + Math.round(bt.ph * 100), 61) < .2) pw.poke(E.snap(bt.x0 - d * bt.p + (bt.ag ? bt.ag.x : 0)) - 3, footOf(bt.p) + 3, 0.35);   // the sail's wake
+          for (const bt of sc.life.boats) if ((!bt.ag || Math.abs(bt.ag.v) > 0.05) && hash01(fr * 7 + Math.round(bt.ph * 100), 61) < .2) pw.poke(E.snap(bt.x0 - d * bt.p + (bt.ag ? bt.ag.x : 0)) - 3, afloat(sc, bt.p) + 1, 0.35);   // the sail's wake
       } });
       if (E.notePlane) E.notePlane(pw);
     }
@@ -1309,16 +555,12 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
         if (!out) B.goal = 0; else if (B.wait > 0) B.wait -= dtb; else if (Math.abs(B.goal - B.x) < 1) { B.goal = (B.r() * 2 - 1) * 70; B.wait = 20 + B.r() * 60; }
         const want = Math.max(-vmax, Math.min(vmax, (B.goal - B.x) * 0.08)); B.v += (want - B.v) * Math.min(1, dtb * 0.4); B.x += B.v * dtb;   // (arrive: slowing in to its goal, a boat's slow turn of speed)
         if (Math.abs(B.v) > 0.02) B.face = B.v >= 0 ? 1 : -1;
-        const moored = !out && Math.abs(B.x) < 2;
-        const bx = E.snap(bt.x0 - d * bt.p + B.x), by = footOf(bt.p) + 2;
-        if (bt.rig && PW.propReady && PW.propReady("sea-" + bt.rig)) {   // a rigged boat (the harbour's), heading the way it is moving
-          PW.blitProp(E, `sea-${bt.rig}${(B.face || 1) > 0 ? "" : "-l"}`, bx, by + 1, LS, { haze: hazeOf(LS, bt.p), shadow: false }); continue; }   // (afloat: water shows its mirror and takes no clean shadow)
-        g.fillStyle = lit([92, 70, 54]); g.fillRect(bx - 3, by, 7, 1); g.fillRect(bx - 2, by + 1, 5, 1);
-        if (!moored) { g.fillStyle = lit(bt.sail); for (let k = 0; k < 6; k++) g.fillRect((B.face || 1) > 0 ? bx : bx - Math.max(1, 4 - Math.floor(k * 0.7)) + 1, by - 1 - k, Math.max(1, 4 - Math.floor(k * 0.7)), 1); }
-        g.fillStyle = lit([70, 56, 46]); g.fillRect(bx - 1, by - 7, 1, 7);   // (its reflection: the water's mirror, as for the rigged boats - reflect.js)
+        afloatUnder(E, bt.rig, B.face || 1, bt.x0 - d * bt.p + B.x, afloat(sc, bt.p), LS, bt.p);
       }
       g.restore();
     }
+    // birds wading in the shallows, each where it feeds, a few steps and a while with its bill down (alive.js)
+    if (sc.life.waders && open) { const f = sc.life.waders; for (let i = 0; i < f.n; i++) { const p = 0.19 + 0.06 * hash01(i, 4551), out = (hash01(i, 4552) + hash01(i, 4553) - 1) * 190; PW.alive(E, { kind: "beast:" + f.kind, h: 1.5 * 15 * p, sd: i * 7 + 3, y: afloat(sc, p), key: "wade" + e.key + i }, f.x + out - d * p, p, LS); } }
     // the mountain's plume, in the one air; water coming down the fall (small bright dashes slipping down it); lights over
     // the fen's water after dusk, wandering slowly, each with its gleam on the water below
     const mo = e.moment; if (mo && mo.t0 == null && d > -3) mo.t0 = t + mo.wait;   // (it begins a while after they have sat down)
@@ -1326,11 +568,11 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     if (sc.life.plume && !(live && mo.id === "eruption")) { const pl = sc.life.plume; E.chimneySmoke([[pl.x, pl.card.y + pl.y, pl.size || 5]], pl.card.x, LS, 1); }
     sc.sprayLight = null;
     if (live) MOMENT[mo.id]({ E, g, LS, sc, k: (t - mo.t0) / mo.dur, s: t - mo.t0, dur: mo.dur });
-    if (sc.life.steamAt && sc.life.steamAt.x != null && sc.life.steamAt.vent) { const c = sc.life.steamAt; E.chimneySmoke([[c.x + c.vent[0], c.y + c.vent[1], 3, 11]], 0, LS, 0.7, "steam"); }   // (the lava's pool always steaming)
+    if (sc.life.steam && sc.life.steam.card.x != null) { const st = sc.life.steam; E.chimneySmoke([[st.card.x + st.x, st.card.y + st.y, 3, 11]], 0, LS, 0.7, "steam"); }   // (the lava's pool always steaming)
     if (sc.life.lamp && sc.life.lamp.beam && E.lampOn > 0) { const c = sc.life.lamp, [bx, by] = c.beam, a = Math.cos(t * 0.6), X = c.x + bx, Y = c.y + by;   // the light's beam sweeping round: seen side on, a ray going out and back
       for (let q = 4; q < 150; q += 2) E.emit(E.snap(X + a * q), Math.round(Y + q * 0.02), 2, 1, [255, 240, 190], 0.5 * (1 - q / 150) * Math.abs(a)); }
     const wz = sc.life.wisps, wk = wz ? clamp(LS.night * 2 - 0.3, 0, 1) : 0;
-    if (wk > 0 && open) { g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, H); g.clip(); const fy = footOf(wz.p);
+    if (wk > 0 && open) { g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, H); g.clip(); const fy = afloat(sc, wz.p);
       for (let k = 0; k < wz.n; k++) { const sl = 0.5 + 0.5 * Math.sin(t * (0.05 + 0.02 * hash01(k, 7)) + k * 2.4), x = E.snap(wz.x - d * wz.p + (hash01(k, 8) - 0.5) * 170 + Math.sin(t * 0.021 + k * 1.9) * 16), y = Math.round(fy - 4 - hash01(k, 9) * 12 - Math.sin(t * 0.034 + k) * 3);
         const b = wk * (0.35 + 0.65 * sl); if (b < 0.15) continue;   // each a glowing body (its own light: the glow), its gleam on the water below
         g.fillStyle = PW.glowCss(wz.col.map((v) => v * b), LS); g.fillRect(x, y, 1, 1); E.fx.glow.draw(g, x * 2 + 1, y * 2 + 1, 1, wz.col, b * 0.8); }   // (its gleam on the water below: a light's, drawn out by the mirror - reflect.js)
@@ -1338,8 +580,8 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     // smoke from a chimney or two, rising slowly and leaning with the wind; birds turning over the subject
     if (LS.night <= 0.6) E.chimneySmoke(sc.life.smoke.map((sm, i) => [sm.card.x + sm.x, sm.card.y + sm.y, 1, i * 37]), 0, LS, 0.75);   // (the same threads as every chimney's)
     // the townsfolk, the birds and what flows (vistasim.js: the engine's agents and flow, the moment as their state)
-    if (PW.vistaSim) { const cone = live && mo.id === "eruption" ? sc.cards.find((q) => q.id === "cone") : null;
-      PW.vistaSim.frame(e, E, LS, { live: live ? mo.id : null, k: live ? (t - mo.t0) / mo.dur : 0, d, at: cone && cone.x != null ? [cone.x + cone.crater[0], cone.y + cone.crater[1]] : null }); }
+    if (PW.vistaSim) { const pl = live && mo.id === "eruption" ? sc.life.plume : null;
+      PW.vistaSim.frame(e, E, LS, { live: live ? mo.id : null, k: live ? (t - mo.t0) / mo.dur : 0, d, at: pl && pl.card.x != null ? [pl.card.x + pl.x, pl.card.y + pl.y] : null }); }
     return true;
   } };
 PW.CATALOG.push(vista);

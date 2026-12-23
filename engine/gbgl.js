@@ -46,7 +46,7 @@ flat out vec4 b0, b1, b2, b3, b4; flat out vec2 b5, b6;
 void main() { b0 = a0; b1 = a1; b2 = a2; b3 = a3; b4 = a4; b5 = a5; b6 = a6; gl_Position = vec4(p.x / R.x * 2.0 - 1.0, p.y / R.y * 2.0 - 1.0, 0.0, 1.0); }`;
 // b0: origin x, y (where the picture's cell 0, 0 lands), kind, z
 // b1: stage, foot, colour slot, facing slot (-1: none, the given facing)
-// b2: shade slot (-1: none; for a fill, -2 - its given shade), width when drawn turned over (0: not), has a colour (0/1), the ground row's scale
+// b2: shade slot (-1: none; for a fill, -2 - its given shade), width when drawn turned over (0: not), has a colour (0/1), the ground row's scale (a picture's: under 1, the shade is its pixels' distances, and this its nearest over its furthest)
 // b3: the given facing (low, high 16 bits), the given colour (low, high)
 // b4: the ground piece's x, its width; where the colour picture lies in its texture (a cell of chiplight's pages)
 // b5: where the facings lie in their texture (the chip light's own copy, a cell of its atlas for a small source)
@@ -98,7 +98,7 @@ void main() {
     if (b6.y >= 0.0) mid = floor(at_m(ms, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5)).a * 255.0 + 0.5);   // its material (the chip light's aux, a)
     if (b6.x >= 0.0) A = at_a(as_, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5));   // its own colour (the chip light's base: as drawn, by its rules)
     C = b2.z > 0.5 ? unpre(c) : vec4(0.0);
-    if (b2.x >= 0.0) sh = floor(at_s(ss, fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t).r * 255.0 + 0.5);   // (a land piece's own shade, baked into its light)
+    if (b2.x >= 0.0) { float q = at_s(ss, fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t).r; if (b2.w < 1.0) z *= pow(b2.w, q); else sh = floor(q * 255.0 + 0.5); }   // (how far off each pixel of a wide place is, from its nearest to its furthest: PX.farBytes; else a land piece's own shade, baked into its light)
   } else if (kind == 2) {
     float u = R.x * 0.5 + (fa.x - R.x * 0.5) / b2.w - b4.x;   // the source column under this cell (blitGround)
     ivec2 q = ivec2(int(clamp(floor(u), 0.0, b4.y - 1.0)), px.y);
