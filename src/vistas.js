@@ -598,22 +598,6 @@ function isle(L, cx, cy, w, h, grass, rock, seed) {
       if (k < 3) { L.cn = true; L.cnx = u * 0.4; L.cny = -0.8; L.px(x, y, k < 1 ? PW.ramp(grass, 1.1) : grass); L.cn = false; }
       else facet(L, x, y, rock, u > -0.1 + 0.2 * PW.fbm1(y / 5, seed + 2, 1) ? 1 : -1, -0.2, 1 - 0.15 * (k / (dn - tp + 1))); } }
 }
-/* A tower of karst (Guilin's): sheer limestone in tall
- * blocks (rockPx), rounded at its top, dark caves in its face and the black streaks water leaves under its ledges; on its
- * ledges windswept pines, flat-topped and leaning out (Huangshan's), not round bushes. */
-function karst(L, cx, base, w, h, rock, fol, season, seed) {
-  const top = (x) => { const u = Math.abs(x - cx) / (w / 2); return u >= 1 ? base + 1 : base - h * Math.pow(1 - Math.pow(u, 3.2), 0.35) * (0.94 + 0.12 * PW.fbm1(x / 9, seed + 3, 2)); };
-  const RB = rockBlocks(seed + 7, clamp(w / 7, 5, 12), 0.6);
-  for (let x = Math.max(0, Math.round(cx - w / 2)); x <= Math.min(L.W - 1, Math.round(cx + w / 2)); x++) { const t0 = top(x); if (t0 >= base) continue;
-    for (let y = Math.max(0, Math.ceil(t0)); y <= Math.min(L.H - 1, base); y++) {
-      if (PW.fbm2(x / 2, y / 18, seed + 8, 2) > 0.74 && y > t0 + 6) { facet(L, x, y, rock, -1, 0, 0.62); continue; }   // a water streak down the face
-      rockPx(L, x, y, rock, RB, { lean: (x - cx) / (w / 2) * 0.7, brow: y - t0 < 1.5 }); } }
-  for (let q = 0; q < Math.round(w / 30); q++) { const x = Math.round(cx - w * 0.3 + hash01(q, seed + 9) * w * 0.6), y = Math.round(top(x) + 10 + hash01(q, seed + 10) * h * 0.6), cw = 2 + Math.round(hash01(q, seed + 11) * 4);   // caves
-    if (y >= base - 3) continue; for (let yy = y; yy < y + cw + 1; yy++) for (let xx = x - cw; xx <= x + cw; xx++) if (Math.hypot((xx - x) / cw, (yy - y - cw * 0.6) / (cw * 0.9)) < 1 && L.alphaAt(xx, yy)) L.occluded(0.9, () => L.faced([0, 0], () => L.px(xx, yy, [40, 42, 44]))); }
-  if (fol) for (let k = 0; k < Math.round(w / 12); k++) { const x = Math.round(cx - w / 2 + 3 + hash01(k, seed + 4) * (w - 6)), y = Math.round(top(x) + hash01(k, seed + 5) * h * 0.7) + 2;
-    if (y < base - 2) PW.genTree(L, x, y, seed + k * 7, fol.map((c) => PW.ramp(c, 0.8)), 1, season, { size: 0.3 + hash01(k, seed + 6) * 0.25, kind: hash01(k, seed + 12) < 0.6 ? "twisted" : "acacia" }); }
-  return top;
-}
 /* The whole view for one place: { kind, plane | water | mist, cards (far to near), life }. Made once, as the place comes near. */
 /* What each painter's shapes are made of (every pixel has an XYZ location
  * and an X and Y tilt and a material; nothing dead): the least said about every pixel it draws (Layer.madeOf) - a leaf,
@@ -623,7 +607,7 @@ let LAND_MAT = "grass";
 const madeOfP = (f, mat) => function (L, ...a) { return L.madeOf(typeof mat === "function" ? mat(L, ...a) : mat, () => f.call(this, L, ...a)); };
 peak = madeOfP(peak, "stone"); massif = madeOfP(massif, "stone"); monolith = madeOfP(monolith, "stone"); roundTower = madeOfP(roundTower, "stone");
 greatShroom = madeOfP(greatShroom, "fungus"); mistFoot = madeOfP(mistFoot, "cloud"); hamlet = madeOfP(hamlet, "plaster");
-land = madeOfP(land, () => LAND_MAT); rockPx = madeOfP(rockPx, "stone"); crag = madeOfP(crag, "stone"); karst = madeOfP(karst, "stone");
+land = madeOfP(land, () => LAND_MAT); rockPx = madeOfP(rockPx, "stone"); crag = madeOfP(crag, "stone");
 archOf = madeOfP(archOf, "stone"); isle = madeOfP(isle, "stone"); pagodaFungus = madeOfP(pagodaFungus, "fungus");
 cloudBank = madeOfP(cloudBank, "cloud"); windmill = madeOfP(windmill, "plaster"); greenCover = madeOfP(greenCover, "leaf");
 glassWindow = madeOfP(glassWindow, "glass"); shopFront = madeOfP(shopFront, "wood");
@@ -652,13 +636,12 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   // name (its number dropped: row3 is a row): the land's cover, the rock, the ice, the falling water, the lava
   const CARD_MAT = { "mills/ridge": LAND_MAT, "mills/dyke": LAND_MAT, "caldera/cone": "stone", "terraces/terrace": LAND_MAT,
     "glacier/glacier": "ice",
-    "glasscity/quay": "salt", "canalcity/quay": "brick", "lavafall/columns": "stone",
+    "lavafall/columns": "stone",
     "lavafall/lavalake": "lava", "canyon/nearrim": "stone", "orchard/row": LAND_MAT,
     "castle/crag": "stone", "stones/tor": "stone", "drowned/ruin": "stone", "drowned/farruin": "stone", "ice/spires": "ice",
-    "glasscity/crystals": "crystal", "mirror/spire": "crystal", "skycity/shore": "stone", "glacier/floe": "ice", "glacier/range": "stone",
+    "mirror/spire": "crystal", "glacier/floe": "ice", "glacier/range": "stone",
     "canyon/farwall": "stone", "canyon/butte": "stone", "harbour/isle": "stone", "harbour/headland": "stone",
-    "harbour/moorings": "wood", "lighthouse/headland": "stone", "lighthouse/ship": "wood", "lighthouse/stack": "stone", "pithead/pit": "earth", "karstcity/tower": "stone",
-    "karstcity/karstcity": "stone" };
+    "harbour/moorings": "wood", "lighthouse/headland": "stone", "lighthouse/ship": "wood", "lighthouse/stack": "stone", "pithead/pit": "earth",  };
   const add = (id, w, h, p, sx, draw, o) => { const m = CARD_MAT[kind + "/" + id.replace(/\d+$/, "")], dr = m ? (L) => L.madeOf(m, () => draw(L)) : draw;
     const c = mkCard(id, w, h, p, Math.round(sx), dr, o); cards.push(c);
     for (const [x, y] of c.smokeAt || []) life.smoke.push({ card: c, x, y });
@@ -671,14 +654,14 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   const hx = W / 2 + side * (70 + r(20) * 40);          // where the subject stands at the sit: a third of the way in, not the middle
   // (a sea has no far shore: drawing one stacks sea, shore line, water and beach in bands -
   // shores don't stack so)
-  if (water && !["harbour", "lighthouse"].includes(kind)) add("shore", 1500, 9, 0.095, -500, (L) => {  // the far shore: a line of low land at the water's end
+  if (water && !["harbour", "lighthouse"].includes(kind)) add("shore", 1500, 9, PW.AFAR[kind] && PW.planOf(kind, 0).sea ? PW.CAM.par(PW.CAM.F * 10.6 / 2) : NEAR * 2 / (A - HORIZON), -500, (L) => {  // the far shore: a line of low land at the water's end, as far off as its foot, two rows under the horizon, says it is
     const dark = R.snow ? [150, 160, 176] : PW.ramp(R.fol ? R.fol[0] : R.mid, 0.8);
     land(L, (x) => 9 - 2.5 - 5 * PW.fbm1(x / 60, seed + 800, 3) - 1.5 * PW.fbm1(x / 7, seed + 801, 2), dark, seed + 10);
   }, { foot: Math.round(HORIZON) + 2 });
 
   const forged = PW.forgeCard ? PW.forgeCard(kind, R) : null;   // (generated art on trial, ?forge=KIND:NAME: forgeart.js)
   // (a vista whose moving parts are the engine's keeps its own code, the forged piece standing in for its painted wall: FORGE_INTO)
-  const FORGE_INTO = new Set(["lavafall", "skycity", "cloudsea", "oxbow"]);
+  const FORGE_INTO = new Set(["lavafall", "cloudsea", "oxbow"]);
   // (its live parts - a mill's sails - where its model put them: forged.anim [band, screen x, y, phase, sail px])
   const forgedAnim = (i, C) => { const an = (forged.anim || []).filter((q) => q[0] === i).map(([, x, y, ...rest]) => ["mill", Math.round(x - C.sx), Math.round(y - C.y), ...rest]);   // (numbers only in the model's data: mills so far)
     return an.length ? Object.assign({}, C.a, { anim: an }) : C.a; };
@@ -703,8 +686,10 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     if (forged.walk && forged.walk.length > 1) (life.walk || (life.walk = [])).push({ card: c, pts: forged.walk, n: 5, k: forged.pxm || pxm(p), carts: 0.3 });   // (its road)
     if (kind === "castle") life.birds = { x: hx, y: c.y + 10, p, n: 5, rx: 44, ry: 9 }; }
   else if (PW.AFAR[kind] && kind !== "harbour" && kind !== "cataract") {       // a place drawn whole from its plan (fartown.js)
-    const P = PW.planOf(kind, 0), p = 0.3, w = P.wide, FOOT = P.sea ? 199 : 210, h = FOOT - 9, flip = -side, eye = { x0: w / 2, hy: HORIZON - (FOOT - h + 1), E: 10.6, flip };
-    add(kind, w, h, p, hx - w / 2, () => {}, { foot: FOOT, later: ["fartown", kind, Math.floor(r(21) * 40), eye, w, h, region, season, seed] });
+    const P = PW.planOf(kind, 0), p = PW.CAM.par(PW.shoreOf(P)), w = P.wide, FOOT = P.sea ? Math.ceil(HORIZON + 10.6 * PW.CAM.F / P.front) + 1 : 210, h = FOOT - 9, flip = -side, eye = { x0: w / 2, hy: HORIZON - (FOOT - h + 1), E: 10.6, flip }; if (water && P.sea) water.eye = eye.E;
+    if (mist) for (const [q, pp, r0, r1, foot] of [[0, 0.07, 3, 7], [1, 0.1, 5, 11], [2, 0.2, 8, 16, FOOT + 6]]) add("bank" + q, W + 500, r1 * 2 + 4, pp, -250, (L) => cloudBank(L, seed + 2790 + q, r0, r1), foot && { foot });   // (the cloud it stands in, heaped before it and behind)
+    const c = add(kind, w, h, p, hx - w / 2, () => {}, { foot: FOOT, later: ["fartown", kind, Math.floor(r(21) * 40), eye, w, h, region, season, seed] });
+    if (P.fall) { const [x, z, high, wide] = P.fall, k = PW.CAM.F / z; c.fall = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k), h - 2, Math.max(3, Math.round(wide * k))]; life.fall = { card: c }; }   // (a river going over an edge of it)
     life.birds = { x: hx, y: HORIZON - P.birds * 2, p, n: 5, rx: 50, ry: 9 };
     if (kind === "lake") life.boats.push({ x0: W / 2 - side * (60 + r(26) * 60), p: 0.3, ph: r(27) * 6, sail: r(28) < 0.5 ? [244, 238, 224] : [214, 96, 70] });
   } else if (kind === "shroom") {                          // the Hollow: the pagoda fungi
@@ -1002,159 +987,6 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       for (let x = 4; x < fw + 4; x++) { const tt = fh - Math.round(2 * PW.fbm1(x / 6, seed + 1880 + q, 2)) - (x < 6 || x > fw + 1 ? 2 : 0);
         for (let y = fh + 3 - tt; y < fh + 4; y++) facet(L, x, y, y - (fh + 3 - tt) < 1.5 ? ice : y > fh + 1 ? deepB : blue, x < fw * 0.45 ? -1 : 1, y - (fh + 3 - tt) < 1.5 ? -0.85 : -0.1); } }));
     life.birds = { x: hx, y: cr.y + 20, p, n: 3, rx: 50, ry: 8 };
-  } else if (kind === "glasscity") {                    // Saltglass's second: a city grown of crystal out of the salt flood
-    // (fantasy, and a place to want to visit - not a skyline of glass office blocks)
-    // The brief: grown, not built - each tower one prism of pale crystal, faceted, pointed, leaning a little as crystals
-    // in a druse do, in families round a tallest; lit from within (amber, rose, teal cores that glow at dusk), ringed with
-    // balconies where gardens hang, glass bridges between; the flood holding it all.
-    const p = 0.17, k = pxm(p), w = W + 240, h = Math.round(200 * k) + 10, tints = [[178, 216, 228], [226, 200, 216], [200, 190, 230], [190, 226, 214], [232, 224, 200]];
-    const cores = [[255, 196, 120], [255, 160, 170], [140, 236, 220], [200, 170, 255]];
-    const prism = (L, cx, gy, wM, hM, lean, q) => { const wpx = Math.max(4, Math.round(wM * k)), hpx = Math.round(hM * k), tip = Math.round(wpx * 1.3), col = tints[q % tints.length], core = cores[(q >> 1) % cores.length];
-      const tops = [];
-      for (let r = 0; r < hpx; r++) { const y = gy - r, ox = lean * r, hw = r >= hpx - tip ? (wpx / 2) * (hpx - r) / tip : wpx / 2, x0 = Math.round(cx + ox - hw), x1 = Math.round(cx + ox + hw);
-        for (let x = x0; x <= x1; x++) { const u = (x - (cx + ox)) / Math.max(1, wpx / 2), f = u < -0.45 ? -1 : u > 0.45 ? 1 : 0;   // three faces of the hexagon: away, toward us, toward the light
-          const inCore = Math.abs(u) < 0.22 && r > 3 && r < hpx - tip, c = inCore ? mixc(col, core, 0.45) : col;
-          L.material("glass", () => L.facet3Px(x, y, c, f * 0.7, 1.22, 1.0, 0.72, 0.3, -0.3, r >= hpx - tip ? -0.6 : -0.1));
-          if (inCore && hash01(x * 7 + r, seed + q) < 0.3) L.px(x, y, core, 0.35); }   // its heart lit, glowing faintly after dusk
-        if (r > 8 && r < hpx - tip - 4 && r % Math.round(14 * k + 6) === 0) { tops.push([Math.round(cx + ox), y]);   // a balcony ring, its garden
-          L.faced([0, -0.85], () => L.rect(x0 - 2, y, x1 + 3, y + 1, PW.ramp(col, 1.18)));
-          for (let x = x0 - 2; x < x1 + 3; x++) if (hash01(x, seed + q + r) > 0.45) L.faced([0, -0.6], () => L.px(x, y - 1, R.fol ? R.fol[0] : [120, 170, 110])); } }
-      const tx = Math.round(cx + lean * (hpx - 1)); if (L.glint) L.glint(tx, gy - hpx + 2, [250, 252, 255]);
-      return tops; };
-    const cr = add("crystals", w, h, p, -120, (L) => {
-      const fam = [[-0.3, 0.7, 5], [side * 0.06, 1, 7], [0.32, 0.6, 4]];   // three families: the tallest a little off the middle
-      let q = 0; const ledges = [];
-      for (const [u0, tall, n] of fam) { const fx = Math.round(w / 2 + u0 * W); const order = [];
-        for (let j = 0; j < n; j++) { const v = n === 1 ? 0 : j / (n - 1) * 2 - 1; order.push([v, (1 - 0.6 * Math.abs(v)) * (0.8 + 0.25 * r(2100 + q + j))]); }
-        order.sort((a2, b2) => a2[1] - b2[1]);                   // (lesser ones first, the tallest drawn last, in front)
-        for (const [v, f] of order) { const hM = 180 * tall * f, wM = 18 + 12 * f;
-          ledges.push(...prism(L, fx + Math.round(v * 34), h - 1, wM, hM, v * 0.08, q++)); } }
-      for (let j = 0; j < 4; j++) { const [ax, ay] = ledges[Math.floor(r(2150 + j) * ledges.length)] || [0, 0], [bx, by] = ledges[Math.floor(r(2160 + j) * ledges.length)] || [0, 0];   // glass bridges
-        if (!ax || Math.abs(ax - bx) < 20 || Math.abs(ax - bx) > 140 || Math.abs(ay - by) > 30) continue;
-        for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x++) { const t = (x - ax) / (bx - ax), y = Math.round(ay + (by - ay) * t - 3 * Math.sin(Math.PI * t)); L.material("glass", () => L.faced([0, -0.6], () => L.px(x, y, [214, 238, 246]))); } }
-      for (let x = 0; x < w; x++) if (PW.fbm1(x / 30, seed + 2170, 2) > 0.45) L.faced([0, -0.8], () => L.px(x, h - 1, [236, 232, 222]));   // salt crust along the waterline
-    });
-    // the city at their feet (clearly a city): what
-    // tells a city is its streets - many small houses at a person's scale round the great towers, a quay with its steps and
-    // boats, lamps, people. Salt-stone houses, two to four storeys, glass domes and roof gardens, along the flood.
-    { const pq = 0.2, kq = pxm(pq), wq = W + 300, hq = Math.round(26 * kq) + 10, salt = [[240, 234, 226], [236, 222, 222], [226, 228, 236], [238, 230, 214]];
-      add("quay", wq, hq, pq, -150, (L) => { const gy = hq - 4, chim = [], walk = [];
-        L.faced([0, 0], () => L.rect(0, gy, wq, hq, [208, 200, 196])); L.faced([0, -0.85], () => L.rect(0, gy, wq, gy + 1, [236, 232, 226]));   // the quay wall
-        for (let x = 0; x < wq;) { const id = 7000 + x, wM = 6 + r(id) * 7, n = 2 + Math.floor(r(id + 1) * 3), kind2 = ["flat", "dome", "swept", "flat", "glass"][Math.floor(r(id + 2) * 5)];
-          if (r(id + 3) < 0.12) { x += Math.round(5 * kq); continue; }                                   // a street running up between them
-          const t2 = building(L, x, gy, wM, n, kq, { wall: salt[Math.floor(r(id + 4) * 4)], roof: kind2 === "dome" || kind2 === "glass" ? tints[Math.floor(r(id + 5) * tints.length)] : [196, 186, 196], kind: kind2, lit: 0.6, seed: seed + id, side: -side, deep: 3, shops: r(id + 6) < 0.5 });
-          if (kind2 === "flat") for (let gx2 = x + 1; gx2 < x + Math.round(wM * kq) - 1; gx2++) if (hash01(gx2, id) < 0.6) L.faced([0, -0.6], () => L.px(gx2, t2 - 1, R.fol ? R.fol[0] : [120, 170, 110]));   // a roof garden
-          x += Math.round(wM * kq) + (r(id + 7) < 0.3 ? 2 : 0); }
-        for (let q2 = 0; q2 < 6; q2++) { const sx = Math.round((q2 + 0.5) * wq / 6); for (let st = 0; st < 3; st++) L.faced([0, -0.85], () => L.rect(sx - 2 + st, gy + 1 + st, sx + 3 + st, gy + 2 + st, [228, 222, 216])); }   // steps down to the flood
-        for (let x = 4; x < wq; x += Math.round(9 * kq)) { L.rect(x, gy - Math.round(3 * kq), x + 1, gy, [70, 66, 72]); L.material("lamp glass", () => L.px(x, gy - Math.round(3 * kq) - 1, [255, 214, 140], true)); }   // its lamps
-        return { paths: [{ pts: [[20, gy - 1], [wq - 20, gy - 1]], n: 8, k: kq }] }; }); }
-    life.boats.push({ x0: W / 2 + side * 60, p: 0.28, ph: r(2190) * 6, sail: [236, 214, 226] }, { x0: W / 2 - side * 120, p: 0.24, ph: r(2191) * 6, sail: [214, 226, 236] });
-    life.birds = { x: hx, y: cr.y + 20, p, n: 4, rx: 70, ry: 10 };
-  } else if (kind === "karstcity") {                    // Jadestep's second: a city built on and between towers of karst - houses
-    // on their tops and ledges, bridges strung between them, pagodas on the highest - the river below (Guilin's karst,
-    // the hanging monasteries)
-    const p = 0.24, k = pxm(p), lime = PW.ramp(mixc(rock, [200, 204, 196], 0.4), 0.95), fol = R.fol || null, tops = [];
-    for (let q = 0; q < 3; q++) add("tower" + q, 170, 160 - q * 25, 0.12 + q * 0.03, hx + side * (180 - q * 110) - 85, (L) => karst(L, 85, 159 - q * 25, 90, 140 - q * 26, lime, fol, season, seed + 2300 + q));
-    const w = 520, h = 210;
-    const cr = add("karstcity", w, h, p, hx - w / 2, (L) => {
-      for (let q = 0; q < 4; q++) { const cx = Math.round(70 + q * 125 + (r(2310 + q) - 0.5) * 30), th = 120 + Math.round(r(2320 + q) * 70), tw = 70 + Math.round(r(2330 + q) * 30);
-        const top = karst(L, cx, h - 1, tw, th, lime, fol, season, seed + 2340 + q), ty = Math.round(top(cx)) + 2; tops.push([cx, ty]);
-        // (no buildings floating off the sides; built on the karst as at Yangshuo,
-        // Xingping, Hengshan's Hanging Temple) Each house on its own footing: a stone platform walled down to the rock where
-        // the drop under it is short, timber stilts and braces where it is deep; set back from the edge, not past it
-        for (let b = 0; b < 4; b++) { const wM = 8 + r(2350 + q * 4 + b) * 4, bwp = Math.round(wM * k), bx = Math.round(cx - tw * 0.32 + b * tw * 0.17);
-          let hi = 1e9; for (let x = bx; x < bx + bwp; x++) hi = Math.min(hi, top(x)); const by = Math.round(hi) + 2;
-          for (let x = bx - 1; x <= bx + bwp; x++) { const drop = Math.round(top(x)) + 3 - by; if (drop <= 0) continue;
-            if (drop < 7) L.faced([0, 0], () => { for (let y = by; y < by + drop; y++) L.px(x, y, (x + y) % 4 ? PW.ramp(lime, 0.86) : PW.ramp(lime, 0.74)); });   // a retaining wall
-            else if ((x - bx) % 3 === 0 || x === bx + bwp) L.faced([0, 0], () => { for (let y = by; y < by + drop; y++) L.px(x, y, [96, 70, 52]); if (drop > 9) for (let t = 0; t < 4; t++) L.px(x + (x < bx + bwp / 2 ? t : -t), by + t, [96, 70, 52]); }); }   // stilts, braced
-          building(L, bx, by, wM, 2 + Math.floor(r(2370 + q * 4 + b) * 2), k, { style: "jade", lit: 0.5, seed: seed + q * 9 + b, side: -side, deep: 5 }); }
-        if (q % 2 === 0) { let tyy = ty; for (let t = 0; t < 4; t++) tyy = building(L, cx - Math.round((5 - t) * k), tyy, 10 - t * 2, 1, k, { wall: [196, 70, 54], roof: roofs[0], kind: "pagoda", lit: 0.6, seed: seed + t }); } }
-      const paths = [];
-      for (let q = 0; q + 1 < tops.length; q++) { const [ax, ay] = tops[q], [bx, by] = tops[q + 1], sag = 10, pts = [];   // the bridges, sagging between the towers
-        for (let x = ax; x <= bx; x++) { const u = (x - ax) / (bx - ax), y = Math.round(ay + 6 + (by - ay) * u + sag * 4 * u * (1 - u)); L.px(x, y, [90, 66, 50]); if (x % 3 === 0) L.px(x, y - 1, [120, 92, 70]); if (x % 6 === 0) pts.push([x, y]); }
-        paths.push({ pts, n: 2, k }); }
-      return { paths };
-    });
-    life.boats.push({ x0: W / 2 - side * 80, p: 0.3, ph: r(2390) * 6, sail: [190, 150, 110] }); life.birds = { x: hx, y: cr.y + 20, p, n: 4, rx: 60, ry: 10 };
-  } else if (kind === "skycity") {                      // Skyreach's second: a city on its floating islands - towers and halls on
-    // each island, chains and bridges between them, water falling from the largest into the sea of cloud below
-    // (each island its own buildings,
-    // no fall in a tree) The brief: three islands at three depths, the main one large; on each the town crowding up its crown in
-    // rows (the sky style: pale stone, slate-blue cones), the great hall's spire at the main one's top; a river across it
-    // to the rim and over, falling into the cloud; cloud banks standing up from the sea below.
-    const rockI = PW.ramp(rock, 0.9), spots = [[-175, 70, 0.14, 150], [160, 46, 0.17, 170], [0, 96, 0.22, 300]];
-    let main = null;
-    for (const [q, pp, r0, r1] of [[0, 0.13, 3, 7], [1, 0.2, 5, 11], [2, 0.29, 8, 16]]) add("bank" + q, W + 500, r1 * 2 + 4, pp, -250, (L) => cloudBank(L, seed + 2790 + q, r0, r1));
-    if (forged && forged.cards) {                        // its islands forged (forge/blockouts/skycity.py): a card a band, the fall and the chimneys where the model put them
-      pushForged();
-      for (const [b, x, y0, y1, fw] of forged.fall || []) { const c = cards.find((q) => q.id === "forged" + b); if (c) { c.fall = [Math.round(x - c.sx), Math.round(y0 - c.y), Math.round(y1 - c.y), fw]; main = c; } }
-      main = main || cards[cards.length - 1];
-    } else for (const [dx, dy, pp, iw] of spots) { const kk = pxm(pp), big = pp === 0.22, cw = iw + 40, ch = 220, cy = 110;
-      const c = add(big ? "skycity" : "isle" + dx, cw, ch, pp, hx + side * dx - cw / 2, (L) => {
-        isle(L, cw / 2, cy, iw, big ? 100 : 60, grass, rockI, seed + 2800 + dx);
-        const crown = hillTop(cw / 2 - iw / 2 + 6, cw / 2 + side * iw * 0.08, cw / 2 + iw / 2 - 6, cy - 2, big ? 34 : 18, seed + 2805 + dx);
-        land(L, crown, grass, seed + 2806 + dx, cw / 2 - iw / 2, cw / 2 + iw / 2, cy + 1);
-        const spanAt = (y) => { let a2 = -1, b2 = -1; for (let x = 0; x < cw; x++) if (crown(x) < y - 4) { if (a2 < 0) a2 = x; b2 = x; } return [a2, b2]; };
-        const pk = Math.round(Math.min(...Array.from({ length: iw }, (_, i) => crown(cw / 2 - iw / 2 + i)))), smoke = [];
-        const st2 = townRows(L, spanAt, pk + 8, cy + 2, kk, { style: "sky", roof: "hip", towerP: big ? 0.08 : 0.05, towerKind: "cone", fol: R.fol, season, seed: seed + 2810 + dx, side, smoke, step: 6 });
-        if (big) { const hxm = Math.round(cw / 2 + side * iw * 0.08 - 8 * kk), ht = building(L, hxm, pk + 6, 16, 7, kk, { style: "sky", kind: "flat", lit: 0.4, seed: seed + 2830, side: -side, deep: 10 });   // the great hall
-          building(L, hxm + Math.round(4 * kk), ht + 1, 8, 4, kk, { style: "sky", kind: "cone", lit: 0.3, seed: seed + 2831, side: -side, deep: 6 });
-          const fx = Math.round(cw / 2 - side * (iw / 2 - 8));   // the river to the rim, and over it
-          for (let x = Math.round(cw / 2); side > 0 ? x > fx : x < fx; x -= side) { const y = cy - 1 + Math.round(Math.sin(x / 9) * 1.5); L.material("water", () => L.faced([0, -0.95], () => L.rect(x, y, x + 1, y + 2, [168, 206, 232]))); }
-          for (let y = cy; y < ch; y++) L.madeOf("white water", () => { const sp = 2 + Math.floor((y - cy) / 30); L.rect(fx - sp, y, fx + sp + 1, y + 1, [224, 238, 248]); if (y % 3) L.px(fx + ((y >> 2) % 3) - 1, y, [196, 222, 240]); });
-          return { fall: [fx - 3, cy, ch - 2, 7], smokeAt: smoke, paths: st2.map(([a2, b2, y]) => ({ pts: [[a2, y], [b2, y]], n: 3, k: kk })) }; }
-        return { smokeAt: smoke, paths: st2.map(([a2, b2, y]) => ({ pts: [[a2, y], [b2, y]], n: 2, k: kk })) };
-      }, { foot: footOf(pp) - dy + (ch - cy + 14) });
-      if (big) main = c; }
-    life.fall = { card: main }; life.birds = { x: hx, y: main.y + 60, p: 0.22, n: 5, rx: 70, ry: 12 };
-  } else if (kind === "canalcity") {                    // Glimmerfen's second: a canal city's waterfront across the fen's water
-    // (no two houses alike; no blank box standing
-    // in the water.) The waterfront of a canal city across its water (Vermeer's View of Delft, Amsterdam's
-    // Herengracht): along the quay tall narrow brick houses, no two alike - their gables stepped, bell, neck or spout,
-    // picked out in white - elms along the quay before them, a stone bridge over the mouth of a side canal going in;
-    // behind, a second row taller (warehouses), the church's tower and spire and the town hall's dome over the roofs.
-    const pf = 0.34, kf = pxm(pf), pb = 0.25, kb = pxm(pb), wv = W + 260, bridgeAt = Math.round(wv / 2 + side * 70);
-    add("backrow", wv, Math.round(150 * kb) + 30, pb, -130, (L) => {
-      const gy = L.H - 1; let x = 0, q = 0;
-      while (x < wv - 6) { const id = 4000 + q, wM = 7 + r(id) * 9, n = 7 + Math.floor(r(id + 300) * 4);   // (warehouses, taller than the quay's houses: their tops show over them)
-        building(L, x, gy, wM, n, kb, { style: "dutch", lit: 0.45, seed: seed + id, kind: r(id + 600) < 0.35 ? "gable" : "front", side: -side }); x += Math.round(wM * kb) + (r(id + 900) < 0.3 ? 2 : 0); q++; }
-      const tx = Math.round(130 + W / 2 + side * 50), tt = building(L, tx, gy, 9, 22, kb, { wall: [150, 84, 66], kind: "flat", blank: true, lit: 0.1, seed: seed + 4500, side: -side, deep: 9 });   // the church tower
-      const lt = building(L, tx + 1, tt, 7, 2, kb, { wall: [214, 206, 190], kind: "flat", lit: 0, seed: seed + 4501 });   // its lantern stage
-      building(L, tx + 1, lt, 7, 0, kb, { roof: [74, 92, 92], kind: "spire", seed: seed + 4502 });
-      const hx2 = Math.round(130 + W / 2 - side * 120), ht = building(L, hx2, gy, 24, 9, kb, { wall: [224, 214, 192], roof: [80, 84, 92], kind: "flat", lit: 0.3, seed: seed + 4503, side: -side, deep: 12, style: "dutch" });   // the town hall
-      building(L, hx2 + Math.round(8 * kb), ht, 8, 1, kb, { wall: [224, 214, 192], roof: [96, 140, 124], kind: "dome", seed: seed + 4504 });
-    });
-    const cr = add("quay", wv, Math.round(30 * kf) + 24, pf, -130, (L) => {
-      const gy = L.H - 4, smoke = []; let x = 0, q = 0;
-      L.faced([0, 0], () => L.rect(0, gy, wv, L.H, [120, 108, 98])); L.faced([0, -0.85], () => L.rect(0, gy, wv, gy + 1, [168, 156, 140]));   // the quay wall
-      while (x < wv - 6) { const id = 5000 + q, wM = 5 + r(id) * 4, n = 3 + Math.floor(r(id + 300) * 3);
-        if (Math.abs(x - bridgeAt) < 12 * kf) { x = Math.round(bridgeAt + 12 * kf); q++; continue; }   // the side canal's mouth
-        const t2 = building(L, x, gy, wM, n, kf, { style: "dutch", lit: 0.45, seed: seed + id, side: -side, shops: r(id + 700) < 0.6 });
-        if (r(id + 600) < 0.15) smoke.push([x + 2, t2]);
-        x += Math.round(wM * kf); q++; }
-      // the bridge over the side canal: a stone arch, its parapet, the canal's dark going in under it
-      const ba = Math.round(bridgeAt - 12 * kf), bb = Math.round(bridgeAt + 12 * kf), deck = gy - Math.round(3.4 * kf), sp = (bb - ba) / 2 - 2;
-      // (not a flat dark slab on the canal by night - one rectangle of stone, an even dark arch. A canal bridge at
-      // night reads by its lamps and the lit canal seen through it: its stone in courses, a ring of voussoirs, a lamp on a
-      // post at each end of its parapet, and under the arch the side canal's water holding its lit windows going in)
-      const stone = [184, 166, 146], archY = (xx) => { const u = (xx - bridgeAt) / sp; return Math.abs(u) >= 1 ? L.H : Math.round(deck + 3 + (L.H - deck - 3) * (1 - Math.sqrt(Math.max(0, 1 - u * u)))); };
-      for (let xx = ba; xx < bb; xx++) for (let y = deck; y < L.H; y++) { const crs = Math.floor((y - deck) / 3), bx = Math.floor((xx + (crs % 2) * 2) / 4), seam = (y - deck) % 3 === 2 || (xx + (crs % 2) * 2) % 4 === 0;
-        L.faced([0, 0], () => L.px(xx, y, PW.ramp(stone, (seam ? 0.84 : 0.96 + 0.08 * hash01(bx * 31 + crs, seed + 5650))))); }
-      for (let xx = ba + 2; xx < bb - 2; xx++) { const ay = archY(xx); if (ay >= L.H) continue;
-        for (let y = ay - 2; y < ay; y++) L.faced([0, 0], () => L.px(xx, y, PW.ramp(stone, (xx + y) % 3 ? 1.06 : 0.86)));   // the voussoirs, a ring of lighter stones round it
-        if ((xx - ba) % 3 === 1) L.material("lamp glass", () => L.rect(xx, ay - 1, xx + 1, ay, [255, 220, 150], true));   // (bulbs along the arch, as Amsterdam's bridges are lit: by night the arch and its reflection an eye of lights)
-        for (let y = ay; y < L.H; y++) { const d = (y - ay) / Math.max(1, L.H - ay);   // the canal going in: dark under the vault, its water at the foot
-          if (y >= L.H - 3 && hash01(xx * 7 + y, seed + 5660) < 0.35) L.material("lamp glass", () => L.rect(xx, y, xx + 1, y + 1, [255, 200, 120], true));   // (its lit windows' reflections, far in)
-          else L.px(xx, y, y >= L.H - 3 ? [40, 52, 66] : mixc([30, 32, 40], [46, 50, 58], d)); } }
-      L.faced([0, -0.85], () => L.rect(ba - 1, deck - 2, bb + 1, deck, [200, 184, 164]));
-      for (const lx of [ba, bb - 1]) { const ph = Math.max(3, Math.round(3 * kf)); L.faced([0, 0], () => L.rect(lx, deck - 2 - ph, lx + 1, deck - 2, [52, 50, 54]));   // a lamp on its post at each end
-        L.material("lamp glass", () => L.rect(lx - (lx === ba ? 0 : 1), deck - 4 - ph, lx + (lx === ba ? 2 : 1), deck - 2 - ph, [255, 214, 140], true)); }
-      for (let t = 0; t < 14; t++) { const ex = Math.round(10 + t * (wv - 20) / 13 + (r(5600 + t) - 0.5) * 14); if (Math.abs(ex - bridgeAt) < 14 * kf) continue;   // the elms along the quay
-        PW.genTree(L, ex, gy, seed + 5700 + t, R.fol || [[90, 120, 80]], 1, season, { size: 0.55 + r(5800 + t) * 0.2, kind: "bushy" }); }
-      return { smokeAt: smoke, paths: [{ pts: [[0, gy], [ba - 2, gy]], n: 8, k: kf, carts: 0.2 }, { pts: [[bb + 2, gy], [wv, gy]], n: 8, k: kf, carts: 0.2 }, { pts: [[ba, deck - 1], [bb, deck - 1]], n: 2, k: kf }] };
-    }, { foot: footOf(pf) - 13 });   // (its quay above the fen's own mere, which lies in front of it: on the waterline the walkway was hidden)
-    for (let q = 0; q < 3; q++) life.boats.push({ x0: W / 2 + (q - 1) * 90, p: 0.3 + q * 0.03, ph: r(3110 + q) * 6, sail: [60, 50, 46] });
-    life.birds = { x: W / 2, y: cr.y, p: pf, n: 5, rx: 90, ry: 8 };
   } else if (kind === "lighthouse") {                   // Tidewatch's second: the light on its low island, a big sky and a big sea
     // (a lighthouse on a low island, other pieces
     // of interest, a big sky and a big ocean) A skerry a few metres above the waves - rounded slabs, thrift and
@@ -1553,6 +1385,8 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     for (const c of e.scene.cards) if (c.later) { const [maker, ...args] = c.later; E.pool.run("make", [maker, c.id, ...args], (a) => { if (!a) return; c.a = a; c.later = null; for (const [x, y] of a.smoke || []) e.scene.life.smoke.push({ card: c, x, y }); }); }
     const d0 = e.camSit - w.camXf;
     // nothing appears: a card that would already be in view at its own pace comes at the pace that brings it in from the right
+    // (how it moves; how far off it stands - its haze, its mirror in the water, the light on it - stays its own: c.far)
+    for (const c of e.scene.cards) c.far = c.p;
     for (const c of e.scene.cards) if (d0 > 0 && c.sx + d0 * c.p < W + 4) { c.p = Math.min(0.5, (W + 4 - c.sx) / d0); }
     e.trail = Math.max(...e.scene.cards.map((c) => (c.sx + c.w + 20) / c.p), (MID[1] + 20) / 0.25);
     e.moment = pickMoment(e.scene.kind, e.seed);   // (what will happen while they sit, if anything)
@@ -1564,7 +1398,8 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     if (d > e.trail || w.prev) { w.vistaMid = null; w.vistaKey = null; w.vistaKind = null; return false; }      // gone by
     w.vistaMid = (near[0] + near[1]) / 2;                // where the clearing's middle is on screen (world.js stops them there)
     const [a, b] = mid, x0 = Math.max(0, a), x1 = Math.min(W, b), open = x1 > x0, yTop = Math.round(HORIZON) - 8, t = E.t;
-    const rowPar = (y) => NEAR / ((A - HORIZON) / Math.max(0.6, y - HORIZON + 0.5));   // the pace of the ground plane's row y (a row at depth Z moves at PAR.near / Z: the water's rate below)
+    // the pace of row y of what lies level: on the road's own plane, or - a lake seen from a height (water.eye, m), as the place across it is - on the water's
+    const below = (y) => Math.max(0.6, y - HORIZON + 0.5), rowPar = (y) => (sc.water && sc.water.eye ? PW.CAM.par(PW.CAM.F * sc.water.eye / below(y)) : NEAR * below(y) / (A - HORIZON));
     const P = PW.lightParams(LS, hazeOf(LS, 0.21), false), lit = (c) => `rgb(${c.map((v, i) => Math.round(clamp(v * P.m[i] + P.z[i], 0, 255)))})`;
     if (open && sc.plane) {
       // the valley floor on the one ground plane (the road's and the sea's): a row at depth Z moves at PAR.near / Z of
@@ -1619,7 +1454,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     if (open && sc.water && !sc.water.ice && !(PW.off && PW.off.has("lakes"))) {
       // the lake on the one wave field of plane water (water.js PlaneWater): rows at their depth's pace, rain, the wind, fish
       const pw = e.pw || (e.pw = new PW.PlaneWater(e.seed));
-      pw.frame(E, { x0, x1, yW, yB: LOW, cam: d, rate: (y) => NEAR / ((A - HORIZON) / Math.max(0.6, y - HORIZON + 0.5)), ruffle: sc.water.still ? 0.05 : 0.3, fish: true, force(fr) {
+      pw.frame(E, { x0, x1, yW, yB: LOW, cam: d, rate: rowPar, ruffle: sc.water.still ? 0.05 : 0.3, fish: true, force(fr) {
           for (const bt of sc.life.boats) if ((!bt.ag || Math.abs(bt.ag.v) > 0.05) && hash01(fr * 7 + Math.round(bt.ph * 100), 61) < .2) pw.poke(E.snap(bt.x0 - d * bt.p + (bt.ag ? bt.ag.x : 0)) - 3, footOf(bt.p) + 3, 0.35);   // the sail's wake
       } });
       if (E.notePlane) E.notePlane(pw);
@@ -1628,14 +1463,14 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     // the water's slow movement (row by row, a pixel either way)
     for (const c of sc.cards) {
       const x = c.sx - d * c.p; c.x = x; if (c.later || x > W || x + c.w < 0) continue;
-      const hz = hazeOf(LS, c.p), s = E.sprite("vista|" + e.key + "|" + c.id, c.a, LS, hz, false, c.land), xs = E.snap(x), foot = c.y + c.h;
+      const hz = hazeOf(LS, c.far), s = E.sprite("vista|" + e.key + "|" + c.id, c.a, LS, hz, false, c.land), xs = E.snap(x), foot = c.y + c.h;
       // (on the water each card is mirrored about its foot as every mirror shows what stands on it: reflect.js)
       // (into the G-buffer at its own pace, not the far layer's: the lamps, the mist and the fog, the mirrors, the lava's own
       // light all meet it where it stands - recorded at the far layer's, a cone's lava lit nothing a light's reach behind it)
       // (a card's lying rows - c.flat: from that row of it to its foot, a lake, a drain, a pool on the floor - each at its own
       // depth as the floor's rows are: PW.flatPar; the rest stands at the card's one depth)
       const fl = c.flat == null ? c.h : Math.max(0, c.flat);
-      E.gbPar = c.p;
+      E.gbPar = c.far;
       const rects=c.a.branch && E.life?.sway?.(c.a,x,c.p,c.y);
       if(rects) { E.life.underlay(s,x,c.a,c.y,fl); E.life.drawBoughs(s,x,c.y,rects,fl); }
       else if (fl > 0) g.drawImage(s, 0, 0, c.w, fl, xs, c.y, c.w, fl);

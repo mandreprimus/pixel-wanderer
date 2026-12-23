@@ -325,8 +325,7 @@ const float WTILT = ${PX.WAVE_TILT};                                // (the stee
 // it), so it is followed up that column a row at a time: at each row its depth is known exactly, and the first surface it
 // passes behind there - beyond the mirror itself, crossed between this row and the last or within a hand of it - is what
 // the mirror shows; past every surface, the open sky where the ray points. The level is the land's: the ground's plane
-// (its rows linear in pace, vanishing at row GV, the camera's grade - camera.js CAM) gives the eye's height above it and
-// the row its horizon is at; a sheet of open water (the sea, a mere) lies on that plane at its row, not on its card.
+// (its rows linear in pace, vanishing at row GV, the camera's grade - camera.js CAM), and a sheet of water's is its own (levelOf).
 // (Not a scatter - every cell above a mirror thrown down to where the mirror shows it about its foot row: that throws a
 // thing nearer than the water - on the beach before the sea - into the sea too, sand-coloured ladders.)
 // a surface's depth as drawn - its picture's, its relief taken back out (gbgl.js puts each pixel's relief into its depth):
@@ -334,9 +333,19 @@ const float WTILT = ${PX.WAVE_TILT};                                // (the stee
 // reflection in a pond breaks into blocks
 float reachZ(float z) { return z * (1.0 + 64.0 / CAM.x); }   // (the most drawnZ can make of it, whatever its relief: asked first, the relief's own texel only where it could matter)
 float planeGV() { return GP.x - GP.y * (GP.w - GP.x) / (GP.z - GP.y); }   // the row the ground's plane vanishes at
+float LEVEL = 0.0;   // (the row the mirror's own level vanishes at)
+/* The row a level sheet vanishes at, from the sheet itself: along one level the pace falls evenly, row by row, to nothing at its vanishing row - so two of its rows, some way apart, tell where that is,
+ * whatever it is: a pond by the road, a mere on rising land, the sea, a lake far below. One that does not say (a single row of it, or all of it at one depth) lies as the land does. */
+float levelOf(int x, int y, vec4 zc) {
+  float mt = matAt(ivec2(x, y)); int a = y, b = y; vec4 za = zc, zb = zc;
+  for (int k = 1; k <= 12; k++) { if (a == y - k + 1 && y - k >= 0) { vec4 q = texelFetch(gZ, ivec2(x, y - k), 0); if (q.y == zc.y && q.x > 0.0 && q.x <= za.x && matAt(ivec2(x, y - k)) == mt) { a = y - k; za = q; } }
+    if (b == y + k - 1 && y + k < ${H}) { vec4 q = texelFetch(gZ, ivec2(x, y + k), 0); if (q.y == zc.y && q.x >= zb.x && matAt(ivec2(x, y + k)) == mt) { b = y + k; zb = q; } } }
+  float rise = (zb.x - za.x) / max(1.0, float(b - a)); if (b - a < 2 || rise < 1e-5) return planeGV();
+  return min(float(y) - 0.5, float(y) + 0.5 - zc.x / rise);
+}
 // the sky where a reflected ray of rise ry points: on the screen, as drawn; above it, the dome
 vec3 skyAlong(int x, float ry) {
-  float GV = planeGV(), F = CAM.x, sy = floor(GV - ry * F);
+  float GV = LEVEL, F = CAM.x, sy = floor(GV - ry * F);
   if (sy < 0.0) return dome(vec3((float(x) + 0.5 - ${W / 2}.0) / F, ry, 1.0));
   vec4 sk = texelFetch(SKY, ivec2(x, int(sy)), 0);
   return sk.a > 0.0 ? sk.rgb / sk.a : dome(vec3((float(x) + 0.5 - ${W / 2}.0) / F, ry, 1.0));
@@ -347,7 +356,7 @@ float gotMat = 0.0;   // (what the last march met: its material byte - a lamp's 
 int gotRow = -1; float gotDR = 0.0;   // (and the row it met it on, and the water's distance over the thing's there)
 vec4 marchLevel(int x, int y, float zc, float tilt, out float h, out vec3 skyc) {
   gotMat = 0.0; gotRow = -1;
-  float GV = planeGV(), F = CAM.x, Hc = (GP.w - GV) * CAM.y / (F * GP.z), yc = float(y) + 0.5;
+  float GV = LEVEL, F = CAM.x, Hc = (GP.w - GV) * CAM.y / (F * GP.z), yc = float(y) + 0.5;
   float d = CAM.y / max(1e-4, zc), Ph = Hc - (yc - GV) * d / F;      // the cell's distance and its height above the plane
   float ry = (Hc - Ph) / d + tilt, zp = d;                           // the reflected ray's rise a metre outward (tilt: a ripple's)
   h = 0.0; skyc = skyAlong(x, ry);
@@ -466,9 +475,10 @@ vec4 mirrorCol(ivec2 c) {
   float mt = matAt(c); float lie = matRow(mt, 6).z; bool icy = ICY > 0.5 && abs(zc.y - GROUND) < 0.5, water = !icy && flows(mt), ice = icy || (lie > 1.5 && !flows(mt)), sheet = lie > 0.5;
   vec4 m5 = icy ? matRow(${PX.matId("ice")}.0, 5) : matRow(mt, 5);
   bool lying = abs(zc.y - GROUND) < 0.5 && abs(zc.x - groundPar(float(y) + 0.5)) <= 0.02, lvl = sheet || ice || lying;
+  LEVEL = lvl ? levelOf(xe, y, zc) : planeGV();
   // the look, eye to the point (x right, y down the screen, z toward the eye): the one camera (camera.js CAM); a level
   // surface's by the land's plane (its horizon row GV)
-  vec3 dv = normalize(vec3((float(c.x) + 0.5 - ${W / 2}.0) / CAM.x, (float(y) + 0.5 - (lvl ? planeGV() : CAM.w)) / CAM.x, -1.0));
+  vec3 dv = normalize(vec3((float(c.x) + 0.5 - ${W / 2}.0) / CAM.x, (float(y) + 0.5 - (lvl ? LEVEL : CAM.w)) / CAM.x, -1.0));
   if (lvl) n = vec3(0.0, -1.0, 0.0);
   // The same resolved facet drives Fresnel, glitter and the central ray.
   ivec2 bv = water && BENT == 1 ?
@@ -491,8 +501,7 @@ vec4 mirrorCol(ivec2 c) {
   if (sunned > 0.004) {
     vec3 nU = vec3(n.x, -n.y, -n.z), vU = vec3(dv.x, -dv.y, -dv.z);
     // (the cell's patch of water: its width and depth on the water at its distance - foreshortened by the look)
-    float GVc = planeGV(), zg = water && abs(zc.y - GROUND) >= 0.5 && float(y) + 0.5 > GVc + 0.5 ? (float(y) + 0.5 - GVc) / (GP.w - GVc) * GP.z : zc.x;
-    float dm = CAM.y / max(1e-4, zg), Ac = water ? (dm / CAM.x) * (dm / CAM.x) / max(cosT, 0.02) : 0.0;
+    float dm = CAM.y / max(1e-4, zc.x), Ac = water ? (dm / CAM.x) * (dm / CAM.x) / max(cosT, 0.02) : 0.0;
     glc = glint(c, nU, vU, water && !ice ? variance : ice && lvl ? iceSpread(c, zc.x, m5.w) : m5.w, F0 * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac) * sunned; }
   vec3 col;
   if (!lvl) {                            // a facet on something standing: follow the reflected ray
@@ -511,15 +520,13 @@ vec4 mirrorCol(ivec2 c) {
   } else {                                                   // a level surface: the world mirrored about its plane
     int bx = water && !ice ? int(round(-2.0 * wsx)) : 0;   // (transverse bend)
     int xd = xe + bx >= 0 && xe + bx < ${W} ? xe + bx : xe;
-    bool off = (water || (sheet && !ice)) && abs(zc.y - GROUND) >= 0.5;            // open water lying off (the sea, a mere: not a pond on the ground)
-    float GV = planeGV(), zm = off && float(y) + 0.5 > GV + 0.5 ? (float(y) + 0.5 - GV) / (GP.w - GV) * GP.z : zc.x;   // (lying off: on the plane at its row)
     // the mirrored ray tipped by the facet the wave field gives (above): a facet turned toward the eye sends the ray up
     // to the sky higher up, one turned away down toward the bank - by twice its tilt. The wind keeps the field astir
     // (water.js wind), so a breeze breaks the mirror where its wavelets run, and a calm one holds it whole.
     // (Each row tipped by a hash on a beat, and a ruffle now and then, and open water broken into strokes by a hash of
     // the cell: three stand-ins for waves the field now carries.)
     float tilt = water && !ice ? 2.0 * n.z : 0.0;
-    float hr; vec3 skyc; vec4 mm = marchLevel(xd, y, zm, tilt, hr, skyc);
+    float hr; vec3 skyc; vec4 mm = marchLevel(xd, y, zc.x, tilt, hr, skyc);
     if (mm.a <= 0.0) return glc.r + glc.g + glc.b > 0.0 ? vec4(glc, 0.0) : vec4(0.0);
     if (gotRow >= 0) { vec4 sh = shadowAt(ivec2(xd, gotRow)); if (sh.a > 0.0) mm.rgb = LIGHT == 1 ? mm.rgb * sh.rgb : sh.rgb; }   // (what it mirrors stands in its own shade)
     col = mix(mm.rgb, skyc, 0.24 * wake);
@@ -541,7 +548,7 @@ vec4 mirrorCol(ivec2 c) {
         if (floor(texelFetch(gN, q, 0).a * 255.0 + 0.5) < 254.0) continue;
         // The footprint is on the surface hit by the ray. Reject foreground
         // lamps and other layers projected into the same column.
-        float ratio = drawnZ(q, texelFetch(gZ, q, 0).x) / zm;
+        float ratio = drawnZ(q, texelFetch(gZ, q, 0).x) / zc.x;
         if (ratio <= 0.0 || ratio >= 1.0 || abs(ratio - gotDR) > 0.02) continue;
         vec4 cc = texelFetch(gC, q, 0); if (cc.a > 0.0) glc += cc.rgb * weight; } }
   }

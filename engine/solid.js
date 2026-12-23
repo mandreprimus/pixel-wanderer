@@ -37,12 +37,15 @@ function look(model, size, yaw, line, detail, key, ss) {
   // the eye's (X, Y, Z) to the model's own
   const F = (i, X, Y, Z) => P[i][1](X * cs - Z * sn, Y, X * sn + Z * cs); let near = 0;   // (near: which part all() found nearest)
   const all = (X, Y, Z) => { const x = X * cs - Z * sn, z = X * sn + Z * cs; let d = 1e9; for (let i = 0; i < n; i++) { const q = P[i], c = q[3]; if (c) { const r = d + c[3], a = x - c[0], b = Y - c[1], e = z - c[2]; if (r > 0 && a * a + b * b + e * e > r * r) continue; } const e = q[1](x, Y, z); if (e < d) { d = e; near = i; } } return d; };
-  const zFar = R * 1.5;
+  // (and by the rays of one pixel: only the parts whose ball they pass through can be met on them)
+  const zFar = R * 1.5, balls = P.map(([, , , c]) => c && [c[0] * cs + c[2] * sn, c[1], (c[3] + 0.75 / size + 0.02) ** 2]), some = new Int16Array(n); let few = 0;
+  const met = (X, Y) => { few = 0; for (let i = 0; i < n; i++) { const c = balls[i]; if (!c || (X - c[0]) ** 2 + (Y - c[1]) ** 2 < c[2]) some[few++] = i; } };
+  const onRay = (X, Y, Z) => { const x = X * cs - Z * sn, z = X * sn + Z * cs; let d = 1e9; for (let j = 0; j < few; j++) { const i = some[j], q = P[i], c = q[3]; if (c) { const r = d + c[3], a = x - c[0], b = Y - c[1], e = z - c[2]; if (r > 0 && a * a + b * b + e * e > r * r) continue; } const e = q[1](x, Y, z); if (e < d) { d = e; near = i; } } return d; };
   for (let py = 0; py < Ht; py++) for (let px = 0; px < W; px++) {
-    let best = -1, bz = 0, cnt = 0; const tally = new Map(); let hits = 0, lastZ = zFar;
+    let best = -1, bz = 0, cnt = 0; const tally = new Map(); let hits = 0; met((px + 0.5 - W / 2) / size, (Ht - 1.5 - py) / size);
     for (let a = 0; a < SS; a++) for (let b = 0; b < SS; b++) {
       const X = (px + (a + 0.5) / SS - W / 2) / size, Y = (Ht - 1 - py - (b + 0.5) / SS + 0) / size; let Z = zFar, i = 0; if (Y < 0) continue;
-      let d = 1; for (; i < 60 && Z > -zFar; i++) { d = all(X, Y, Z); if (d < 0.02) break; Z -= max(d * 0.88, 0.012); }
+      let d = 1; for (; i < 60 && Z > -zFar; i++) { d = onRay(X, Y, Z); if (d < 0.02) break; Z -= max(d * 0.88, 0.012); }
       if (d >= 0.05 || Z <= -zFar) continue; const w = near;
       hits++; const t = tally.get(w) || [0, 0, 0, 0]; t[0]++; t[1] += X; t[2] += Y; t[3] += Z; tally.set(w, t);
     }
