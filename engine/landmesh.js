@@ -143,7 +143,7 @@ class LandMesh {
   }
   /* One standing thing: lit by its own distance's air, drawn at its ring's pace; noted for the G-buffer by the watched context. */
   stander(t, off, B, LS, sk, sd, keys) {   // keys: the light's keys by haze, worked out once a band
-    const E = this.E, W = PX.W, p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x > W || x + t.w < 0) return;
+    const E = this.E, W = PX.W, p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x > W || x + t.w < 0) return; if (t.hor) { if (E.formsAt !== E.g.frameNo) { E.formsAt = E.g.frameNo; E.landforms = []; } E.landforms.push([t, x, p]); }   // (a landform hides the sun from what lies behind it from the sun: stage.js crestTable)
     const h = Math.round(PX.CAM.lens.hazeOf(LS, p) * 64) / 64; let tk = keys.get(h); if (!tk) keys.set(h, tk = E.lightKeyOf(LS, h) + "|" + sk + (LS.rimeLie ? "|" + LS.rimeLie.snow : "")); t.gfootOff = t.foot - t.y;
     if (t.tinted && t.tinted.isLit && !t.tinted.chip.t) t.tk = null;
     // a landform's own shadows (t.hor: how high the ground stands beside each pixel, to left and right, as a slope in 64ths): what the sun, as low as it now is, does not reach

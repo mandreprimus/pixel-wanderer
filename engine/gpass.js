@@ -474,16 +474,17 @@ vec4 mirrorCol(ivec2 c) {
   // breaks up what it mirrors - the tilts below - and loses a little of it to its own churn)
   float k = min(0.96, F * (lvl && (water || ice) ? 1.0 : g / 127.0) * (water ? 0.85 + 0.15 * CALM : 1.0));
   if (k < 0.04) return vec4(0.0);
-  // the sun's or moon's highlight, where its light reaches (the baked shade under half): light added to what the mirror
+  // the sun's or moon's highlight, where its light reaches (as much of it as the shade leaves): light added to what the mirror
   // shows. (Taking the mirror's place, at dusk in fog - the light's colour nearly black - each glint along the
   // glitter's path would be a dark hole in the mirror, moving with the glitter's beat.)
   vec3 glc = vec3(0.0);
-  if (zc.w < 128.0) {
+  float sunned = (1.0 - zc.w / 255.0) * (1.0 - texelFetch(RAYT, ce, 0).r) * (zc.x > 0.0 ? sunPast(APOS(ce), zc.x) : 1.0);   // (what of the light reaches it: the shade laid on it, what stands about, the land behind)
+  if (sunned > 0.004) {
     vec3 nU = vec3(n.x, -n.y, -n.z), vU = vec3(dv.x, -dv.y, -dv.z);
     // (the cell's patch of water: its width and depth on the water at its distance - foreshortened by the look)
     float GVc = planeGV(), zg = water && abs(zc.y - GROUND) >= 0.5 && float(y) + 0.5 > GVc + 0.5 ? (float(y) + 0.5 - GVc) / (GP.w - GVc) * GP.z : zc.x;
     float dm = CAM.y / max(1e-4, zg), Ac = water ? (dm / CAM.x) * (dm / CAM.x) / max(cosT, 0.02) : 0.0;
-    glc = glint(c, nU, vU, water ? variance : m5.w, F0 * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac); }
+    glc = glint(c, nU, vU, water ? variance : m5.w, F0 * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac) * sunned; }
   vec3 col;
   if (!lvl) {                            // a facet on something standing: follow the reflected ray
     vec3 r = normalize(reflect(dv, n)); float L = max(abs(r.x), abs(r.y));
@@ -511,6 +512,7 @@ vec4 mirrorCol(ivec2 c) {
     float tilt = water && !ice ? 2.0 * n.z : 0.0;
     float hr; vec3 skyc; vec4 mm = marchLevel(xd, y, zm, tilt, hr, skyc);
     if (mm.a <= 0.0) return glc.r + glc.g + glc.b > 0.0 ? vec4(glc, 0.0) : vec4(0.0);
+    if (gotRow >= 0) { vec4 sh = shadowAt(ivec2(xd, gotRow)); if (sh.a > 0.0) mm.rgb = LIGHT == 1 ? mm.rgb * sh.rgb : sh.rgb; }   // (what it mirrors stands in its own shade)
     col = mix(mm.rgb, skyc, 0.24 * wake);
     // Three-point Gaussian quadrature on each slope axis. A transverse
     // normal tilt moves the reflected ray by 2 cos(view) times the tilt.

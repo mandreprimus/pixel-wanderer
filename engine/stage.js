@@ -1308,7 +1308,14 @@ class Stage {
    * (gpass sunPast: the same arithmetic). */
   crestTable(sx, sy) {
     const T = this.crestTab || (this.crestTab = { L: [], sun: null });
-    T.sun = sx == null ? null : { x: sx, y: sy, r: 7 }; T.L.length = 0; if (!T.sun || this.recedes(this.world.scene)) return T;   // (a receding land is no row of cards: each of its places has its own distance and height)
+    T.sun = sx == null ? null : { x: sx, y: sy, r: 7 }; T.L.length = 0; if (!T.sun) return T;
+    // (a receding land is no row of cards: what stands high on it, its landforms as they lay last frame (landmesh.js stander), taken in three by distance, each at the pace of its nearest, so that none hides the sun from itself)
+    if (this.recedes(this.world.scene)) { const M = this.landforms || [], bins = [["skyfar", 0, 0.16], ["far", 0.16, 0.27], ["mid", 0.27, 1]];
+      for (const [name, p0, p1] of bins) { if (PX.GB_STAGE_ID[name] == null) continue; const G = M.filter((m) => m[2] >= p0 && m[2] < p1); if (!G.length) continue;
+        const R = this.crestRows || (this.crestRows = {}), row = R[name] || (R[name] = new Float32Array(W)), foot = R[name + "|f"] || (R[name + "|f"] = new Float32Array(W)); row.fill(H); foot.fill(H); let par = 0;
+        for (const [t, x, p] of G) { par = Math.max(par, p); const cr = this.crestOf(t), a = Math.max(0, Math.ceil(x)), b = Math.min(W, Math.floor(x + t.w) + 1); for (let q = a; q < b; q++) { const h = cr[Math.min(t.w - 1, Math.max(0, Math.floor(q - x)))]; if (h < t.h && t.y + h < row[q]) row[q] = t.y + h; } }
+        T.L.push({ name, par, st: PX.GB_STAGE_ID[name], row, foot }); }
+      return T; }
     for (const [name, par] of LAYERS) { if (name === "fg" || name === "water" || name === "ground" || name === "near" || PX.GB_STAGE_ID[name] == null) continue;
       const R = this.crestRows || (this.crestRows = {}), row = R[name] || (R[name] = new Float32Array(W)), foot = R[name + "|f"] || (R[name + "|f"] = new Float32Array(W));
       row.fill(H); foot.fill(0);                       // (a piece at a time: its columns on the screen; none built, none there)
