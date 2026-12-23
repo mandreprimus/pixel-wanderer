@@ -471,10 +471,11 @@ function buildLayer(region, season, layer, k, cw, seed = 7, stones = 0, vistas =
   // trees in leaf, in blossom, turned and bare, the snow lying): ctx.season the season's name; PW.curLand the state, for
   // the trees to read each its own (gen.js treeBare, treeBloom) while this piece is built
   if (layer.startsWith("land@")) return PW.landPiece ? PW.landPiece(region, season, layer, k, seed, vistas, border) : null;   // (the receding land: landscape.js)
-  const land = PW.parseLand ? PW.parseLand(season) : { season, ph: null }, key = season; season = land.season;
-  const cl0 = PW.curLand; PW.curLand = land.ph;
-  try { return buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas); } finally { PW.curLand = cl0; }
+  return PW.onLand(season, (name) => buildLayerOf(region, name, season, layer, k, cw, seed, stones, vistas));
 }
+/* What is drawn by f, on the land as it lies: key the season with its phase (climate.js landKey), handed on as the season's
+ * name, the phase in PW.curLand while f draws. Everything that builds a piece of country, near or far, goes through it. */
+PW.onLand = (key, f) => { const land = PW.parseLand(key), was = PW.curLand; PW.curLand = land.ph; try { return f(land.season); } finally { PW.curLand = was; } };
 /* Every lamp the land draws is a light: what it draws as its own light gives it off (engine emit.js, the one rule for
  * all that glows) - its own pixels and each standing thing's (by its foot and root). */
 PW.lampSourcesOf = (L, par) => { const out = []; lampSources(L, out, par); return out; };   // (check 40)

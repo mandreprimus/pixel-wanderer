@@ -169,7 +169,7 @@ PW.CATALOG.push(
       const [x, foot] = EV.onSkyline(E, e), y = foot - 2, k = fade(e, 120);
       if (x < -30 || x > W + 30) return true;
       E.chimneySmoke([[x, y - 2, 2, e.seed % 97]], 0, LS, k);
-      E.emit(Math.round(x), y - 1, 2, 1, [255, 140, 60], 0.6 * k);   // the clamp's glow through the turf (seen as the day darkens round it)
+      E.emit(E.snap(x), y - 1, 2, 1, [255, 140, 60], 0.6 * k);   // the clamp's glow through the turf (seen as the day darkens round it)
       return true;
     } },
   /* Far church bells, birds rising: on the hour by day a far town's bell rings the hour (the clock is the cause), and the
@@ -183,7 +183,7 @@ PW.CATALOG.push(
       const up = Math.min(1, e.t / 4) * Math.max(0, Math.min(1, (e.dur - e.t) / 30));
       // (startled up by the bells: a flock wheeling over their wood and settling back into it as the ringing ends - boids)
       const F = PW.flockOn(e, "rooks", e.b.length, [x, y - 10], { rx: 14, ry: 5, speed: 6, sep: 2, view: 8, fromY: 8 }, E, { perch: e.t > e.dur - 30 ? [x, y] : null });
-      g.fillStyle = PW.litCss([40, 38, 46], LS); if (up > 0.05) for (const b of F.birds) g.fillRect(Math.round(b.x), Math.round(b.y), 1, 1);
+      g.fillStyle = PW.litCss([40, 38, 46], LS); if (up > 0.05) for (const b of F.birds) g.fillRect(E.snap(b.x), Math.round(b.y), 1, 1);
       return true;
     } },
 
@@ -218,7 +218,7 @@ PW.CATALOG.push(
     init(e, E) { e.x = E.world.camX + W * new Rng(e.seed).uniform(0.4, 0.8); },
     draw(e, E, LS) {
       const y = VERGE_Y - 8 + Math.sin(e.t * 0.7) * 2, sx = E.groundX(e.x + e.t * 2 - E.world.camX, VERGE_Y) , k = Math.min(1, e.t / 3) * (e.t > e.dur - 1 ? 1.6 * (e.dur - e.t) : 1);
-      E.emit(Math.round(sx) - 1, Math.round(y) - 1, 3, 3, [220, 200, 255], 0.7 * k); E.emit(Math.round(sx), Math.round(y), 1, 1, [255, 250, 255], k);
+      E.emit(E.snap(sx) - 1, Math.round(y) - 1, 3, 3, [220, 200, 255], 0.7 * k); E.emit(E.snap(sx), Math.round(y), 1, 1, [255, 250, 255], k);
       return true;
     } },
   /* A procession on the far side of the road: a wedding (a fiddler first, the couple, the guests in their best, ribbons)
@@ -235,10 +235,10 @@ PW.CATALOG.push(
         EV.stand(E, `char|${kind}|walk|${fi}`, steps[fi], x, BACK_Y, LS, true);
         if (e.v === 0 && (k === 2 || k === 3)) { const O = { ground: BACK_Y, par: E.groundPar(BACK_Y) }, cc = k === 2 ? [244, 242, 236] : [50, 54, 70];
           PW.drawn(E, "couple|" + cc, 4, 5, Math.round(x), BACK_Y - 2, LS, (L) => L.material("cloth", () => L.faced((xx) => [(xx + 0.5 - 2) / 2 * 0.5, -0.1], () => L.rect(0, 0, 4, 5, cc))), O); }   // the couple: her white, his dark
-        if (e.v === 0 && k > 3) { g.fillStyle = PW.litCss([[230, 90, 110], [250, 210, 90], [120, 170, 230]][k % 3], LS); g.fillRect(Math.round(x) + 2, BACK_Y - 11, 1, 3); }   // a ribbon held up
+        if (e.v === 0 && k > 3) { g.fillStyle = PW.litCss([[230, 90, 110], [250, 210, 90], [120, 170, 230]][k % 3], LS); g.fillRect(E.snap(x) + 2, BACK_Y - 11, 1, 3); }   // a ribbon held up
         if (e.v === 1 && k === 1) { PW.drawn(E, "flowercart", 12, 5, Math.round(x) - 2, BACK_Y - 3, LS, (L) => { L.panel("wood", 0, () => L.rect(0, 2, 12, 5, [110, 84, 60])); L.panel("cloth", 0, () => L.rect(1, 0, 11, 2, [230, 220, 200])); }, { ground: BACK_Y, par: E.groundPar(BACK_Y) });   // the cart with its flowers
-          for (let f = 0; f < 5; f++) { g.fillStyle = PW.litCss([[230, 120, 140], [250, 230, 160], [200, 160, 230]][f % 3], LS); g.fillRect(Math.round(x) - 6 + f * 2, BACK_Y - 8, 1, 1); } x += 10; }
-        if (e.v === 1 && k > 2 && k % 2) { g.fillStyle = PW.litCss([240, 220, 230], LS); g.fillRect(Math.round(x) + 2, BACK_Y - 8, 1, 2); }   // flowers carried
+          for (let f = 0; f < 5; f++) { g.fillStyle = PW.litCss([[230, 120, 140], [250, 230, 160], [200, 160, 230]][f % 3], LS); g.fillRect(E.snap(x) - 6 + f * 2, BACK_Y - 8, 1, 1); } x += 10; }
+        if (e.v === 1 && k > 2 && k % 2) { g.fillStyle = PW.litCss([240, 220, 230], LS); g.fillRect(E.snap(x) + 2, BACK_Y - 8, 1, 2); }   // flowers carried
         x += p.gap;
       }
       return x > -20;
@@ -387,7 +387,7 @@ PW.CATALOG.push(
     init(e, E) { e.x = ahead(E, 30, VERGE_Y); },
     draw(e, E, LS) {
       const ok = fixed(E, e, "night-crystal", VERGE_Y, LS), sx = E.groundX(e.x - E.world.camX, VERGE_Y), k = Math.sin(Math.PI * Math.min(1, e.t / e.dur));
-      E.emit(Math.round(sx) - 1, VERGE_Y - 12, 3, 8, [200, 160, 255], 0.8 * k);
+      E.emit(E.snap(sx) - 1, VERGE_Y - 12, 3, 8, [200, 160, 255], 0.8 * k);
       return ok;
     } },
 

@@ -108,7 +108,6 @@ function compose(region, season, seed, kindWanted) {
   // the land as it lies now (the scene's season with its phase: snow lying, leaves turning - the vista made from the bare
   // season stood summer green beside the snowy road: the ice vista's green strip)
   const R = PW.seasonReg(region, season), r = (k) => hash01(seed * 13 + k, 1700);
-  season = PW.parseLand ? PW.parseLand(season).season : season;
   const kind = kindWanted || PW.subjectOf(region),   // (land.js: what stands out most in this land)
     side = r(2) < 0.5 ? -1 : 1;      // side: where the subject stands (left or right of the middle)
   const landCol = R.snow ? [226, 232, 242] : R.mid, grass = R.snow ? [236, 240, 248] : R.grass, rock = R.stone || mixc(R.dirt, [132, 126, 130], 0.6);

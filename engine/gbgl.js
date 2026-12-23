@@ -169,6 +169,7 @@ class LateGB {
   m(j) { return this.u32[this.at(j)] >>> 24; }
 }
 
+const PATIENCE = 20;                                    // frames a finished read-back waits for the chip to rest (GBufGL.poll)
 const ASK = 10;                                         // a read-back for the processor every so many frames: three a second
 class GBufGL {
   constructor(g2d, W, H, GS = 1) {                   // GS: cells an art pixel, across and down ([gx, gy], or one number for both)
@@ -308,15 +309,18 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   }
 
   /* The packed copy, if the chip has finished it (asked at a frame's start; never waited for): the last frame's
-   * G-buffer as the processor asks of it, or null until the first is there. */
-  poll() {
+   * G-buffer as the processor asks of it, or null until the first is there. The browser fetches it behind all that is still
+   * queued for the chip and stops the script till then, so it is fetched when nothing is (idle) - or, on a chip that never
+   * rests, when it has waited PATIENCE frames. */
+  poll(idle = true) {
     const gl = this.gl; this.polls = (this.polls || 0) + 1;   // (polls, lateMiss: how often nothing new was back by the next frame - the 10-minute log)
+    if (!idle && this.late.n && this.flying.length && (this.waited = (this.waited || 0) + 1) < PATIENCE) { this.lateMiss++; return this.late; }
     let got = null;                                      // the newest finished: the older ones let go unread
     // (lateEvery N: tools only - every Nth frame acts as if nothing were back yet, as on the TV ~1 frame in 60: tools/probe/flash.js &late=N)
     const skip = this.lateEvery && this.polls % this.lateEvery === 0;
     while (!skip && this.flying.length) { const r = this.flying[0], st = gl.clientWaitSync(r.fence, 0, 0); if (st === gl.TIMEOUT_EXPIRED) break;
       gl.deleteSync(r.fence); r.fence = null; this.flying.shift(); if (st !== gl.WAIT_FAILED) got = r; }
-    if (got) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, got.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.late.u8); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.late.n++; this.late.cam = got.cam; }
+    if (got) { this.waited = 0; this.fetched = (this.fetched || 0) + 1; if (!idle) this.stopped = (this.stopped || 0) + 1; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, got.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.late.u8); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.late.n++; this.late.cam = got.cam; }
     else if (this.flying.length) this.lateMiss++;
     return this.late.n ? this.late : null;
   }

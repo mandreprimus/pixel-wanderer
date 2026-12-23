@@ -126,7 +126,8 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
  *  - starlight, airglow and zodiacal light: 0.002 lux, about a hundredth of the full moon;
  *  - weather: cloud takes the direct light and gives part of it back as the sky's (WEATHER_DIM: what is left direct, how
  *    much of the clear sky and of the cloud-scattered sun the dome gives);
- *  - the bounce: the ground's light back up, its albedo 0.18. */
+ *  - the bounce: the ground's light back up, its albedo 0.18 (earth, grass), up to 0.8 as snow covers it (air.snow, 0..1:
+ *    Warren and Wiscombe 1980, a fresh snow's) - so what stands in snow is lit from below, and its shaded side is not dark. */
 const SKY_LUX = [[-20, 0.0004], [-18, 0.0008], [-15, 0.002], [-12, 0.008], [-9, 0.3], [-6, 3.4], [-4, 15], [-2, 80], [0, 400], [2, 1500], [4, 3000],
   [6, 5000], [10, 8000], [20, 13000], [30, 16000], [45, 19000], [60, 21000], [90, 22000]];
 const lerpLog = (keys, x) => { if (x <= keys[0][0]) return keys[0][1]; for (let i = 0; i < keys.length - 1; i++) { const [a, va] = keys[i], [b, vb] = keys[i + 1];
@@ -134,7 +135,7 @@ const lerpLog = (keys, x) => { if (x <= keys[0][0]) return keys[0][1]; for (let 
 const LAMBDA = [0.68, 0.55, 0.45], RAYLEIGH = [0.042, 0.098, 0.22];   // red, green, blue (um), and the clean air's optical depth at the zenith
 const airMass = (el) => { const e = Math.max(-1.5, el); return 1 / (Math.sin(e * Math.PI / 180) + 0.50572 * (e + 6.07995) ** -1.6364); };
 const lumOf = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-const NREF = 0.6, ALBEDO = 0.18, STARS_LUX = 0.002, AURORA_LUX = 0.02, VENT_LUX = 0.03;
+const NREF = 0.6, ALBEDO = 0.18, SNOW_ALBEDO = 0.8, STARS_LUX = 0.002, AURORA_LUX = 0.02, VENT_LUX = 0.03;
 /* The sources before exposure: D (direct, on the reference facing), Hu (the dome, on flat ground), Hd (the bounce), each by
  * where it comes from, linear RGB in units of 100 klux. skyHue, nightHue: the drawn sky's colours (display), whose hue
  * the dome's light takes (each country's own sky). */
@@ -183,7 +184,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
   sky.Hu = sky.Hu.map((v, i) => v + sun.Hu[i] + moon.Hu[i]); sun.Hu = [0, 0, 0]; moon.Hu = [0, 0, 0];
   // under a roof of leaves most of the dome is shut out, and what comes down has come through them, greener; the sun strikes the floor in flecks, so little of it is thrown back up; and the eye opens to the shade it stands in (seen)
   const roof = air && air.roof || 0, through = [0.30, 0.42, 0.24].map((v) => 1 + (v - 1) * roof); sky.Hu = sky.Hu.map((v, i) => v * through[i]); for (const q of [sun, moon]) q.H = q.H.map((v) => v * (1 - 0.7 * roof));
-  return { sun, moon, sky, moon2, seen: 1 - 0.5 * roof, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN) };
+  return { sun, moon, sky, moon2, albedo: ALBEDO + (SNOW_ALBEDO - ALBEDO) * ((air && air.snow) || 0), seen: 1 - 0.5 * roof, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN) };
 };
 /* The bounce and the sum, the sources switched as asked (on: { sun, moon, sky }), and the exposure from the whole scene
  * (so a source's picture alone and the whole add up). The exposure: the eye adapting to the scene's key (the light on a
@@ -202,8 +203,9 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
 const KEY_SHOW = [[-3.5, 0.06], [-2.5, 0.07], [-0.8, 0.155], [0.5, 0.205], [1.3, 0.28], [2.3, 0.38], [3.0, 0.46], [3.5, 0.54], [4.0, 0.67], [4.3, 0.8], [4.9, 1.08], [5.3, 1.1]];
 PX.exposeSources = function (S, on) {
   const sum = (f) => [0, 1, 2].map((i) => f("sun", i) + f("moon", i) + f("sky", i));
-  const bounce = (s, i) => ALBEDO * (S[s].H[i] + S[s].Hu[i]);               // the ground's light back up: its own light from the sun's beam and the dome
-  const m2 = S.moon2, key = sum((s, i) => S[s].D[i] * (S.seen ?? 1) + (S[s].Hu[i] + bounce(s, i)) / 2 + (s === "moon" && m2 ? m2.D[i] + ALBEDO * m2.H[i] / 2 : 0)), kl = Math.max(1e-12, lumOf(key));
+  const back = (s, i, a) => a * (S[s].H[i] + S[s].Hu[i]), bounce = (s, i) => back(s, i, S.albedo);               // the ground's light back up: its own light from the sun's beam and the dome
+  const m2 = S.moon2, key = sum((s, i) => S[s].D[i] * (S.seen ?? 1) + (S[s].Hu[i] + back(s, i, ALBEDO)) / 2 + (s === "moon" && m2 ? m2.D[i] + ALBEDO * m2.H[i] / 2 : 0)),   // (the key: the eye adapts to the light that falls, over common ground - snow dazzles)
+    kl = Math.max(1e-12, lumOf(key));
   const show = PX.srgb2lin(interp(KEY_SHOW, Math.log10(kl * 1e5))), X = show / kl;
   const wb = key.map((v) => Math.pow(Math.max(1e-6, v / kl), -0.5));       // half the key's colour taken out
   const part = (s) => { const k = on[s] ? 1 : 0; return { D: S[s].D.map((v, i) => v * X * wb[i] * k), Hu: S[s].Hu.map((v, i) => v * X * wb[i] * k), Hd: [0, 1, 2].map((i) => bounce(s, i) * X * wb[i] * k) }; };

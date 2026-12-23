@@ -16,10 +16,14 @@ function planCard(L, P, { x0, hy, E, flip }, { R, seed, region, season }) {
   // the land's height along one row, asked of the plan once for each column when it is first wanted, and read between columns: a pixel's slopes are its neighbours' heights and the next rows'
   const beside = Math.ceil(0.9 * F / P.near) + 3, wide = L.W + 2 * beside, heights = (z) => { const a = new Float32Array(wide).fill(NaN), k = F / z, own = (i) => (a[i] === a[i] ? a[i] : (a[i] = P.hill((i - beside + 0.5 - x0) / k * flip, z)));
     return { own: (x) => own(x + beside), at: (q) => { const t = Math.min(wide - 1.01, Math.max(0, q * flip * k + x0 - 0.5 + beside)), i = Math.floor(t); return own(i) + (own(i + 1) - own(i)) * (t - i); } }; };
+  // the ground's own patches, those of a few metres and those of a field's size, each seen only as far off as a pixel is finer than it: past that a pixel holds many of them, and their mean
+  const seen = (size, m) => { const v = Math.min(1, max(0, size / m - 0.7)); return v * v * (3 - 2 * v); };
+  const bedAt = (q, z, h) => { const m = max(z / F, z * z / (max(4, E - h) * F)), near = seen(6, m), far = seen(60, m); return 0.5 + (near && (PW.fbm2(q / 5 + z / 7, h / 1.6, seed + 2302, 2) - 0.5) * near) + (far && (PW.fbm2(q / 46, z / 60, seed + 2308, 2) - 0.5) * far * (1 - 0.6 * near)); };
   let behind = heights(P.deep + dz), here = heights(P.deep), next = null;
-  for (let z = P.deep; z >= P.near; z -= dz, behind = here, here = next) { next = heights(z - dz); L.deepZ = z; const k = F / z, k1 = F / (z - dz), last = z - dz < P.near;
+  for (let z = P.deep; z >= P.near; z -= dz, behind = here, here = next) { next = heights(z - dz); L.deepZ = z; const k = F / z, k1 = F / (z - dz), last = z - dz < P.near; const grain = 0.3 + 0.7 * seen(6, max(z / F, z * z / (E * F)));   // (its grain, a pixel by a pixel, the fainter the more of it a pixel holds)
+   
     for (let x = 0; x < L.W; x++) { const q = (x + 0.5 - x0) / k * flip, out = P.sea ? P.sea(q, z) : -1; if (out > 0) continue; const hi = here.own(x), y = Math.round(rowOf(hi, z)), q1 = (x + 0.5 - x0) / k1 * flip, shore = last || (P.sea ? P.sea(q1, z - dz) > 0 : false), y1 = Math.round(shore ? rowOf(0, z) : rowOf(next.own(x), z - dz));
-      const drop = hi - next.at(q), up = lesser(drop, behind.at(q) - hi) / dz, rise = lesser(here.at(q + 0.9) - hi, hi - here.at(q - 0.9)) / 0.9 * flip, steep = drop > max(1.6, 1.8 * dz) || Math.hypot(up, rise) > rough, own = steep || shore ? cliffOf(q, z, hi) : null, side = own && own[2] ? -own[2] * flip * 1.4 : rise, on = PW.townGroundAt(P, q, z), l = Math.hypot(side, 1, up), n = PW.hash2(x >> 1, y, seed + 2301), bed = PW.fbm2(q / 5 + z / 7, hi / 1.6, seed + 2302, 2);
+      const drop = hi - next.at(q), up = lesser(drop, behind.at(q) - hi) / dz, rise = lesser(here.at(q + 0.9) - hi, hi - here.at(q - 0.9)) / 0.9 * flip, steep = drop > max(1.6, 1.8 * dz) || Math.hypot(up, rise) > rough, own = steep || shore ? cliffOf(q, z, hi) : null, side = own && own[2] ? -own[2] * flip * 1.4 : rise, on = PW.townGroundAt(P, q, z), l = Math.hypot(side, 1, up), n = 0.5 + (PW.hash2(x >> 1, y, seed + 2301) - 0.5) * grain, bed = bedAt(q, z, hi);
       const grown = !on && !steep && !snow && P.grow ? P.grow(q, z, hi) : null;
       const c = grown ? PW.ramp(grown[1], 0.90 + 0.2 * bed) : on === "stair" ? PW.ramp(stair, (y & 1) ? 1.06 : 0.84) : steep ? rockAt(q, hi, z) : on === "lane" ? path : on ? paved : PW.ramp(turf, 0.84 + 0.32 * bed), crag = (steep && own || ["stone"])[0], mat = grown ? grown[0] : steep ? crag : on && on !== "lane" ? "stone" : on ? "earth" : snow ? "snow" : "grass";
       L.material(mat, () => L.faced(steep ? [-side / l * 0.7, -0.45] : [-side / l, -0.82], () => { for (let yy = Math.max(0, y); yy <= (shore || steep ? y : Math.min(y1, y + 1)) && yy < L.H; yy++) L.px(x, yy, PW.ramp(c, 0.93 + 0.14 * n)); }));
@@ -42,11 +46,11 @@ PW.waysSeen = (P, { x0, hy, E, flip }, w, h) => { const F = PW.CAM.F, out = [], 
   return out; };
 /* How far off a plan's place begins, metres: its nearest land, else the nearest metre drawn. */
 PW.shoreOf = (P) => { if (P.sea) for (let z = P.front; z < P.deep; z += 2) for (let x = -200; x <= 200; x += 5) if (P.sea(x, z) < 0) return z; return P.front; };
-PW.MAKERS.fartown = (name, plan, cell, eye, w, h, region, season, seed) => { const L = new PW.Layer(w, h), R = PW.seasonReg(region, season); L.x0 = 0; L.liveOK = true; if (R.snow) { L.snowy = true; L.snowCol = R.grass; }
+PW.MAKERS.fartown = (name, plan, cell, eye, w, h, region, land, seed) => PW.onLand(land, (season) => { const L = new PW.Layer(w, h), R = PW.seasonReg(region, land); L.x0 = 0; L.liveOK = true; if (R.snow) { L.snowy = true; L.snowCol = R.grass; }
   planCard(L, PW.planOf(plan, cell), eye, { R, seed, region, season }); const a = L.arrays(), homes = PW.planOf(plan, cell).lots.filter((o) => !o.tree).length; a.sleeps = 1 - Math.min(0.7, homes / 450);   // (a village goes to bed; the more live in a place, the more are up at any hour)
   if (L.smoke) a.smoke = L.smoke; if (L.anim) a.anim = L.anim; if (L.sheds) a.sheds = L.sheds; PW.farBytes(a, L.deep); if (PW.planOf(plan, cell).vents) a.deep = L.deep;
   { const Z = a.modelZ || (a.modelZ = new Uint8Array(w * h)); for (let i = 0; i < Z.length; i++) if (!Z[i]) Z[i] = 128; }   // (the ground's shape is in its distances: no relief guessed on top)
-  return a; };
+  return a; });
 
 /* The places themselves, in metres: x along from the subject's middle, z out from the eye; front: the nearest metre drawn, where the ground is level with the valley's floor; eye: how high the road runs over that floor and its water, the walker's own height with it, m. wide: the picture's breadth, px; birds: how high they wheel, m. */
 /* Cloud lying in the valleys, seen from over it: its top as ground is, m - round heaps on broader heaps, each standing where its neighbours leave it, with

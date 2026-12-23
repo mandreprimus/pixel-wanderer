@@ -1083,7 +1083,7 @@ class Stage {
   emitLight(x, y, w, h, col, level = 1, par = null, mat = null, id = null) {   // id: who it is, if it moves (a spark, a firefly): its light followed from frame to frame (light.js)
     if (!(level > 0.02) || !PX.emitReach || (PX.off && PX.off.has("emitlight"))) return;
     // (its depth: what is being drawn - a layer's pace, a ground row's; drawn among the effects, what shows behind it: light.js)
-    const C = PX.CAM, cl = this.curLayer, sky = par == null && (cl === "sky" || cl === "air"), known = par ?? this.gbPar ?? (cl === "ground" ? this.groundPar(y + h) : PAR[cl]);
+    const C = PX.CAM, cl = this.curLayer, sky = par == null && (cl === "sky" || cl === "air"), known = par ?? this.gbPar ?? (cl === "ground" ? this.paceAt(y + h) : PAR[cl]);
     const z = sky ? PAR.far : known ?? this.zOf("air", y + h);
     const m = Math.max(col[0], col[1], col[2]) || 1, rad = PX.fillReach(Math.max(1, w), Math.max(1, h), col, C.dist(z) / C.F, Math.min(1.5, level), mat);
     if (rad < 1) return;
@@ -1102,7 +1102,7 @@ class Stage {
     const { low, fog, tau: at } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return 1;
     const nm = this.curLayer; if (par == null && nm === "sky") return 1;   // (the sky's own air is its own: sky.js)
     const tau = (p) => at(PX.CAM.lens.dOf(p));
-    const own = par ?? this.gbPar ?? (nm === "ground" || nm === "fg" || PAR[nm] == null ? this.groundPar(Math.max(G0 + 2, y)) : PAR[nm]);
+    const own = par ?? this.gbPar ?? (nm === "ground" || nm === "fg" || PAR[nm] == null ? this.paceAt(y) : PAR[nm]);
     const q = this.gbAsk(), xi = Math.round(x), yi = Math.round(y), zc = q && xi >= 0 && yi >= 0 && xi < W && yi < H ? q.z(yi * W + xi) : 0;
     return Math.min(3, Math.exp(-tau(own) + (zc > 0 ? tau(zc) : 0)));
   }
@@ -1175,7 +1175,10 @@ class Stage {
    * what goes behind it. With nothing being gathered it is drawn at once. */
   gather() { this.rowQ = []; }
   atRow(row, draw) { if (this.rowQ) this.rowQ.push([row, this.rowQ.length, draw]); else draw(); }
-  standAll() { const Q = this.rowQ; this.rowQ = null; if (Q) for (const q of Q.sort((a, b) => a[0] - b[0] || a[1] - b[1])) q[2](); }
+  standAll() { const Q = this.rowQ; this.rowQ = null; if (Q) for (const q of Q.sort((a, b) => a[0] - b[0] || a[1] - b[1])) { this.footNow = 0; q[2](); } this.footNow = 0; }
+  /* The pace of what shines at row y while the ground's things are drawn: of the row its bearer's feet are on (footNow: the lowest
+   * feet of what is being drawn, noted by what draws it) - a star on a tree is as far off as the tree, not as the field behind it. */
+  paceAt(y) { return this.groundPar(Math.max(G0 + 2, y, this.footNow || 0)); }
   /* The things standing on the ground (Layer.stand): each moves with the row its foot is on, lit as land is, and goes
    * into the depth map at its foot's depth, as a traveler does. */
   drawStanders(list, LS, h, tk) {
@@ -1943,7 +1946,7 @@ class Stage {
   /* The light blended toward another (a crossing into a new place): the project's, after the sun is laid on. */
   lightBlend() {}
   frame(dtReal, dtWorld) {
-    this.gbLate = this.gbGL.poll();                     // (the chip's last G-buffer, if it is back: gbAsk)
+    this.behind(); this.gbLate = this.gbGL.poll(!(this.sent || []).length);                     // (the chip's last G-buffer, if it is back: gbAsk)
     this.dtLast = dtWorld; this.gb.rec = []; this.gb.skyRec = []; this.afterMirror = []; this.stage("sky"); this.unseenAt = null;   // what is drawn this frame, for the G-buffer (buildDepth)
     const w = this.world, g = this.g, t0 = performance.now();
     this.tl = t0;

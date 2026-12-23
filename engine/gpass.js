@@ -27,7 +27,7 @@ const { W, H, G0, PAR } = PX;
 const MATS = `uniform highp sampler2D MATT;   // the materials' properties by id (materials.js PX.materialTable, gbgl.js PX.materialTexture)
 vec4 matRow(float id, int row) { return texelFetch(MATT, ivec2(int(id), row), 0); }
 `;
-const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22, MAT: 23, RAY: 26, ROOF: 28, SHADE: 29 };   // texture units of the passes (gl2d batches use 0-1, gbgl 0-15 and 24-25; the materials 27: gbgl.js PX.MAT_UNIT)
+const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, LUM: 19, CREST: 20, BAND: 21, LEAN: 22, MAT: 23, RAY: 26, ROOF: 28, SHADE: 29, THERE: 30, SHOWN: 31 };   // texture units of the passes (gl2d batches use 0-1, gbgl 0-15 and 24-25; the materials 27: gbgl.js PX.MAT_UNIT)
 const HW = W >> 1;
 /* The map of the crowns overhead (shadow.js roof draws it, FS_RAY asks it): its columns, each RU world px of the road, its rows from d0 to d1 m by the log, and the heights it is known at. */
 PX.ROOF = { w: 256, h: 64, RU: 12, d0: 14, d1: 120, tall: [14, 21, 28, 35] };
@@ -147,25 +147,48 @@ void main() {
   o = f >= 0.0 ? vec4(f, f, f, 1.0) : vec4(0.0, 0.0, 0.0, 1.0 + f);
 }`;
 // the ground's passes in one, at the art's size, a fragment a cell (rows from the top, as the G-buffer's): the moving shadows and over them the mirrors, one and then the other
-// a pass's picture laid over the screen: each of the screen's pixels takes it from the cell whose surface the picture shows there (shownOff; MET: as far off as the pass itself says),
-// shared between two where that surface lies between the screen's pixels; never from beyond its own edge
-const FS_OVER = `#version 300 es
+// What truly stands across each art pixel, for the sun's ray, worked out once a frame: its own surface from its true place on, the one on its left as far as that
+// reaches over it, the one on its right from where that begins - each its depth and foot (gZ x, z), packed two to a number, and the two places where one gives way to the next
+const FS_THERE = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D LZ; uniform sampler2D LT, LO; uniform vec4 GRID; uniform int MET; uniform float ROW0; out vec4 o;   // GRID: cells a screen pixel across and down, the screen's height, cells an art pixel across
+uniform highp sampler2D gZ; out uvec4 o;
 void main() {
-  vec2 a = vec2(gl_FragCoord.x, GRID.z - gl_FragCoord.y) * GRID.xy; ivec2 c = ivec2(floor(a)); if (a.y < ROW0) discard;
-  int n = textureSize(LT, 0).x; ivec2 b = ivec2(clamp(c.x + (fract(a.x) < 0.5 ? -1 : 1), 0, n - 1), c.y);
+  ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0), l = c.x > 0 ? texelFetch(gZ, c - ivec2(1, 0), 0) : z, r = c.x < ${W - 1} ? texelFetch(gZ, c + ivec2(1, 0), 0) : z;
+  float e = trueOff(z), el = c.x > 0 ? trueOff(l) : 0.0, er = c.x < ${W - 1} ? trueOff(r) : 0.0;
+  float a = el > 0.0 ? l.x > z.x ? el : min(el, e) : 0.0, b = er < 0.0 ? r.x > z.x ? 1.0 + er : max(1.0 + er, 1.0 + e) : 2.0;
+  o = uvec4(packHalf2x16(z.xz), packHalf2x16(l.xz), packHalf2x16(r.xz), packHalf2x16(vec2(a, b)));
+}`;
+// Which cells each of the screen's pixels takes a pass's picture from (r and g, from its own cell, 2 none), how they are shared (b), and whose surface the picture shows there (a):
+// worked out once a frame for all that is laid (FS_OVER). A surface is shown shownOff from its cell; where it lies between the screen's pixels two cells share one, never past its edge
+const FS_SHOWN = `#version 300 es
+precision highp float; precision highp int;
+uniform highp sampler2D LZ; uniform vec4 GRID; out vec4 o;   // GRID: cells a screen pixel across and down, the screen's height, cells an art pixel across
+void main() {
+  vec2 a = vec2(gl_FragCoord.x * GRID.x, gl_FragCoord.y); ivec2 c0 = ivec2(floor(a)), c = c0;
+  int n = textureSize(LZ, 0).x; ivec2 b = ivec2(clamp(c.x + (fract(a.x) < 0.5 ? -1 : 1), 0, n - 1), c.y);
   vec4 z = texelFetch(LZ, c, 0), zb = texelFetch(LZ, b, 0); float sc = shownOff(z) * GRID.w, sb = shownOff(zb) * GRID.w, fc = a.x - float(c.x) - sc, fb = a.x - float(b.x) - sb;
   if (fb >= 0.0 && fb < 1.0 && (zb.x > z.x || fc < 0.0 || fc >= 1.0)) { c = b; z = zb; sc = sb; }   // (the cell whose surface the picture shows here: its own, or the one beside it reaching over)
-  float e = MET == 1 ? (texelFetch(LO, c, 0).r - 0.5) * 2.5 * GRID.w : sc, h = GRID.x * 0.5, u = a.x - e;
+  float h = GRID.x * 0.5, u = a.x - sc;
   int i0 = clamp(int(floor(u - h + 0.01)), 0, n - 1), i1 = clamp(int(floor(u + h - 0.01)), 0, n - 1);
   if (i0 != c.x) { vec4 q = texelFetch(LZ, ivec2(i0, c.y), 0); if (abs(q.x - z.x) > 0.02 || (q.z >= 0.0) != (z.z >= 0.0)) i0 = c.x; }
   if (i1 != c.x) { vec4 q = texelFetch(LZ, ivec2(i1, c.y), 0); if (abs(q.x - z.x) > 0.02 || (q.z >= 0.0) != (z.z >= 0.0)) i1 = c.x; }
-  o = texelFetch(LT, ivec2(i0, c.y), 0); if (i1 != i0) o = mix(o, texelFetch(LT, ivec2(i1, c.y), 0), clamp((u + h - floor(u + h)) / (2.0 * h), 0.0, 1.0));
+  o = vec4(ivec4(i0 - c0.x + 4, i1 - c0.x + 4, int(clamp((u + h - floor(u + h)) / (2.0 * h), 0.0, 1.0) * 255.0 + 0.5), c.x - c0.x + 4)) / 255.0;
+}`;
+// a pass's picture laid over the screen by that. MET: its own picture says how far off each cell is shown (a mirror: as far as what it mirrors)
+const FS_OVER = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D LT, LO, LW; uniform vec4 GRID; uniform int MET; uniform float ROW0; out vec4 o;
+void main() {
+  float y = (GRID.z - gl_FragCoord.y) * GRID.y; if (y < ROW0) discard;
+  int x = int(gl_FragCoord.x * GRID.x), row = int(y); ivec4 w = ivec4(texelFetch(LW, ivec2(int(gl_FragCoord.x), row), 0) * 255.0 + 0.5); ivec2 i = x + w.xy - 4; float k = float(w.z) / 255.0;
+  if (MET == 1) { int c = x + w.w - 4, n = textureSize(LT, 0).x; float h = GRID.x * 0.5, u = gl_FragCoord.x * GRID.x - (texelFetch(LO, ivec2(c, row), 0).r - 0.5) * 2.5 * GRID.w;
+    i = clamp(ivec2(floor(vec2(u - h + 0.01, u + h - 0.01))), 0, n - 1); k = clamp((u + h - floor(u + h)) / (2.0 * h), 0.0, 1.0);
+    if (texelFetch(LT, ivec2(i.x, row), 0).a == 0.0) i.x = c; if (texelFetch(LT, ivec2(i.y, row), 0).a == 0.0) i.y = c; }
+  o = texelFetch(LT, ivec2(i.x, row), 0); if (i.y != i.x) o = mix(o, texelFetch(LT, ivec2(i.y, row), 0), k);
 }`;
 const FS_RAY = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D gN, gZ, gMat; uniform vec4 GP, CAM; out vec4 o;
+uniform highp usampler2D THERE; uniform highp sampler2D gN, gZ, gMat; uniform vec4 GP, CAM; out vec4 o;
 float matAt(ivec2 c) { return floor(texelFetch(gMat, c, 0).a * 255.0 + 0.5); }
 ` + MATS + `
 float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
@@ -200,15 +223,14 @@ float rayShade(ivec2 c, vec4 z) {
    
     float d = d0 + SUNR.y * t; if (d < 4.0 || t > 16.0) break;
     vec2 s = vec2(${W / 2}.0 + (X - SUNR.x * t) * F / d, CAM.w + (CAM.z - Y - t) * F / d); if (s.x < 0.0 || s.x >= ${W}.0 || s.y < 0.0) break; if (s.y >= ${H}.0) continue;
-    ivec2 k = ivec2(s); vec4 zk = texelFetch(gZ, k, 0);
-    { float f = s.x - float(k.x); ivec2 k2 = ivec2(clamp(f < 0.5 ? k.x - 1 : k.x + 1, 0, ${W - 1}), k.y); vec4 z2 = texelFetch(gZ, k2, 0); float e = trueOff(z2), g = s.x - float(k2.x) - e, h = f - trueOff(zk);
-      if (g >= 0.0 && g < 1.0 && (z2.x > zk.x || h < 0.0 || h >= 1.0)) { k = k2; zk = z2; } }   // (what truly stands there: its own cell or the one beside it)
+    ivec2 k = ivec2(s); uvec4 K = texelFetch(THERE, k, 0); vec2 ab = unpackHalf2x16(K.w), zk; float f = s.x - float(k.x);   // (what truly stands there: FS_THERE)
+    if (f < ab.x) { zk = unpackHalf2x16(K.y); k.x--; } else if (f >= ab.y) { zk = unpackHalf2x16(K.z); k.x++; } else zk = unpackHalf2x16(K.x);
     if (zk.x < 0.12 || abs(CAM.y / zk.x - d) > 14.0) continue;
     if (onGround(float(k.y) + 0.5, zk.x)) continue;             // (the ground at its own row: the ray is over it)
-    if (zk.z >= 0.0) {
+    if (zk.y >= 0.0) {
       vec4 nk = texelFetch(gN, k, 0); if (nk.a > 0.994) continue;               // (a flame, a lit pane: light, not a body)
 float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 128.0) * 0.5 * dc / F;
-      bool own = stands && abs(dc - c0) < 0.35 && abs(zk.z - z.z) < 1.5;        // (its own body: well under the skin of it, so that a face does not shade itself in stripes; a crown shades its trunk, eaves their wall)
+      bool own = stands && abs(dc - c0) < 0.35 && abs(zk.y - z.z) < 1.5;        // (its own body: well under the skin of it, so that a face does not shade itself in stripes; a crown shades its trunk, eaves their wall)
       if (own ? z.x < 0.3 || t < 0.4 || d < dc - rel + 0.35 || d > dc + rel * 0.85 : abs(d - dc) > rel + 0.45) continue;
       kept = 1.0 - (1.0 - kept) * 0.55 * matRow(matAt(k), 1).y; if (kept > 0.9) break; }   // (each layer of leaves takes its share of what the last let through)
     else if (t > 0.4) { float b = d - CAM.y / zk.x; if (b > 0.35 + 0.02 * t + 0.0012 * d * d && b < 9.0 + 0.1 * d) { kept = 1.0; break; } }
@@ -641,46 +663,26 @@ void main() { o = mirrorCol(ivec2(gl_FragCoord.xy)); off = vec4(metOff * 0.4 + 0
 // beside it). What gives it one is what it is set in: a window or a door is an opening in a wall with the lit room behind
 // it - light leaves only through the opening, as from a diffuse aperture, by the cosine of its angle from the wall's
 // facing (Lambert), none along the wall itself and none behind it; a flame or a lamp standing free in the air has
-// nothing round it and shines every way. So each light finds, once (here, per light), how much of the ring round it is a
-// surface at its own depth - the wall it is set in (its holder, a traveler's body, is not) - and that surface's facing
-// (a light found in the land brings this from its own picture, d: regions.js lampSources - the screen cannot see round a
-// window hidden behind a house, or tell sky above the eaves from open air round a flame):
+// nothing round it and shines every way. A light found in a picture brings this from it (d: emit.js); what hangs or is
+// carried in the open is set in nothing. It is never asked of the screen, whose pixels round a light change as it goes by:
 // E.xyz the facing, E.w how far it is set in one (0 free .. 1 an opening in a plane). FS_PL lights by it: the same light
 // sent into the half-space in front, I = 2 cos theta of what it was all round (not a rule for windows: what holds a light
 // decides it).
 const VS_PL = `#version 300 es
 precision highp float; precision highp int;
-in vec2 p; in vec4 a, b, c, d;   // d: what it is set in, from its own picture (regions.js lampSources), or w < 0: found here
+in vec2 p; in vec4 a, b, c, d;   // d: what it is set in, from its own picture (emit.js), or w < 0: nothing, it hangs or is carried in the open
 uniform vec2 DR;
-uniform highp sampler2D gN, gZ;
-uniform vec4 CAM;
 flat out vec4 A, B, O, E;
-float btv(float v) { return floor(v * 255.0 + 0.5); }
-void main() { A = a; B = b; O = c;
-  gl_Position = vec4(p.x / DR.x * 2.0 - 1.0, p.y / DR.y * 2.0 - 1.0, 0.0, 1.0);
-  if (d.w >= 0.0) { E = d; return; }
-  float dL = CAM.y / max(1e-4, a.z), hit = 0.0, seen = 0.0; vec3 n = vec3(0.0);
-  for (int k = 0; k < 12; k++) { float t = float(k) * 0.5236; vec2 q = a.xy + vec2(cos(t), sin(t)) * 4.0; ivec2 qi = ivec2(floor(q));
-    if (qi.x < 0 || qi.y < 0 || qi.x >= ${W} || qi.y >= ${H}) continue;
-    if (c.z > c.x && q.x >= c.x && q.x <= c.z && q.y >= c.y && q.y <= c.w) continue;   // (its holder)
-    // (what stands nearer than it hides what is round it - a house in front of a window: it says nothing; open air is what
-    // lies behind it at that place, the sky or the land beyond)
-    // (a surface it is set in may lean in the depth - the land layers' depth runs by row - so only what is clearly in front,
-    // a building's depth or more, is another thing)
-    vec4 z = texelFetch(gZ, qi, 0); float dq = z.x > 0.0 ? CAM.y / z.x : 1e9, tol = 0.6 + 0.03 * dL;
-    if (dq < dL - 3.0 - 0.08 * dL) continue;
-    seen += 1.0; if (dq > dL + tol) continue;                                          // (open air round it there)
-    hit += 1.0; vec4 m = texelFetch(gN, qi, 0); if (btv(m.a) >= 254.0) continue;     // (its own glass lies in the plane; its facing is not the wall's)
-    float nx = btv(m.r) / 127.5 - 1.0, ny = btv(m.g) / 127.5 - 1.0; n += vec3(nx, -ny, -sqrt(max(0.0, 1.0 - nx * nx - ny * ny))); }
-  // (too little of its ring seen to say - a window behind a house in front: what is drawn says it, every light in the land
-  // being glass in something facing the eye - set in a surface turned to us; shining every way, the hidden windows of a
-  // back row lit their own walls round them)
-  float L = length(n); E = seen > 2.0 ? vec4(L > 1e-3 ? n / L : vec3(0.0, 0.0, -1.0), L > 1e-3 ? smoothstep(0.45, 0.9, hit / seen) : 0.0) : vec4(0.0, 0.0, -1.0, 1.0); }`;
+void main() { A = vec4(floor(a.xy) + 0.5, a.zw);   // (at the middle of its cell, as all it lights and all that stands in its way is: between two cells, half the frames, its shadows would jump as the land goes by)
+  B = b; O = c; E = d.w >= 0.0 ? d : vec4(0.0, 0.0, -1.0, 0.0);
+  gl_Position = vec4(p.x / DR.x * 2.0 - 1.0, p.y / DR.y * 2.0 - 1.0, 0.0, 1.0); }`;
 const FS_PL = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gC, gZ;
 uniform vec4 CAM;   // F, D0, HC, HOR
-uniform float THICK;
+uniform float THICK; uniform vec4 GP;
+float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
+bool onGround(float y, float z) { return y > GP.x && abs(z - groundPar(y)) <= 0.02; }   // (lying on the road's ground at its row)
 flat in vec4 A, B, O, E;   // A: the light's x, y (art px), pace, reach (metres); B: its colour by its strength; O: its holder's box (or none); E: what it is set in (VS_PL)
 out vec4 o;
 float bt(float v) { return floor(v * 255.0 + 0.5); }
@@ -700,11 +702,12 @@ void main() {
   v *= mix(1.0, 2.0 * max(0.0, dot(E.xyz, -V * inversesqrt(max(1e-6, r2)))), E.w);   // (out through what it is set in: VS_PL)
   if (v < 0.001) discard;
   float nx = bt(n.r) / 127.5 - 1.0, ny = bt(n.g) / 127.5 - 1.0, nz = sqrt(max(0.0, 1.0 - nx * nx - ny * ny));
-  float ndl = dot(vec3(nx, -ny, -nz), V * inversesqrt(max(1e-6, r2)));
+  // (the road's ground lies level, as the sun finds it - FS_SHADE's QG - though its picture is drawn tipped toward the eye: a lamp's pool lies all round its foot)
+  vec3 N = z.z < 0.0 && onGround(float(c.y) + 0.5, z.x) ? vec3(nx, sqrt(max(0.0, 1.0 - nx * nx)), 0.0) : vec3(nx, -ny, -nz); float ndl = dot(N, V * inversesqrt(max(1e-6, r2)));
   // (what a surface takes of it by its facing: Lambert, N.L, and a little wrapped past the terminator for what comes back
   // off the ground and walls near it - none on a face turned away. With a floor of 0.39 whatever the facing, the hidden
   // windows of a back row would light the faces of the houses in front of them, turned away from them)
-  v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0);
+  v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0); if (v < 0.0005) discard;
   // the shadow: the ray from here to the light, marched on the screen; what the G-buffer holds at each step, nearer than
   // the ray by more than a hand and less than THICK, stands in its way
   vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0); int ns = int(clamp(len / 4.0, 0.0, 8.0)); float vis = 1.0;
@@ -960,7 +963,8 @@ class GPass {
     this.rayProg = this.program(FS_RAY, true, null, true); this.tRay = this.texture(gl.R8, W, H); this.fbRay = this.fbo(this.tRay);
     this.shadeProg = this.program(FS_SHADE, true); this.tShade = this.texture(gl.RGBA8, GW, GH); this.fbShade = this.fbo(this.tShade);
     this.mirrorProg = this.program(FS_MIRROR, true); this.tMirror = this.texture(gl.RGBA8, GW, GH); this.tMet = this.texture(gl.R8, GW, GH); this.fbMirror = this.fbo(this.tMirror, null, this.tMet);
-    this.overProg = this.program(FS_OVER, true);
+    this.thereProg = this.program(FS_THERE, true, null, true); this.tThere = this.texture(gl.RGBA32UI, W, H); this.fbThere = this.fbo(this.tThere);
+    this.shownProg = this.program(FS_SHOWN, true); this.tShown = this.texture(gl.RGBA8, W * E.S, GH); this.fbShown = this.fbo(this.tShown); this.overProg = this.program(FS_OVER, true);
     // (LIGHT: the passes lay what they do to the light - a share kept, a light added - not a colour of their own; E.opts.passLight false: the older colour passes)
     this.light = E.opts.passLight !== false;
     this.lampsProg = this.program(FS_LAMPS, true); this.tL = this.texture(gl.RGBA8, GW, GH); this.tL2 = this.texture(gl.RGBA8, GW, GH); this.fbL = this.fbo(this.tL, null, this.tL2);
@@ -1003,7 +1007,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr); const u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
-    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["RAYT", UNIT.RAY], ["ROOFT", UNIT.ROOF], ["SHD", UNIT.SHADE], ["LZ", UNIT.Z], ["LT", UNIT.A], ["LO", UNIT.SHADE], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
+    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["RAYT", UNIT.RAY], ["ROOFT", UNIT.ROOF], ["SHD", UNIT.SHADE], ["LZ", UNIT.Z], ["LT", UNIT.A], ["LO", UNIT.SHADE], ["LW", UNIT.SHOWN], ["THERE", UNIT.THERE], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
     gl.useProgram(this.g2d.prog);
     return { pr, u };
   }
@@ -1059,7 +1063,8 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     }
     // the sun's ray from each art pixel 
     { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, who = this.E.unseenAt, on = (who || sd && S && sd.alpha >= 0.03) && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray")));
-      u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
+      gl.disable(gl.BLEND); if (on) { this.offscreen(this.fbThere, W, H, this.thereProg); gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); this.bindTex(UNIT.THERE, this.tThere); }   // (what stands across each pixel, for the ray)
+      u = this.offscreen(this.fbRay, W, H, this.rayProg);
       if (!on) gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
       else { gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd ? sd.ax : 0, sd ? sd.ay : 0, sd && S && sd.alpha >= 0.03 ? sd.alpha : 0, 0); gl.uniform4f(u.SUNL, S ? S.x : 0, S ? S.y : 0, S ? S.z : 1, 0);
         gl.uniform4f(u.WHO, who ? who.x : 0, who ? who.d : 1, who ? who.k : 0, who ? who.ay : 1); gl.uniform1f(u.WHOX, who ? who.ax : 0);
@@ -1103,7 +1108,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   /* One pass's picture t over the screen (within lay): op the 2D stand-in's blending, or "brighten" (a factor on what is there, over one); row0: from this row down; met: the picture's own offsets. */
   over(t, op, row0 = 0, met = null) {
     const gl = this.gl, g = this.g2d, P = this.overProg, u = P.u, S = this.E.S; g.flush(); if (op === "brighten") gl.blendFunc(gl.DST_COLOR, gl.ONE); else g.setBlend(op);
-    gl.useProgram(P.pr); gl.bindVertexArray(this.noVao); this.bindTex(UNIT.Z, this.gbgl.tZ); this.bindTex(UNIT.A, t); if (met) this.bindTex(UNIT.SHADE, met);
+    gl.useProgram(P.pr); gl.bindVertexArray(this.noVao); this.bindTex(UNIT.A, t); if (met) this.bindTex(UNIT.SHADE, met);
     gl.uniform4f(u.GRID, this.GS[0] / S, this.GS[1] / S, H * S, this.GS[0]); gl.uniform1i(u.MET, met ? 1 : 0); gl.uniform1f(u.ROW0, row0 * this.GS[1]); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend("source-over");
   }
@@ -1112,7 +1117,9 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
    * (the ground's and the lean; the lamps' and the air's) are all made first and laid in one visit. */
   lay() {
     const L = this.lays; if (!L.length) return; this.lays = [];
-    const gl = this.gl, g = this.g2d; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.resize(); gl.enable(gl.BLEND);
+    const gl = this.gl, g = this.g2d, S = this.E.S; g.flush();
+    { const u = this.offscreen(this.fbShown, W * S, this.GH, this.shownProg); gl.disable(gl.BLEND); gl.uniform4f(u.GRID, this.GS[0] / S, this.GS[1] / S, H * S, this.GS[0]); gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); this.bindTex(UNIT.SHOWN, this.tShown); }   // (where each of them is laid)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.resize(); gl.enable(gl.BLEND);
     g.setBlend(g.blend === "brighten" ? g.st.op : g.blend); g.applyClip(g.clipOn || 0);
     this.E.low(); const st = g.st, op = st.op, al = st.alpha; for (const f of L) f(); st.op = op; st.alpha = al;
   }
@@ -1142,7 +1149,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (L.length) {
       // every light's quad over what it can reach, its light added into ACC
       const C = PX.CAM; let u = this.offscreen(this.fbAcc, this.GW, this.GH, this.plProg); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-      gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform1f(u.THICK, 3.0); gl.uniform2f(u.DR, W, H);
+      gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform1f(u.THICK, 3.0); gl.uniform2f(u.DR, W, H); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
       let v = this.plv; if (v.length < L.length * 108) v = this.plv = new Float32Array(L.length * 108 * 2);
       let k = 0; const ak = 1 / this.accK;
       for (const l of L) { const [x0, y0, x1, y1] = l.box, own = l.own || [0, 0, -1, -1], st = l.set || [0, 0, -1, -1];   // (st: what it is set in, or w -1: found by VS_PL)

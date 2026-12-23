@@ -87,7 +87,7 @@ PW.CATALOG.push(
       const run = e.v === 2 ? Math.max(0, u - 0.25) * 160 : 0, fi = PW.beastStep((up * 10 + run) / 2, E.critterImgs.salamander.length), src = E.critterImgs.salamander[fi];   // a step per 2 px it moves
       EV.stand(E, "crit|salamander|" + fi, src, px + up * 10 + run, Math.round(FEET_Y - 6 - up * 4 + (run ? 4 : 0)) - 1, LS);
       if (e.v === 1) { const up2 = Math.sin(Math.PI * Math.max(0, u - 0.15) / 0.85); EV.stand(E, "crit|salamander|" + fi, src, px - up2 * 9, Math.round(FEET_Y - 5 - up2 * 3) - 1, LS, true); }
-      E.emit(Math.round(px + up * 10 + run) - 1, FEET_Y - 9, 2, 1, [255, 128, 51], 0.6);   // the glow along its back, its own light
+      E.emit(E.snap(px + up * 10 + run) - 1, FEET_Y - 9, 2, 1, [255, 128, 51], 0.6);   // the glow along its back, its own light
     } },
   { id: "sleeping-stone", name: "Sleeping stone", tier: "rare", regions: any, when: () => true, dur: 200, layer: "road",
     init(e, E) { e.x = ahead(E); },
@@ -138,7 +138,7 @@ PW.CATALOG.push(
         for (let j = 0; j < 30; j++) {                  // a trail of art pixels (2x2 here), thinning behind it
           if (j > 8 && j % 2) continue;
           const x = x0 - j * 5, y = y0 + Math.sin(E.t * 2 + j * 0.4 + k) * 8;
-          E.emit(Math.round(x / 2), Math.round(y / 2), 1, 1, [150, 255, 220], 0.6 * fade(e, 30) * (1 - j / 30));   // light, not paint
+          E.emit(E.snap(x / 2), Math.round(y / 2), 1, 1, [150, 255, 220], 0.6 * fade(e, 30) * (1 - j / 30));   // light, not paint
         }
         E.fx.glow.draw(g, x0, y0 + Math.sin(E.t * 2 + k) * 8, 3, [150, 255, 220], 0.9);
       }
@@ -151,7 +151,7 @@ PW.CATALOG.push(
       // they answer each other: a call goes down the line from frog to frog and back, one croak a beat (the singer puffs up
       // a pixel), with a rest now and then; a note rises from each croak
       const beat = Math.floor(E.t * 2.4), cyc = beat % 8, singer = PW.hash01(beat >> 3, 33) < 0.2 ? -1 : cyc < 5 ? cyc : 8 - cyc;
-      for (let k = 0; k < 5; k++) E.blit(s, Math.round(x0 + k * 12), G0 - 2 - (k === singer ? 1 : 0) - s.height);
+      for (let k = 0; k < 5; k++) E.blit(s, E.snap(x0 + k * 12), G0 - 2 - (k === singer ? 1 : 0) - s.height);
       if (beat !== e.beat) { e.beat = beat; if (singer >= 0) e.notes.push([x0 + singer * 12 + 3, G0 - 8, 0]); }
       E.g.fillStyle = PW.litCss([250, 246, 226], LS);
       for (const n of e.notes) { n[2] += (E.dtLast ?? 1 / 30) / 2; E.g.fillRect(E.snap(n[0] + Math.sin(n[2] * 3) * 2), n[1] - n[2] * 8, 1, 2);

@@ -59,7 +59,8 @@ function timeOfDay(w) {
 function lateNote() {
   const C = engine && engine.gbGL; if (!C || !C.polls) return "";
   const p = C.polls - (C.pollsSeen || 0), m = C.lateMiss - (C.missSeen || 0); C.pollsSeen = C.polls; C.missSeen = C.lateMiss;
-  return `, G-buffer read-back late ${m} of ${p} frames`;
+  const f = (C.fetched || 0) - (C.fetchedSeen || 0), t = (C.stopped || 0) - (C.stoppedSeen || 0); C.fetchedSeen = C.fetched; C.stoppedSeen = C.stopped;
+  return `, G-buffer read-back late ${m} of ${p} frames, ${t} of ${f} fetched from a busy chip`;
 }
 function gapNote() {
   const d = []; for (let i = 1; i < drawn.length; i++) d.push(drawn[i] - drawn[i - 1]); if (!d.length) return "";

@@ -457,8 +457,7 @@ const clearOf = (S, seed, U, p, m) => laneAt(S, seed, U, p) >= m;
 
 /* ---------------------------------------------------------------- a piece (landmesh.js: rows the rings, far to near) */
 PW.landPiece = function (region, season, name, k, seed, vistas = null, border = null) {
-  const land = PW.parseLand ? PW.parseLand(season) : { season, ph: null }, was = PW.curLand; PW.curLand = land.ph;
-  try { return piece(region, land.season, season, +name.split("@")[1], k, seed, (vistas || []).filter(Boolean), border); } finally { PW.curLand = was; }
+  return PW.onLand(season, (now) => piece(region, now, season, +name.split("@")[1], k, seed, (vistas || []).filter(Boolean), border));
 };
 /* Where a vista opens the land (0 shut .. 1 open): what is seen between the clearing's two sides from the place the
  * travelers stop, at every distance - the land falls away there, its ends banks going down into the view: by the road a bank a few metres

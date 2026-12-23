@@ -202,7 +202,7 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
     // the beam: a wedge of light in the air, in pixel columns, widening and fading in flat steps; short when it swings toward or away from us, long across; faint by day
     if (!pic.beams.length) return; const x = x0 + pic.beams[0][0], y = BACK_Y + pic.beams[0][1], a = E.t * 0.8, ca = Math.cos(a), len = Math.round(Math.abs(ca) * 160), sg = ca < 0 ? -1 : 1, bk = 0.25 + 0.75 * LS.night;
     for (let d = 3; d < len; d++) { const f = d / 160, hh = 0.5 + 3.5 * f, yc = y + Math.sin(a) * 18 * f;
-      E.emit(Math.round(x) + sg * d, Math.round(yc - hh), 1, Math.max(1, Math.round(hh * 2)), [255, 240, 190], [0.32, 0.22, 0.13, 0.06][Math.floor(f * 4)] * bk); }
+      E.emit(E.snap(x) + sg * d, Math.round(yc - hh), 1, Math.max(1, Math.round(hh * 2)), [255, 240, 190], [0.32, 0.22, 0.13, 0.06][Math.floor(f * 4)] * bk); }
     E.emit(E.snap(x) - 1, y - 1, 2, 2, [255, 210, 128], PW.beamFlash(E.t, 1 / 0.8 * Math.PI * 2, 0, a));   // its lamp, flashing as the beam sweeps
   } }),
   // spanning a gorge, its piers going down into the valley where the middle hills hide their feet

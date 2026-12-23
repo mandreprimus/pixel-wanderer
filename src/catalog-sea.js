@@ -119,8 +119,8 @@ const CAT = [
         if (a > 0.05) for (let r = 0; r < Math.round(hgt * rise); r++) { const yy = y - 2 - r, spread = Math.round(r > hgt * 0.6 ? wd + (r - hgt * 0.6) * 0.7 : wd * 0.4), dx = drift * (r / hgt);
           // spray is a thin medium, not a surface (each layer under half: the G-buffer leaves it out, as it does mist);
           // its dense core laid twice
-          g.fillStyle = PW.litCss(spray, LS, 0.45 * a * (0.7 + 0.3 * PW.hash01(r, Math.floor(age * 2)))); g.fillRect(Math.round(x + dx - spread), yy, spread * 2 + 1, 1);
-          if (r < hgt * 0.7) g.fillRect(Math.round(x + dx - Math.max(0, spread - 1)), yy, Math.max(0, spread - 1) * 2 + 1, 1); } }
+          g.fillStyle = PW.litCss(spray, LS, 0.45 * a * (0.7 + 0.3 * PW.hash01(r, Math.floor(age * 2)))); g.fillRect(E.snap(x + dx - spread), yy, spread * 2 + 1, 1);
+          if (r < hgt * 0.7) g.fillRect(E.snap(x + dx - Math.max(0, spread - 1)), yy, Math.max(0, spread - 1) * 2 + 1, 1); } }
       // the flukes as it sounds, at the end of the last breath
       if (last && ph > 0.4 && ph < 0.8) PW.aloft(E, "whale-fluke@" + Math.min(5, Math.floor((ph - 0.4) / 0.4 * 6)), x - e.dir * 5, y, LS, { par: seaPar(y), ground: 0, air: SEA_AIR });
       return t < e.dur;

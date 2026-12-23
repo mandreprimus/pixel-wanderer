@@ -93,7 +93,7 @@ class Engine extends PW.Stage {
     // a vent in view last frame (drawLayer): its glow in the air over it lights the land from the dome (eased: a vent coming
     // into view brightens the night over a few seconds, as the eye finds it)
     this.ventGlow = (this.ventGlow || 0) + (Math.min(1, this.ventNow || 0) - (this.ventGlow || 0)) * Math.min(1, dtReal * 0.5); this.ventNow = 0;
-    const air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {});
+    const white = PW.seasonReg(w.region, w.scene[1]).snow ? 1 : this.life.snow, air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {}, white > 0.05 ? { snow: Math.round(white * 8) / 8 } : {});   // (snow: how much of the ground it covers, which sends the light back up)
     const LS = PW.lightState(w.region, sel, w.weather, dayp, morning, moons, 0, w.weatherMix(), airX);
     this.fx.stormStep(dtWorld,w.weather === "storm");
     if (this.fx.flash) {

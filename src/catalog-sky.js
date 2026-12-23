@@ -118,7 +118,7 @@ PW.CATALOG.push(
         EV.bandWash(g, W, Array.from({ length: n + 1 }, (_, b) => Math.round((PW.G0 + 2) * b / n)), (b) => PW.litCss([230 + b, 150 + b, 210 + b], LS, (0.15 + (a1 - 0.15) * b / (n - 1)) * k), Math.round(drift * 0.2)); }
       if (e.v === 2)                                   // spores rising in columns, each its own small light, leaning downwind as they climb
         for (const cx of e.cols) for (let j = 0; j < 14; j++) { const t = (E.t * 0.06 + j / 14) % 1, y = PW.G0 - t * 90, lean = E.life ? E.life.driftAt(Math.max(0, Math.min(W, cx)), PW.PAR.near, 2 + t * 90 / PW.CAM.pxPerM(PW.PAR.near)) * t / 0.06 : 0;   // (as far as the wind has carried them on their climb)
-          E.emit(Math.round(cx + lean + (PW.hash01(j, Math.round(cx)) - 0.5) * (4 + t * 12)), Math.round(y), 1, 1, [255, 214, 240], 0.8 * k * (1 - t * 0.5)); }
+          E.emit(E.snap(cx + lean + (PW.hash01(j, Math.round(cx)) - 0.5) * (4 + t * 12)), Math.round(y), 1, 1, [255, 214, 240], 0.8 * k * (1 - t * 0.5)); }
     } },
   { id: "sunshower", name: "Sunshower procession", tier: "rare", regions: ["greenmere", "emberwood"], when: all(day, is("clear")), dur: 240, layer: "fx",
     mods: { forceRain: 0.35 },
@@ -137,7 +137,7 @@ PW.CATALOG.push(
         const dark = LS.top.map((v, i) => Math.round((v * 0.5 + LS.haze[i] * 0.3) * 255));
         for (const [ix, ih, iw] of e.isl) for (let dx = -iw; dx <= iw; dx++) {
           const hgt = ih * (1 - Math.abs(dx) / iw) ** 0.8; if (hgt < 1) continue;
-          g.fillStyle = `rgba(${dx > 0 ? dark.map((v) => Math.min(255, v + 18)) : dark},${k})`; g.fillRect(Math.round(ix + dx), Math.round(top + 2 - hgt), 1, Math.round(hgt));
+          g.fillStyle = `rgba(${dx > 0 ? dark.map((v) => Math.min(255, v + 18)) : dark},${k})`; g.fillRect(E.snap(ix + dx), Math.round(top + 2 - hgt), 1, Math.round(hgt));
         }
       }
     } },
@@ -162,7 +162,7 @@ PW.CATALOG.push(
       const g = E.g; g.fillStyle = PW.litCss([226, 234, 246], LS);   // (each mote carried by the air at its own depth: life.airDrift)
       for (let j = 0; j < 70; j++) { const x = ((PW.hash01(j, 11) * W - (L ? L.airDrift(0.4 + 0.6 * PW.hash01(j, 12), 3) : E.t * 6)) % W + W) % W, y = (PW.hash01(j, 13) * H + E.t * (4 + 5 * PW.hash01(j, 14))) % (H * 0.85);
         const hs = PW.hash01(j, 15), tw = Math.pow(Math.max(0, Math.sin(E.t * 6.283 / (2 + 3 * hs) + hs * 40)), 16);
-        if (tw > 0.4) E.emit(Math.round(x), Math.round(y), 1, 1, [255, 255, 250], tw * k); else if (hs < 0.5) g.fillRect(Math.round(x), Math.round(y), 1, 1); }
+        if (tw > 0.4) E.emit(E.snap(x), Math.round(y), 1, 1, [255, 255, 250], tw * k); else if (hs < 0.5) g.fillRect(E.snap(x), Math.round(y), 1, 1); }
     } },
   { id: "leaf-whirl", variants: 3, name: "Leaf whirlwind", tier: "uncommon", regions: ["emberwood"], when: all(turning, windy), dur: 14, layer: "fx",
     // a column round the traveller; a low swirl running along the road; or two small ones side by side

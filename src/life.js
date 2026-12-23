@@ -411,7 +411,7 @@ class Life {
       if (el > 5 && sd && this.E.inShade(x, y, sd, 0, [0]) < 0.3 && h < 0.5 + el / 28) continue;   // dried off already where the sun has been
       const tw = this.E.facet(x, y, i, LS, 120); if (tw < 0.05) continue;
       g.fillStyle = `rgba(255,252,236,${(k * tw * 0.8).toFixed(3)})`;
-      g.fillRect(Math.round(x * this.E.S) / this.E.S, y, 1, 1);
+      g.fillRect(this.E.snap(x), y, 1, 1);
     }
   }
   /* The ground wet: darker where water has soaked it, in cells of the world (4 x 2 art px). It does not dry
@@ -469,7 +469,7 @@ class Life {
           m.seen = this.t; m.x += lx - (m.lx ?? lx); m.y += ly - (m.ly ?? ly); m.lx = lx; m.ly = ly;   // (it goes with its lamp as the lamp scrolls)
           const dx = m.x - lx, dy = m.y - ly, d = Math.hypot(dx, dy) || 1, tx = -dy / d, ty = dx / d;   // (the tangent: its back to the light keeps it turning)
           m.vx += (tx * 30 - dx * 1.2 + (Math.random() - 0.5) * 220) * dt - m.vx * 1.5 * dt; m.vy += (ty * 30 - dy * 1.6 + (Math.random() - 0.5) * 220) * dt - m.vy * 1.5 * dt;
-          m.x += m.vx * dt; m.y += m.vy * dt; g.fillRect(Math.round(m.x), Math.round(m.y), 1, 1); n++; } }
+          m.x += m.vx * dt; m.y += m.vy * dt; g.fillRect(this.E.snap(m.x), Math.round(m.y), 1, 1); n++; } }
       if (this.moths && this.moths.size > 200) for (const [k2, m] of this.moths) if (this.t - m.seen > 5) this.moths.delete(k2);
     }
     if (LS.night < 0.3 && temp > 12 && (w.land.bloom > 0 || w.land.leaf >= 0.9) && fl.length) {
@@ -484,8 +484,8 @@ class Life {
         if (d > 1) { b.fly += dt; const sp = Math.min(d, 26 * dt); b.x += dx / d * sp + Math.sin(b.fly * 9) * 0.4;
           b.y += dy / d * sp + Math.cos(b.fly * 7) * 0.4 - Math.sin(Math.min(1, b.fly) * Math.PI) * 0.3; b.hov = Math.max(b.hov, 0.01); }
         const left = E.lightLeft(Math.round(b.x), Math.round(b.y), 1, LS);   // (in a tree's shadow, the shade's light: not a fleck of sun)
-        g.fillStyle = PW.litCss([236, 196, 60], LS, 1, left); g.fillRect(Math.round(b.x), Math.round(b.y), 1, 1); g.fillStyle = PW.litCss([50, 40, 30], LS, 1, left);
-        g.fillRect(Math.round(b.x) + 1, Math.round(b.y), 1, 1);
+        g.fillStyle = PW.litCss([236, 196, 60], LS, 1, left); g.fillRect(this.E.snap(b.x), Math.round(b.y), 1, 1); g.fillStyle = PW.litCss([50, 40, 30], LS, 1, left);
+        g.fillRect(this.E.snap(b.x) + 1, Math.round(b.y), 1, 1);
       }
     }
   }
@@ -719,7 +719,7 @@ class Life {
     if (!this.drops || !this.drops.length) return;
     const g = this.E.g, dt = this.dt ?? 1 / 30; g.fillStyle = `rgb(${[244, 248, 255].map((v, i) => Math.round(Math.min(255, v * LS.mult[i])))})`;
     for (const p of this.drops) { p.vy += PW.gravityAt() * dt; p.y += p.vy * dt; p.x += (p.vx - this.airAt(Math.max(0, Math.min(W, p.x))) * 0.3) * dt;
-      if (p.y < p.stop) g.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); }
+      if (p.y < p.stop) g.fillRect(this.E.snap(p.x), Math.round(p.y), 1, 1); }
     this.drops = this.drops.filter((p) => p.y < p.stop);
   }
 
