@@ -36,8 +36,7 @@
  *   fxUpdate(LS, dtWorld)            the particles moved (default: the world's weather falling in still air)
  *   effectsAfter(LS, dtWorld)        after the particles are drawn
  * and, inside drawLayer, for each layer's pieces: layerUnder, glides, pieceName, pieceArgs, standIn, layerAlpha,
- * drawPiece, groundPiece, pieceAfter, groundSurface, layerAhead; elsewhere opensOf (a piece's opening), depthFirst
- * (depths laid before the records: buildDepth), depthMade, cloudShower. Each is described where its default is. */
+ * drawPiece, groundPiece, pieceAfter, groundSurface, layerAhead; elsewhere opensOf (a piece's opening), depthMade, cloudShower. Each is described where its default is. */
 (function (G) {
 "use strict";
 const PX = G.PX;
@@ -300,7 +299,6 @@ class Stage {
   recedes() { return false; }                            // (whether a place's land is the receding surface: the project's)
   opensOf() { return { list: null, sfx: "" }; }
   /* Depths laid before the frame's records (buildDepth): none by default. */
-  depthFirst() { return null; }
   cloudShower() {}
   /* Where shadows fall: away from the sun (or a bright moon), longer as it gets lower (shadow.js asks it as sd). */
   shadowDir(LS) {
@@ -642,9 +640,8 @@ class Stage {
     const h = PX.CAM.lens.hazeOf(LS, PAR[name]), tk = lightKey(LS, h) + (SL ? "|sn" + SL.snow + "," + (SL.snowRow || "") + "," + (SL.thaw || 0) : "");   // (the shade of the ranges behind it is each pixel's: sunPast, gpass shadowAt)
     (this.layerView || (this.layerView = {}))[name] = { sx: this.world.camX * PAR[name], scene, lname: name === "fg" ? null : name, at: this.profN };   // (where it lay, for the next frame's crests)
     const g = this.g, vis = [], smooth = this.glides(name);   // a layer that glides between pixels (the project's: a setting)
-    // a far layer's own shade (landShade): its crests on its vales at a low sun, the trees standing in it on its grass
-    const sdL = this.sdFrame && this.sdFrame.alpha >= 0.05 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null;
-    const land = !gnd && name !== "fg" && name !== "water", lkey = land ? (LS.prof ? LS.prof.key : "-") + "|" + (sdL ? PX.shadowStep(sdL.ax, 12) + "," + PX.shadowStep(sdL.ay, 12) : "-") : null;
+    // a far layer's own shade (landShade): its crests on its vales at a low sun
+    const land = !gnd && name !== "fg" && name !== "water", lkey = land ? (LS.prof ? LS.prof.key : "-") : null;
     const lOk = (c) => land && c.lShade && c.lShade.key === lkey;
     const shKey = (c) => lOk(c) ? "|p" + c.lShade.key + "#" + c.lShade.v : "";
     const shOf = (c) => lOk(c) ? c.lShade.a : c.shade || null;   // (a piece's own shade: the nearest things)
@@ -686,8 +683,8 @@ class Stage {
           if (this.missLog) { this.missLog[scene[0] + "|" + name] = (this.missLog[scene[0] + "|" + name] || 0) + 1;
             if (!this.missStack) { const tail = "|" + lname + "|" + k, have = [...this.chunks.keys()].filter((q) => q.startsWith(scene[0] + "|") && q.includes(tail));   // (the same piece built under another land or opening: a key that changed)
               this.missStack = name + " " + scene[0] + " prev=" + (this.world.prev && this.world.prev[0]) + " key " + key + " have [" + have.slice(0, 4).join(" ; ") + "] pending " + this.pending.has(key) + "/" + this.pending.size + " k " + k + " of " + k0 + ".." + k1 + " " + new Error().stack.split("\n").slice(1, 4).join(" < "); } } } continue; }
-      // (the sky shut out at the feet of what stands on the ground is found from the depth, every frame: gpass FS_GROUND ssao)
-      if (land && !c.empty && (LS.prof || (sdL && c.casters)) && !(lOk(c) && !c.lShade.lacks.some((q) => this.chunks.get(q)?.rgba)) && (this.profBudget = (this.profBudget ?? 3) - 1) >= 0) this.landShade(c, k, scene, lname, LS.prof, c.casters ? sdL : null, lkey);   // where the sky is shut out at the feet of what stands on it (whatever the sun: shadow.js)
+      // (the sky shut out at the feet of what stands on the ground is found from the depth, every frame: gpass FS_SHADE ssao)
+      if (land && !c.empty && LS.prof && !(lOk(c) && !c.lShade.lacks.some((q) => this.chunks.get(q)?.rgba)) && (this.profBudget = (this.profBudget ?? 3) - 1) >= 0) this.landShade(c, k, scene, lname, LS.prof, lkey);   // where the sky is shut out at the feet of what stands on it (whatever the sun: shadow.js)
       if (k > k1 || k < k0) { c.used = this.t; this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); continue; }   // a piece made ahead: its base (and its shadows laid) before it is needed
       c.used = this.t; this.shown(scene, lname, k);
       const x = k * CW - sx;
@@ -811,7 +808,7 @@ class Stage {
       rows.push(r); }
     return (c.spans = rows);
   }
-  /* The G-buffer (gbuffer.js), made from what this frame drew, in the order it drew it: the terrain's depths first, then
+  /* The G-buffer (gbuffer.js), made from what this frame drew, in the order it drew it:
    * each piece of each layer (its runs; the ground's at each row's scale, blitGround), each lit image and each opaque
    * fill (installGB) - so whatever is nearer, drawn later, covers what is behind, exactly as on the screen. Read by the
    * lights, the particles (fx.hidden) and the lighting after them; laid again into a small box for the stops
@@ -820,12 +817,9 @@ class Stage {
     // win { x0, x1, y0, y1, gb, rec }: only that box, into gb, from those records (stopHidden asks the last frame's records so)
     const gb = win ? win.gb : this.gb, rec = win ? win.rec : gb.rec, Z = gb.Z, N32 = gb.N32, MM = gb.M, SI = PX.GB_STAGE_ID, GW = W, GH = H;
     const X0 = win ? win.x0 : 0, X1 = win ? win.x1 : GW, Y0 = win ? win.y0 : 0, Y1 = win ? win.y1 : GH;
-    const td = !from && this.depthFirst();               // (depths the project lays first: Pixel Wanderer's terrain)
     const rawOf = (p) => !win && p && p.raw && p.chip && p.chip.t ? p.raw() : null;   // a lit picture's colours, read back from the chip - only for the tools' whole copy (stopHidden's box asks depth alone)
-    if (!win && !this.cpuGB()) { this.depthMade(from, td); return; }   // (the chip makes it, and nothing on the processor reads this copy)
+    if (!win && !this.cpuGB()) { this.depthMade(); return; }   // (the chip makes it, and nothing on the processor reads this copy)
     if (win) gb.clear(X0, X1, Y0, Y1); else if (!from) gb.clear();
-    if (td) for (let y = 0; y < td.HH; y++) { const gy = td.y0 + y; if (gy >= Y1) break; if (gy < Y0) continue;
-      for (let x = X0; x < X1; x++) { const z = td.zb[y * W + x]; if (z < 1e9) { Z[gy * GW + x] = PAR.near / z; gb.S[gy * GW + x] = SI.far; } } }   // the terrain's depths
     for (let ri = from; ri < rec.length; ri++) { const r = rec[ri];
       if (r[0] === REC.PIECE || r[0] === REC.POND) {                                  // a piece of a layer
         const [, c, x, name, clip] = r, st = SI[name] || 0, L0 = clip ? Math.max(X0, clip[0]) : X0, L1 = clip ? Math.min(X1, clip[1]) : X1; if (!c.rgba) continue;
@@ -902,11 +896,9 @@ class Stage {
         N32.fill(face, o + a0, o + a1); MM.fill(r[12] || 0, o + a0, o + a1); gb.C.fill(word, o + a0, o + a1); gb.SH.fill(shK || 0, o + a0, o + a1);
         gb.FT.fill(given != null ? -1 : y1 - 1, o + a0, o + a1); }   // (a fill stands on its lowest row; one the drawing calls a surface, on none)
     }
-    if (!win) this.depthMade(from, td);
+    if (!win) this.depthMade();
   }
-  depthMade(from, td) {
-    if (!from) this.gbTd = td;                           // (the chip's copy is made in two parts too: gbChip)
-  }
+  depthMade() {}                                        // (what the project does once the depth is known)
   /* Whether the processor's copy of the G-buffer is made (buildDepth, cell by cell: 3-8 ms a frame): when there is no
    * chip, when a pass that reads it is put back on the processor, or for a tool (gbCPU: pw compare gbuffer, pw artifacts). */
   cpuGB() { return !!this.gbCPU; }
@@ -917,10 +909,10 @@ class Stage {
     if (this.gbCPU === "ask") return this.gb; const L = this.gbLate; if (L) L.dx = L.cam == null || PX.off && PX.off.has("reproject") ? 0 : (this.world.camXf || 0) - L.cam; return L; }
   /* The G-buffer on the chip (gbgl.js), from the same records in the same order as buildDepth, one quad a record or a
    * row: what buildDepth writes cell by cell, the chip writes by the quad. tools/gbchip.js holds the two to each other
-   * (pw compare gbuffer). td: the terrain's depths, when buildDepth drew them. Made once a frame, whole, after the
+   * (pw compare gbuffer). Made once a frame, whole, after the
    * picture: the Pi's chip draws in tiles, and each change of the target it draws into mid-frame stores the screen out
    * and loads it back (made in two parts it costs 10-30 ms a frame). */
-  gbChip(td, from = 0, to = this.gb.rec.length, last = false) {   // from, to: the records this part makes (from 0: a new frame's, cleared first); last: the frame's whole now (packed for gbAsk)
+  gbChip(from = 0, to = this.gb.rec.length, last = false) {   // from, to: the records this part makes (from 0: a new frame's, cleared first); last: the frame's whole now (packed for gbAsk)
     const C = this.gbGL, gb = this.gb, SI = PX.GB_STAGE_ID, K = PX.GBufGL.K, GW = W, GH = H, o = this.gbQ || (this.gbQ = {});
     const set = (kind, z, st, ft) => { o.kind = kind; o.z = z; o.st = st; o.ft = ft; o.ox = o.oy = o.cox = o.coy = o.nox = o.noy = o.gx = o.cw = o.sc = o.flipW = o.shK = 0; o.c = o.n = o.s = o.a = o.m = null; o.col = false; o.face = o.word = o.mid = undefined; return o; };
     // a source's facings: the chip light's own copy when it has one (in its atlas, at nox, noy), not a second upload of the same bytes
@@ -932,7 +924,6 @@ class Stage {
     // put it; at the art's size, rounded to the art's grid as buildDepth does)
     const fx = C.GX > 1, fy = C.GY > 1, gq = 1 / C.GX, onGrid = (v) => Math.round(v * C.GX) / C.GX;   // (across on its columns, down on its rows)
     C.begin(!from);
-    if (td && !from) { set(K.TERRAIN, PAR.near, SI.far, -1); o.c = C.depths(td.zb, W, td.HH); o.oy = td.y0; C.quad(0, td.y0, GW, Math.min(GH, td.y0 + td.HH), o); }
     for (let ri = from; ri < to; ri++) { const r = gb.rec[ri];
       if (r[0] === REC.PIECE || r[0] === REC.POND) {                                  // a piece of a layer
         const [, c, x, name, clip] = r, st = SI[name] || 0, L0 = clip ? Math.max(0, clip[0]) : 0, L1 = clip ? Math.min(GW, clip[1]) : GW; if (!c.rgba) continue;
@@ -1205,7 +1196,7 @@ class Stage {
    * across with the wind aloft, the sun's disc giving it a penumbra some metres wide. Those clouds are a field on the
    * cloud layer (cells of CELL metres, one fair-weather cumulus in as many of them as the sky's cover asks, each a disc of
    * its own size and ragged edge, all carried by the wind: CloudField.shadeWind), found where the sun's ray from the
-   * ground in view meets the layer; the ground pass works out each pixel's shade on the chip (gpass FS_GROUND cloudAt), and
+   * ground in view meets the layer; the ground pass works out each pixel's shade on the chip (gpass FS_SHADE cloudAt), and
    * cloudShadeAt the same for what asks on the processor. Only in sunlight. */
   cloudDiscs(LS) {
     const CF = this.clouds, sd = this.sdFrame, C = PX.CAM;
@@ -1340,17 +1331,9 @@ class Stage {
   /* A land piece's own valleys in the shade of its crests at a low sun: a sweep along the row of columns from the sun keeps
    * the lowest line the crests' shadow reaches (each crest's top, falling by the sun's slope with distance), and whatever
    * lies below that line is out of the sun, its edge fading over a couple of rows. The crests of the pieces either side count. */
-  landShade(c, k, scene, lname, prof, sd, key) {
+  landShade(c, k, scene, lname, prof, key) {
     const w = CW, a = new Uint8Array(w * H), rgba = c.rgba;
     const lacks = prof ? this.horizonShade(c, k, scene, lname, prof, a) : [];   // (the pieces beside it not built yet: worked out again when they are, or their crests' shadow would begin at the seam)
-    // what stands in it casts on it (the middle layer's woods, regions.js L.casters: foot and size): its crown's shadow a
-    // flattened oval on the grass beside its foot, away from the sun (as the ground's fall), its edge fading
-    if (sd && c.casters) for (const [tx, gy, sz] of c.casters) {
-      // (toward the eye or, the sun behind it, away: sd.ay's sign - life.js shadowDir)
-      const rx = Math.max(2, sz * 0.42), ry = Math.max(1, Math.min(4, sz * 0.5 * Math.min(1, Math.abs(sd.ay) * 1.2))), cx = tx + sd.ax * sz * 0.55, cy = gy + Math.sign(sd.ay) * ry * 0.6;
-      for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) { if ((sd.ay >= 0 ? y < gy - 1 : y > gy + 1) || y >= H) continue;
-        for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) { if (x < 0 || x >= w) continue; const i = y * w + x; if (rgba[i * 4 + 3] <= 60) continue;
-          const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2; if (d > 1) continue; const v = Math.round(255 * Math.min(1, (1 - d) / 0.4)); if (v > a[i]) a[i] = v; } } }
     if (c.shade) for (let i = 0; i < a.length; i++) if (c.shade[i] > a[i]) a[i] = c.shade[i];
     c.lShade = { key, a, lacks, v: (c.lShade ? c.lShade.v : 0) + 1 };
   }
@@ -1991,7 +1974,7 @@ class Stage {
       if (this.ents.n) this.entsLayer(name, LS);
       if (name === "ground") {                          // the ground and all on it drawn: its moving shadows lit in and every mirror laid now,
         // before the grass and the blur nearest the eye are drawn over them (the G-buffer so far says what lies where)
-        this.gbDone = this.gb.rec.length; this.buildDepth(); this.gbChip(this.gbTd, 0, this.gbDone); this.mark("gbuffer");
+        this.gbDone = this.gb.rec.length; this.buildDepth(); this.gbChip(0, this.gbDone); this.mark("gbuffer");
         this.gpass.ground(this.shadowLays(LS), this.reflect.chipArgs(LS), this.gb.skyRec);   // (both in one, gpass.js)
         if (this.leanField) { if (!(PX.off && PX.off.has("lean"))) this.gpass.lean(this.leanField); this.leanField = null; }   // (what grows on the ground leant by the wind: the project's field, by each pixel's material - gpass lean)
         this.gpass.lay(); this.mark("shadows");
@@ -2000,7 +1983,7 @@ class Stage {
       }
       glows(name);
     }
-    this.stage("fx"); this.buildDepth(this.gbDone || 0); this.gbChip(this.gbTd, this.gbDone || 0, undefined, true); this.gbDone = 0;
+    this.stage("fx"); this.buildDepth(this.gbDone || 0); this.gbChip(this.gbDone || 0, undefined, true); this.gbDone = 0;
     this.fx.depth = this.gbAsk(); this.gbLast = this.gb.rec;   // the rest of the G-buffer: what was drawn nearer than the ground (the whole frame's records kept: stopHidden)
     // the lamps' light on what is around them (light.js: each a point in the world, gpass FS_PL) - its own source in the light's
     // books (src-lamps), not the glows' (a lamp's own glowing glass): so turning the glows off leaves the lamps lit)

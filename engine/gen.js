@@ -72,12 +72,10 @@ function fbm2(x, y, seed, oct = 4) {
   return s / n;
 }
 
-/* 4x4 ordered dither anchored to world x, so it doesn't swim when chunks scroll. */
-const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => v / 16);
 /* The dither threshold (0..1) for blending two tones at (x, y). Not a checkerboard: constant along short horizontal
  * runs (3-6 px, offset row by row), so where two bands meet the edge breaks into horizontal dashes, the way a
  * 16-bit sky or hillside is hand-pixelled (texture in horizontal runs, clusters not single pixels).
- * The name is kept for its callers; BAYER4 is still there for anything that wants the ordered pattern. */
+ * The name is kept for its callers. */
 const bayer = (y, x) => { const len = 3 + (hash01(y, 7701) * 4 | 0), off = hash01(y, 7702) * 6 | 0; return hash2(Math.floor((x + off) / len), y, 7703); };
 
 function smooth1d(a, sigma) {
@@ -137,7 +135,6 @@ function ramp(c, k) {
   const o = hsv2rgb(h, s, v);
   return [clamp(trunc(o[0] * 255), 0, 255), clamp(trunc(o[1] * 255), 0, 255), clamp(trunc(o[2] * 255), 0, 255)];
 }
-const ramp01 = (c, k) => ramp([c[0] * 255, c[1] * 255, c[2] * 255], k).map((v) => v / 255);
 const mul = ramp;
 /* A matte colour (0..1) at the very top kept from white: if every channel is within a hair of full, it keeps a faint tint
  * of its own hue (warm if it has none) - only gloss and light sources reach white. */
@@ -1242,37 +1239,8 @@ function limb(L, x0, y0, x1, y1, w, col, lightdir = 1) {
 /* ------------------------------------------------------------------ trees */
 
 const TREE_KINDS = ["oak", "birch", "poplar", "weeping", "acacia", "twisted", "bushy", "pine", "spruce", "palm"];
-/* Detail by depth (a thing is the same thing at every depth): how much texture a thing carries
- * is one smooth function of its size - and its size is its nearness (the near line 1, a verge tree up to ~1.8, the
- * framing trees at the eye ~2.5 and ~3.6: regions.js nearest) - the same in every layer, nothing on the far small ones,
- * rising evenly to all of it nearest: 0 at size 1.1 and below, 1 at 3. */
-const detailAt = (size) => clamp((size - 1.1) / 1.9, 0, 1);
-/* Bark by depth on a trunk from (x0, y0) up to (x1, y1), w wide: furrows - short vertical dashes a tone darker, more of
- * them the nearer - plates between them catching the light on their sunward lip, a knot or two, moss at the foot. Each
- * mark on the trunk's round (its facing), so the light shades them as the bark. */
-function barkDetail(L, x0, y0, x1, y1, w, bark, d, seed, moss) {
-  if (d <= 0 || w < 3) return;
-  const len = Math.hypot(x1 - x0, y1 - y0), fur = ramp(bark, 0.7), lip = ramp(bark, 1.12), r = (k) => hash01(seed + k, 1471);
-  const at = (t, u) => [x0 + (x1 - x0) * t + u * w / 2, y0 + (y1 - y0) * t];   // t along, u across (-1..1)
-  const seg = segFacing(x0, y0, x1, y1, Math.max(0.5, w / 2));
-  L.faced(seg, () => {
-    const n = Math.round(len * w * 0.06 * d);
-    for (let k = 0; k < n; k++) {                        // furrows: dashes along the trunk, two to six long, more toward its edges
-      const t = r(k * 3), u = (r(k * 3 + 1) - 0.5) * 1.7, run = 2 + Math.floor(r(k * 3 + 2) * 4 * d);
-      for (let j = 0; j < run; j++) { const [px, py] = at(t - j / len, u); L.px(px, py, fur); }
-      if (d > 0.4) { const [px, py] = at(t, u + 2 / w); L.px(px, py, lip); }   // the plate beside it, its lip lit
-    }
-    if (d > 0.45 && w >= 5) for (let k = 0; k < 1 + Math.floor(d * 2); k++) {   // a knot: a dark hollow, its lit lip above
-      const [kx, ky] = at(0.25 + r(90 + k) * 0.55, (r(95 + k) - 0.5) * 1.2); L.px(kx, ky, ramp(bark, 0.55)); L.px(kx + 1, ky, ramp(bark, 0.62)); L.px(kx, ky - 1, lip); }
-  });
-  if (moss && d > 0.3) L.faced([0, -0.5], () => {   // moss at the foot, climbing the shaded side
-    const n = Math.round(w * 3 * d);
-    for (let k = 0; k < n; k++) { const [px, py] = at(r(200 + k) * 0.12 * d, (r(300 + k) - 0.65) * 1.6); L.px(px, py, ramp(moss, 0.8 + r(400 + k) * 0.3)); }
-  });
-}
 function genTree(L, x, gy, seed, fol, lightdir = 1, season = "summer", o = {}) {
   if (L.mainXs && !L.inMain) { if (L.mainXs.some((t) => Math.abs(t - x) < 12)) return o.kind || "oak"; L.mainXs.push(x); }   // (the near line's: never one straight in front of another - regions.js near main)
-  if (L.stepOut && L.stepOut(x, gy, (S, foot, r) => genTree(S, x, foot + 1, seed, fol, lightdir, season, Object.assign({}, o, { size: (o.size || 1) * r })))) return;   // (it stands out on the verge instead: regions.js)
   const rng = new Rng(Math.abs(trunc(seed)));
   const kind = o.kind || rng.choice(TREE_KINDS.slice(0, 8), [0.22, 0.12, 0.1, 0.1, 0.1, 0.1, 0.12, 0.14]);
   const h=(o.h || 47*(o.size || 1)*(kind==="bushy"?.57:1))*rng.uniform(.78,1.17);
@@ -2324,7 +2292,7 @@ crystal = madeOfK("crystal", crystal); genCloud = madeOfK("cloud", genCloud); ge
 
 /* The engine's own pass on a piece's toned base (px.js setup posts; lighting.js ruleBase): flat shapes given form. */
 PX.formPost = (L, post, side) => shadeForms(L, post.seed, post.form, post.near, side);
-Object.assign(PX, { specimen, lathe, fungus, shelfFungus, recordGenerator: kitRec, treeBare, treeBloom, detailAt, barkDetail, GLOSS, glossOf: GLOSS_OF_ID, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, ramp01, beamFlash, limb, rgb2hsv, hsv2rgb,
+Object.assign(PX, { specimen, lathe, fungus, shelfFungus, recordGenerator: kitRec, treeBare, treeBloom, GLOSS, glossOf: GLOSS_OF_ID, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, beamFlash, limb, rgb2hsv, hsv2rgb,
   posmod, clamp, hash01, hash2, zoneAt, shadeForms, leafBundle, vnoise1, fbm1, vnoise2, fbm2, bayer, smooth1d, lerp, C, mul,
   Rng, strHash, Layer, Ctx, scatter, ridgeTops, fillRidge, leafyTree, farTree, mushroom, crystal, mineral, vein, mineralHabits, willow,
   boulder, jitter, stampLine, blob, canopy, treeHabits:Object.keys(habits), genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire, genCloud,

@@ -62,82 +62,11 @@ function land(L, topAt, col, seed, x0 = 0, x1 = L.W, yMax = L.H) {   // (yMax: t
   L.cn = false;
 }
 const sm = (a, b, t) => { const u = clamp((t - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
-/* A hill's outline: rising from x0, highest at xp, down again at x1; h high; its own small unevenness. */
-const hillTop = (x0, xp, x1, base, h, seed) => (x) => x <= x0 || x >= x1 ? base + 1
-  : base - h * (x < xp ? sm(x0, xp, x) : 1 - sm(xp, x1, x)) * (0.86 + 0.28 * PW.fbm1(x / 46, seed + 3, 3)) - 1.5 * PW.fbm1(x / 9, seed + 4, 2);
-const trees = (L, topAt, R, season, seed, n, x0, x1, s0, s1) => {
-  if (!R.fol) return;
-  for (let k = 0; k < n; k++) {
-    const x = Math.round(x0 + hash01(k, seed + 6) * (x1 - x0)), y = Math.round(topAt(x)) + 2; if (y >= L.H) continue;
-    PW.genTree(L, x, y, seed + k * 131, R.fol, 1, season, { size: s0 + hash01(k, seed + 7) * (s1 - s0) });
-  }
-};
-/* Rock in blocks (not upright buttress stripes; references: Sea of Stars'
- * cliffs - rounded chunks stacked, each with its lit top and its dark crack below - and the moonlit canyon's big planes).
- * The face is broken into blocks of many sizes (a cell pattern: each pixel belongs to the nearest of points scattered over
- * a grid, the grid's cells bs tall and bs * bed wide - bed > 1 bedded rock, < 1 columns), each block its own plane turned
- * a little toward or away from the light and its own tone; along a block's top where the one above ends, a lit lip
- * (it faces up); along its foot and its shaded side, a dark crack; low in a block, a little darker (the ground's
- * shadow under each). Never one stripe repeated. */
-const rockBlocks = (seed, bs, bed = 1.3) => {
-  const cw = bs * bed, ch = bs, memo = new Map();
-  const pt = (i, j) => { const key = i * 4099 + j; let q = memo.get(key);
-    if (!q) { const big = hash01(i * 11 + j * 7, seed + 5) < 0.3;   // (some blocks twice the size: the eye reads a few big masses, not a net)
-      q = [(i + 0.1 + 0.8 * hash01(i * 31 + j, seed + 1)) * cw, (j + 0.1 + 0.8 * hash01(i * 17 + j * 5, seed + 2)) * ch, hash01(i * 7 + j * 13, seed + 3), hash01(i * 3 + j * 29, seed + 4), big ? 0.55 : 1]; memo.set(key, q); }
-    return q; };
-  return (x, y) => {   // -> [block id, its point's y, the gap to the next block (px), its two dice]
-    const i0 = Math.floor(x / cw), j0 = Math.floor(y / ch); let d1 = 1e9, d2 = 1e9, best = null, bi = 0;
-    for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) { const q = pt(i, j), dx = Math.abs(x - q[0]) / bed, dy = Math.abs(y - q[1]);
-      const d = (Math.max(dx, dy) * 0.75 + 0.25 * Math.sqrt(dx * dx + dy * dy)) * q[4];   // (mostly the larger of the two: blocks with straight sides and corners, as jointed rock breaks)
-      if (d < d1) { d2 = d1; d1 = d; best = q; bi = i * 4099 + j; } else if (d < d2) d2 = d; }
-    return [bi, best[1], d2 - d1, best[2], best[3]];
-  };
-};/* One pixel of rock in blocks (rockBlocks rb): col its colour; o.lean: which way the whole face is turned (-1 left .. 1
- * right), o.brow: the very top of the mass (lit, facing up), o.grass: grass on some of the lips. Returns true when drawn. */
-
 /* ------------------------------------------------------------------ the compositions */
 
 /* A facet of rock, ice or glass: lit to the right of its edge, shaded to the left (as crag's faces are). */
 const facet = (L, x, y, col, face, ny = -0.3, k = 1) => L.facetPx(x, y, PW.ramp(col, (face > 0 ? 1.1 : 0.66) * k), face * 0.55, face > 0 ? 1 : 1 / 0.6, face > 0 ? 0.6 : 1, ny);
 
-/* A mountain with its real form (as the far ranges are painted, gen.js fillRidge: structure before texture): under
- * topAt, a spur running down from each summit parts the lit face from the shaded one and wanders as a real spur does;
- * ribs fan out from the summit down each flank (broad wedges, a tone apart, never ruled lines); a cap of another colour
- * (snow) over the heights with a ragged lower edge; strata in rock that has them. */
-function massif(L, topAt, x0, x1, base, col, seed, o = {}) {
-  x0 = Math.max(0, Math.round(x0)); x1 = Math.min(L.W - 1, Math.round(x1));
-  const n = x1 - x0 + 1, t = new Float64Array(n), s = new Float64Array(n), peaks = [];
-  for (let i = 0; i < n; i++) t[i] = topAt(x0 + i);
-  for (let i = 0; i < n; i++) { let a = 0, c = 0; for (let k = -4; k <= 4; k++) if (i + k >= 0 && i + k < n) { a += t[i + k]; c++; } s[i] = a / c; }
-  for (let i = 6; i < n - 6; i++) { let top = s[i] < base - 8; for (let k = 1; k <= 6 && top; k++) if (s[i] > s[i - k] || s[i] >= s[i + k]) top = false; if (top) peaks.push(i); }
-  if (!peaks.length) { let m = 0; for (let i = 1; i < n; i++) if (s[i] < s[m]) m = i; peaks.push(m); }
-  const ribs = o.ribs ?? 3.2, capD = o.capD || 14;
-  for (let i = 0, p = 0; i < n; i++) {
-    while (p + 1 < peaks.length && Math.abs(peaks[p + 1] - i) < Math.abs(peaks[p] - i)) p++;
-    const pk = peaks[p], py = t[pk], top = t[i], x = x0 + i, slope = 0.22 + 0.3 * hash01(pk, seed + 5);
-    for (let y = Math.max(0, Math.ceil(top)); y <= Math.min(L.H - 1, base); y++) {
-      const dy = y - py, k = y - top;
-      const spur = pk - dy * slope + (PW.fbm1(y / 7 + pk * 0.37, seed + 6, 2) - 0.5) * Math.min(14, dy * 0.4);
-      const face = i > spur ? 1 : -1, ang = (i - pk) / (dy + 9);
-      const rib = PW.fbm1(ang * ribs + pk * 0.7 + (PW.fbm1(y / 11, seed + 8, 2) - 0.5) * 0.5, seed + 7, 2) > 0.53;
-      let c = col, kk = rib ? (face > 0 ? 0.88 : 1.12) : 1;
-      if (o.strata && Math.floor((y + PW.fbm1(x / 26, seed + 4, 2) * 7) / 5) % 3 === 0) kk *= 0.94;
-      if (o.cap && k < capD * (0.5 + PW.fbm1(x / 6, seed + 3, 2)) * clamp(((o.capLine ?? base) - top) / 12, 0, 1) && !(rib && face < 0 && k > capD * 0.4)) { c = o.cap;
-        kk = rib && face > 0 ? 0.95 : 1; }
-      if (k < 1.5 && face > 0) kk *= 1.06;
-      // snow lying in the gullies below the cap, in streaks down them (o.gullies: Skyreach's peaks - strata read as
-      // stripes; snow keeps to the gullies where the wind cannot reach it)
-      if (o.gullies && c !== o.cap && rib && dy > 0 && PW.fbm2(x / 3, y / 14, seed + 9, 2) > 0.55 - 0.25 * Math.exp(-dy / 50)) { c = o.cap; kk = face > 0 ? 1 : 0.9; }
-      facet(L, x, y, c, face, k < 1.5 ? -0.85 : -0.4 * Math.exp(-k / 12) - 0.05, kk);
-    }
-  }
-}
-/* A mountain's outline: steep to a summit at cx, a shoulder on one side, rough as rock is. */
-const peakTop = (cx, base, w, h, seed, pow = 0.8, sh = 0.3) => (x) => {
-  const u = (x - cx) / (w / 2), a = Math.abs(u); if (a >= 1) return base + 1;
-  const sd = hash01(seed, 31) < 0.5 ? -1 : 1, v = (u * sd - 0.42) / 0.3, bump = sh * Math.exp(-v * v);
-  return base - h * Math.min(1, Math.pow(1 - a, pow) + bump * (1 - a)) * (0.92 + 0.16 * PW.fbm1(x / 13, seed + 1, 3)) + (PW.fbm1(x / 4, seed + 2, 2) - 0.5) * 2;
-};
 /* Each region has its own view (each place its own vista; no two share a subject). */
 /* The pace of screen row Y of a card's lying rows (c.flat: its first lying row; c.flatFar: the pace of what its far edge meets).
  * On a level surface a row's pace goes linearly with the row (1/Z is linear down the picture): from the card's own pace at
@@ -151,18 +80,6 @@ const mkCard = (id, w, h, p, sx, draw, o = {}) => {
   return Object.assign({ id, a, w, h, p, sx, y: (o.foot ?? footOf(p)) - h + 1, land: true }, o, r);
 };
 
-/* True size (nothing stretched: everything the correct size for a
- * person like the wanderers to enter): art pixels a metre at pace p, by the one lens (camera.js CAM.lens) - a thing is
- * made bigger by standing nearer or having more storeys, never by drawing it larger than it is. */
-const pxm = (p) => 1 / PW.CAM.lens.size(p);
-/* A window near enough to see into (this close up, a black window does not work: one
- * expects something happening in there, and glass is shiny): its glass - dark by day, a lamp by night ("lamp") - with
- * the sky caught in its upper panes (glossy glass), a glint off some, curtains drawn back in some, a box of flowers on some
- * sills; each window its own by its dice. */
-const CURTAINS = [[222, 210, 190], [176, 70, 60], [96, 120, 90], [210, 190, 120], [120, 100, 150], [236, 232, 222]];
-/* A shop's front on a town house's ground floor: a wide window with its goods, its door, a striped awning over it and a
- * sign board (little storefronts, awnings at the first floor). */
-const AWNINGS = [[176, 52, 48], [52, 96, 150], [70, 120, 80], [200, 150, 60], [130, 70, 120]];
 /* A windmill (homes.js, in the round) at k px a metre, its sails turning live (stage.js "mill"). */
 function windmill(L, x, gy, k, seed) { const m = PW.homeModel("windmill", seed), size = k * 1.35, yaw = 0.35; PW.home(L, x, gy, "windmill", { size, yaw, seed });
   L.live(["mill", Math.round(x + m.hub[2] * Math.sin(yaw) * size), Math.round(gy - m.hub[1] * size), hash01(seed, 7) * Math.PI, Math.max(4, Math.round(8.4 * size))]); }
@@ -180,8 +97,6 @@ function isle(L, cx, cy, w, h, grass, rock, seed) {
  * (land.js soilOf): bare ash, salt or sand where nothing grows, else the green that does; snow over all when it lies. */
 let LAND_MAT = "grass";
 const madeOfP = (f, mat) => function (L, ...a) { return L.madeOf(typeof mat === "function" ? mat(L, ...a) : mat, () => f.call(this, L, ...a)); };
- massif = madeOfP(massif, "stone");
-
 land = madeOfP(land, () => LAND_MAT);
 isle = madeOfP(isle, "stone");
 windmill = madeOfP(windmill, "plaster");

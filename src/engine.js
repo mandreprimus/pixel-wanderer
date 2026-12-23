@@ -55,7 +55,6 @@ class Engine extends PW.Stage {
   constructor(canvas, world, opts = {}) {
     super(canvas, world, opts);
     this.lakes = new PW.Lakes(this); this.water = this.lakes;   // the ponds (lakes.js): the stage's water
-    this.terrain = new PW.Terrain(this);                 // the land beyond the near trees as real terrain (terrain.js; where it is on)
     this.charFrames = PW.allCharFrames();
     this.critterImgs = {}; this.critters = []; this.critterLeft = 5;
     this.dragon = null; this.colossus = null;
@@ -157,9 +156,7 @@ class Engine extends PW.Stage {
   drawLayerNow(name, LS, dtWorld) {
     const w = this.world;
     if (name === "ground") this.gather();               // (all that stands by the road, in one order: standAll, in layerAfter)
-    const terr = !w.prev && this.terrain.on(w.region) && (name === "far" || name === "mid" || name === "water");
-    if (terr) { if (name === "far") this.terrain.draw(LS); }   // the terrain stands for the far, middle and water layers
-    else if (w.prev) this.drawWalkIn(name, LS);   // a new country coming in from the right
+    if (w.prev) this.drawWalkIn(name, LS);   // a new country coming in from the right
     else this.drawLayer(w.scene, name, 1, LS, true);
     if (name === "far") { this.drawBig(LS, dtWorld); this.events.draw("far", LS, dtWorld); }
     if (name === "skyfar") this.events.draw("skyfar", LS, dtWorld);   // (a vista: after the sky's islands at 2.4 km - nearly all of it stands nearer; drawn after the far layer, Skyreach's islands and their falls hung in front of its peaks: m12)
@@ -308,11 +305,9 @@ class Engine extends PW.Stage {
       if (!c.empty) light(c, k);   // (its base from a builder, not here: the page's frame never waits on it)
     }
   }
-  depthFirst() { const w = this.world; return !w.prev && this.terrain && this.terrain.on(w.region) && this.terrain.depthOut; }   // the terrain's depths
-  depthMade(from, td) {
+  depthMade() {
     PW.stopHidden = (sx) => this.stopHidden(sx);
     PW.standAt = (kind, x) => this.standAt(kind, x);
-    super.depthMade(from, td);
   }
   cloudShower(c, LS) { this.showerUnder(c, LS); }
   /* ---------------------------------------------------------------- Pixel Wanderer's own */

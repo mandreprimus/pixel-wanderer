@@ -558,7 +558,7 @@ function piece(region, season, key, b, k, seed, vistas, border) {
     st.root = -(st.x + X0); st.y += Y0; st.foot += Y0; st.U = 0; st.pace = pc; st.ring = Math.max(...G.map((o) => o.ring)); st.bits = bitsOf(st); out.standers.push(st);
     if (G.some((o) => o.lot || o.kind === "farm" || o.kind === "cottage")) { st.sleeps = 1; st.pane = Math.max(3, Math.round(2.4 * mPx(pc))); st.emitListed = true; st.lit = PW.emitLights(st, 0, 0, 1 / mPx(pc), []); }   // (its windows, lights by night)
   }
-  out.trees = [out.standers.length, 0]; out.empty = false; out.guessed = 0;
+  out.empty = false; out.guessed = 0;
   return out;
 }
 Object.assign(PW, { landForm: (kind) => FORM[kind], landBare: bareNow, cottage, landSites: (region, seed, U0, U1, kind) => LANDSCAPE[region] ? standing(LANDSCAPE[region], seed, U0, U1, 0.3, 0.84).filter((o) => o[3] === kind) : [], landKinds: Object.keys(FORM).filter((k) => k !== "farm" && k !== "cottage"), landscapeTrees: (region) => { const S = LANDSCAPE[region]; return S ? [...new Set([...S.trees, ...(S.high || []), ...(S.wet || [])])] : []; }, joinAt, roadBend, landHeight: heightAt, landRowAt: (region, seed, U, p) => rowAt(LANDSCAPE[region], seed, U, p), laneAt: (region, seed, U, p) => LANDSCAPE[region] ? laneAt(LANDSCAPE[region], seed, U, p) : 9, crown });

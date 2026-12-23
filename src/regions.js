@@ -351,7 +351,7 @@ function seasonReg(region, season) {
  * and low in saturation; the middle five or six, moderate; only the near layers carry the full ramps and
  * the saturated colours. Each pixel keeps its own hue, pulled toward the layer's base colour; its value is
  * snapped to a few levels across the range the layer actually uses (fixed across chunks, so no seams). */
-const DEPTH_TONES = { far: [5, 0.3, 0.6], mid: [6, 0.62, 0.15] };   // the far layer holds several planes, a few tones each   // levels, saturation cap, pull toward the base hue
+const DEPTH_TONES = { far: [5, 0.3, 0.6] };   // the far layer holds several planes, a few tones each   // levels, saturation cap, pull toward the base hue
 function depthTones(L, R, levels, satCap, pull) {
   const base = PW.rgb2hsv(...(R.far || R.mid).map((v) => v / 255)), lo = 0.12, hi = 1.0;
   for (let i = 0; i < L.W * L.H; i++) {
@@ -495,19 +495,6 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   const R = seasonReg(region, key), lights = [];
   if (R.snow) { L.snowy = true; L.snowCol = R.grass; }   // (what is built on it takes snow: arch.js house)
   const fn = BUILDERS[lname];   // (none: the layers the receding land lies in the place of are empty - landscape.js)
-  // The near strip, not a wall: about a quarter of the trees on the near line stand out on the verge
-  // instead, each at its own distance from the path - the same tree (genTree's call, seed, kind) sized by how much nearer
-  // its foot is - as standing things the engine draws among the ground's (carried with this piece). Every region whose
-  // near trees come from genTree; by world position, so it is the same each time you pass.
-  if (lname === "near" && PW.NEUTRAL !== undefined) L.stepOut = (x, gy, draw) => {
-    if (Math.abs(gy - (G0 + 2)) > 3) return false;                       // only trees standing on the near line
-    const wx = Math.round(x + ctx.x0); if (hash01(wx, ctx.seed + 1460) >= 0.25) return false;
-    const foot = Math.round(G0 + 3 + Math.pow(hash01(wx, ctx.seed + 1461), 1.6) * 10), r = personAt(foot) / personAt(G0 + 2);
-    const s0 = L.stepOut; L.stepOut = null;
-    try { L.stand(foot, (S) => draw(S, foot, r), x); } finally { L.stepOut = s0; }
-    L.treeOut = (L.treeOut || 0) + 1;                                     // (counted, with treeN: check 19)
-    return true;
-  };
   // what the land is made of where its painters do not say (every pixel a material) - the least said,
   // as the vistas' own (vistas.js madeOfP): the country's cover (snow lying, else ash, salt or sand where that is the
   // soil, else grass), the high ranges of a mountain country stone; anything drawn as something (a tree's bark and
@@ -516,7 +503,6 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   const high = PW.LAND && PW.LAND[region] && PW.LAND[region].relief >= 0.6;
   const made = { skyfar: high ? (R.snow ? "snow" : "stone") : cover, far: high ? "stone" : cover, water: "water" }[lname] || cover;
   if (fn) L.madeOf(made, () => fn(L, ctx, R, lights, stones));
-  L.stepOut = null;
   lampSources(L, lights, PAR[lname]);
   landFacing(L, lname);                                  // the facing of every pixel no routine recorded
   if (PW.NEUTRAL) {                                      // and every pixel lit: any still without a rule is lit by its facing (rule 9; its
@@ -539,8 +525,6 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
     clean: PW.off && PW.off.has("clusterclean") ? 0 : CLEAN[lname] || 0, seed, x0: L.x0, cyc: L.cyc || null, leaf: L.leaf || null, stroke: L.stroke || null };   // (water and foliage, which the passes treat differently)
   out.lights = lights;
   if (L.standers) out.standers = L.standers; if (L.living) out.living = L.living;
-  if (L.casters) out.casters = L.casters;               // (what stands in a far layer, by its foot and size: it casts on the layer: engine.landShade)
-  if (L.treeN) out.trees = [L.treeN, L.treeOut || 0];     // how many of the country's trees this piece holds, and how many of them stepped out (checks 19)
   out.guessed = L.guessed || 0;
   if (L.shafts && L.shafts.length) out.shafts = L.shafts;   // the gaps in a canopy, where shafts of sun come down           // things standing on the ground, each with its foot row (Layer.stand)
   if (L.crowns && L.crowns.length) out.crowns = L.crowns;   // (the crowns overhead: what they keep the sun from, shadow.js roof)
@@ -690,19 +674,12 @@ function gear(L, cx, gy, r, teeth, col, below) {
 
 /* Cinderveil, a geologist's dream (magical crystals growing from the lava, geological wonders,
  * sparkling). Its stones are materials (materials.js: their colours, and how much each glows from within); what is made of them:
- * shard: one crystal - a prism with two faces split by a pale ridge and a pointed end; its faces crystal (gloss:
- *   they shine at a raking light), the ridge carries its inner light (a level of glow), and its tip glints now and then.
  * gemCluster: shards grown from one root, the tall ones in the middle, leaning outward, on a foot of rock.
  * geode: a boulder split open - a rind of stone, bands of agate, a hollow lined with crystal teeth.
- * basaltColumn / organPipes: columnar basalt - prisms side by side, stepped tops, cracked across.
- * springTerraces: travertine basins stepping down, each holding turquoise water, their fronts stained by the drip. */
+ * basaltColumn / organPipes: columnar basalt - prisms side by side, stepped tops, cracked across. */
 const GEM = new Proxy({}, { get: (o, k) => PW.material(k).colour });   // (a stone's colour: its material's)
 const BASALT = [74, 68, 92], TRAVERTINE = [226, 212, 196];
 const gemOf = (h) => h < 0.4 ? "amethyst" : h < 0.62 ? "opal" : h < 0.8 ? "obsidian" : h < 0.92 ? "aquamarine" : "citrine";
-function shard(L,x,y,h,w,lean,col,glow=0,mat="crystal") {
-  PW.mineral(L,x,y,h,w,col,Math.round(x+(L.x0||0)),"quartz",Math.atan(lean),glow,mat);
-  return [Math.round(x+h*lean),Math.round(y-h)];
-}
 function gemCluster(L,x,gy,size,kind,seed,fixtures,o={}) {
   const mat=o.mat || kind, col=o.col || GEM[kind], glow=o.glow ?? PW.material(mat).glow > 0;   // (made of its stone, glowing as that does)
   const form=o.form || PW.mineralHabits[Math.floor(hash01(seed,1401)*7)];
@@ -745,29 +722,6 @@ function organPipes(L, x0, x1, gy, hAt, seed, o = {}) {
     basaltColumn(L, x, wc, gyx - h, gyx, ramp(col, [0.92, 1, 1.08][Math.floor(hash01(c, seed + 2) * 3)]), seed + c * 17, cap);
     if (!o.snow && s < 0.08 && h > 6 && wc >= 3) for (let j = 1; j < 3 + Math.floor(s * 60); j++) put(x + 1 + (wc > 3 ? 1 : 0), gyx - h + j, [96, 176, 150]);   // copper-green, run down from the top
   }
-  });
-}
-function springTerraces(L, cx, gy, w, n, sh, seed, o = {}) {
-  return L.material("wet edge", () => {   // always wet: the water runs over it
-  const rim = o.snow ? [244, 246, 252] : [250, 244, 232], face = TRAVERTINE, base = L.x0 || 0;
-  for (let j = 0; j < n; j++) {                           // from the lowest basin up: each a little narrower and set a little to one side
-    const wj = w * Math.pow(1 - j / (n + 0.4), 0.8) * (0.88 + 0.24 * hash01(seed + j, 1411)), off = (hash01(seed + j, 1412) - 0.5) * w * 0.3 * (j / n), top = Math.round(gy - (j + 1) * sh);
-    const xa = Math.round(cx + off - wj), xb = Math.round(cx + off + wj);
-    for (let x = xa; x <= xb; x++) {
-      const wx = x + base, e = Math.min(x - xa, xb - x), hh = hash01(wx, seed + j * 7 + 1413), sag = e < 1 ? 1 : 0;          // rounded at its ends
-      if (e >= 1 + (sh > 2 ? 1 : 0))
-        L.material("water", () => L.faced([0, -0.9], () => L.px(x, top, hh > 0.82 ? ramp(GEM.aquamarine, 1.25) : hh < 0.12 ? ramp(GEM.aquamarine, 0.86) : GEM.aquamarine)));   // the water it holds, lying flat
-      else L.faced([0, -0.5], () => L.px(x, top + sag, rim));                                                               // its lip
-      for (let y = top + 1 + sag; y <= top + sh - (j === 0 ? 0 : 0); y++) {
-        // its front, round at the ends: the end toward the light lit, the other in shade - facets, so they follow the sun
-        const lit = xb - x < Math.max(1, wj * 0.22), dk = x - xa < Math.max(1, wj * 0.18);
-        if (hh > 0.9 || hh < 0.04) L.faced([0, 0], () => L.px(x, y, hh > 0.9 ? [232, 186, 116] : [150, 196, 176]));   // drips of iron and copper down the front
-        else if (lit || dk) L.facet3Px(x, y, face, lit ? 0.7 : -0.7, 1.08, 1.0, 0.82, 0.3, -0.3);
-        else L.faced([0, 0], () => L.px(x, y, y === top + 1 ? rim : face));
-      }
-    }
-  }
-  if (o.steam !== false) (L.smoke || (L.smoke = [])).push([Math.round(cx), Math.round(gy - n * sh - 1), 1]);
   });
 }
 /* A slow bright thread of lava down a slope, far off: wandering, a pixel or two wide, brightest at its head. */
@@ -1945,7 +1899,6 @@ function kitRuns(L, ctx, R) {
  *   size       a size-1 one is about TREE.h px tall on the near line (the median oak), and they come in sizes 1.2-1.7;
  *              one that stands nearer or further is sized by its depth (the middle distance's at about 0.4)
  *   placement  one every TREE.spacing px along the near line, thinned into groves and clearings by the zone field;
- *              a quarter of them step out onto the verge, each at its own distance (buildLayer's stepOut)
  *   variation  eight forms in rotation, at least five of them different in silhouette (seen constantly: many versions)
  * TREES[region] = { kinds, draw(L, x, gy, size, kind, seed, o) }: the forms, and how one is drawn standing on row gy.
  * A country not listed grows real trees (genTree). treesOf is the one loop that places them; tests/checks.js (19)
@@ -2951,5 +2904,5 @@ for (const T of Object.values(TREES)) { const d = T.draw; if (!d || d.shaded) co
     if (prev && b[2] >= 0) { prev[0] = Math.min(prev[0], b[0]); prev[1] = Math.min(prev[1], b[1]); prev[2] = Math.max(prev[2], b[2]); prev[3] = Math.max(prev[3], b[3]); }
     if (b[2] >= 0 && PX.shadeFacings) PX.shadeFacings(L, b); } return r; };
   T.draw.shaded = true; }
-Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, clusterClean, depthTones, streamsIn, streamCross, fordsIn, pondAt, inflowOf, dryVerge, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, shard, organPipes, springTerraces });
+Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, clusterClean, depthTones, streamsIn, streamCross, fordsIn, pondAt, inflowOf, dryVerge, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, organPipes });
 })(typeof self !== "undefined" ? self : this);

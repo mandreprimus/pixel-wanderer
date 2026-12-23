@@ -19,11 +19,10 @@
  *            turned over) and its colour; a piece of a layer or a lit image
  *   GROUND   one row of a piece of the ground at that row's scale: the source column under each cell as blitGround
  *            puts it, its facing, colour and baked shade
- *   TERRAIN  the terrain's depth buffer (terrain.js): depth PAR.near / its distance where it holds land
  *   SEA      one row of the open sea: its facing given, its colour from the sea's picture
  * Pictures: a lit image is already a texture (gl2d.texOf, which uploads it again when its canvas changes); facings and
  * baked shades are arrays made once and not changed after (a new facing or shade is a new array), each uploaded once
- * and let go with it; the terrain's depths are uploaded each frame it is drawn. Reading back (read) is for tools only.
+ * and let go with it. Reading back (read) is for tools only.
  * What the processor still asks of the G-buffer (where a light or a spark is, what stands up on the ground, where the
  * sea is open: engine.gbAsk) it asks of the last frame's, packed by the chip into four bytes a cell at the frame's end
  * (PACK: depth 21 bits, stage 3, material 8 - its id) and read back without waiting (into a buffer the chip fills while the
@@ -32,8 +31,8 @@
 (function (G) {
 "use strict";
 const PX = G.PX;
-const K = { FILL: 0, IMAGE: 1, GROUND: 2, TERRAIN: 4, SEA: 5 };
-// Texture units a batch, by role - colour (or the terrain's depths), facing, shade - each looked up only among its own:
+const K = { FILL: 0, IMAGE: 1, GROUND: 2, SEA: 5 };
+// Texture units a batch, by role - colour, facing, shade - each looked up only among its own:
 // the Pi's chip runs every branch of a chain of lookups, so a chain of twelve asked three times was 36 reads a cell
 // (16 samplers in all: the most a shader may use on every WebGL2 screen - the Pi's chip allows 24 and hid that m's four made
 // it 18, which Windows' Chrome refuses: "FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)")
@@ -114,9 +113,6 @@ void main() {
       A.rgb += (SNOWC - A.rgb) * sn; }
     C = b2.z > 0.5 ? unpre(at_c(cs, q + ivec2(b4.zw))) : vec4(0.0);
     if (b2.x >= 0.0) sh = floor(at_s(ss, q).r * 255.0 + 0.5);
-  } else if (kind == 4) {
-    float d = at_c(cs, t).r; if (d >= 1e9) discard;
-    z = b0.w / d;
   } else if (kind == 0) {
     if (b2.x < -1.5) sh = -b2.x - 2.0;                     // a fill's shade, given (engine.shadeFill: a thing on the ground in a shadow)
   } else if (kind == 5) {
@@ -198,7 +194,6 @@ class GBufGL {
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (!ok) throw new Error("G-buffer targets incomplete");
     this.arr = new WeakMap(); this.gone = G.FinalizationRegistry ? new FinalizationRegistry((t) => gl.deleteTexture(t)) : null;
-    this.zbTex = null; this.zbW = 0; this.zbH = 0;
     this.FACE_OUT = PX.GB_FACE_OUT >>> 0;
     // the packed copy for the processor, and the buffer it is read back into
     const fs = sh(gl.FRAGMENT_SHADER, FS_PACK), vs = sh(gl.VERTEX_SHADER, `#version 300 es
@@ -300,17 +295,6 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     this.ups++; t.v = v; this.arr.set(a, t); if (this.gone) this.gone.register(a, t);
     return t;
-  }
-  /* The terrain's depths (Float32, w x h), uploaded each frame it is drawn. */
-  depths(zb, w, h) {
-    const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + UP);
-    if (!this.zbTex || this.zbW !== w || this.zbH !== h) { if (this.zbTex) gl.deleteTexture(this.zbTex); this.zbTex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, this.zbTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, w, h);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); this.zbW = w; this.zbH = h; }
-    else gl.bindTexture(gl.TEXTURE_2D, this.zbTex);
-    if (this.holds(this.zbTex)) this.flush();
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.FLOAT, zb);
-    return this.zbTex;
   }
 
   /* The packed copy, if the chip has finished it (asked at a frame's start; never waited for): the last frame's

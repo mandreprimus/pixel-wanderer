@@ -302,12 +302,6 @@ function farProp(name) {
   }
   return a;
 }
-function blitFar(E, name, x, y, LS, layer = "far", o = {}) {
-  const a = farProp(name); if (!a) return;
-  const haze = PW.CAM.lens.hazeOf(LS, PW.PAR[layer]);
-  const s = E.sprite("far|" + name, a, LS, haze, !!o.flip);
-  E.blit(s, E.snap(x - s.width / 2), y - s.height + 1);
-}
 
 /* A sailing boat drawn into a layer, its waterline at row gy, bow toward dir (1 right, -1 left), at size s (1: about ten
  * rows tall, as a boat a mile out). Six rigs, different in outline, not in colour only (a common sight wants many):
@@ -405,5 +399,5 @@ function drawnPic(key, w, h, paint) {
   if (drawnCache.size >= 400) drawnCache.clear();
   drawnCache.set(key, a); return a;
 }
-Object.assign(PW, { drawnPic, sailboat, houseboat, RIGS, economize, gait, blitFar, farProp, propReady: (n) => cache.has(n), propsAsked: () => asked.size, propCache: cache, prop, propLater, blitProp, npcOnto, cottage, decorate, outlineArrays: (a) => PW.seloutRGBA(a) });
+Object.assign(PW, { drawnPic, sailboat, houseboat, RIGS, economize, gait, farProp, propReady: (n) => cache.has(n), propsAsked: () => asked.size, propCache: cache, prop, propLater, blitProp, npcOnto, cottage, decorate, outlineArrays: (a) => PW.seloutRGBA(a) });
 })(typeof self !== "undefined" ? self : this);

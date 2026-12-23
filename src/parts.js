@@ -16,8 +16,8 @@ const GAME = [
   "audio.js", "ground.js", "life.js", "events.js", "props.js", "settings.js", "fartown.js",
   "catalog-sky.js", "catalog-life.js", "catalog-places.js", "catalog-moments.js", "catalog-story.js", "catalog-beats.js", "catalog-sea.js", "catalog-customs.js", "motion.js",
   "about.js", "curtain.js", "vistas.js", "vistasim.js", "alive.js", "wonders.js",
-  // water, the land beyond the near trees
-  "lakes.js", "terrain.js",
+  // water
+  "lakes.js",
   // the frame (the stage filled with this world: engine.js), the window and the game
   "engine.js", "ui.js", "game.js",
 ];
