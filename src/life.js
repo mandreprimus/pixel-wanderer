@@ -14,7 +14,6 @@ const RIPPLE = 0.012;   // how fast sand ripples creep against the wind over the
 const PW = G.PW;
 const { W, H, HORIZON, G0, HW, HH, clamp, hash01, hash2, v3 } = PW;
 const { FEET_Y } = PW;   // (gen.js: the shared rows)
-const { PATH0, PATH1 } = PW;
 const mkCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 const rgb = (c, a = 1) => `rgba(${c.map((v) => Math.round(clamp(v, 0, 1) * 255))},${a})`;
 
@@ -514,43 +513,12 @@ class Life {
     const E = this.E, w = E.world, g = E.g, force = this.frostForce || 0, elg = w.sun()[0], glit = Math.max(this.frostGlitter || 0, elg > 0 && elg < 15 && w.weather === "clear" ? 0.5 : 0); this.frostForce = 0; this.frostGlitter = 0;
     if (this.snow > 0.3 || (PW.off && PW.off.has("frost")) || !PW.tempAt) return;
     const F0 = this.frostState(), k = Math.max(force, F0.formed); if (k <= 0.05) return;
-    const sparks = [];
-    const sd = this.shadowDir(LS), cam = w.camX, P0 = PW.GROUND_Y0, gb = E.gbAsk ? E.gbAsk() : null;
-    const sunLeft = force ? 1 : F0.sun, shadeLeft = force ? 1 : F0.shade;   // what of it the sun and the warmed air have left, in the sun and in the shade
-    // how readily each surface takes it: the road by what it is made of, elsewhere by the G-buffer's material (stone and
-    // brick: paving, a street's cobbles, a wall's foot - none; anything glossy - water, ice, glass - none; the rest - grass,
-    // earth, wood - takes it)
-    const ROAD_TAKE = { dirt: 0.45, leaves: 0.9, moss: 0.8, peat: 0.5, sand: 0.35, ash: 0.3, boardwalk: 1, rails: 0.3, flag: 0, steps: 0, salt: 0, snow: 0 };
-    // (asked of sixteen thousand cells a frame: the materials' answers and the ragged edge's chances are tables, made once)
-    const TK = this.frostTk || (this.frostTk = Uint8Array.from({ length: 256 }, (_, i) => { try { const M = PW.material(i); return !M.gloss && !M.glow && !M.lamp ? 1 : 0; } catch (e) { return 1; } }));
-    const RG = this.frostRg || (this.frostRg = Float32Array.from({ length: 256 * H }, (_, i) => (hash01(i & 255, i >> 8) - 0.5) * 0.1));
-    const roadTake = ROAD_TAKE[(PW.REG[w.region] || {}).path] ?? 0.45;
-    const take = (sx, y) => { const rt = y >= P0 && y < P0 + PW.GROUND_ROWS ? roadTake : 1; return !gb || TK[gb.m(y * W + sx)] ? rt : 0; };
-    // Each world cell's lie and shade kept in a ring per row indexed by its world column, as wetGround's are (a Map keyed
-    // by world cell grew by every cell ever walked past: hundreds of thousands after a morning, and the TV fell to 5 fps).
-    // At most 160 new and 20 stale cells asked a frame, so no frame waits on the shade.
-    const NR = 512, NY = H, R = this.frostR || (this.frostR = { tag: new Int32Array(NR * NY).fill(-2147483648), low: new Float32Array(NR * NY), sh: new Uint8Array(NR * NY), cr: new Uint8Array(NR * NY), t: new Float32Array(NR * NY) }), t = this.t, over = { dir: 1, len: 0, ax: 0, ay: 1.2, alpha: 1 };
-    let fresh = 160, reask = 20;   // (the sun's shade asked again every quarter minute, a crown overhead once)
-    const fr = [0, 0.12, 0.22, 0.34, 0.46].map((a) => `rgba(229,236,247,${(a * (1 - 0.4 * LS.night)).toFixed(2)})`);
-    const F = E.lakes && E.lakes.field;
-    for (let y = G0 + 4; y < H - 1; y++) {
-      const sc = E.groundScale(y); let run = -1, rl = 0;
-      const flush = (end) => { if (run >= 0 && rl) { g.fillStyle = fr[rl]; g.fillRect(run, y, end - run, 1); } run = -1; rl = 0; };
-      for (let sx = 0; sx < W; sx += 2) {               // cells two pixels wide, one high, their edges ragged: rime on the grass, not a wash
-        const wxp = Math.round(cam + W / 2 + (sx + 1 - W / 2) / sc), wx = Math.floor(wxp / 4), i = y * NR + (wx & (NR - 1));
-        const tk = take(sx, y); if (!tk) { if (rl) flush(sx); continue; }   // (paving, water, glass: none)
-        if (R.tag[i] !== wx) { R.tag[i] = wx; R.low[i] = PW.fbm2(wx / 9, (y & ~1) / 5, 1407, 2); R.t[i] = -1e9; R.sh[i] = i > 0 ? R.sh[i - 1] : 0; R.cr[i] = i > 0 ? R.cr[i - 1] : 0; }
-        const first = R.t[i] < -1e8;
-        if (t - R.t[i] > 12 + (wx % 7 + 7) % 7 && (first ? fresh-- > 0 : reask-- > 0)) { R.sh[i] = sd && E.inShade(sx + 2, y, sd, 0, [0]) > 0.3 ? 1 : 0; if (first) R.cr[i] = y < P0 && E.inShade(sx + 2, y, over, 0, [0]) > 0.5 ? 1 : 0; R.t[i] = t; }
-        const left = R.sh[i] ? shadeLeft : Math.min(sunLeft, shadeLeft);
-        const v = k * tk * (R.cr[i] ? 0.35 : 1) * left * (2.2 * R.low[i] - 0.3) + RG[y << 8 | wxp >> 1 & 255];   // (in drifts and patches, their edges ragged)
-        const lv = v < 0.2 || (F && F.wet(wxp, y - G0 - 3)) ? 0 : v > 0.8 ? 4 : v > 0.6 ? 3 : v > 0.4 ? 2 : 1;   // (never on the water)
-        if (lv !== rl) { flush(sx); if (lv) { run = sx; rl = lv; } }
-        if (glit && lv === 4 && hash01(wxp >> 1, y * 3 + 1) < 0.5) { const a = this.E.facet(sx, y, (wxp >> 1) * 977 + y, LS, 500) * glit * 2;   // (an ice needle's face: the stage's facet rule)
-          if (a > 0.3) sparks.push(sx + (wxp & 1), y, a); }
-      }
-      flush(W);
-    }
+    if (!glit) return;
+    // (the rime itself lies in the ground's own colour by its light: groundRime; here its ice needles, each a facet turned its own way: the stage's facet rule)
+    const sparks = [], cam = w.camX, gb = E.gbAsk ? E.gbAsk() : null, TK = this.frostTk || (this.frostTk = Uint8Array.from({ length: 256 }, (_, i) => { try { const M = PW.material(i); return !M.gloss && !M.glow && !M.lamp ? 1 : 0; } catch (e) { return 1; } }));
+    for (let y = G0 + 4; y < H - 1; y++) { const sc = E.groundScale(y);
+      for (let sx = 0; sx < W; sx += 2) { const wx = Math.round(cam + W / 2 + (sx + 1 - W / 2) / sc) >> 1; if (hash01(wx, y * 3 + 1) > 0.14 * k || gb && !TK[gb.m(y * W + sx)]) continue;
+        const a = E.facet(sx, y, wx * 977 + y, LS, 500) * glit * 2; if (a > 0.3) sparks.push(sx, y, a); } }
     for (let i = 0; i < sparks.length; i += 3) E.emit(sparks[i], sparks[i + 1], 1, 1, [255, 255, 250], sparks[i + 2] * Math.min(1, LS.mult[1] + 0.3));   // sun (or moon) off the ice crystals
   }
   /* The night and the morning that made the frost now, from the world's own weather and temperatures (worked out again
@@ -665,10 +633,6 @@ class Life {
   }
   /* The road after weather: wet and dark, snow whitening it; what stands and stays on it is the ground's (ground.js). */
   road(LS) {
-    const w = this.E.world, g = this.E.g, E = this.E;
-    if (this.wet > 0.02) {
-      E.wetLay(0, PATH0, W, PATH1 - PATH0, Math.round(255 * 0.22 * this.wet));   // the road darker wet: its own colour darkened (engine.wetLay), not a dark wash over it
-    }
     // (the snow lying on the verges and the road is the ground's own colour, lit as the ground is: snowLie, engine.js)
     this.wetGround(LS);                              // the ground darker where it is wet, drying unevenly
     this.frost(LS);                                  // rime after a freezing night, going first where the sun reaches
@@ -679,18 +643,17 @@ class Life {
 
   /* The snow lying on the ground, for the ground's light (engine LS.snowLie; the engine's chiplight.js snowAt lays it into
    * the ground's own colour where it faces the sky, by what each pixel is made of - none on the beach's wet sand, on salt or
-   * water): how much at most, in eighths (each step lights the ground's pieces again), and the road's rows, trodden, keeping
-   * under two thirds of it. Not on ground with its own fire (Cinderveil's warm field) nor on a salt basin's flats (salt melts
+   * water; a trodden road under two thirds of the grass's): how much at most, in eighths (each step lights the ground's pieces again). Not on ground with its own fire (Cinderveil's warm field) nor on a salt basin's flats (salt melts
    * it: their ground is not drawn as salt pixel by pixel). Not a pale wash over the lit picture (that stops at a lantern's
    * pool's edge, and glows at night). */
   snowLie() {
     const L = (PW.LAND && PW.LAND[this.E.world.region]) || {}, k = L.basin === "salt" || (L.heat || 0) > 0.5 ? 0 : Math.round(this.snow * 0.55 * 8) / 8;
-    return k > 0 ? { snow: k, snowRow: [PATH0, PATH1, 0.64] } : null;
+    return k > 0 ? { snow: k } : null;
   }
 
   /* The rime on what stands (LS.rimeLie, laid as the snow is: chiplight.js snowAt): the night's frost on whatever faces the open
    * sky - roofs, walls' copings, the tops of crowns - where the ground has it; an upright wall, which sees as much warm land as
-   * cold sky, takes none (the turf and the road have theirs from frost(), cell by cell as the shade crosses them). The sun takes it first off the faces it stands on (thaw), the warming air off the rest. */
+   * cold sky, takes none (the ground's own: groundRime). The sun takes it first off the faces it stands on (thaw), the warming air off the rest. */
   rimeLie() {
     if (this.snow > 0.3 || !PW.tempAt || (PW.off && PW.off.has("frost"))) return null;
     const F = this.frostState(), force = this.rimeForce || 0, k = Math.round(Math.max(force, F.formed) * (force ? 1 : F.shade) * 0.45 * 16) / 16; this.rimeForce = 0;   // (thin: what is under it shows through)
@@ -698,6 +661,9 @@ class Life {
     const th = force ? 0 : (1 - F.sun) * 2 / Math.max(0.1, Math.sin(Math.max(0, this.E.world.sun()[0]) * Math.PI / 180));
     return k > 0 ? { snow: k, snowCol: RIME, snowSide: 0, snowThin: 1.2, snowRow: [G0 - 2, H, 0], thaw: Math.min(8, Math.round(th * 4) / 4) } : null;
   }
+
+  /* The same rime on the ground, near and far (LS.snowLie when no snow lies): as much as each thing takes of lying snow (its material's snowHold: a trodden road less than the grass). */
+  groundRime(R) { return R ? Object.assign({}, R, { snow: Math.min(0.5, R.snow * 1.2), snowSide: 0.35, snowRow: [0, 0, 1] }) : null; }
 
   /* ---------------------------------------------------------------- snow settling on everything */
   /* A chunk's tops, whitened: every opaque pixel with sky above it, two deep. Made once per chunk. */

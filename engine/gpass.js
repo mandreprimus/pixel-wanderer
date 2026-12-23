@@ -665,7 +665,10 @@ float vn(vec2 q) { vec2 i = floor(q), f = q - i; f = f * f * (3.0 - 2.0 * f); in
   return mix(mix(hash2(x, y, 811), hash2(x + 1, y, 811), f.x), mix(hash2(x, y + 1, 811), hash2(x + 1, y + 1, 811), f.x), f.y); }
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0);
-  if (z.x <= 0.0 || texelFetch(gC, c, 0).a <= 0.0) { o = vec4(0.0); return; }
+  // (a thing lies on the screen's grid, finer than these cells: over open sky a sliver of it can hang out of its own cells by its edge. The sky's cell beside it takes its
+  // air: the sky's own colour, so the sky itself is not changed - else each far thing in a fog had a thin black line down one side)
+  if (z.x <= 0.0) { z = texelFetch(gZ, c + ivec2(1, 0), 0); if (z.x <= 0.0 && c.x > 0) z = texelFetch(gZ, c - ivec2(1, 0), 0); if (z.x > 0.0) z.w = 0.0; }
+  if (z.x <= 0.0) { o = vec4(0.0); return; }
   float st = floor(z.y + 0.5), y = float(c.y) + 0.5, d = dOf(z.x), mpp = d / CAM.x;
   float land = z.z >= 0.0 ? z.z : (st == SGROUND || st == SFG) ? y : max(y, LENS.w);
   float h = max(0.0, land - y) * mpp, he = CAM.z;

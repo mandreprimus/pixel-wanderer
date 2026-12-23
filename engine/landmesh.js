@@ -107,9 +107,10 @@ class LandMesh {
     const E = this.E, B = PX.landBand(b), cam = E.world.camXf, W = PX.W, lname = "land@" + b, r = E.drawSpan || [0, W], sp = E.drawSpan ? [0, W] : r;
     // the pieces whose farthest ring - the widest look along the road - comes into view
     const U0 = cam + W / 2 - W / 2 / B.p[0], U1 = cam + W / 2 + W / 2 / B.p[0], kA = Math.floor(U0 / B.CW), kB = Math.floor(U1 / B.CW), vis = [];
-    const h = [0, 1].map((e) => PX.CAM.lens.hazeOf(LS, B.p[e ? RINGS - 1 : 0])), tk = E.lightKeyOf(LS, h[1]) + "|" + h[0].toFixed(3) + (LS.rimeLie && LS.rimeLie.snow > 0 ? "|sn" + LS.rimeLie.snow : "");
+    const lie = [LS.snowLie, LS.rimeLie].find((q) => q && q.snow > 0) || null;   // (what lies on the ground lies on the land beyond it: snow, else rime; the road's trodden rows are the near ground's alone)
+    const h = [0, 1].map((e) => PX.CAM.lens.hazeOf(LS, B.p[e ? RINGS - 1 : 0])), tk = E.lightKeyOf(LS, h[1]) + "|" + h[0].toFixed(3) + (lie ? "|sn" + lie.snow + "," + (lie.thaw || 0) : "");
     const CL = E.chipL || (E.chipL = {}); let CP = CL[lname + "|P"];
-    if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h[1], true, true); if (LS.rimeLie && LS.rimeLie.snow > 0) Object.assign(P, LS.rimeLie); P.hFar = h[0];
+    if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h[1], true, true); if (lie) Object.assign(P, lie, { snowRow: [0, 0, 1] }); P.hFar = h[0];
       if (LS.src && LS.src.D0) { const t = LS.tint || [1, 1, 1]; P.D = LS.src.D0.map((v, i) => v * t[i]); } CP = CL[lname + "|P"] = { tk, P }; }
     const dk = E.dirKeyOf(CP.P); let D = CL[lname]; if (!D || D.dk !== dk) D = CL[lname] = { dk, done: false };
     const sd = E.sdFrame && E.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? E.sdFrame : null, sk = sd ? Math.round(sd.ax * 16) + "," + Math.round(sd.ay * 16) : "-";
@@ -155,7 +156,7 @@ class LandMesh {
     if (rects) { E.g.drawImage(t.tinted, X, t.y); E.env.drawBoughs(t.tinted, x, t.y, rects); }   // (over itself at rest: where a bough swings off, the leaves behind it show, not the sky)
     else if (t.bits) { for (const [bx, by, bw, bh] of t.bits) if (X + bx < W && X + bx + bw > 0) E.g.drawImage(t.tinted, bx, by, bw, bh, X + bx, t.y + by, bw, bh); }   // (bits: only where its things are, when its builder says)
     else E.g.drawImage(t.tinted, X, t.y);
-    E.g.glide = false; E.gbPar = was; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y);
+    E.g.glide = false; E.gbPar = was; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y); if (t.sheds) E.letGo(t.sheds, x, t.y);
   }
   /* ---- the same strips into the G-buffer (between C.begin and C.end) */
   note(rec) {

@@ -10,53 +10,10 @@
 (function (G) {
 "use strict";
 const PW = G.PW;
-const { W, H, HORIZON, G0, HW, HH, Rng, gridToRGBA, clamp } = PW;
+const { W, H, HORIZON, G0, HW, HH, Rng, clamp } = PW;
 const { FEET_Y } = PW;   // (gen.js: the shared rows)
 
 const TIER = { common: 8, uncommon: 0.35, rare: 0.05, legendary: 0.004 };   // per hour
-
-/* ---------------------------------------------------------------- small sprites */
-const ART = {   // hand-drawn; light from the upper right, cool shade beneath 
-  pumpkin: [["....g....", "..OhgOO..", ".OhOOOOO.", "OOYOOOYOd", "OOOOOOOOd", "OOYYYYYOd", ".dOYOYOd.", "..ddddd.."],
-    { g: [70, 110, 50], O: [230, 120, 30], h: [255, 170, 80], d: [170, 76, 24], Y: [255, 220, 110], _emit: "Y" }],
-  ferry: [[
-    ".....m......",
-    "....hwm.....",
-    "...hwwm.....",
-    "..hwwwm.....",
-    ".hwwwwm.....",
-    "hwwwwsm..f..",
-    ".....m...ff.",
-    "hbbbbbbbbbbb",
-    ".BbbbbbbbbB.",
-    "..BBBBBBBB..",
-    ".~~.~~.~~.~~",
-  ], { w: [236, 232, 220], h: [255, 255, 250], s: [190, 186, 180], m: [96, 74, 60], f: [200, 60, 60], b: [140, 96, 66], B: [92, 60, 42], "~": [200, 226, 240] }],
-  jelly: [[
-    "..hhh..",
-    ".hPPPp.",
-    "pPPpPPp",
-    "ppppppp",
-    "p.t.t.p",
-    "t..t..t",
-    ".t..t..",
-  ], { p: [190, 150, 250], P: [236, 210, 255], h: [255, 244, 255], t: [160, 120, 230], _emit: "pPht" }],
-  snailhouse: [[
-    "....h....",
-    "...RRR...",
-    "..hRRRr..",
-    ".rRRRRRr.",
-    ".WWWWWWs.",
-    ".WYWWYWs.",
-    ".WWWDWWs.",
-    ".WWWDWWs.",
-    "BBBBBBBBB",
-  ], { R: [176, 64, 52], h: [226, 110, 90], r: [120, 40, 34], W: [232, 222, 194], s: [184, 172, 150], Y: [255, 220, 120], D: [90, 64, 48], B: [120, 110, 100], _emit: "Y" }],
-  frog: [[".hh..hh.", "hyGhhyG.", "GGGGGGGG", "sGGGGGGs", ".ss..ss."], { h: [160, 226, 120], G: [104, 182, 84], s: [56, 120, 70], y: [20, 20, 20] }],
-};
-// the lights' second state: each bulb takes the next colour, so they twinkle slowly in turn (Christmas, below)
-const sprites = {};
-const art = (name) => sprites[name] || (sprites[name] = gridToRGBA(ART[name][0], ART[name][1]));
 
 /* The waking stag: stars as points on a 16x12 grid. */
 const STAG = [[2, 0], [3, 2], [1, 2], [4, 3], [5, 4], [4, 5], [5, 6], [7, 6], [10, 6], [12, 6], [13, 5], [13, 8], [12, 11],
@@ -101,6 +58,11 @@ const bandWash = (g, x1, edges, style, shift = 0) => {
 const backX = (E, e) => E.snap(e.x) + E.snap(-E.world.camX * 0.55);
 const startBack = (E, m = 60) => E.snap(E.world.camX * 0.55 + W + m);
 const farX = (E, e) => E.snap(e.x) + E.snap(-E.world.camX * 0.08);
+/* Where a thing on the skyline stands: [x, its foot's row], on a crest of the land itself at its farthest (landscape.js), found near where it was to be seen and kept while it lasts - so it goes by with that crest, and what is nearer hides its foot. */
+const SKYLINE = 0.105;
+function onSkyline(E, e) { const w = E.world, C = w.camXf + W / 2, row = (U) => PW.landRowAt(w.region, w.seed, U, SKYLINE);
+  if (e.crest == null || e.crestOf !== w.region) { const x0 = farX(E, e); let best = 1e9; for (let d = -48; d <= 48; d += 4) { const U = C + (x0 + d - W / 2) / SKYLINE, r = row(U) + Math.abs(d) * 0.04; if (r < best) { best = r; e.crest = U; } } e.crestOf = w.region; }
+  return [E.snap(W / 2 + (e.crest - C) * SKYLINE), Math.round(row(e.crest)) + 2]; }
 const hsl = (h, s, l) => { const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12;
     return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
 PW.hslRgb = hsl;   // (hue in degrees, s and l 0..1) as [r, g, b]
@@ -142,9 +104,8 @@ function drawn(E, key, w, h, x, y, LS, paint, o = {}) { return stand(E, "dr|" + 
 PW.drawn = drawn;
 /* Draw a sprite tinted by the scene at low-res (x, y = feet, centre). */
 /* Something made in the round (tableaux.js) that hangs in the air: x its centre, y its bottom row. */
-function aloft(E, name, x, y, LS, o = {}) { return stand(E, "prop|" + name, PW.madePic(name), x, y, LS, !!o.flip, o.par, o.ground ?? G0, null, o.air); }
+function aloft(E, name, x, y, LS, o = {}) { return stand(E, "prop|" + name, PW.madePic(name), x, y, LS, !!o.flip, o.par, o.ground ?? G0, o.up, o.air); }
 PW.aloft = aloft;
-function blitArt(E, name, x, y, LS, flip = false, par) { return stand(E, "ev|" + name, art(name), x, y, LS, flip, par); }
 
 /* ---------------------------------------------------------------- the catalog */
 /* layer: "space" (with the sky, before the clouds: what is beyond the air), "sky" (after clouds), "far" (after the far hills), "back" (just behind the road, moving
@@ -259,17 +220,11 @@ const CATALOG = [
   { id: "paper-birds", name: "Paper-bird migration", tier: "rare", regions: any, when: all(day, migrating, is("clear", "overcast")), dur: 40, layer: "fx",
     init(e) { const r = new Rng(e.seed); e.y = r.uniform(80, 170); e.n = r.integers(7, 13); e.dir = e.rising === false ? -1 : 1; },   // (south as the year falls: events.start notes rising)
     draw(e, E, LS) {
-      const g = E.g, x0 = e.dir < 0 ? HW + 40 - e.t * 34 : -200 + e.t * 34;
-      // a V behind its leader, one arm above and one below; each a folded bird in art pixels (two units of this pass),
-      // far enough from the next that no two touch: a body
-      // with a beak, two wings of two short strokes each, which beat up, level, down; paper white on the side the sun
-      // is, a grey fold on the other
-      const P = (x, y, w, h, c) => { g.fillStyle = c;
-        g.fillRect(Math.round(x / 2) * 2, Math.round(y / 2) * 2, w * 2, h * 2); }, pale = PW.litCss([246, 242, 232], LS), fold = PW.litCss([196, 194, 200], LS);
+      const x0 = e.dir < 0 ? HW + 40 - e.t * 34 : -200 + e.t * 34;
+      // a V behind its leader, one arm above and one below, each far enough from the next that no two touch
       for (let k = 0; k < e.n; k++) {
-        const x = x0 + Math.abs(k - e.n / 2) * 30 * -e.dir, y = e.y + (k - e.n / 2) * 9, b = Math.sin(E.t * 2.4 + k * 1.3), up = b > 0.4 ? -1 : b < -0.4 ? 1 : 0;
-        P(x - 2, y, 2, 1, pale); P(x + (e.dir > 0 ? 2 : -4), y, 1, 1, fold);
-        for (let q = 1; q <= 2; q++) { P(x - 2 - q * 4, y + up * q * 2, 2, 1, e.dir > 0 ? fold : pale); P(x - 2 + q * 4, y + up * q * 2, 2, 1, e.dir > 0 ? pale : fold); }
+        const x = x0 + Math.abs(k - e.n / 2) * 44 * -e.dir, y = e.y + (k - e.n / 2) * 15, b = Math.sin(E.t * 2.4 + k * 1.3), f = b > 0.4 ? 0 : b < -0.4 ? 2 : 1;
+        aloft(E, "paper-bird@" + f, Math.round(x / 2), Math.round(y / 2) + (f === 0 ? 2 : 0), LS, { up: true, ground: 0, flip: e.dir > 0 });
       }
       return x0 > -260 && x0 < HW + 260;
     } },
@@ -307,9 +262,10 @@ const CATALOG = [
     // one ferry crossing; two in convoy, the second higher and further off; or one crossing the other way, low
     init(e) { const r = new Rng(e.seed); e.y = r.uniform(50, 100); e.v = new Rng(e.seed + 5).integers(3); },
     draw(e, E, LS) {
-      if (e.v === 2) { blitArt(E, "ferry", -20 + e.t * 2.2, e.y + 20 + Math.sin(E.t * 0.7) * 1.5, LS, false, PW.PAR.skyfar); return; }
-      blitArt(E, "ferry", W + 20 - e.t * 2.4, e.y + Math.sin(E.t * 0.8) * 1.5, LS, true, PW.PAR.skyfar);
-      if (e.v === 1) blitArt(E, "ferry", W + 70 - e.t * 2.1, e.y - 16 + Math.sin(E.t * 0.8 + 1) * 1.5, LS, true, PW.PAR.far);
+      const go = (x, y, right, par) => aloft(E, "sky-ferry@" + Math.floor(E.t * 1.6 + y) % 4, x, y + 24, LS, { flip: !right, par, ground: 0 });   // (its cloth oars sculling)
+      if (e.v === 2) { go(-40 + e.t * 2.6, e.y + 20 + Math.sin(E.t * 0.7) * 1.5, true, PW.PAR.skyfar); return; }
+      go(W + 40 - e.t * 2.7, e.y + Math.sin(E.t * 0.8) * 1.5, false, PW.PAR.skyfar);
+      if (e.v === 1) go(W + 130 - e.t * 2.9, e.y - 30 + Math.sin(E.t * 0.8 + 1) * 1.5, false, PW.PAR.far);
     } },
   { id: "ridge-lanterns", name: "Lantern procession on the ridge", tier: "rare", regions: any, when: night, dur: 500, layer: "far",
     // a string of small gold lights going up along the far crest, unhurried; now and then one stops, and closes the gap
@@ -323,7 +279,7 @@ const CATALOG = [
     // smoke rising in a thread, its light one of the world's lights; dancers going round it, dark against it
     init(e, E) { e.x = E.world.camX * 0.08 + new Rng(e.seed).uniform(W * 0.15, W * 0.85); e.fl = new PW.Flame(3, 12, FAR_FIRE, e.seed); },
     draw(e, E, LS) {
-      const x = farX(E, e), y = (E.topOf("far", x) ?? Math.round(HORIZON) - 5) + 1, g = E.g, fuel = Math.min(1, e.t / 90, (e.dur - e.t) / 120), air = E.life ? -E.life.airAt(Math.max(0, Math.min(W, x))) : 0;
+      const [x, foot] = onSkyline(E, e), y = foot - 2, g = E.g, fuel = Math.min(1, e.t / 90, (e.dur - e.t) / 120), air = E.life ? -E.life.airAt(Math.max(0, Math.min(W, x))) : 0;
       e.fl.step(E.dtLast ?? 1 / 30, fuel, air); const heat = e.fl.heat();
       if (x < -20 || x > W + 20) return true;
       e.fl.draw(g, x, y);
@@ -464,8 +420,7 @@ const CATALOG = [
       for (const [x0, y0, ph] of e.j) {
         const rise = e.v === 2 ? e.t * 0.12 : 0;
         const x = (((x0 - e.t * (e.v === 2 ? 0.6 : 3) + Math.sin(E.t * 0.4 + ph) * (e.v === 1 ? 2 : 8)) % (W + 20)) + W + 20) % (W + 20) - 10, y = y0 + 30 * (e.v === 2 ? 1 : 0) - rise + Math.sin(E.t * 0.7 + ph) * (e.v === 1 ? 2 : 6);
-        blitArt(E, "jelly", x, y, LS);
-        E.emit(E.snap(x) - 1, Math.round(y) - 4, 2, 2, [204, 153, 255], 0.6);   // the glow in its bell, its own light
+        aloft(E, `jelly${ph > 3 ? 1 : 0}@${Math.floor(E.t * 1.4 + ph) % 4}`, x, Math.round(y) + 8, LS, { par: 1, ground: G0 + 8 });   // (its own light in its bell)
       }
     } },
   { id: "lantern-moths", variants: 3, name: "Lantern moths", tier: "uncommon", regions: ["emberwood", "mycelium", "glimmerfen"], when: night, dur: 240, layer: "fx",
@@ -516,15 +471,11 @@ const CATALOG = [
       return e.t * 40 < W + 110;
     } },
   { id: "snail-caravan", name: "Snail caravan", tier: "rare", regions: ["mycelium"], when: day, dur: 900, layer: "road",
-    init(e, E) { e.x = E.world.camX + W + 20; if (!E.critterImgs.snail) E.critterImgs.snail = PW.critterFrames("snail"); },
-    draw(e, E, LS) {
-      e.x -= 2 * (E.dtLast ?? 1 / 30) / 2; e.dist = (e.dist || 0) + 2 * (E.dtLast ?? 1 / 30) / 2;
-      for (let k = 0; k < 5; k++) {
-        const y = Math.floor(H * 0.82), x = E.groundX(e.x + k * 20 - E.world.camX, y), fi = PW.beastStep(e.dist / 1.5 + k * 0.5, E.critterImgs.snail.length);   // the foot's wave, a step per 1.5 px
-        stand(E, "crit|snail|" + fi, E.critterImgs.snail[fi], x, y, LS, true);
-        blitArt(E, "snailhouse", x + 1, y - 5, LS);
-      }
-      return E.groundX(e.x - E.world.camX, Math.floor(H * 0.82)) > -140;
+    init(e, E) { e.x = E.world.camX + W + 40; },
+    draw(e, E, LS) {   // three of them nose to tail, a foot's wave along each as it goes
+      const go = 1.6 * (E.dtLast ?? 1 / 30), y = Math.floor(H * 0.82); e.x -= go; e.dist = (e.dist || 0) + go;
+      for (let k = 2; k >= 0; k--) PW.blitProp(E, "snail-house@" + Math.floor(e.dist / 3 + k * 1.4) % 4, E.groundX(e.x + k * 62 - E.world.camX, y), y, LS, { flip: true });
+      return E.groundX(e.x - E.world.camX, y) > -200;
     } },
 
   /* ---- town life: townsfolk walking along the far side of the street, both ways, while the travelers are in a
@@ -580,7 +531,7 @@ const CATALOG = [
       for (let i = i0; i < i0 + W / sp + 3; i++) {
         if (PW.hash01(i, 3131) < 0.55) continue;
         const y = Math.floor(H * 0.83) + Math.floor(PW.hash01(i, 3133) * 3), x = E.groundX(i * sp + PW.hash01(i, 3132) * 30 - w.camX, y);
-        blitArt(E, "pumpkin", x, y, LS);
+        PW.blitProp(E, "pumpkin" + Math.floor(PW.hash01(i, 3134) * 3), x, y, LS);
         if (E.lampOn > 0) E.emit(E.snap(x), y - 4, 1, 1, [255, 153, 51], E.lampOn * candle(E, "gourd" + i, x), null, "flame");   // the candle in it, lit at dusk: its flame's heat (air.js)
       }
       return true;
@@ -797,6 +748,6 @@ class Events {
 }
 
 PW.MOMENTS = PW.MOMENTS || []; PW.PIECES = PW.PIECES || {};
-PW.EV = { candle, art, blitArt, stand, drawn, walker, ART, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, startFar, ahead, fixed, FEET_Y, SET_Y, STAG };
+PW.EV = { candle, stand, drawn, walker, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, md, windy, calm, midday, fade, bandWash, backX, startBack, farX, onSkyline, startFar, ahead, fixed, FEET_Y, SET_Y, STAG };
 Object.assign(PW, { CATALOG, Events, TIER });
 })(typeof self !== "undefined" ? self : this);

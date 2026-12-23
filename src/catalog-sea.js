@@ -45,11 +45,6 @@ const seaRow = (E, sx, f) => { const s = PLANE ? (ebbing(E) ? null : planeCol())
 const seaPar = (y) => Math.max(PAR_FAR, (y - PW.HORIZON) * PW.CAM.D0 / (PW.CAM.HC * PW.CAM.F));
 // (the depth's haze is there to set one range of land off from the next; on open water the row tells the distance already, and a wet back a few hundred metres out is near black)
 const SEA_AIR = 0.3;
-/* A back breaking the water: an arch about column cx, half as wide as hw, its middle hh rows high over the picture's foot row, turned out as a round body is. */
-function arcOf(L, cx, hw, foot, hh, c) {
-  for (let i = 0; i < Math.round(hw * 2); i++) { const u = (i + 0.5 - hw) / hw, n = Math.max(1, Math.round(hh * Math.sqrt(1 - u * u))), x = Math.round(cx - hw + i);
-    L.faced((xx, yy) => [u * 0.8, -Math.sqrt(1 - u * u) * (1 - (yy - (foot - n)) / Math.max(2, hh)) * 0.95], () => L.rect(x, foot - n, x + 1, foot, c)); }
-}
 /* Where on screen the sea was open water in the last frame (the G-buffer: water, in the far or water stage, not covered
  * by a dune or a cliff in front): a whale comes up there, not behind the land. */
 function openSeaX(E, f, r) {
@@ -112,15 +107,12 @@ const CAT = [
     init(e, E) { const r = new Rng(e.seed + 5); e.kind = e.v ?? r.integers(2); e.f = 0.25 + r.random() * 0.3; e.x0 = E.world.camX * PAR_FAR + openSeaX(E, e.f, r); e.dir = r.random() < 0.5 ? 1 : -1; },
     draw(e, E, LS) {
       const g = E.g, w = E.world, t = e.t, x = E.snap(e.x0 + e.dir * t * 0.6 - w.camX * PAR_FAR), y = seaRow(E, x, e.f); if (y == null) return t < e.dur;
-      const per = 22, ph = (t % per) / per, last = t > e.dur - per, back = [50, 58, 72], spray = [250, 252, 255];
+      const per = 22, ph = (t % per) / per, last = t > e.dur - per, spray = [250, 252, 255];
       if (!clipSea(E, x - 14, x + 14, y)) { g.restore(); return t < e.dur; }
       g.restore();
       if (!PLANE && ph < 0.3 && PW.hash01(Math.floor(t * 4), e.seed % 997) < 0.5) pokeSea(E, x + e.dir * (PW.hash01(Math.floor(t * 4), e.seed % 997 + 5) * 10 - 5), y + 1, 0.8);   // its back breaking the surface
       // the back: up over 0.05..0.35 of each breath, a low dark arc (its dorsal fin on its last third) that rolls along
-      if (ph < 0.35) { const k = Math.sin(Math.PI * Math.min(1, ph / 0.35)), len = Math.round(5 + 11 * k);
-        const fin = k > 0.6 ? 1 : 0;
-        PW.drawn(E, `whale|${len}|${fin}`, len, 5, x, y, LS, (L) => L.material("wet hide", () => {   // (drawn heading right)
-          arcOf(L, len / 2, len / 2, 5, 3, back); if (fin) L.faced([0, -0.3], () => { L.rect(4, 0, 5, 3, back); L.px(3, 1, back); }); }), { flip: e.dir < 0, par: seaPar(y), ground: 0, air: SEA_AIR }); }   // its dorsal fin on its last third
+      if (ph < 0.35) PW.aloft(E, "whale-back@" + Math.min(7, Math.floor(ph / 0.35 * 8)), x, y, LS, { flip: e.dir < 0, par: seaPar(y), ground: 0, air: SEA_AIR });
       // the blow: rising for the first second and a half, then hanging and drifting with the wind as it thins
       if (ph < 0.4) { const age = ph * per, hgt = e.kind ? 16 : 11, wd = e.kind ? 1 : 4, rise = Math.min(1, age / 1.5), drift = (E.life?.driftAt(x,PAR_FAR,6) || 0) * Math.max(0, age - 1);
         const a = Math.max(0, 1 - Math.max(0, age - 2) / 6) * 0.95;
@@ -130,9 +122,7 @@ const CAT = [
           g.fillStyle = PW.litCss(spray, LS, 0.45 * a * (0.7 + 0.3 * PW.hash01(r, Math.floor(age * 2)))); g.fillRect(Math.round(x + dx - spread), yy, spread * 2 + 1, 1);
           if (r < hgt * 0.7) g.fillRect(Math.round(x + dx - Math.max(0, spread - 1)), yy, Math.max(0, spread - 1) * 2 + 1, 1); } }
       // the flukes as it sounds, at the end of the last breath
-      if (last && ph > 0.4 && ph < 0.8) { const k = Math.sin(Math.PI * (ph - 0.4) / 0.4), fx = x - e.dir * 5, hh = Math.round(8 * k);
-        if (hh > 0) PW.drawn(E, `flukes|${hh}`, 12, hh + 2, fx + 1, y, LS, (L) => L.material("wet hide", () => { L.faced((xx) => [xx < 6 ? -0.4 : 0.4, 0], () => L.rect(5, 2, 7, hh + 2, back));
-          if (hh >= 5) L.faced([0, -0.6], () => { L.rect(2, 1, 5, 3, back); L.rect(7, 1, 10, 3, back); L.rect(0, 0, 2, 1, back); L.rect(10, 0, 12, 1, back); }); }), { par: seaPar(y), ground: 0, air: SEA_AIR }); }   // the flukes
+      if (last && ph > 0.4 && ph < 0.8) PW.aloft(E, "whale-fluke@" + Math.min(5, Math.floor((ph - 0.4) / 0.4 * 6)), x - e.dir * 5, y, LS, { par: seaPar(y), ground: 0, air: SEA_AIR });
       return t < e.dur;
     } },
   { id: "sea-serpent", name: "The sea serpent", tier: "legendary", regions: ON_SEA, when: (w) => (day(w) || dusk(w)) && calm(w) && is("clear", "overcast")(w), dur: 260, layer: "far",
@@ -142,24 +132,16 @@ const CAT = [
     init(e, E) { const r = new Rng(e.seed + 9); e.f = 0.3 + r.random() * 0.25; e.x0 = E.world.camX * PAR_FAR + openSeaX(E, e.f, r) + 20; e.dir = r.random() < 0.5 ? 1 : -1; },
     draw(e, E, LS) {
       const g = E.g, w = E.world, t = e.t, x = E.snap(e.x0 + e.dir * t * 0.4 - w.camX * PAR_FAR), y = seaRow(E, x, e.f); if (y == null) return t < e.dur;
-      const up = Math.min(1, t / 20, (e.dur - t) / 20), body = [52, 88, 84], belly = [98, 132, 112], n = 4;
+      const up = Math.min(1, t / 20, (e.dur - t) / 20), n = 4, O = { flip: e.dir < 0, par: seaPar(y), ground: 0, air: SEA_AIR };
       if (!clipSea(E, x - 60, x + 40, y)) { g.restore(); return t < e.dur; }
       g.restore();
       if (!PLANE && PW.hash01(Math.floor(t * 3), e.seed % 991) < 0.6) pokeSea(E, x - e.dir * (Math.floor(PW.hash01(Math.floor(t * 3), e.seed % 991 + 5) * n) * 14 + 6), y + 1, 0.7 * up);   // the humps stir the water
       for (let k = 0; k < n; k++) {                      // the humps, the swell running back along them
-        const s = Math.sin(t * 0.5 - k * 1.1), hh = Math.round((3 + 3 * Math.max(0, s)) * up), hx = x - e.dir * (k * 14 + 6), hw = 5 + (k === 0 ? 1 : 0) - (k === n - 1 ? 2 : 0);
-        if (hh < 1) continue;
-        for (let i = -hw; i <= hw; i++) { const c = Math.round(hh * Math.sqrt(Math.max(0, 1 - (i / (hw + 0.5)) ** 2))); if (c < 1) continue;
-          g.fillStyle = PW.litCss(body, LS); g.fillRect(hx + i, y - c + 1, 1, c); }
-        g.fillStyle = PW.litCss(belly, LS); g.fillRect(hx - 2, y - hh + 1, 4, 1);   // the light along its back
+        const lift = Math.sin(t * 0.5 - k * 1.1) * 0.5 + 0.5, f = Math.round((k === n - 1 ? 3 : 5) * (0.35 + 0.65 * lift) * up);
+        if (up > 0.05) PW.aloft(E, "serpent-arch@" + f, x - e.dir * (k * 15 + 7), y, LS, O);
       }
       const nk = Math.max(0, Math.min(1, (t - e.dur * 0.4) / 8, (e.dur * 0.62 - t) / 8));   // the neck up for a while in the middle
-      if (nk > 0) { const nh = Math.round(24 * nk), hx = x + e.dir * 10;
-        g.fillStyle = PW.litCss(body, LS);
-        for (let r = 0; r < nh; r++) { const lean = Math.round(e.dir * Math.sin(r / 24 * 1.4) * 4); g.fillRect(hx + lean, y - r, r < nh * 0.5 ? 3 : 2, 1); }
-        if (nh > 16) { const top = y - nh, hx2 = hx + Math.round(e.dir * Math.sin(1.4) * 4), sx0 = e.dir > 0 ? hx2 : hx2 - 4;
-          g.fillRect(sx0, top - 2, 6, 3); g.fillRect(e.dir > 0 ? hx2 + 6 : hx2 - 6, top - 1, 2, 2);   // the head, its snout toward the way it looks
-          g.fillStyle = PW.litCss(belly, LS); g.fillRect(sx0, top - 2, 5, 1); g.fillStyle = PW.litCss([20, 24, 28], LS); g.fillRect(e.dir > 0 ? hx2 + 3 : hx2 - 2, top - 1, 1, 1); } }   // its eye
+      if (nk > 0) PW.aloft(E, "serpent-neck@" + Math.min(7, Math.floor(nk * 8)), x + e.dir * 10, y, LS, O);
       return t < e.dur;
     } },
   // the great ebb: once in a long while the sea goes out past its lowest water and on, past the horizon - over a few

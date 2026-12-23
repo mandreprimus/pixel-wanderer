@@ -118,7 +118,7 @@ class Lakes {
     // centimetres on the salt) shows its bed through it: the ground it lies on, in the season's colour
     // and it is lit as that ground is round it, level and soaked (bedLit)
     const R = PW.seasonReg(w.region, w.scene[1]), so = PW.soilOf ? PW.soilOf(w.region) : null;
-    const deep = PW.waterBody("water", LS.top.map((v) => v * 255), R.mirror ? 0.03 : Infinity, R.mirror ? bedLit(R.grass, so === "salt" ? "salt" : "sand", LS) : null);
+    const deep = PW.waterBody(PW.standingWater(w.region), LS.top.map((v) => v * 255), R.mirror ? 0.03 : Infinity, R.mirror ? bedLit(R.grass, so === "salt" ? "salt" : "sand", LS) : null);
     this.deepWord = ((255 << 24) | (deep[2] << 16) | (deep[1] << 8) | deep[0]) >>> 0;   // (the G-buffer's record of the water's own colour: engine.buildDepth, gbChip - what a mirror tints by)
     lo.fillStyle = `rgb(${deep})`; lo.fillRect(0, axis, W, D);   // its depths (the mirror over them: reflect.js)
     if (hot) { lo.fillStyle = `rgba(${hot.map((v, q) => Math.round(v * Math.min(1, LS.mult[q] + 0.15)))},0.45)`; lo.fillRect(0, axis, W, D); }   // as bright as the light on it

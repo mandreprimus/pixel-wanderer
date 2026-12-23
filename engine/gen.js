@@ -278,7 +278,7 @@ class Layer {
     let [x0, y0, x1, y1] = T.box; T.box = null;
     if (x1 < x0 && T.anim && T.anim.length) for (const a of T.anim) { x0 = Math.min(x0, a[1]); y0 = Math.min(y0, a[2]); x1 = Math.max(x1, a[1]);
       y1 = Math.max(y1, a[2]); }   // all of it moves (a stand of reeds): it stands all the same, its moving parts its picture
-    if (x1 < x0) { T.glints = null; T.smoke = null; return; }
+    if (x1 < x0) { T.glints = null; T.smoke = null; T.sheds = null; return; }
     if (PX.shadeFacings) PX.shadeFacings(T, [x0, y0, x1, y1]);   // its facings carry its drawn shading (normals.js: check 72)
     const w = x1 - x0 + 1, h = y1 - y0 + 1, o = T.crop(x0, y0, w, h);
     o.x = x0; o.y = y0; o.foot = Math.round(foot); o.ax = ax ?? x0 + w / 2; if (this.standWet) o.wet = true; if (stone) o.stone = true;   // (wet: it belongs to the water - a bridge, a boathouse, reeds)
@@ -286,7 +286,8 @@ class Layer {
     // is not put up at all (a stone, a bush, a flower on Glimmerfen's pools: pw artifacts "on water")
     if (!this.standWet && !stone) { const fx = Math.round(o.ax), fy = o.foot, inL = fx >= 0 && fx < this.W && fy >= 0 && fy < this.H, lk = this.lake;
       if (inL && ((this.mid && PX.liquid(this.mid[fy * this.W + fx])) || (lk && lk[fx * 2 + 1] && fy >= lk[fx * 2] - 1 && fy <= lk[fx * 2 + 1] + 1))) {
-        T.glints = null; T.anim = null; T.smoke = null; T.clear(x0, y0, w, h); return; } }
+        T.glints = null; T.anim = null; T.smoke = null; T.sheds = null; T.clear(x0, y0, w, h); return; } }
+    if (T.sheds) { o.sheds = T.sheds.map((a) => [a[0] - x0, a[1] - y0, ...a.slice(2)]); T.sheds = null; }   // the crowns on it letting go of leaves or petals (stage.js shed)
     if (T.glints) { o.glints = T.glints.map(([gx, gy, c]) => [gx - x0, gy - y0, c]); T.glints = null; }   // its glints go with it
     if (T.smoke) { o.smoke = T.smoke.map(([sx, sy, sz]) => [sx - x0, sy - y0, sz]); T.smoke = null; }   // and the smoke of its hearths
     if (T.anim) { o.anim = T.anim.map((a) => { const b = a.slice(); b[1] -= x0; b[2] -= y0; return b; }); T.anim = null; }   // and what moves on it, drawn live (engine.drawStanders)

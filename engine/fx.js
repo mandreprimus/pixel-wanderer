@@ -40,7 +40,6 @@ function rainStreaks() {
 
 const REGION_PARTICLES = {
   petals: [6, [[255, 214, 230], [255, 255, 240], [250, 180, 200]], "fall", "flake"],
-  leaves: [10, [[230, 90, 40], [250, 160, 60], [200, 50, 40]], "fall", "flake"],
   fireflies: [6, [[200, 255, 120]], "hover", "firefly"],
   wisps: [1, [[150, 236, 220], [176, 214, 255]], "wisp", "wisp"],   // marsh lights (a fen's own light when the fireflies are gone): few, low, slow
   spores: [10, [[255, 120, 220], [110, 240, 255]], "rise", "spore"],
@@ -183,11 +182,15 @@ class FX {
         const z = rainZ(this.u(0, 1)), vy = this.u(30, 70) * z, dx = this.u(-8, 8) * z, land = landY(z), vx = -air(HW / 2, z, fallH(-10, land, z)) + dx;
         return { x: this.u(...span(vx, vy, z, -10, land)), y: -10, vx, vy, fall: vy / metre(z), dx, drag: 1.5, follow: 1, cam: z, life: 40 / Math.max(0.3, z), ph: this.u(0, 6.28), z, land, settles: 1 };
       });
+    // leaves and petals let go by the crowns in view, each in its tree's own colour, more of them on a gust (mods.shed: stage.js)
+    if (mods.shed) for (let k = Math.floor(16 * mods.shedAmount() * (0.25 + 1.9 * Math.min(1, mods.gust ?? 0.3)) * dt + r.random()); k > 0 && this.amb.length < 500; k--) {
+      const s = mods.shed(); if (!s) continue; const m = metre(s.z), vy = this.u(0.6, 1.6) * m, dx = this.u(-0.6, 0.6) * m;
+      this.amb.push({ col: s.col, look: "flake", ph: this.u(0, 6.28), cam: s.z, z: s.z, land: s.foot * K + this.u(-1, 1.5) * s.z * K, x: s.x * K, y: s.y * K, vx: 0, vy: 0, fall: vy / m, dx, drag: 1, follow: 1, life: 40, settles: 1, clear: s.clear * K }); }
     const P = REGION_PARTICLES[regionKind];
     if (P) {
       let [rate, cols, motion, look] = P;
       rate *= mods.particleRate || 1;
-      if (regionKind === "leaves" || regionKind === "petals") rate *= 0.3 + 1.8 * Math.min(1, mods.gust ?? 0.3);   // they come down with the gusts
+      if (regionKind === "petals") rate *= 0.3 + 1.8 * Math.min(1, mods.gust ?? 0.3);   // they come down with the gusts
       if (regionKind === "fireflies") rate *= (0.3 + 1.5 * night) * 0.11;
       if (regionKind === "wisps") rate *= Math.max(0, night - 0.3) * 0.25;   // only after dark, and only a handful about at once   // (each stays long: a handful about)
       if ((regionKind === "spores" || regionKind === "glitter") && night > 0.5) rate *= 1.4;
@@ -203,7 +206,7 @@ class FX {
         const p = { col: cols[r.integers(cols.length)], look, ph: this.u(0, 6.28), cam: z, z, land };
         if (motion === "fall") {
           // petals and leaves come off the trees (the height the crowns are), not out of the sky; ash falls from above
-          const fromTrees = regionKind === "petals" || regionKind === "leaves", vy = (fromTrees ? this.u(0.6, 1.6) : this.u(1.2, 3.2)) * m, dx = this.u(-0.6, 0.6) * m, vx = -air(HW / 2, z, 6) + dx;
+          const fromTrees = regionKind === "petals", vy = (fromTrees ? this.u(0.6, 1.6) : this.u(1.2, 3.2)) * m, dx = this.u(-0.6, 0.6) * m, vx = -air(HW / 2, z, 6) + dx;
           Object.assign(p, { x: this.u(0, fromTrees ? HW : reach(vx, vy)), y: fromTrees ? at(3, 12) : -10, vx, vy, fall: vy / m, dx, drag: 1, follow: 1, life: 40, settles: 1 });
           p.vx = -air(Math.max(0, Math.min(HW, p.x)), z, 6) + dx;   // (moving with the air where it starts)
         }
@@ -235,7 +238,7 @@ class FX {
         p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
         if (sway && !p.settled) { if (p.fall) p.ph += dt * 2 * Math.PI * 1.5 * p.fall; else p.ph += dt * 2;   // (a falling leaf or flake rocks side to side as fast as it falls; a flier's own wandering flight)
           p.x += Math.sin(p.ph) * sway * (p.z || 1) * dt; }
-        let zt; if (p.settles && !p.settled && p.vy > 0 && (n++ & 3) === 0 && (zt = topAt(p))) { p.settled = true; p.vx = p.vy = 0; p.z = zt + 0.002; p.life = p.look ? this.u(20, 50) : this.u(4, 14); }   // (asked every fourth: a few hundred at once; it lies on that surface, in front of it)
+        let zt; if (p.settles && !p.settled && p.vy > 0 && !(p.y < p.clear) && (n++ & 3) === 0 && (zt = topAt(p))) { p.settled = true; p.vx = p.vy = 0; p.z = zt + 0.002; p.life = p.look ? this.u(20, 50) : this.u(4, 14); }   // (asked every fourth: a few hundred at once; it lies on that surface, in front of it)
         if (p.land != null && !p.settled && p.y > p.land) {   // it reaches the land at its distance
           if (p.settles && p.vy > 0) { p.settled = true; p.vx = p.vy = 0; p.y = p.land; p.z += 0.01; p.life = p.look ? this.u(30, 70) : this.u(3, 9); p.ground = 1; }
           else if (p.drop) { p.x -= (p.vx - cam * p.cam) * (p.y - p.land) / p.vy; p.life = 0; if (p.drop === 1 && mods.landed && dm) { const lk = mods.landed(p.x / K, p.land / K, p.z, p.vy / metre(p.z)); if (lk === "ground" && this.splashes.length < 300) this.splashes.push({ x: p.x, y: p.land, z: p.z, life: 0.18 }); } }
@@ -268,8 +271,10 @@ class FX {
     // their own waves, and drift free again when the music stops
     if (this.beat) for (const q of ff) if (q.fp > 0.75) q.fp = 1; else if (q.fp > 0.4) q.fp += 0.04 + 0.04 * q.fp;   // (one nearly due flashes with it)
     for (const p of this.amb) {
-      if (p.ground === 1 && p.settled) { p.ground = 2; if (mods.settle && mods.settle(p.x / K, p.y / K, p.col)) p.life = 0; }   // a leaf on the ground: kept by the ground where it fell (or on a pack: engine.settleAt)
-      if (p.settled && mods.gustAt && (mods.strength || 0) * mods.gustAt(p.x / K, p.z || 1, 0.1) > 0.4 && r.random() < dt * 0.6) { p.settled = false; p.vy = -0.8 * metre(p.z || 1);
+      if (p.ground === 1 && p.settled) { p.ground = 2; if (mods.wetAt && mods.wetAt(p.x / K, p.y / K)) p.float = 1; else if (mods.settle && mods.settle(p.x / K, p.y / K, p.col)) p.life = 0; }   // a leaf on the ground: kept by the ground where it fell (or on a pack: engine.settleAt)
+      // on water it floats: carried by the current and by a thirtieth of the wind, until it comes ashore
+      if (p.float) { p.vx = (mods.current || 0) * K * p.z - air(p.x, p.z, 0.1) * 0.03; if (r.random() < dt * 3 && !mods.wetAt(p.x / K, p.y / K)) { p.float = 0; p.vx = 0; } }
+      if (p.settled && !p.float && mods.gustAt && (mods.strength || 0) * mods.gustAt(p.x / K, p.z || 1, 0.1) > 0.4 && r.random() < dt * 0.6) { p.settled = false; p.vy = -0.8 * metre(p.z || 1);
         p.life = 8; }   // and a gust takes it on
     }
     this.amb = move(this.amb, 14);
@@ -326,7 +331,7 @@ class FX {
     const lit = (p) => { if (!LS) return rgb(p.col);
       const ax = Math.round(p.x / 2), ay = Math.round(p.y / 2);
       if (E && ay > G0 + 2 && (p.lk === undefined || (n + (p.lkPh ??= (p.ph * 97) | 0)) % 8 === 0)) p.lk = E.lightLeft(ax, ay, 1, LS);
-      return PX.litCss(p.col, LS, 1, ay > G0 + 2 ? p.lk : null); };
+      return PX.litCss(p.col, LS, 1, ay > G0 + 2 ? p.lk : null, E && E.airOver ? E.airOver(ay, p.z || 1) : null); };
     for (const p of this.lanterns) {
       g.fillStyle = "rgb(255,214,140)"; g.fillRect(Math.round(p.x), Math.round(p.y), 3, 4);
       this.glow.draw(g, p.x + 1, p.y + 2, 6, [255, 150, 60], 0.6, true, true, null, 1, p.uid ||= ++UID);

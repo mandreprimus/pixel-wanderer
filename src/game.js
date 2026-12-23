@@ -521,9 +521,8 @@ Object.assign(PW.PIECES, {
   handbell: { layer: "ground", draw(p, E, LS) {
     const w = E.world, lead = w.lead; if (!lead) return;
     const hx = E.snap(lead.x - w.camXf + 5), hy = FEET_Y - 19, die = Math.max(0, 1 - p.t / 2.6), sw = Math.round(Math.sin(p.t * 11) * 1.4 * die);
-    const g = E.g, wood = PW.litCss([120, 84, 52], LS);
-    g.fillStyle = wood; g.fillRect(hx, hy, 1, 3);                                                 // the handle, in the hand
-    PW.drawn(E, "handbell", 5, 4, hx + sw + 0.5, hy + 6, LS, (L) => L.material("metal", () => L.faced((xx) => [(xx + 0.5 - 2.5) / 2.5 * 0.8, -0.1], () => { L.rect(1, 0, 4, 1, [236, 192, 76]); L.rect(0, 1, 5, 4, [236, 192, 76]); })), { ground: 0 });   // the bell, swinging
+    const g = E.g;
+    PW.blitProp(E, "handbell", hx + sw + 0.5, hy + 8, LS, { shadow: false });   // held up, swinging
     g.fillStyle = PW.litCss([252, 236, 180], LS);
     for (let k = 0; k < 2; k++) { const u = (p.t * 1.6 + k * 0.5) % 1; if (die <= 0) break;     // the rings of its sound going out
       E.pxRing(hx + sw + 0.5, hy + 5, 3 + u * 9, 2 + u * 6, (1 - u) * 0.8 * die); }

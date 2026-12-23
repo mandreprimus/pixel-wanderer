@@ -15,6 +15,10 @@ PW.propCache = cache;
 /* Props made in the round (things.js, and an animal's frame as "fox@3": beasts.js), their pictures drawn from their models into travellers.js. */
 const made = (name) => { let a = cache.get(name); if (a) return a; const k = name.indexOf("@"), T = k > 0 ? PW.THINGS[name.slice(0, k)] || PW.WILDLIFE[name.slice(0, k)] : PW.THINGS[name]; if (!T) return null; cache.set(name, a = PW.unpack(T.frames.all[k > 0 ? +name.slice(k + 1) : 0], T.inks)); return a; };
 PW.madePic = made;
+/* The same thing in a country's or a season's own colours: every ink of the stuff named turned toward the colour given, its own lights and darks kept. Its name, to draw it by. */
+const DYED = [];
+PW.dyed = (name, stuff, col) => { const c = col.map((v) => Math.round(v / 6) * 6), key = `${name}~${stuff}${c}`; if (cache.has(key)) return key; const k = name.indexOf("@"), T = PW.THINGS[k > 0 ? name.slice(0, k) : name], own = T.inks.filter((q) => q[0] === stuff).map((q) => q[1]), lum = (q) => q[0] * 0.3 + q[1] * 0.59 + q[2] * 0.11, mean = own.reduce((a, q) => a + lum(q), 0) / Math.max(1, own.length);
+  cache.set(key, PW.unpack(T.frames.all[k > 0 ? +name.slice(k + 1) : 0], T.inks.map(([m, q, e]) => [m, m === stuff ? c.map((v) => Math.min(255, v * lum(q) / mean)) : q, e]))); DYED.push(key); if (DYED.length > 60) cache.delete(DYED.shift()); return key; };
 /* Palette economy (claude-pxl's rule, and the 16-bit look): after a prop is drawn and shaded, near-identical
  * tones are merged into one palette, most-used colours first, each new colour kept only if it differs clearly
  * from every one already kept; the palette is capped by the prop's size. Pure white becomes a warm off-white
@@ -43,14 +47,10 @@ function economize(a) {
  * tree, a pack); flat - a panel square to us (a sign, a wall, a book); low - lying on the ground, its top to the sky
  * (a rug, a blanket, a rock shelf). By name or the start of one (made names: "fallen2|...", "knoll|..."). */
 const PROP_SHAPES = {
-  round: ["turtle", "dragon-rider", 
-    "ghost", "stranger", "dancer", "child", 
-    "fairy-ring", "oldtree-", "leviathan", "giant-stag",
-    "up-island", "moon-rock", "sit-rock", "fallen", "knoll|", "hot-spring", 
+  round: ["ghost", "stranger", "dancer", "child", 
+    "leviathan",
+    "up-island", "sit-rock", "fallen", "knoll|", 
     ],
-  upright: ["mushroom-homes", "treetop", "watchtower", "forest-shrine", "lighthouse", "windmills",
-    "monastery", "observatory", "sky-castle", "hamlet", "circus", "watermill", "inn", "castle", "bridge-town", "viaduct", "stilt-village", ],
-  flat: ["market", "night-market", "fort", "amphitheater", ],
   low: ["story-field"],
 };
 const shapeOf = (name) => { for (const [k, list] of Object.entries(PROP_SHAPES)) if (list.some((p) => name === p || name.startsWith(p))) return k; return null; };

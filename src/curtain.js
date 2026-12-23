@@ -4,8 +4,8 @@
 "use strict";
 const { PW, PX } = root;
 const G = 9.81, { hash2, fbm1 } = PX;
-const ramp = [[15,56,88],[20,88,117],[26,125,145],[47,158,161],[89,193,179],
-  [144,221,209],[89,164,192],[142,201,219],[194,229,235],[249,251,239]];
+const ramp = [[52,82,98],[66,100,114],[84,120,130],[110,148,152],[152,186,182],
+  [186,214,208],[124,158,172],[168,198,208],[208,226,232],[246,248,242]];
 // Reconstruct an upland snowpack and a draining reservoir from the same spells
 // as the valley. Fixed world-time bins keep visits independent of frame history.
 function catchment(w,s) {
@@ -76,7 +76,7 @@ function prepare(s) {
     // Respect overhangs, tree crowns and bedrock on any supplied card.
     a.blocked = Uint8Array.from({length:s.card.h}, (_,y) => {
       const id = s.card.a.mid[y*s.card.w+x];
-      return id!==water && id!==foam && id!==stone;
+      return s.card.a.rgba[4*(y*s.card.w+x)+3]>0 && id!==water && id!==foam && id!==stone;   // (where the card is empty the water falls free, before whatever stands behind)
     });
     a.coat=[];
     for(let y=0;y<a.foot;y++) {

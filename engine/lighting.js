@@ -360,7 +360,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
 /* A colour lit by the scene (0..255 in), as CSS, for things drawn straight onto the canvas. left: the light that reaches
  * it, per channel (engine.lightLeft: 1 in the sun, the sky's light alone in full shade) - a thing in a tree's shadow is
  * lit by what is left there, as the ground under it is (a bee lit as if in the sun would flash in the shade). */
-PX.litCss = (c, LS, a = 1, left = null) => { const v = c.map((x, i) => Math.round(Math.min(255, x * LS.mult[i] * (left ? left[i] : 1))));
+PX.litCss = (c, LS, a = 1, left = null, air = null) => { let v = c.map((x, i) => Math.round(Math.min(255, x * LS.mult[i] * (left ? left[i] : 1)))); if (air) v = v.map((x, i) => Math.round(x + (air.col[i] - x) * air.k));   // (air: the mist and fog before it, stage.airOver)
   if (a < 1) { const s = `rgba(${v},${Math.max(0, a).toFixed(2)})`; return PX.noteThinStyle ? PX.noteThinStyle(s) : s; }   // (a thin medium, lit: gbuffer.js)
   const hex = "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join("");   // (the form the canvas hands back)
   return left || !PX.noteLitStyle ? hex : PX.noteLitStyle(hex, v); };   // (in the sun's light only: a fill of it on the ground takes the shade where it stands, engine.shadeFill)   // a matte colour in the scene's light (a: a thin medium's share - mist, fog)

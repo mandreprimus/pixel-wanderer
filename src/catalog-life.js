@@ -14,28 +14,6 @@ const WATER_Y = G0 - 3;                      // where a boat lies on the open wa
 /* A thing at the near layer's depth (moves at 0.55 of the road). */
 
 /* ---- the props */
-prop("dragon-rider", 80, 40, (L) => {
-  PW.drawDragon(L, 44, 30, 0.95, "down", [90, 70, 64]);
-  npcOnto(L, "hermit", 14, 39, { pose: "sit" });
-});
-prop("turtle", 120, 44, (L) => {
-  // a shell of plates, each a little dome lit on its upper right, under a coat of moss and saplings
-  const shell = [92, 128, 78];
-  for (let x = 0; x < 100; x++) {
-    const th = Math.sqrt(Math.max(0, 1 - ((x - 50) / 50) ** 2)) * 30;
-    for (let y = Math.round(40 - th); y < 40; y++) {
-      const px = Math.floor((x + (Math.floor(y / 8) % 2) * 6) / 12), py = Math.floor(y / 8);
-      const lx = ((x + (Math.floor(y / 8) % 2) * 6) % 12) / 12, ly = (y % 8) / 8, edge = lx < 0.1 || ly > 0.86;
-      const k = edge ? 0.66 : lx > 0.55 && ly < 0.45 ? 1.18 : lx < 0.3 || ly > 0.6 ? 0.86 : 1;
-      L.put(y * 120 + x + 4, PW.mul(PW.hash01(px * 7 + py, 66) > 0.5 ? shell : PW.mul(shell, 0.92), y > 34 ? k * 0.8 : k));
-    }
-  }
-  for (let r = 0; r < 9; r++) for (let dx = 0; dx < 13; dx++) { const f = dx / 12; L.px(104 + dx, 29 + r, PW.mul([116, 124, 94], r > 6 ? 0.72 : f > 0.5 && r < 4 ? 1.14 : 1)); }   // the old head
-  L.px(113, 32, [20, 20, 20]); L.px(114, 32, [220, 220, 200]);
-  for (const lx of [16, 80]) { L.rect(lx, 38, lx + 10, 44, [100, 110, 84]); L.rect(lx + 8, 38, lx + 10, 44, [124, 134, 104]); }
-  for (let k = 0; k < 7; k++) PW.blob(L, 18 + k * 13, 13 + (k % 2) * 4, 5, 3, [74, 136, 62], { seed: k });
-  for (const [tx, h] of [[34, 10], [62, 14]]) { PW.limb(L, tx, 14, tx, 14 - h, 2, [96, 72, 54], 1); PW.blob(L, tx, 14 - h - 4, 6, 5, [96, 156, 76], { seed: tx }); }
-});
 prop("ghost", 16, 20, (L) => npcOnto(L, "ghost", 8, 19), false);
 prop("stranger", 16, 20, (L) => npcOnto(L, "stranger", 8, 19));
 for (let f = 0; f < 2; f++) {
@@ -57,11 +35,8 @@ PW.CATALOG.push(
   { id: "hawk", gapH: 3, name: "Hawk", tier: "common", regions: ["skyreach", "saltglass"], when: day, dur: 120, layer: "fx",
     init(e) { const r = new Rng(e.seed); e.cx = r.uniform(200, 760); e.cy = r.uniform(70, 160); },
     draw(e, E, LS) {   // it comes in on the wind from off the right, circles, and goes off over the left (nothing appears)
-      const g = E.g, a = E.t * 0.6, k = fade(e, 10), x = e.cx + Math.cos(a) * 60 + (e.t < 10 ? (1 - k) * (HW - e.cx + 160) : -(1 - k) * (e.cx + 160)), y = e.cy + Math.sin(a) * 16, f = Math.sin(E.t * 3) > 0.7 ? 3 : 0;
-      const bx = Math.round(x / 2), by = Math.round(y / 2);   // a hawk in art pixels: body, and wings up or level (the fx layer is 960-space: x, y in half pixels)
-      PW.drawn(E, "hawk|" + (f ? 1 : 0), 9, 4, bx + 0.5, by + 1, LS, (L) => L.material("feather", () => L.faced((xx, yy) => [(xx + 0.5 - 4.5) / 4.5 * 0.5, yy < 2 ? -0.5 : 0.1], () => {
-        const px = (dx, dy) => L.rect(dx + 4, dy + 2, dx + 5, dy + 3, [50, 40, 40]);
-        px(0, 1); px(-1, 0); px(1, 0); for (const d of [2, 3, 4]) { px(-d, f ? -Math.floor(d / 2) : 0); px(d, f ? -Math.floor(d / 2) : 0); } })), { up: true, ground: 0 });
+      const a = E.t * 0.6, k = fade(e, 10), x = e.cx + Math.cos(a) * 60 + (e.t < 10 ? (1 - k) * (HW - e.cx + 160) : -(1 - k) * (e.cx + 160)), y = e.cy + Math.sin(a) * 16, turn = k < 1 ? 18 : Math.round(a / (2 * Math.PI) * 24 + 12) % 24;   // (its heading on the ring, a twenty-fourth at a time; straight to the left as it comes and goes)
+      PW.aloft(E, "hawk@" + turn, Math.round(x / 2), Math.round(y / 2) + 8, LS, { up: true, ground: 0 });
     } },
   { id: "dragonflies", variants: 3, name: "Hawk-sized dragonflies", tier: "uncommon", regions: ["glimmerfen"], when: all(day, warm(18), (w) => !["rain", "storm"].includes(w.weather)), dur: 90, layer: "fx",
     // two weaving about; one that hovers, then darts to a new spot; or a pair flying joined, a third chasing them
@@ -75,11 +50,8 @@ PW.CATALOG.push(
         if (e.v === 2) { const lead = E.t * 0.7;
           x = HW * (0.3 + 0.4 * ((Math.sin(lead * 0.5) + 1) / 2)) + Math.sin(lead * 3) * 30 + (k === 1 ? 16 : k === 2 ? -60 + Math.sin(E.t * 2) * 20 : 0);
           y = HH * 0.6 + Math.sin(lead * 1.7) * 30 + (k === 2 ? 14 : 0); }
-        const hue = (k * 120 + 150 + Math.sin(E.t * 0.3 + k) * 12) % 360;   // each its own colour, shifting only a little, slowly (speed <-> degree)
-        const hq = Math.round(hue / 6) * 6;   // (its colour in steps of six degrees: the pictures are few)
-        PW.drawn(E, "dragonfly|" + hq, 7, 2, Math.round(x / 2) + 3.5, Math.round(y / 2) + 1, LS, (L) => L.material("horn", () => L.faced((xx, yy) => [0, yy ? 0.5 : -0.5], () => L.rect(0, 0, 7, 2, PW.hslRgb(hq, 0.7, 0.55)))), { up: true, ground: 0 });   // its body, its wings
-        g.fillStyle = PW.litCss(PW.hslRgb(hue + 60, 0.8, 0.85), LS, 0.6); const fl = Math.sin(E.t * 40) > 0 ? 4 : 2;   // a blur of glassy wings (they are seen through)
-        g.fillRect(Math.round(x + 2), Math.round(y - fl), 8, fl); g.fillRect(Math.round(x + 2), Math.round(y + 3), 8, fl);
+        const was = e.was || (e.was = []), right = x > (was[k] ?? x) ? true : x < (was[k] ?? x) ? false : e.right?.[k]; was[k] = x; (e.right || (e.right = []))[k] = right;
+        PW.aloft(E, `dragonfly${k & 1}@${Math.sin(E.t * 40 + k) > 0 ? 1 : 0}`, Math.round(x / 2), Math.round(y / 2) + 8, LS, { up: true, ground: 0, flip: !!right });   // (the way it goes, its wings a blur of two beats)
       }
     } },
   { id: "puffballs", gapH: 3, name: "Puffballs", tier: "common", regions: ["mycelium"], when: () => true, dur: 200, layer: "road",
@@ -188,9 +160,9 @@ PW.CATALOG.push(
     } },
   { id: "moss-turtle", name: "Moss turtle", tier: "legendary", regions: ["glimmerfen", "greenmere"], when: () => true, dur: 900, layer: "back",
     init(e, E) { e.x = startBack(E, 80); },
-    draw(e, E, LS) { const x = backX(E, e) + e.t * 0.6, ph = e.t * 0.6 / 20, st = Math.floor(ph * 2);   // each slow step lands with a tremor (E.quake)
+    draw(e, E, LS) { const x = backX(E, e) + e.t * 0.6, ph = e.t * 0.6 / 16, st = Math.floor(ph * 2);   // each slow step lands with a tremor (E.quake)
       if (st !== e.st && e.st != null && x > -60 && x < W + 60) E.quake(0.4); e.st = st;
-      blitProp(E, PW.gait("turtle", ph, 0.2), x, G0 + 2, LS); return x > -140; } },
+      blitProp(E, "moss-turtle@" + Math.floor(ph * 8) % 8, x, G0 + 2, LS); return x > -140; } },
 
   /* ---- people on the road */
   { id: "peddler", variants: 3, name: "Peddler and mule", tier: "uncommon", regions: any, when: day, dur: 90, layer: "ground",
@@ -356,10 +328,7 @@ PW.CATALOG.push(
   { id: "dragon-rider", name: "Retired dragon-rider", tier: "legendary", regions: ["skyreach"], when: day, dur: 400, layer: "back",
     init(e, E) { e.x = startBack(E); },
     draw(e, E, LS) {
-      const x = backX(E, e); blitProp(E, "dragon-rider", x, BACK_Y, LS);
-      E.g.fillStyle = PW.litCss([240, 240, 250], LS); const z = (E.t * 0.5) % 1;   // two of them asleep
-      for (const [dx, k] of [[-26, 0], [10, 0.5]]) { const zz = (z + k) % 1; E.g.fillRect(E.snap(x + dx + zz * 6), BACK_Y - 20 - zz * 14, 2, 1);
-        E.g.fillRect(E.snap(x + dx + 1 + zz * 6), BACK_Y - 19 - zz * 14, 1, 1); }
+      const x = backX(E, e); blitProp(E, "dragon-rider@" + Math.floor(E.t * 0.9) % 4, x, BACK_Y, LS);
       return x > -60;
     } },
   { id: "masked-dancers", name: "Masked dancers", tier: "rare", regions: ["emberwood"], when: night, dur: 300, layer: "back",

@@ -20,64 +20,11 @@ const notes = (E, p, x, y, LS) => {
     const age = p.t - b * beat, nx = E.snap(x + Math.sin(age * 3 + b) * 2), ny = Math.round(y - age * 7); E.g.fillRect(nx, ny, 1, 2); E.g.fillRect(nx + 1, ny - 2, 1, 2); }
 };
 
-prop("inn", 70, 46, (L) => {
-  PW.house(L, 4, 45, 62, { seed: 99, style: "timber", kind: "tile", wall: [214, 196, 166], roof: [126, 74, 58], wallH: 18, door: true });
-  L.rect(48, 4, 50, 18, [90, 70, 56]); L.rect(44, 6, 50, 7, [90, 70, 56]);                   // the sign on its bracket
-  L.rect(50, 8, 60, 14, [200, 160, 80]); L.rect(50, 13, 60, 14, [160, 120, 60]); L.rect(53, 10, 57, 12, [120, 70, 50]);
-  for (const wx of [12, 22, 40, 50]) PW.windowAt(L, wx, 31, 4, 4, [214, 196, 166], { box: wx % 20 ? [230, 90, 110] : null });
-  L.rect(2, 44, 4, 46, [110, 80, 56]); L.rect(66, 40, 68, 46, [110, 80, 56]);                  // a bench and a barrel
-});
-/* The castle you sleep in once in a long while, and the one on the hill: towers of coursed stone with
- * lit battlements, curtain walls, lit windows at night, a gatehouse; the far towers drawn first and
- * a step darker, so the keep stands in front. */
-prop("castle-l", 110, 80, (L) => {
-  const st = [196, 190, 182], back = PW.mul(st, 0.86);
-  PW.tower(L, 30, 70, 10, 50, { col: back, seed: 3, roof: [96, 100, 124], slits: 2 }); PW.tower(L, 80, 70, 10, 46, { col: back, seed: 4, roof: [96, 100, 124], slits: 2 });
-  PW.masonry(L, 14, 40, 96, 80, PW.mul(st, 0.95), { seed: 5, moss: [100, 130, 80] });
-  for (let x = 13; x < 97; x += 6) { PW.masonry(L, x, 35, x + 3, 40, st, { seed: x }); L.rect(x, 35, x + 3, 36, PW.mul(st, 1.2)); }
-  PW.tower(L, 14, 80, 16, 60, { col: st, seed: 6, slits: 3 }); PW.tower(L, 96, 80, 16, 60, { col: st, seed: 7, slits: 3 });
-  PW.tower(L, 55, 80, 18, 50, { col: st, seed: 8, slits: 0, roof: [86, 92, 118], flag: [60, 90, 170] });
-  for (let r = 0; r < 20; r++) for (let dx = -7; dx <= 7; dx++) if (r > 6 || dx * dx + (6 - r) ** 2 < 50) L.px(55 + dx, 60 + r, r === 19 ? [50, 40, 34] : [70, 50, 40]);   // the gate's round arch
-  for (let k = 0; k < 7; k++) L.rect(48 + k * 2, 66, 49 + k * 2, 80, [40, 36, 34]);                                     // portcullis
-  for (const wx of [26, 38, 72, 84]) PW.windowAt(L, wx, 50, 3, 4, st);
-  for (const wx of [52, 56]) PW.windowAt(L, wx, 40, 2, 4, st);
-});
-prop("castle-s", 30, 22, (L) => { const st = [150, 150, 160]; PW.masonry(L, 5, 11, 25, 22, PW.mul(st, 0.95), { seed: 1 });
-  for (const [tx, h] of [[5, 16], [15, 22], [25, 16]]) PW.tower(L, tx, 22, 6, h - 2, { col: st, seed: tx, slits: 0 }); });
-prop("castle-m", 60, 44, (L) => {
-  const st = [176, 172, 168];
-  PW.masonry(L, 8, 22, 52, 44, PW.mul(st, 0.95), { seed: 2 });
-  for (const [tx, h] of [[8, 30], [52, 30]]) PW.tower(L, tx, 44, 10, h, { col: st, seed: tx, slits: 1 });
-  PW.tower(L, 30, 44, 12, 26, { col: st, seed: 30, slits: 1, roof: [96, 100, 124] });
-  L.rect(27, 36, 33, 44, [70, 50, 40]); L.rect(28, 35, 32, 36, [70, 50, 40]);
-});
-
-// Sample the same silhouette at all three distances. Keep its local
-// pigments and facings until farProp groups the tones in the haze.
-function hillPlace(region,size){
-  if(region==="greenmere") return size;
-  const key=region+"|"+size;
-  if(PW.propReady(key))return key;
-  const full=prop(region+"|castle-l",110,92,L=>{
-    PW.hillInn(L,region);
-  },false);
-  if(size==="castle-l")return key;
-  const scale=size==="castle-m"?2:4;
-  prop(key,Math.ceil(full.w/scale),full.h/scale,L=>{
-    for(let j=0;j<L.H;j++)for(let i=0;i<L.W;i++){
-      const k=(j*scale+scale-1)*full.w+i*scale;
-      if(!full.rgba[k*4+3])continue;
-      L.matId=full.mid?.[k];
-      L.hit(i,j,0,full.nrec?.[k*2]||0,full.nrec?.[k*2+1]||0,full.rgba.subarray(4*k,4*k+3),full.emit[k]);
-    }
-  },false);
-  return key;
-}
 const lodge = (name, span) => ({                      // the inn (or the castle) at night: in they go, out at dawn
   layer: "road", stands: true, span,
   draw(p, E, LS) {
     const w = E.world, x = sx(E, p, 10);
-    blitProp(E, name==="castle-l"?hillPlace(w.region,name):name, x, Math.floor(H * 0.835), LS);
+    const key = `place-${name}|${w.region}`; if (PW.propLater(E, key, "place", name, w.region)) blitProp(E, key, x, Math.floor(H * 0.835), LS);   // (settings.js PLACE)
     w.hideParty = p.t > 6 && p.left > 4;
     if (w.sun()[0] > -5 && p.t > 10 && p.left > 4) p.left = 4;      // morning: out they come
   } });
@@ -113,11 +60,13 @@ Object.assign(PW.PIECES, {
   signpost: { layer: "road", stands: true, span: [-2, 14], draw(p, E, LS) { blitProp(E, "signpost", sx(E, p, 6), VERGE_Y + 2, LS); } },
   map: { layer: "ground", draw(p, E, LS) {
     const lead = E.world.lead; if (!lead) return;
-    const x = lead.x - E.world.camXf + 3, c = PW.inWind(E, p.map || (p.map = {}), x + 4, 1, 1.4, 8, "paper"), flap = c.flap * Math.sin(c.ph) > 0.3 ? 1 : 0;   // the wind fights back (the paper in the wind there: motion.js inWind)
-    E.g.fillStyle = PW.litCss([236, 220, 176], LS); E.g.fillRect(E.snap(x), FEET_Y - 14 - flap, 8, 5 + flap);
-    E.g.fillStyle = PW.litCss([150, 110, 80], LS); E.g.fillRect(E.snap(x + 3), FEET_Y - 13, 1, 3);
+    const x = lead.x - E.world.camXf + 3, c = PW.inWind(E, p.map || (p.map = {}), x + 4, 1, 1.4, 8, "paper"), flap = c.flap * Math.sin(c.ph) > 0.3 ? 1 : 0, turned = Math.floor(p.t / 4) % 3 === 1;   // the wind fights back (the paper in the wind there: motion.js inWind)
+    blitProp(E, "map" + flap, x + 4, FEET_Y - 7, LS, { shadow: false, flip: turned });   // (turned round, and turned round again)
   } },
-  drink: { layer: "road", draw() {} },               // the stream is part of the land (regions.js stream); they just stop at it
+  drink: { layer: "road", draw(p, E, LS) {               // at the stream (part of the land: regions.js), which they stop beside: rings go out from cupped hands
+    if (p.t < 2) return; const u = (p.t * 0.45) % 1, x = sx(E, p, 9); E.g.fillStyle = PW.litCss([214, 232, 244], LS);
+    for (let k = 0; k < 2; k++) { const v = (u + k * 0.5) % 1; E.pxRing(x, VERGE_Y + 2, 1 + v * 6, 0.5 + v * 2, (1 - v) * 0.8); }
+  } },
   pet: { layer: "road", draw(p, E, LS) {
     const hs = PW.homesOf(E.world.region).map((x) => x[0]), tame = hs.filter((k) => ["sheep", "pony", "goat", "rabbit", "crab", "snail", "frog", "salamander", "beetle"].includes(k)), kinds = tame.length ? tame : hs.length ? hs : ["rabbit"], kind = kinds[p.seed % kinds.length];   // (one of the land's own that will come to a hand: ecology.js)
     if (!E.critterImgs[kind]) E.critterImgs[kind] = PW.critterFrames(kind);
@@ -173,8 +122,8 @@ Object.assign(PW.PIECES, {
       g.fillRect(E.snap(x - w / 2 + (hash01(k, 7) - 0.5) * 2), y, Math.round(w), 2);
     }
   } },
-  inn: lodge("inn", [-25, 45]),
-  "castle-night": lodge("castle-l", [-45, 55]),
+  inn: lodge("inn", [-85, 105]),
+  "castle-night": lodge("hill", [-85, 105]),
 });
 
 PW.CATALOG.push(
@@ -182,7 +131,7 @@ PW.CATALOG.push(
     draw(e, E, LS) {
       const lead = E.world.lead; if (!lead) return false;
       const x = lead.x - E.world.camXf + 6 + Math.min(e.t, 6) * 12, y = FEET_Y - 16 - Math.sin(Math.min(e.t, 6) / 6 * Math.PI) * 18;
-      E.g.fillStyle = PW.litCss([120, 70, 50], LS); E.g.fillRect(E.snap(x), Math.round(y), 5, 2);
+      PW.aloft(E, "straw-hat@" + (e.t < 6 ? Math.floor(e.t * 7) % 6 : 0), Math.round(x) + 3, Math.round(y) + 5, LS, { par: 1, ground: FEET_Y });   // (over and over on the gust)
       if (e.t > 6) lead.x += 22 * (E.dtLast ?? 1 / 30) / 2;                 // a short chase
     } },
   { id: "castle-hill", name: "The place on the hill", tier: "rare", regions: any, when: (w) => dawn(w) && w.arcs.castleNight !== PW.dayOrdinal(w.now), dur: 18 * 3600, layer: "far",
@@ -190,12 +139,9 @@ PW.CATALOG.push(
     draw(e, E, LS) {                                  // on the horizon at dawn, closer by noon, reached at dusk
       const h = E.world.hour();
       if (E.world.sun()[0] < -2 && h > 12) return;     // they've arrived: the inn moment takes over
-      const big = h >= 15 ? "castle-m" : "castle-s", x = W * 0.78 - (h - 7) * 4;
-      const R = PW.seasonReg(E.world.region, E.world.scene[1]), kn = "knoll|" + E.world.region + "|" + E.world.season, gy = Math.round(HORIZON - (big === "castle-m" ? 6 : 12));
-      if (!PW.propReady(kn)) PW.prop(kn, 90, 26, (L) => { for (let x = 0; x < 90; x++) { const t = Math.abs(x - 45) / 45, top = 25 - 22 * Math.pow(Math.max(0, 1 - t * t), 0.8);   // a knoll in the far hills' own colour
-        for (let y = Math.ceil(top); y < 26; y++) L.put(y * 90 + x, y < top + 1.5 ? PW.ramp(R.far, 1.1) : R.far); } }, false);
-      PW.blitFar(E, kn, x, gy + 22, LS);                                                       // the hill it stands on, then the castle, both at the far hills' distance and detail
-      PW.blitFar(E, hillPlace(E.world.region,big), x, gy, LS);
+      const near = h >= 15, key = `place-hill-${near ? "mid" : "far"}|${E.world.region}`; if (e.nearer !== near) { e.nearer = near; e.x = E.world.camX * 0.08 + W * 0.72; e.crest = null; }
+      let [x, gy] = PW.EV.onSkyline(E, e); if (x < W * 0.1) { e.x = E.world.camX * 0.08 + W * 0.9; e.crest = null; [x, gy] = PW.EV.onSkyline(E, e); }   // (the road goes on past one hill: from the next it is ahead again)
+      if (PW.propLater(E, key, "place", near ? "hill-mid" : "hill-far", E.world.region)) blitProp(E, key, x, gy, LS, { par: PW.PAR.far });
     } },
 );
 

@@ -171,7 +171,7 @@ const L = (name, p, like) => PX.defineMaterial(name, p, like);
 L("matte", { colour: [150, 150, 150],});
 L("stone", { colour: [138, 136, 142], gloss: 1 / 127, density: 2600, hardness: 6, friction: 0.7, bounce: 0.25, melts: 1500, conductivity: 2.5, heatCapacity: 800 });
 L("brick", { colour: [168, 84, 62], gloss: 2 / 127, density: 1900, hardness: 5, friction: 0.75, bounce: 0.2, melts: 1800, conductivity: 0.7, heatCapacity: 840 });
-L("earth", { colour: [124, 98, 72], density: 1500, hardness: 1.5, friction: 0.8, bounce: 0.1, state: "powder", conductivity: 1, heatCapacity: 1500 });
+L("earth", { snowHold: 0.55, colour: [124, 98, 72], density: 1500, hardness: 1.5, friction: 0.8, bounce: 0.1, state: "powder", conductivity: 1, heatCapacity: 1500 });
 L("sand", { colour: [214, 196, 150], density: 1600, hardness: 7, friction: 0.65, bounce: 0.05, state: "powder", melts: 1970, conductivity: 0.3, heatCapacity: 830 });
 L("wood", { colour: [150, 108, 70], density: 600, hardness: 2.5, friction: 0.55, bounce: 0.35, ignites: 573, conductivity: 0.15, heatCapacity: 1700 });
 L("bark", { colour: [104, 78, 58], density: 700, hardness: 2, friction: 0.8, bounce: 0.3, ignites: 573, conductivity: 0.15, heatCapacity: 1700 });
@@ -309,4 +309,6 @@ L("foxfire", { colour: [150, 200, 140], glow: 0.85, glowVary: 0.47, glowColour: 
 L("glowing water", { glow: 0.4, glowVary: 0.5, glowColour: [90, 220, 255] }, "water");
 L("marsh water", { colour: [28, 62, 68], absorb: [0.57, 0.17, 0.14], scatter: [0.16, 0.16, 0.16] }, "water");   // (a fen's: its algae and the plants' brown take the red and the blue, its silt scatters a milky green)
 L("peat water", { colour: [90, 60, 36], absorb: [0.8, 1.6, 3.2], scatter: [0.25, 0.2, 0.12] }, "water");   // (its peat in suspension scatters a dark brown)
+L("pond water", { colour: [40, 54, 46], absorb: [0.7, 0.42, 0.62], scatter: [0.3, 0.3, 0.28] }, "water");   // (still water over earth: its silt and weed take the red and the blue, and give back a dark olive)
+L("trodden snow", { colour: [166, 182, 216], density: 500, snowHold: 0.6 }, "snow");   // (packed on a road: what falls on it is trodden in)
 })(typeof self !== "undefined" ? self : this);

@@ -70,7 +70,8 @@ const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.keys ? LS.keys
 /* The light's direction for the drawing rules (lighting.js ruleDir), as a key: a base made for it serves every light from it. */
 const dirKey = (P) => q(PX.ruleDir(P),128)+"|"+Math.round((P.sun?.z || 0)*64);
 
-/* The workers: least-busy dispatch, a callback per job. */
+/* The workers: least-busy dispatch, a callback per job; what is on the screen first (now). What takes seconds and nothing waits on ("make": a prop of many parts) goes one at a time, once no other work is asked for, and its worker
+ * counts as full meanwhile: the land and the sky never stand in line behind it. */
 /* How the wind moves a live thing of material m (gen.js Layer.bend's mat), against what the motion was made for - a reed
  * standing, a lantern hung: k scales its lean or swing (a stiff stem less, grass more, a steel sign hardly), fl how much
  * it flaps (reactions.js PX.windResponse: from its stiffness, density and thickness). None given: as made. */
@@ -82,28 +83,27 @@ function windOf(m, hang, ht) {
 }
 class Pool {
   constructor(n, url) {
-    this.ws = []; this.load = []; this.cbs = new Map(); this.id = 0;
+    this.ws = []; this.load = []; this.cbs = new Map(); this.id = 0; this.first = []; this.then = []; this.slow = []; this.making = -1;
     for (let i = 0; i < n; i++) {
       const w = new Worker(url);
       w.onmessage = (e) => {
         const { id, out, err, tone } = e.data, cb = this.cbs.get(id);
         if (tone && out) out.tone = tone;                // (a base's rule tones ride beside it: lighting.js ruleBase)
-        this.cbs.delete(id); this.load[i]--;
+        this.cbs.delete(id); this.load[i]--; if (this.making === id) { this.making = -1; this.load[i] -= 8; }
         if (err) { console.warn("wanderer worker:", err); const F = PX.failures || (PX.failures = []); if (F.length < 20) F.push(String(err).split("\n").slice(0, 3).join(" ")); }   // (a piece that could not be built leaves a hole in the world: the checks hold the page to none, tests/run)
         if (cb) cb(err ? null : out);
+        this.next();
       };
       this.ws.push(w); this.load.push(0);
     }
   }
-  run(job, args, cb) {
-    let i = 0;
-    for (let k = 1; k < this.ws.length; k++) if (this.load[k] < this.load[i]) i = k;
-    const id = ++this.id;
-    this.cbs.set(id, cb); this.load[i]++;
-    this.ws[i].postMessage({ id, job, args });
-  }
-  get busy() { return this.cbs.size; }
-  close() { this.ws.forEach((w) => w.terminate()); this.cbs.clear(); }
+  run(job, args, cb, now = false) { (job === "make" ? this.slow : now ? this.first : this.then).push([job, args, cb]); this.next(); }
+  /* Each worker holds two jobs at most, the one it does and the one after: the rest wait here, so what is on the screen goes before all that is made ahead. */
+  next() { for (;;) { const q = this.first.length ? this.first : this.then; if (!q.length) break; let i = 0; for (let k = 1; k < this.ws.length; k++) if (this.load[k] < this.load[i]) i = k; if (this.load[i] >= 2) break; this.send(i, ...q.shift()); }
+    if (this.slow.length && this.making < 0 && !this.cbs.size) { this.making = this.id + 1; this.send(0, ...this.slow.shift()); this.load[0] += 8; } }
+  send(i, job, args, cb) { const id = ++this.id; this.cbs.set(id, cb); this.load[i]++; this.ws[i].postMessage({ id, job, args }); }
+  get busy() { return this.cbs.size + this.first.length + this.then.length + this.slow.length; }
+  close() { this.ws.forEach((w) => w.terminate()); this.cbs.clear(); this.first = []; this.then = []; this.slow = []; }
 }
 
 /* The clouds as things in the world (sky.js "the sky in depth"): each puff at its distance Z and altitude A,
@@ -216,7 +216,7 @@ class Stage {
     this.spriteCache = new Map();
     this.lights = [];
     this.ents = new PX.Scene();                         // the things in the world as entities (entities.js): run each frame, drawn in their layer
-    this.t = 0; this.missing = 0;
+    this.t = 0; this.missing = 0; this.shedding = []; this.sheds = [];
     this.frameMs = [];
     this.rimCache = new Map();
     this.ox = 0; this.noted = new Set(); this.afterMirror = [];
@@ -595,7 +595,7 @@ class Stage {
         const old = [...this.chunks.entries()].filter((e) => e[1].used < this.t - 1).sort((a, b) => a[1].used - b[1].used).slice(0, 40);
         for (const [k, oc] of old) { this.forget(oc); this.chunks.delete(k); }
       }
-    });
+    }, now);
   }
   lightKeyOf(LS, h) { return lightKey(LS, h); }
   dirKeyOf(P) { return dirKey(P); }
@@ -672,10 +672,11 @@ class Stage {
       if (land && !c.empty && (LS.prof || (sdL && c.casters)) && !lOk(c) && (this.profBudget = (this.profBudget ?? 3) - 1) >= 0) this.landShade(c, k, scene, lname, LS.prof, c.casters ? sdL : null, lkey);   // where the sky is shut out at the feet of what stands on it (whatever the sun: shadow.js)
       if (k > k1 || k < k0) { c.used = this.t; this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); continue; }   // a piece made ahead: its base (and its shadows laid) before it is needed
       c.used = this.t; this.shown(scene, lname, k);
+      const x = k * CW - sx;
+      if (c.shafts && c.empty && name === "near" && !this.noted.has(c)) { this.noted.add(c); for (const [gx, gy, gw] of c.shafts) this.shafts.gap(x + gx, gy, gw, gx + k * CW); }   // (a piece with nothing drawn in it but its gaps)
       if (c.empty) continue;
       vis.push(c);
       this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D);
-      const x = k * CW - sx;
       // A layer is drawn in several spans at a clearing (a vista, a beach: either side and five strips at each edge) and
       // at a crossing (the old country, two zones, the new): the same piece comes by in each. What it adds to the frame's
       // lists - its place in the depth map, its trees out on the verge, its shafts of sun - it adds once (a
@@ -1082,6 +1083,14 @@ class Stage {
     const q = this.gbAsk(), xi = Math.round(x), yi = Math.round(y), zc = q && xi >= 0 && yi >= 0 && xi < W && yi < H ? q.z(yi * W + xi) : 0;
     return Math.min(3, Math.exp(-tau(own) + (zc > 0 ? tau(zc) : 0)));
   }
+  /* The mist and fog before a thing at pace p and row y that is drawn after the air is laid (a leaf in the wind, a butterfly): { k its share, col the sky's colour at that row }, or null in
+   * clear air. As gpass FS_AIR, its patches at their mean. */
+  airOver(y, p) {
+    const LS = this.lsLast, R = this.skyRows; if (!LS || !LS.air || !R || PX.off && (PX.off.has("mist") || PX.off.has("haze"))) return null;
+    const { low, fog } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return null;
+    const C = PX.CAM, d = C.lens.dOf(p), HM = LS.canopy ? 40 : 22, k = 1 - Math.exp(-(low * 2.0e-3 * Math.min(d, 600) * 0.5 * (Math.exp(-C.HC / HM) + 1) + fog * d)); if (k < 0.02) return null;
+    const i = 3 * clamp(Math.round(y / H * 47), 0, 47); return { k, col: [R[i] * 255, R[i + 1] * 255, R[i + 2] * 255] };
+  }
   /* The glows noted since the last flush (fx.js Glows), lit into what is drawn so far (brighten): the body at the middle
    * gives its own colour, the halo brightens each pixel by its own colour with a little of the light's tint. Called after
    * each layer and pass that may have noted one, so whatever is drawn later (nearer) covers it. */
@@ -1167,6 +1176,7 @@ class Stage {
       else this.g.drawImage(st.tinted, this.snap(left), st.y);
       if (st.glints) this.glints(st.glints, this.snap(left), st.foot * 131, LS, 1, st.y);
       if (st.smoke) this.hearthSmoke(st.smoke, left, st.y);
+      if (st.sheds) this.letGo(st.sheds, left, st.y);
       if (st.anim) this.chunkAnims(st.anim, this.snap(left), st.y, LS, h, 1);   // what hangs or bends on it, live
     }
   }
@@ -1513,21 +1523,19 @@ class Stage {
           rotor.angle += rotor.rate * dt;
           rotor.frame = this.profN;
         }
-        const [, , , ph, r] = a, t = ph + rotor.angle;
-        g.fillStyle = lit([210, 200, 180]);
-        // each sail its stock and, on its trailing side, a lattice of cloth from a quarter of the way out (a mill's sail is a
-        // frame and its sheet, not a stick: at a few px each, single spokes read as scratches)
-        const sw = Math.max(1, Math.round(r * 0.16)), cl = lit([236, 228, 206]), fr = lit([150, 120, 96]);
-        for (let k = 0; k < 4; k++) { const an = t + k * Math.PI / 2, nx = -Math.sin(an), ny = Math.cos(an);
-          if (r >= 6) { g.fillStyle = cl; for (let j = Math.round(r * 0.25); j <= r; j++) for (let q = 1; q <= sw; q++) if ((j + q) % 3) g.fillRect(this.snap(px + Math.cos(an) * j + nx * q), Math.round(sy + Math.sin(an) * j + ny * q), 1, 1); }
-          g.fillStyle = r >= 6 ? fr : lit([210, 200, 180]); for (let j = 1; j <= r; j++) g.fillRect(this.snap(px + Math.cos(an) * j), Math.round(sy + Math.sin(an) * j), 1, 1); }
-        g.fillStyle = lit([210, 200, 180]);
-        g.fillStyle = lit([150, 140, 126]); g.fillRect(this.snap(px), sy, 1, 1);
+        this.sails(px, sy, a[4], a[3] + rotor.angle, lit);
       }
     }
     g.globalAlpha = 1;
   }
 
+  /* A mill's four sails about (x, y), r long, turned by t: each its stock and, on its trailing side from a sixth of the way out, a lattice of bars with cloth between
+   * (near, the bars stand apart and the hem shows; a few px long, a stock and a scrap of cloth). lit(colour) -> what it is in this light. */
+  sails(x, y, r, t, lit) { const g = this.g, wide = Math.max(1, Math.round(r * 0.19)), cloth = lit([236, 228, 206]), shade = lit([206, 192, 168]), wood = lit([128, 98, 78]);
+    for (let k = 0; k < 4; k++) { const an = t + k * Math.PI / 2, c = Math.cos(an), s = Math.sin(an), dot = (j, q) => g.fillRect(this.snap(x + c * j - s * q), Math.round(y + s * j + c * q), 1, 1);
+      if (r >= 6) for (let j = Math.round(r * 0.17) * 2; j <= r * 2; j++) for (let q = 1; q <= wide * 2; q++) { const J = j >> 1, bar = r >= 16 && (J % 4 === 0 || q >= wide * 2 - 1); g.fillStyle = bar ? wood : r < 16 ? cloth : q < wide ? cloth : shade; dot(j / 2, q / 2 + 0.5); }
+      g.fillStyle = r >= 6 ? wood : lit([210, 200, 180]); for (let j = 2; j <= r * 2; j++) { dot(j / 2, 0); if (r >= 24) dot(j / 2, -0.6); } }
+    g.fillStyle = lit([112, 92, 78]); const hub = r >= 24 ? 3 : 1; g.fillRect(this.snap(x) - (hub >> 1), Math.round(y) - (hub >> 1), hub, hub); }
   /* Smoke from a standing thing's chimneys, into the one air over the road: list [x, y, size] in its picture, which lies at (x0, y0). */
   hearthSmoke(list, x0, y0) {
     if (!this.env || !this.env.air || (PX.off && PX.off.has("smoke")) || ["rain", "storm"].includes(this.world.weather)) return;
@@ -1823,6 +1831,19 @@ class Stage {
       above = z; }
     return null;
   }
+  /* The crowns of a standing thing at (x0, y0) that are letting go of leaves or petals, noted for this picture: [x, y, colour, half its width, half its height, how far down its foot is]. */
+  letGo(list, x0, y0) { for (const [x, y, col, ex, ey, down] of list) if (x0 + x > -ex && x0 + x < W + ex) this.shedding.push({ x: x0 + x, y: y0 + y, col, ex, ey, foot: y0 + y + down }); }
+  /* A leaf or petal let go by a crown on the screen (letGo): the more crown shows, the likelier; in its colour, at its distance. Null: none here, or something nearer hides that part of it. */
+  shed() {
+    const S = this.sheds, q = this.gbAsk(); if (!S.length || !q) return null; const area = (s) => s.ex * s.ey; let t = Math.random() * S.reduce((n, s) => n + area(s), 0), s = S[0];
+    for (const c of S) { t -= area(c); if (t <= 0) { s = c; break; } }
+    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.9, x = Math.round(s.x + Math.cos(a) * r * s.ex), y = Math.round(s.y + Math.sin(a) * r * s.ey); if (x < 0 || y < 0 || x >= W || y >= H) return null;
+    const j = y * W + x, z = q.z(j); if (z <= 0 || !(PX.materialTable()[(7 * 256 + q.m(j)) * 4] > 0)) return null;   // (that spot of the picture is leaf: the crown's own, not sky through it nor a wall before it)
+    return { x, y, z: z + 0.004, col: s.col, foot: s.foot, clear: Math.min(s.foot - 1, s.y + s.ey) }; }
+  /* How much crown on the screen is letting go, 0..1: a wood in autumn 1, one small tree far off next to nothing. */
+  shedAmount() { let n = 0; for (const s of this.sheds) n += s.ex * s.ey; return Math.min(1, n / 5000); }
+  /* Is it water that shows at this screen point? */
+  wetAt(x, y) { const q = this.gbAsk(); x = Math.round(x); y = Math.round(y); return !!q && x >= 0 && y >= 0 && x < W && y < H && PX.materialTable()[(6 * 256 + q.m(y * W + x)) * 4 + 2] > 0; }
   /* Push the water at a screen point on the ground (x, y): the wave field takes it in its world place (water.js). */
   /* Where a layer's land tops out at screen column x (its built piece's first opaque row), the lowest over x-r..x+r (so a
    * thing set there stands on the ground between the trees, not on a crown), or null while the piece is not built. */
@@ -1959,6 +1980,7 @@ class Stage {
     this.t += dtWorld; this.skyAge += dtWorld;
     this.beginFrame(dtReal, dtWorld);
     if (this.ents.n) this.ents.update(dtWorld);       // (the entities' systems: none in a scene without them)
+    this.sheds = this.shedding; this.shedding = [];   // (the crowns letting go, as the last picture had them)
     this.lights = []; this.lightSeen = new Set(); this.missing = 0; this.litDone = false; this.late = this.lateLights || []; this.lateLights = [];
     const LS = this.lightNow(dtReal, dtWorld);
     this.mark("setup");

@@ -27,7 +27,7 @@ const seasonal = (kind, w) => { const L = w.land, T = w.temp;
   // (a warm summer night in the meadows and orchards: their fireflies, as over every June field - each country's own light
   // after dark)
   const hr = w.hour ? w.hour() : 12; if (PW.isMeadow(w.region) && (hr >= 21.5 || hr < 3.5) && L.leaf >= 0.9 && T >= 12 && !["rain", "storm", "snow"].includes(w.weather)) return "fireflies";
-  return L.bloom > 0 ? "petals" : L.turn > 0.3 && L.fall < 0.95 ? "leaves" : L.leaf >= 0.9 && T >= 12 ? "dust" : null; };
+  return L.leaf >= 0.9 && T >= 12 ? "dust" : null; };
 // The countries with open water lying on a plane (engine.drawSea): in which layer it lies (drawn behind that layer's own
 // pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies
 // in its layer, at that layer's pace), its body's colour, how much of the sky it holds far and near, how the wind roughens it.
@@ -38,14 +38,13 @@ const seasonal = (kind, w) => { const L = w.land, T = w.temp;
  * length it is held back by the bed), so a film a few centimetres deep stays a mirror while the open sea takes all of
  * the wind - 1 - exp(-depth / 0.93 m). */
 const RUFFLE_DEPTH = 0.93;
-const WATER_OF = { peat: "peat water", fen: "marsh water" };   // (what standing water takes up from the soil it lies in; a rock or a salt floor gives it nothing)
 function planeOf(rg) {
   const L = PW.LAND[rg]; if (!L) return null;
   const ruffle = (d) => 1 - Math.exp(-d / RUFFLE_DEPTH);
   if (L.coast) return { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, mat: "seawater", body: () => PW.waterBody("seawater", [255, 255, 255]), ruffle: ruffle(Infinity), fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
     rate: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y), depth: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y) };
   if (!L.basin) return null;
-  const salt = L.basin === "salt", rows = PW.waterRows(rg), deep = salt ? 0.03 : 0.4, mat = WATER_OF[PW.soilOf(rg)] || "water";
+  const salt = L.basin === "salt", rows = PW.waterRows(rg), deep = salt ? 0.03 : 0.4, mat = PW.standingWater(rg);
   return { layer: "water", when: salt ? (R) => !!R.mirror : (R) => !R.frozen, top: () => (salt ? Math.ceil : Math.floor)(rows[0]), bot: () => Math.round(rows[1]), mat,
     body: () => PW.waterBody(mat, [255, 255, 255], deep, salt ? PW.material(L.rock).colour : null), ruffle: ruffle(deep), fish: !salt,
     rate: () => PAR.water, depth: () => PAR.water };
@@ -59,8 +58,6 @@ class Engine extends PW.Stage {
     this.terrain = new PW.Terrain(this);                 // the land beyond the near trees as real terrain (terrain.js; where it is on)
     this.charFrames = PW.allCharFrames();
     this.critterImgs = {}; this.critters = []; this.critterLeft = 5;
-    this.big = { dragon: [0, 1, 2, 3, 4, 5, 6].map((f) => PW.bigSprite("dragon", f)),
-      colossus: [0, 1, 2, 3].map((f) => PW.bigSprite("colossus", f)) };
     this.dragon = null; this.colossus = null;
     this.pieceAssets = null;
     this.events = new PW.Events(this);
@@ -107,7 +104,7 @@ class Engine extends PW.Stage {
     LS.rainTilt = LS.wet ? Math.round(this.life.rainTilt * 4) / 4 : 0;   // the slant it came on (the light's: which faces are wet)
     LS.dry = LS.wet && !this.life.raining && LS.sunL ? Math.round((1 - this.life.wet) * LS.sunL.k * (1 - (LS.night || 0)) * 8) / 8 : 0;   // drying sun-first
     LS.rimeLie = this.life.rimeLie();                    // and the rime on what stands
-    LS.snowLie = this.life.snowLie();                    // the snow lying on the ground: in its own colour (life.snowLie)
+    LS.snowLie = this.life.snowLie() || this.life.groundRime(LS.rimeLie);   // the snow lying on the ground, else its rime: in its own colour (life.snowLie)
     const under = this.events.mods && this.events.mods.engine.underlight; this.under = under ? Math.round(under * 8) / 8 : 0;   // (the shadow-only stretch: the light from above failing, in steps)          // how wet everything is (rain, then drying over the next twenty minutes): wet stone shines
     this.lsLast = LS;
     this.sdFrame = this.shadowDir(LS); this.shBudget = 2; this.profBudget = 3;   // the sun's shadow this frame, for every shadow on the ground (groundShadow)
@@ -202,7 +199,7 @@ class Engine extends PW.Stage {
     const w = this.world, [sel] = w.sun(), flux = w.precipitation(this.events.mods?.forceRain, LS.canopy);
     PX.motionSteps(dtWorld, dt => this.fx.update(dt, w.weather, 1, w.wind, seasonal(REG[w.region].particles, w), LS.night, new Set(Object.keys(w.events)), w.speed,
       Object.assign({}, this.events.mods, { flux, fauna: { fly: sel > 6 && w.temp >= 12 && !w.night && !PW.seasonReg(w.region, w.scene[1]).snow && ["clear", "overcast"].includes(w.weather) && this.life.strength < 0.6 && !["saltglass", "cinderveil", "frostspire"].includes(w.region),
-        bats: sel < -1 && sel > -12 && w.weather !== "rain" && w.weather !== "storm" && w.date().getHours() > 12 }, gust: this.life.gust, airAt: (x) => this.life.airAt(x), airAt3: (x, z, h) => this.life.airAt3(x, z, h), airV3: (x, z, h) => this.life.airV3(x, z, h), landed: (x, y, z, speed) => this.dropLands(x, y, z, speed), spatter: (x, y) => this.rainHits(x, y), gustAt: (x, z, h) => this.life.gustAt(x, z, h), strength: this.life.strength, settle: (x, y, col) => this.settleAt(x, y, col), canopy: !!LS.canopy, pulse: this.life.listen.active ? this.life.listen.pulse : 0, beat: this.life.listen.active && this.life.listen.beat })));
+        bats: sel < -1 && sel > -12 && w.weather !== "rain" && w.weather !== "storm" && w.date().getHours() > 12 }, gust: this.life.gust, airAt: (x) => this.life.airAt(x), airAt3: (x, z, h) => this.life.airAt3(x, z, h), airV3: (x, z, h) => this.life.airV3(x, z, h), landed: (x, y, z, speed) => this.dropLands(x, y, z, speed), spatter: (x, y) => this.rainHits(x, y), gustAt: (x, z, h) => this.life.gustAt(x, z, h), strength: this.life.strength, settle: (x, y, col) => this.settleAt(x, y, col), shed: () => this.shed(), shedAmount: () => this.shedAmount(), wetAt: (x, y) => this.wetAt(x, y), current: this.lakes?.field?.current || 0, canopy: !!LS.canopy, pulse: this.life.listen.active ? this.life.listen.pulse : 0, beat: this.life.listen.active && this.life.listen.beat })));
   }
   effectsAfter(LS, dtWorld) { this.events.draw("fx", LS, dtWorld); }
   /* inside drawLayer (stage.js) */
@@ -1081,7 +1078,6 @@ class Engine extends PW.Stage {
   }
   settleAt(x, y, col) {
     const w = this.world, gr = this.life && this.life.ground; if (!gr || y < G0 + 3) return false;
-    if (this.lakes && this.lakes.at(w.scene, x)) return false;   // (on water it floats away)
     return gr.settle(Math.round(w.camX + W / 2 + (x - W / 2) / this.groundScale(y)), Math.round(y), col);
   }
   /* Flowers close at night: from dusk each flower head in the grass folds to a green bud, one here and one there
@@ -1158,10 +1154,8 @@ class Engine extends PW.Stage {
       const c = this.colossus; c.x += c.vx * dt; c.t += dt;
       // hazed as what stands between the far hills and the middle ones (it walks behind the middle hills), in the stone of
       // the country it walks in (a far colour of its own: it fits in)
-      const reg = w.region, R = PW.seasonReg(reg, w.season), ck = reg + "|" + w.season;
-      if (this.colK !== ck) { this.colK = ck; const st = (R.far || [130, 150, 170]).map((v, i) => Math.round((v * 0.55 + [70, 80, 96][i] * 0.45) * 0.78));
-        this.big.colossus = [0, 1, 2, 3].map((f) => PW.bigSprite("colossus", f, st)); }
-      const fi = Math.trunc(c.t / 1.8) % 4, s = this.sprite(`colossus|${ck}|${fi}`, this.big.colossus[fi], LS, PW.CAM.lens.hazeOf(LS, PAR.skyfar), c.vx < 0)   /* (2.4 km: past the middle hills, before the far ranges) */;
+      const R = PW.seasonReg(w.region, w.season), st = (R.far || [130, 150, 170]).map((v, i) => (v * 0.55 + [70, 80, 96][i] * 0.45) * 0.78);
+      const fi = Math.trunc(c.t / 1.8) % 4, name = PW.dyed("colossus@" + fi, "stone", st), s = this.sprite(name, PW.madePic(name), LS, PW.CAM.lens.hazeOf(LS, PAR.skyfar), c.vx < 0);   // (2.4 km: past the middle hills, before the far ranges)
       if (fi !== c.fi && fi % 2 === 0 && c.fi != null) this.quake(0.75,c.x);   // a foot comes down (frames 0 and 2: the contacts of its stride)
       c.fi = fi;
       this.blit(s, c.x - s.width / 2, Math.trunc(HORIZON + 6 - s.height));
@@ -1172,8 +1166,8 @@ class Engine extends PW.Stage {
       // three beats, then a long glide on spread wings, sinking a little; then beat again to climb
       const cyc = d.t % 6.5, gliding = cyc > 2.4, fi = gliding ? 6 : Math.trunc(cyc * 7.5) % 6;
       if (gliding) d.y += 2.2 * dt; else d.y -= 2.4 * dt;
-      const s = this.sprite(`dragon|${fi}`, this.big.dragon[fi], LS, h, true);
-      this.blit(s, d.x - s.width / 2, Math.trunc(d.y - s.height / 2));
+      const s = this.sprite(`dragon|${fi}`, PW.madePic("great-dragon@" + fi), LS, h, true);
+      this.blit(s, d.x - s.width / 2, Math.trunc(d.y + 40 - s.height));   // (each frame from the same row up)
       if (d.x < -90) this.dragon = null;
     }
   }

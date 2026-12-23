@@ -32,7 +32,7 @@ PW.CATALOG.push(
     draw(e, E, LS) {
       const w = E.world, y = Math.floor(H * 0.86), sx = E.groundX(e.x - w.camX, y);
       if (!e.got) {
-        E.g.fillStyle = PW.glowCss([230, 240, 255], LS); E.g.fillRect(E.snap(sx) - 1, y - 2, 3, 2);   // the stone shines with its own light
+        PW.blitProp(E, "starstone", sx, y, LS);
         const lead = w.lead;
         if (lead && Math.abs(lead.x - e.x) < 8) { w.holdFor(8, true); e.got = true; w.arcs.starstone = true; }
       }

@@ -85,7 +85,7 @@ const PLAN = {
   mycelium(P) { const { r } = P; P.deep = 80; for (const [x, z, n, big] of [[-6, 34, 7, 1.5], [56, 22, 5, 1.25], [-64, 26, 5, 1.2]]) { P.put(x, z, 0.1, { size: big }); for (let i = 0; i < n; i++) { const a = (i + 0.3 * r(i + n)) / n * 6.283; P.to(x + 21 * big / 1.4 * cos(a), z + 17 * big / 1.4 * sin(a), x, z, { size: 0.62 }); } P.open.push({ x, z, rx: 15, rz: 11, of: "yard" }); } P.way(-6, 20, -4, -8, 3, "lane"); P.way(8, 34, 44, 26, 2.4, "lane"); P.way(-20, 32, -52, 28, 2.4, "lane"); },
 };
 /* Towns seen only from afar (vistas.js planCard), their places in metres from the eye: x along, z straight out; front: the nearest metre drawn. */
-const AFAR = {
+const AFAR = PW.AFAR = {
   /* a headland running out from close on one side to far off on the other, the town on terraces that turn with it: four streets one above another, houses shoulder to shoulder along each, stairs between, green banks
    * and rock under them; at its foot a quay round a cove, a square with boat sheds at the near end, a mole reaching across; the light on the rock at the point, and the open sea beyond */
   rockharbour(P, cell) { const { r } = P, up = (a, b, v) => { const t = max(0, min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }, AX = -50, AZ = 127, c = 0.68, d = 0.733, LONG = 166, to = (s, n) => [AX + s * c - n * d, AZ + s * d + n * c];
