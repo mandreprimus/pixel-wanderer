@@ -680,7 +680,7 @@ class Engine extends PW.Stage {
   }
   /* The moving shore and the wet film left by the last crest. */
   /* The beach's shoreline across the screen, once a frame: for each column the shore's row on the ground (row, lo), the
-   * water's edge at this tide (yT) and at the last high water (yH), and the column's place in the world (wx); null where
+   * water's edge at this tide (yT) and at the last high water (yH), and the column's place in the world (wx); dry where the land still stands there, a headland: no surf; null where
    * no sea meets the sand. The sea (drawSea: how deep it is over the sand) and the surf (drawSurf) read the one line. */
   shoreRows(tide, high) {
     const w = this.world, key = this.t + "|" + w.camX + "|" + tide + "|" + high;
@@ -691,7 +691,7 @@ class Engine extends PW.Stage {
       for (let k = 0; k < 2; k++) { wx = W / 2 + (x + 0.5 - W / 2) / this.groundScale(row) + w.camX; const s = PW.beachShore(w.region, wx, w.seed); if (s == null) { row = -1; break; } row = s; }
       if (row < G0 - 3) continue;
       const lo = Math.round(row), span = 2 + (row - G0 - 2) * 0.55;            // the beach's depth here: the tide covers more of a broad beach
-      out[x] = { row, wx, lo, yT: Math.round(lo + tide * span), yH: Math.round(lo + high * span) };
+      out[x] = { row, wx, lo, dry: !!PW.seaReaches && !PW.seaReaches(w.region, w.seed, wx, (row - PW.CAM.GV) / (PW.FEET_Y - PW.CAM.GV)), yT: Math.round(lo + tide * span), yH: Math.round(lo + high * span) };
     }
     return out;
   }
@@ -711,7 +711,7 @@ class Engine extends PW.Stage {
     cols.fill(null);
     const shore = this.shoreRows(tide, high);
     for (let x = 0; x < W; x++) {
-      const sh = shore[x]; if (!sh) continue;                                  // (no sea here: dunes, sand to their foot)
+      const sh = shore[x]; if (!sh || sh.dry) continue;                                  // (no sea here: dunes, sand to their foot)
       const { row, wx, lo, yT, yH } = sh;
       // Intersect the incoming wave with an 8% beach. Convert its run
       // in metres to rows by the same perspective as the wave field.

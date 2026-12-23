@@ -481,10 +481,11 @@ vec4 mirrorCol(ivec2 c) {
   float sunned = (1.0 - zc.w / 255.0) * (1.0 - texelFetch(RAYT, ce, 0).r) * (zc.x > 0.0 ? sunPast(APOS(ce), zc.x) : 1.0);   // (what of the light reaches it: the shade laid on it, what stands about, the land behind)
   if (sunned > 0.004) {
     vec3 nU = vec3(n.x, -n.y, -n.z), vU = vec3(dv.x, -dv.y, -dv.z);
+    // (a sheet of ice in the open is frosted, and ridged by the wind that froze it: the sun on it is a wide soft sheen, not a disc)
     // (the cell's patch of water: its width and depth on the water at its distance - foreshortened by the look)
     float GVc = planeGV(), zg = water && abs(zc.y - GROUND) >= 0.5 && float(y) + 0.5 > GVc + 0.5 ? (float(y) + 0.5 - GVc) / (GP.w - GVc) * GP.z : zc.x;
     float dm = CAM.y / max(1e-4, zg), Ac = water ? (dm / CAM.x) * (dm / CAM.x) / max(cosT, 0.02) : 0.0;
-    glc = glint(c, nU, vU, water ? variance : m5.w, F0 * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac) * sunned; }
+    glc = glint(c, nU, vU, water && !ice ? variance : ice && lvl ? max(m5.w, 0.05) : m5.w, F0 * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac) * sunned; }
   vec3 col;
   if (!lvl) {                            // a facet on something standing: follow the reflected ray
     vec3 r = normalize(reflect(dv, n)); float L = max(abs(r.x), abs(r.y));
@@ -546,7 +547,10 @@ vec4 mirrorCol(ivec2 c) {
   k = floor(k * 255.0 + 0.5) / 255.0; vec3 o = floor(col * 255.0 + 0.5) / 255.0 * k;
   // Add reflected radiance without erasing the transmitted body colour
   // wherever even a vanishingly faint tail of the distribution is positive.
-  return vec4(min(vec3(1.0), o + glc), k);
+  // (the gleam is shown by the eye's ratios - lightMirrored - so it takes a share of what is left up to white: over a pale
+  // sheet it brightens and still has a middle and an edge, where added whole it was one flat white block)
+  vec3 lies = min(vec3(1.0), own * (1.0 - k) + o);
+  return vec4(min(vec3(1.0), o + min(glc, vec3(1.0)) * 0.9 * (1.0 - lies)), k);
 }
 void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec4 s = shadowAt(c), m = mirrorCol(c);
   if (LIGHT == 1) { o = m; o2 = s; } else { o = m + s * (1.0 - m.a); o2 = vec4(0.0); } }`;

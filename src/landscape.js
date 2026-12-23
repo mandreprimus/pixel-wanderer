@@ -101,13 +101,17 @@ function heightAt(S, seed, U, p) {
   return h;
 }
 /* How far out past the shore a place lies (in ln of distance: under 0 the land): the coast's own bays and points wandering, and by a town the shore its plan gives it. */
-function coastAt(S, seed, U, p) { const X = U / 15, q = Math.log(CAM.lens.dOf(p) / NEAR);
-  return q - S.sea[0] - 2 * S.sea[1] * (fbm1(X / S.sea[2], seed + 2261, 3) - 0.5) - 0.02 * (fbm1(X / 2.4, seed + 2262, 2) - 0.5) + (S.sea[0] + 0.7) * bayAt(S, seed, U); }
+function coastAt(S, seed, U, p) { const X = U / 15, q = Math.log(CAM.lens.dOf(p) / NEAR), open = S.sea[0] + 2 * S.sea[1] * (fbm1(X / S.sea[2], seed + 2261, 3) - 0.5), [v, near] = bayAt(S, seed, U);
+  return q - open + (open - near) * v - 0.02 * (fbm1(X / 2.4, seed + 2262, 2) - 0.5); }
 function seaAt(S, seed, U, p) { if (!S.sea) return -9; const c = coastAt(S, seed, U, p), T = inTown(S, seed, U, p); return T && T.P.sea ? c + (clamp(T.P.sea(T.x, T.z) / 40, -1, 1) - c) * T.k : c; }
-/* Where the road runs along a beach (regions.js beachSpan) the shore has come in to it: 0..1, kept by the few metres. */
+/* Where the road runs along a beach (regions.js beachSpan) the shore has come in to it: how far, 0..1, and where it then lies (in ln of distance) - the line the surf breaks on (regions.js beachShore). Kept by the few metres, and read between. */
 const bays = new Map();
-function bayAt(S, seed, U) { const c = Math.round(U / 24), id = S.region + seed + "|" + c; let v = bays.get(id); if (v === undefined) { if (bays.size > 9000) bays.clear();
-  const q = PW.beachSpan(S.region, PW.W / 2 + (c * 24 - PW.W / 2) * PW.PAR.near / PW.PAR.ground, seed); bays.set(id, v = q ? sm(0, 0.5, q.e) : 0); } return v; }
+const bayNode = (S, seed, c) => { const id = S.region + seed + "|" + c; let v = bays.get(id); if (v === undefined) { if (bays.size > 9000) bays.clear();
+  const q = PW.beachSpan(S.region, PW.W / 2 + (c * 24 - PW.W / 2) * PW.PAR.near / PW.PAR.ground, seed), row = q && PW.beachShore(S.region, c * 24, seed);
+  bays.set(id, v = q && row != null ? [sm(0, 0.5, q.e), Math.log(CAM.lens.dOf((row - CAM.GV) / (PW.FEET_Y - CAM.GV)) / NEAR)] : [0, 0]); } return v; };
+function bayAt(S, seed, U) { const c = Math.floor(U / 24), f = U / 24 - c, a = bayNode(S, seed, c), b = bayNode(S, seed, c + 1), near = !a[0] ? b[1] : !b[0] ? a[1] : a[1] + (b[1] - a[1]) * f; return [a[0] + (b[0] - a[0]) * f, near]; }
+/* Whether the sea lies at a place of a country's land (the surf breaks only where it does). */
+PW.seaReaches = (region, seed, U, p) => { const S = LANDSCAPE[region]; return !S || !S.sea || seaAt(S, seed, U, p) > -0.03; };
 /* A terrace's rise at pace p: its own near by, never under a few pixels far off (as an eye groups them). */
 const stepOf = (S, p) => Math.max(S.terrace, 5.5 / mPx(p));
 /* How far a place lies above the still water in the land's hollows: under 0 the water, a little over it its marsh. */
@@ -150,7 +154,7 @@ function fieldAt(S, seed, U, p) {
   let v = hash2(i, j, seed + 2124), kind = "grass"; for (const [k, s] of S.crops) { if (v < s) { kind = k; break; } v -= s; }
   if (j < 1 || inTown(S, seed, U, p)) kind = "grass";                            // (the meadow by the road is meadow)
   if (S.mere) { const m = mereAt(S, seed, U, p); if (m < 0) kind = "mere"; else if (m < 0.03 && !S.crust) kind = "marsh"; }
-  if (S.sea) { const m = seaAt(S, seed, U, p); if (m > 0) kind = "mere"; else if (m > -0.09) kind = "beach"; }
+  if (S.sea) { const m = seaAt(S, seed, U, p); if (m > 0.11) kind = "mere"; else if (m > -0.09) kind = "beach"; }   // (the sand runs on down under the water's edge)
   return { i, j, kind, fa: a - i, fr: r - j, v: hash2(i, j, seed + 2125) };
 }
 
@@ -364,7 +368,7 @@ function standing(S, seed, U0, U1, p0, p1) {
     for (let i = Math.floor(U0 / gap) - 1; i <= Math.ceil(U1 / gap) + 1; i++) {
       const h1 = hash2(i, j, seed + 2141), h2 = hash2(i, j, seed + 2142), h3 = hash2(i, j, seed + 2143), U = (i + h1 * 0.9) * gap, q = qj + (h2 - 0.5) * dq * 0.9; if (q < -0.42) continue;
       const p = CAM.lens.parOf(NEAR * Math.exp(q)); if (U < U0 || U >= U1 || p < p0 || p >= p1 || inTown(S, seed, U, p)) continue;
-      const f = fieldAt(S, seed, U, p), wb = p < 0.60 ? streamAt(S, seed, U, p) : 99; if (f.kind === "mere" || wb < 2) continue; if (wb < 4.5 && h1 > 0.80) { out.push(h3 > 0.72 ? [U, p, 6 + 4 * h2, (S.wet || S.trees)[Math.floor(h2 * (S.wet || S.trees).length)], Math.floor(h3 * 1e6)] : [U, p, 1.2 + h2, h3 > 0.3 ? "reeds" : "bush", Math.floor(h3 * 1e6)]); continue; } if (f.kind === "marsh") { if (h1 > 0.35) out.push([U, p, 1.7 + 1.1 * h2, h3 > 0.93 && S.wet ? S.wet[0] : "reeds", Math.floor(h3 * 1e6)]); continue; }
+      const f = fieldAt(S, seed, U, p), wb = p < 0.60 ? streamAt(S, seed, U, p) : 99; if (f.kind === "mere" || wb < 2 || (f.kind === "beach" && seaAt(S, seed, U, p) > -0.01)) continue; if (wb < 4.5 && h1 > 0.80) { out.push(h3 > 0.72 ? [U, p, 6 + 4 * h2, (S.wet || S.trees)[Math.floor(h2 * (S.wet || S.trees).length)], Math.floor(h3 * 1e6)] : [U, p, 1.2 + h2, h3 > 0.3 ? "reeds" : "bush", Math.floor(h3 * 1e6)]); continue; } if (f.kind === "marsh") { if (h1 > 0.35) out.push([U, p, 1.7 + 1.1 * h2, h3 > 0.93 && S.wet ? S.wet[0] : "reeds", Math.floor(h3 * 1e6)]); continue; }
       const edge = Math.min(f.fa, 1 - f.fa) * S.field * 15 / px, edgeR = Math.min(f.fr, 1 - f.fr) * 0.52 / dq, sd = Math.floor(h3 * 1e6);
       if (farmIn(S, seed, f.i, f.j) && Math.abs(f.fa - 0.5) * S.field < 13 && Math.abs(f.fr - 0.5) < 0.3) continue;   // (the yard)
       // the country opens and closes along the road: long stretches of open land, the distance in full view, then trees about it
