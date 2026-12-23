@@ -668,9 +668,9 @@ float vn(vec2 q) { vec2 i = floor(q), f = q - i; f = f * f * (3.0 - 2.0 * f); in
   return mix(mix(hash2(x, y, 811), hash2(x + 1, y, 811), f.x), mix(hash2(x, y + 1, 811), hash2(x + 1, y + 1, 811), f.x), f.y); }
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0);
-  // (a thing lies on the screen's grid, finer than these cells: over open sky a sliver of it can hang out of its own cells by its edge. The sky's cell beside it takes its
-  // air: the sky's own colour, so the sky itself is not changed - else each far thing in a fog had a thin black line down one side)
-  if (z.x <= 0.0) { z = texelFetch(gZ, c + ivec2(1, 0), 0); if (z.x <= 0.0 && c.x > 0) z = texelFetch(gZ, c - ivec2(1, 0), 0); if (z.x > 0.0) z.w = 0.0; }
+  // (a thing lies on the screen's grid, finer than these cells: over open sky a sliver of it can hang out of its own cells by its edge or over its top. The sky's cell beside it or above it takes its
+  // air: the sky's own colour, so the sky itself is not changed - else each far thing in a fog had a thin black line down one side or along its ridge)
+  if (z.x <= 0.0) { z = texelFetch(gZ, c + ivec2(1, 0), 0); if (z.x <= 0.0 && c.x > 0) z = texelFetch(gZ, c - ivec2(1, 0), 0); if (z.x <= 0.0 && c.y < ${H - 1}) z = texelFetch(gZ, c + ivec2(0, 1), 0); if (z.x > 0.0) z.w = 0.0; }
   if (z.x <= 0.0) { o = vec4(0.0); return; }
   float st = floor(z.y + 0.5), y = float(c.y) + 0.5, d = dOf(z.x), mpp = d / CAM.x;
   float land = z.z >= 0.0 ? z.z : (st == SGROUND || st == SFG) ? y : max(y, LENS.w);
@@ -835,7 +835,9 @@ void main() {
   // round a lamp - its steps broken by the dither where they meet; (1 - d)^2 in five even steps ended in a flat faint ring
   // with a hard edge, a disc laid on the night)
   if (kind == 3) { float d3 = length(p) / (A.z + 0.5);
-    if (d3 >= 1.0) discard; float g = (1.0 - d3) * (1.0 - d3) / (1.0 + 12.0 * d3 * d3); g = floor(g * 6.0 + (bayer(c.y, c.x) - 0.5) * 0.9 + 0.5) / 6.0; if (g <= 0.0) discard; g *= seen(A.xy, -B.w - 1.0); if (g <= 0.0) discard;
+    if (d3 >= 1.0) discard; float g = (1.0 - d3) * (1.0 - d3) / (1.0 + 12.0 * d3 * d3); g = floor(g * 6.0 + (bayer(c.y, c.x) - 0.5) * 0.9 + 0.5) / 6.0; if (g <= 0.0) discard; g *= seen(A.xy, -B.w - 1.0);
+    // (the air that glows is the air about the lamp: what stands well before it hides it)
+    float zl = -B.w - 1.0; if (zl > 0.0) g *= 1.0 - smoothstep(zl * 1.08 + 0.004, zl * 1.3 + 0.01, texelFetch(gZ, clamp(ivec2(floor(at())), ivec2(0), ivec2(${W - 1}, ${H - 1})), 0).x); if (g <= 0.0) discard;
     o = vec4(B.rgb * g * A.w / 255.0, 0.0); return; }
   float d = length(p) / (A.z + 0.5) + (bayer(c.y, c.x) - 0.5) * 0.12;
   float f = d < 0.22 ? 0.9 : d < 0.5 ? 0.45 : d < 0.85 ? 0.18 : 0.0; if (f == 0.0) discard;

@@ -714,7 +714,7 @@ class Stage {
         // who it is (its place in the world: the same lamp every frame, so light.js eases it as one and never takes it for a
         // new one - P2) and how deep it stands (on the ground, the ground's pace at its foot - where it is drawn - not a
         // read-back of last frame's picture, which can be the heather beside it)
-        L0.id = lk; if (gnd) L0.z = this.zOf("ground", foot ?? ly);
+        L0.id = lk; L0.z = gnd ? this.zOf("ground", foot ?? ly) : this.gbPar ?? PAR[name];
         this.lights.push(L0);
       }
       // a volcano's vent in view (regions.js volcano): its glow lights the sky over it and the land from there (sky.js
@@ -1025,7 +1025,7 @@ class Stage {
     // what it adds is the air's scattering over the whole area, as much as the air scatters (the halo's rule): as a point's glow
     // each block stood alone, a grid of dots in fog)
     if (l.ext) { const LS = this.lsLast, sc = LS && LS.air ? LS.air.scat : 0, r0 = l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), r = Math.hypot(r0, l.ext), k = sc * Math.max(0.3, LS ? LS.night : 1);
-      if (k > 0.05) this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * k), "air"]); return; }
+      if (k > 0.05) this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * k), "air", l.z || 0]); return; }
     if (!l.noGlow) this.fx.glow.q.push([l[0], l[1], Math.max(1, l[3] * 0.5), l[2].map((v) => v * 255), Math.min(2, (l[4] ?? 1) * 0.6)]);   // (noGlow: pixels that glow already, E.emit)
   }
   /* The light of everything drawn live as its own light since record `from` (emit.js, the rule the land's pieces use): a
@@ -2070,7 +2070,7 @@ class Stage {
       const halo = hk > 0.08 ? this.lights.filter((l) => (l[4] ?? 1) >= 0.3 && l[3] >= 8 && !l.sky) : [];   // (every light's: each an additive quad, its cost its pixels)
       if (hk > 0.08 && !(PX.off && PX.off.has("glows"))) for (let i = 0; i < halo.length; i++) { const l = halo[i];
         // (as light added to the air, glow kind "air": a halo brightening what is behind it was nothing against the dark)
-        if ((l[4] ?? 1) < 0.3 || l[3] < 8 || l.sky) continue; const r0 = l[3] * (0.25 + 0.3 * Math.min(1.5, sc)), r = l.ext ? Math.hypot(r0, l.ext) : r0;   // (a light standing for a lit area - a block of a lava flow, l.ext its half-size, px - scatters from all of it: its halo the area's, so neighbouring blocks' halos join into one glow, not a grid of dots)
+        if ((l[4] ?? 1) < 0.3 || l[3] < 8 || l.sky) continue; const at = l.far || !l.z ? 1 : Math.min(1.5, l.z / this.groundPar(this.feetY)), r0 = Math.max(2, l[3] * (0.25 + 0.3 * Math.min(1.5, sc)) * at), r = l.ext ? Math.hypot(r0, l.ext) : r0;   // (at: a light's size is given as it would be by the road - light.js send - and its halo is seen at its distance; a light standing for a lit area - a block of a lava flow, l.ext its half-size, px - scatters from all of it: its halo the area's, so neighbouring blocks' halos join into one glow, not a grid of dots)
           this.fx.glow.q.push([l[0], l[1], r, l[2].map((v) => v * 255), Math.min(0.5, (l[4] ?? 1) * 0.22 * hk * Math.min(1, r0 / r + 0.35)), "air", l.z || 0]); } }
     this.litDone = true; this.afterLight(LS);
     // effects, at twice the art's resolution
