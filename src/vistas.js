@@ -652,7 +652,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   // name (its number dropped: row3 is a row): the land's cover, the rock, the ice, the falling water, the lava
   const CARD_MAT = { "mills/ridge": LAND_MAT, "mills/dyke": LAND_MAT, "caldera/cone": "stone", "terraces/terrace": LAND_MAT,
     "glacier/glacier": "ice",
-    "glasscity/quay": "salt", "hillcity/hilltown": "stone", "canalcity/quay": "brick", "lavafall/columns": "stone",
+    "glasscity/quay": "salt", "canalcity/quay": "brick", "lavafall/columns": "stone",
     "lavafall/lavalake": "lava", "canyon/nearrim": "stone", "orchard/row": LAND_MAT,
     "castle/crag": "stone", "stones/tor": "stone", "drowned/ruin": "stone", "drowned/farruin": "stone", "ice/spires": "ice",
     "glasscity/crystals": "crystal", "mirror/spire": "crystal", "skycity/shore": "stone", "glacier/floe": "ice", "glacier/range": "stone",
@@ -1076,57 +1076,6 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       return { paths };
     });
     life.boats.push({ x0: W / 2 - side * 80, p: 0.3, ph: r(2390) * 6, sail: [190, 150, 110] }); life.birds = { x: hx, y: cr.y + 20, p, n: 4, rx: 60, ry: 10 };
-  } else if (kind === "hillcity") {                     // Emberwood's second: a walled town climbing its hill in the valley, looked
-    // down on from the rise they sit on (Turner's Rome, Corot's Volterra): roofs in rings up to the cathedral, the wall
-    // round its foot, the valley's autumn round it
-    add("hills", 900, 70, 0.11, hx - 450, (L) => land(L, (x) => 69 - 36 * (0.5 + 0.5 * Math.sin(x / 120 + seed % 7)) * (0.7 + 0.3 * PW.fbm1(x / 50, seed + 2400, 3)), mixc(R.mid, [120, 130, 160], 0.4), seed + 2401));
-    // (alive, not dead and flat: not one ring of houses along
-    // the skyline, the hill's face bare, and the old wall a pale strip along its crest.)
-    // As a hill town is seen from a rise: houses over the whole face in rows, each row's roofs
-    // over the walls of the one above (the upper rows farther), San Gimignano's towers standing out of them, the
-    // cathedral's dome at the top, the wall with its towers and gate round the foot, olives, cypresses and vines below;
-    // smoke from the chimneys, windows lit after dusk.
-    const p = 0.25, k = pxm(p), w = 520, h = 240, stone = [206, 186, 152];
-    const cr = add("hilltown", w, h, p, hx - w / 2, (L) => {
-      const cx = w / 2, top = hillTop(8, cx, w - 8, h - 1, 128, seed + 2402); land(L, top, landCol, seed + 2403);
-      const peakY = Math.round(top(cx)), wallY = Math.round(peakY + (h - peakY) * 0.74), smoke = [];
-      const spanAt = (y) => { let a = -1, b = -1; for (let x = 0; x < w; x++) if (top(x) < y - 5) { if (a < 0) a = x; b = x; } return [a, b]; };
-      // below the wall: olive groves, vine rows, cypresses along the road up (drawn first: the town stands over them)
-      for (let q = 0; q < 70; q++) { const x = Math.round(20 + r(2420 + q) * (w - 40)), y = Math.round(Math.max(top(x) + 2, wallY + 4 + r(2490 + q) * (h - wallY - 6)));
-        if (y >= h - 1 || y < top(x) + 2) continue;
-        if (q % 5 === 0) { const ch2 = 6 + Math.round(r(2560 + q) * 6); for (let yy = 0; yy < ch2; yy++) { const hw = yy < ch2 * 0.75 ? 1 : 0; L.faced([0, 0], () => L.rect(x - hw, y - yy, x + hw + 1, y - yy + 1, yy % 3 ? [52, 74, 50] : [64, 88, 58])); } }   // a cypress
-        else PW.blob(L, x, y - 2, 2 + Math.round(r(2630 + q) * 1.5), 2, R.fol && R.fol[0] ? mixc(R.fol[0], [120, 130, 110], 0.5) : [122, 132, 104], { seed: seed + q }); }   // an olive
-      for (let y = wallY + 6; y < h - 2; y += 3) for (let x = 0; x < w; x++) if (top(x) < y - 1 && (x + y * 2) % 5 === 0 && PW.fbm2(x / 40, y / 9, seed + 2700, 2) > 0.55) L.px(x, y, PW.ramp(landCol, 0.8));   // the vine rows
-      // and the woods up to the wall (the trees right up to the wall): groves
-      // of the land's own trees over the slope, thick under the wall and down the hill, far rows first, leaving the vines'
-      // plots and the road up to the gate open
-      const gfol = R.fol && R.fol.length ? R.fol : [[122, 132, 104]], gateX = Math.round(cx - side * 30);
-      for (let y = wallY + 3; y < h - 1; y += 2) for (let x = 4 + (y % 4); x < w - 4; x += 4 + Math.floor(hash01(x, y + seed) * 4)) {
-        if (top(x) > y - 2 || PW.fbm2(x / 40, y / 9, seed + 2700, 2) > 0.55 || Math.abs(x - gateX - (y - wallY) * side * 0.6) < 5) continue;
-        if (PW.fbm2(x / 30, y / 12, seed + 2750, 2) < 0.3) continue;   // (clearings: groves, not a carpet)
-        const c = gfol[Math.floor(hash01(x * 3, y + seed) * gfol.length)], rr = 2 + Math.round(hash01(x, y * 7 + seed) * 1.6 + (y - wallY) / 30);
-        PW.blob(L, x, y - rr, rr, Math.max(2, rr - 1), PW.ramp(c, 0.86 + 0.18 * hash01(x * 5, y)), { seed: seed + x * 31 + y }); }
-      // the town, row by row from the top (farthest) down
-      const streets = townRows(L, spanAt, peakY + 10, wallY, k, { style: "tuscan", roof: "hip", towerP: 0.06, towerUp: wallY - 20, towerWall: stone, fol: R.fol, season, seed, side, smoke });
-      // the cathedral at the top: its nave, a dome on a drum, the campanile beside it
-      const dx = Math.round(cx - 12 * k), dy = peakY + 9;
-      building(L, dx, dy, 24, 4, k, { wall: [238, 228, 206], roof: [168, 92, 64], kind: "hip", lit: 0.2, seed: seed + 2701, side: -side, deep: 10, above: true });
-      const drumX = Math.round(cx - 6 * k), drumTop = building(L, drumX, dy - Math.round(12 * k), 12, 2, k, { wall: [232, 222, 200], kind: "flat", lit: 0, seed: seed + 2702 });
-      building(L, drumX, drumTop + 1, 12, 0, k, { roof: [170, 96, 70], kind: "dome", wall: [232, 222, 200], seed: seed + 2703 });
-      building(L, Math.round(cx + side * 16 * k), dy + 1, 5, 14, k, { wall: [236, 226, 206], roof: [160, 90, 66], kind: "hip", lit: 0.1, seed: seed + 2704, side: -side, deep: 5 });
-      // the wall round its foot: its walk, merlons, towers at its turns, the gate toward us with the road going in
-      const [wa, wb] = spanAt(wallY + 4), wh = Math.round(9 * k), wyAt = (x) => wallY + 4 + Math.round(6 * (1 - Math.pow((x - cx) / ((wb - wa) / 2 + 1), 2)));   // (a contour round the hill, seen from a rise: its near arc lower)
-      for (let x = wa; x <= wb; x++) { const y = wyAt(x);
-        L.faced([0, 0], () => L.rect(x, y - wh, x + 1, y + 2, PW.ramp(stone, 0.9 + 0.06 * hash01(x >> 2, seed + 2705)))); if (x % 3 === 0) L.faced([0, -0.85], () => L.px(x, y - wh - 1, PW.ramp(stone, 1.05))); }
-      for (let x = wa + 18; x < wb - 10; x += 46) { const y = wyAt(x); building(L, x - Math.round(3.5 * k), y + 2, 7, 4, k, { wall: PW.ramp(stone, 0.96), kind: "tower", lit: 0, seed: seed + x, side: -side, deep: 6 }); }
-      const gx = Math.round(cx - side * 30), gy2 = wyAt(gx); building(L, gx - Math.round(5 * k), gy2 + 2, 10, 5, k, { wall: PW.ramp(stone, 1.02), kind: "tower", lit: 0, seed: seed + 2706, side: -side, deep: 7 });
-      const gw = Math.round(3.4 * k), gh = Math.round(4.4 * k); L.rect(gx - (gw >> 1), gy2 + 2 - gh, gx - (gw >> 1) + gw, gy2 + 2, [58, 46, 40]);   // its arch, open
-      for (let y = gy2 + 3; y < h - 1; y++) { const x = Math.round(gx + (y - gy2) * side * 0.9); L.faced([0, -0.85], () => L.rect(x - 1, y, x + 2, y + 1, mixc(R.dirt || [160, 130, 100], [220, 200, 170], 0.3))); }   // the road down to the valley
-      const paths = [{ pts: [[gx, gy2 + 2], [Math.round(gx + (h - 2 - gy2) * side * 0.9), h - 2]], n: 5, k, carts: 0.3 }];
-      for (const [a2, b2, y] of streets.filter((_, i) => i % 2 === 0)) paths.push({ pts: [[a2, y], [b2, y]], n: 3, k });
-      return { smokeAt: smoke, paths };
-    });
-    life.birds = { x: hx, y: cr.y + 10, p, n: 6, rx: 80, ry: 10 };
   } else if (kind === "skycity") {                      // Skyreach's second: a city on its floating islands - towers and halls on
     // each island, chains and bridges between them, water falling from the largest into the sea of cloud below
     // (each island its own buildings,

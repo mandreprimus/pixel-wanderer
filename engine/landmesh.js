@@ -151,7 +151,7 @@ class LandMesh {
       if (low < 256) { if (t.shK !== key) { const n = t.w * t.h, a = t.shA = new Uint8Array(n), d = e > 0 ? 1 : 0; for (let i = 0; i < n; i++) { const v = (t.hor[i * 2 + d] - low) * 40; a[i] = v <= 0 ? 0 : v >= 235 ? 235 : v; } t.shK = key; } shade = t.shA; tk += "|h" + key; } }
     if (t.tk !== tk) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, LS.rimeLie); t.tk = tk; }
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
-    if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? PX.lampAt(E.lampOn, t.lampS) : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
+    if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? PX.lampAt(E.lampOn, t.lampS) * PX.upLate(lx, ly, (LS.asleep || 0) * (t.sleeps || 0), t.pane) : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
     const was = E.gbPar; E.gbPar = p + 0.0005; const sn = E.snap(x), gk = PX.glideAt(p), X = sn + (x - sn) * gk, rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null;   // (a tree large enough to have boughs bends by them)
     E.g.glide = gk > 0;
     if (rects) { E.g.drawImage(t.tinted, X, t.y); E.env.drawBoughs(t.tinted, x, t.y, rects); }   // (over itself at rest: where a bough swings off, the leaves behind it show, not the sky)

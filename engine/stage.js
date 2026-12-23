@@ -65,7 +65,7 @@ const q = (arr, k) => arr.map((v) => Math.round(v * k)).join(",");
 const w32 = (a) => a ? (a.w32 || (a.w32 = new Uint32Array(a.buffer, a.byteOffset, a.length >> 2))) : null;   // (colours, a word a pixel)
 /* The grade applied to one colour (0..1). */
 const grade = (LS, c) => c.map((v, i) => v * LS.gradeK + LS.gradeAdd[i]);
-const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? q([LS.sunL.x, LS.sunL.y, LS.sunL.z, LS.sunL.k], 128) + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet ? LS.wet + "," + (LS.rainTilt || 0) + "," + (LS.dry || 0) : 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) : "") + (PX.airLum != null ? "|a" + PX.airLum : "");
+const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.asleep ? "z" + Math.round(LS.asleep * 24) + "|" : "") + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? q([LS.sunL.x, LS.sunL.y, LS.sunL.z, LS.sunL.k], 128) + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet ? LS.wet + "," + (LS.rainTilt || 0) + "," + (LS.dry || 0) : 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) : "") + (PX.airLum != null ? "|a" + PX.airLum : "");
 
 /* The light's direction for the drawing rules (lighting.js ruleDir), as a key: a base made for it serves every light from it. */
 const dirKey = (P) => q(PX.ruleDir(P),128)+"|"+Math.round((P.sun?.z || 0)*64);
@@ -1040,7 +1040,7 @@ class Stage {
         const w = src.w ?? src.W, h = src.h ?? src.H, foot = r[3] + (src.gfootOff != null ? src.gfootOff + (src.y || 0) : h), z = zAt(r[7], r[12], foot), mpp = C.dist(z) / C.F;
         for (const s of S) { if (s.y < r[5] || s.y > r[6] || s.x < r[8] || s.x > r[9]) continue;
           const rad = PX.emitReach(s.n, mpp); if (rad < 1) continue;
-          const L = [r[2] + (r[4] ? w - s.x : s.x), r[3] + s.y, s.col, rad, s.lamp ? this.lampOn : 1]; L.z = z; if (s.set) L.set = s.set; this.lights.push(L); } }
+          const L = [r[2] + (r[4] ? w - s.x : s.x), r[3] + s.y, s.col, rad, s.lamp ? this.lampOn * PX.upLate(s.x, s.y, (this.lsLast.asleep || 0) * (src.sleeps || 0), src.pane) : 1]; if (!L[4]) continue; L.z = z; if (s.set) L.set = s.set; this.lights.push(L); } }
       else if (r[0] === REC.FILL && r[1] === 255) fills.push(r); }
     if (fills.length) {                                   // (fills of one glowing thing joined: within 2 px, on one layer)
       const up = fills.map((_, k) => k), root = (k) => { while (up[k] !== k) k = up[k] = up[up[k]]; return k; };
@@ -1668,6 +1668,7 @@ class Stage {
    * again in place). */
   lit(src, LS, h, flip = false, lit = false, relight = false, shade = null, ax = 0, into = null, lie = null) {   // lie: what lies on it (LS.rimeLie)
     const P = PX.lightParams(LS, h, lit, relight); if (lie && lie.snow > 0) Object.assign(P, lie, { snowRow: null });
+    if (src.sleeps) { P.asleep = (LS.asleep || 0) * src.sleeps; P.pane = src.pane || 4; }   // (who lives in it goes to bed)
     if (src.lampS != null) P.lampOn = PX.lampAt(P.lampOn, src.lampS);   // (a house's windows, a street lamp: lit at its own moment)
     return this.chip.light(src, P, { flip, shade, ax, base: this.baseOf(src, P), into: into && into.isLit ? into : null });
   }

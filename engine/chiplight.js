@@ -85,7 +85,7 @@ uniform vec3 uWarm, uCool, uNight, uSkyH; uniform float uFill, uTerm, uFlatS, uF
 uniform vec3 uAlpen; uniform float uAlpenY;   // the peaks' afterglow after sunset (engine step 7), by the pixel's height above the horizon
 uniform bool uSun, uRelight, uKeys; uniform vec3 uSunV, uSunH, uSunCol; uniform float uSunKK, uSunK;
 uniform bool uSunLow; uniform vec3 uSunG, uSunR;   // the sun's true height: each facing's share of the direct light (lighting.js lightParams g)
-uniform float uLampOn, uWet, uGlass, uWetGloss, uTilt, uDry;   // uTilt: how far the rain leans, its drift over its fall (+: come from the right); uDry: how much the sun has taken back of a face it stands square on
+uniform float uLampOn, uAsleep, uPane, uWet, uGlass, uWetGloss, uTilt, uDry;   // uTilt: how far the rain leans, its drift over its fall (+: come from the right); uDry: how much the sun has taken back of a face it stands square on
 uniform highp sampler2D MATT;   // the materials' properties by id (materials.js PX.materialTable, gbgl.js PX.materialTexture)
 vec4 matRow(float id, int row) { return texelFetch(MATT, ivec2(int(id), row), 0); }
 uniform float uSnow, uSnowSide, uSnowThin, uThaw; uniform vec3 uSnowCol, uSnowRow;   // snow lying on it: how much at most (0: none), its colour, the trodden rows (y0, y1, the share they keep); uSnowSide: how much an upright face takes of it (snow is blown at one, rime lies only on what faces the sky); uSnowThin: how much of its thinness (the light through it) a blade or a leaf takes of it on every side, having no warmth of its own to keep it off (not a crown's: its leaves face each other, not the sky); uThaw: how much the sun has taken of it off a face square to it
@@ -125,6 +125,7 @@ vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
 float l2s(float v) { return (v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055) * 255.0; }
 vec3 l2s(vec3 v) { return vec3(l2s(v.r), l2s(v.g), l2s(v.b)); }
 bool litByFacing(float ru) { return (ru >= 1.0 && ru <= 8.0) || (uRelight ? ru == 9.0 : ru == 0.0); }
+float upLate(ivec2 q) { if (uAsleep <= 0.0) return 1.0; int P = int(uPane), a = q.x / P, b = q.y / P; return (float((a * 73 + b * 151 + a * b * 31) % 97) + 0.5) / 97.0 >= uAsleep ? 1.0 : 0.0; }   // (PX.upLate)
 float snowBy(ivec2 q) {   // what a neighbour takes (rime bridges a gap a pixel wide, a tile's joint; lightBase the same)
   if (q.x < 0 || q.y < 0 || q.x >= uSize.x || q.y >= uSize.y || texelFetch(uBase, q + uSrc, 0).a == 0.0) return 0.0;
   vec4 Nq = texelFetch(uNrm, q + uSrc, 0), Aq = texelFetch(uAux, q + uSrc, 0); float mq = b255(Nq.a);
@@ -140,7 +141,7 @@ void main() {
   vec3 col;
   if (mat == 255.0) col = c * uK + uAdd;   // all its own light: not lit
   else {
-    bool lamp = mat == 254.0; float glow = lamp ? uLampOn : mat >= 128.0 ? (mat - 127.0) / 126.0 : 0.0;
+    bool lamp = mat == 254.0; float lampOn = lamp ? uLampOn * upLate(p) : 0.0, glow = lamp ? lampOn : mat >= 128.0 ? (mat - 127.0) / 126.0 : 0.0;
     vec3 c0 = lamp ? vec3(58, 68, 86) : c;
     int mi = midOf(A, mat); vec4 M4 = matRow(float(mi), 4), ML = mi > 0 ? vec4(M4.y, matRow(float(mi), 1).y, M4.z, M4.w) : vec4(1.0, 0.0, 0.0, 0.0);   // its material: shadow share, transmit, wet dark, wet gloss
     vec4 Med = matRow(float(mi), 7);   // a porous body the light goes into (a crown's leaves): its extinction, single scattering albedo, asymmetry
@@ -215,7 +216,7 @@ void main() {
     if (uAerial > 0.0) { float Y = dot(L, LW), q = uAerial * uH; L = L + (Y * uSkyH - L) * q; }   // the painter's distance
     vec3 r = l2s(L) * uK + uAdd;
     if (lifted) {
-      float gl = lamp ? floor(uGlass * (1.0 - uLampOn) + 0.5) : max(mat < 128.0 ? mat : 0.0, floor(wet * uWetGloss * ML.w + 0.5));   // (wet: its film's shine)
+      float gl = lamp ? floor(uGlass * (1.0 - lampOn) + 0.5) : max(mat < 128.0 ? mat : 0.0, floor(wet * uWetGloss * ML.w + 0.5));   // (wet: its film's shine)
       if (gl > 0.0 && gl < 128.0) {   // the shine
         float ndh = max(0.0, dot(n, uSunH)), sp2 = ndh > 0.0 ? pow(ndh, 6.0 + gl / 6.0) * (gl / 254.0) * uSunK : 0.0;
         float q = (sp2 > 0.5 ? 1.0 : sp2 > 0.25 ? 0.6 : sp2 > 0.1 ? 0.3 : 0.0) * V;
@@ -387,7 +388,7 @@ class ChipLight {
       gl.uniform1i(u.uSunLow, s.g ? 1 : 0); if (s.g) { gl.uniform3fv(u.uSunG, s.g); gl.uniform3fv(u.uSunR, s.r); } }
     else gl.uniform1i(u.uSunLow, 0);
     PX.materialTexture(gl);
-    gl.uniform1i(u.uRelight, P.relight ? 1 : 0); gl.uniform1f(u.uLampOn, P.lampOn || 0); gl.uniform1f(u.uWet, P.wet || 0); gl.uniform1f(u.uTilt, P.tilt || 0); gl.uniform1f(u.uDry, P.dry || 0);
+    gl.uniform1i(u.uRelight, P.relight ? 1 : 0); gl.uniform1f(u.uLampOn, P.lampOn || 0); gl.uniform1f(u.uAsleep, P.asleep || 0); gl.uniform1f(u.uPane, P.pane || 4); gl.uniform1f(u.uWet, P.wet || 0); gl.uniform1f(u.uTilt, P.tilt || 0); gl.uniform1f(u.uDry, P.dry || 0);
     gl.uniform1f(u.uSnow, P.snow || 0); if (P.snow) { gl.uniform1f(u.uSnowSide, P.snowSide ?? 0.3); gl.uniform1f(u.uThaw, P.thaw || 0); gl.uniform1f(u.uSnowThin, P.snowThin || 0); gl.uniform3fv(u.uSnowCol, P.snowCol || PX.material("snow").colour); gl.uniform3fv(u.uSnowRow, P.snowRow || [0, 0, 1]); }
     const K = P.keys; gl.uniform1i(u.uKeys, K ? 1 : 0);
     if (K) { const hs = K.hues.slice(0, 3); gl.uniform3f(u.uKeyHues, hs[0] || 0, hs[1] || 0, hs[2] || 0); gl.uniform1i(u.uNHues, hs.length);

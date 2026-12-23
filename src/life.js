@@ -651,6 +651,8 @@ class Life {
     return k > 0 ? { snow: k, snowCol: RIME, snowSide: 0, snowThin: 1.2, snowRow: [G0 - 2, H, 0], thaw: Math.min(8, Math.round(th * 4) / 4) } : null;
   }
 
+  /* What share of people are in bed at this hour (LS.asleep: PX.upLate, whose windows are dark): few by nine, nearly all by midnight, the first up before five. */
+  asleep() { const w = this.E.world, h = ((w.hour ? w.hour() : 12) + 12) % 24, s = (a, b) => { const t = Math.max(0, Math.min(1, (h - a) / (b - a))); return t * t * (3 - 2 * t); }; return Math.round(0.96 * s(8.5, 12) * (1 - s(16.5, 19.5)) * 24) / 24; }
   /* How much of a pond's ice lies under rime or snow, 0 (black ice) .. 1 (LS.iceUnder: gpass iceSpread, how rough it is to the light): what has fallen,
    * the night's frost until the sun and the warming air take it, and where the land about lies in snow what the wind blows across from it. */
   iceUnder() { const F = PW.tempAt ? this.frostState() : null, blown = PW.seasonReg(this.E.world.region, this.E.world.scene[1]).snow ? 0.6 : 0; return Math.min(1, blown + Math.max(this.snow, F ? F.formed * 0.8 : 0) * (1 - blown)); }

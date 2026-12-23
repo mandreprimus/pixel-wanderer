@@ -523,7 +523,7 @@ function piece(region, season, key, b, k, seed, vistas) {
     T.stand(foot, (Q) => { for (const o of G) raise(Q, Math.round((o.U - U0) * pc) - X0, o.row - Y0, o, ground); }, 0);
     const st = T.standers && T.standers[0]; if (!st) continue;
     st.root = -(st.x + X0); st.y += Y0; st.foot += Y0; st.U = 0; st.pace = pc; st.ring = Math.max(...G.map((o) => o.ring)); st.bits = bitsOf(st); out.standers.push(st);
-    if (G.some((o) => o.lot || o.kind === "farm" || o.kind === "cottage")) { st.emitListed = true; st.lit = PW.emitLights(st, 0, 0, 1 / mPx(pc), []); }   // (its windows, lights by night)
+    if (G.some((o) => o.lot || o.kind === "farm" || o.kind === "cottage")) { st.sleeps = 1; st.pane = Math.max(3, Math.round(2.4 * mPx(pc))); st.emitListed = true; st.lit = PW.emitLights(st, 0, 0, 1 / mPx(pc), []); }   // (its windows, lights by night)
   }
   out.trees = [out.standers.length, 0]; out.empty = false; out.guessed = 0;
   return out;

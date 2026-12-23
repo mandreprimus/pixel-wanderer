@@ -49,6 +49,9 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
 PX.skyOcc = (occ, ao) => { if (!occ && !ao) return null; const n = (occ || ao).length, o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.max(occ ? occ[i] : 0, ao ? ao[i] : 0); return o; };
 /* How far one lamp is lit, when all of them together are lit so far (on, 0..1): each has its own moment in the dusk (s, 0..1), and once its hand comes to it, it is soon alight. */
 PX.lampAt = (on, s) => Math.min(1, Math.max(0, (on - 0.75 * s) / 0.25));
+/* Whether the lamp at (x, y) of a picture is still up when so many have gone to bed (asleep, 0..1): each window (a cell pane px wide) has its own bedtime.
+ * What people live in says how far it keeps such hours (a picture's sleeps, 0..1: a street lamp none, a city little, a farm wholly). */
+PX.upLate = (x, y, asleep, pane = 4) => { if (!(asleep > 0)) return 1; const a = Math.floor(x / pane), b = Math.floor(y / pane); return ((a * 73 + b * 151 + a * b * 31) % 97 + 0.5) / 97 >= asleep ? 1 : 0; };
 /* The light as drawn: the direct light 1 on the colours as they are, no sky, no air, no grade, no painter - what the
  * checks hold the drawing rules to (o: anything else in the params, sun among them). */
 const dimOf = (LS) => { if (!LS.src || !(LS.src.key > 0)) return 0; const t = Math.min(1, Math.max(0, (2.9 - Math.log10(LS.src.key * 1e5)) / 2)); return t * t * (3 - 2 * t); };   // (0 in some 800 lux, 1 under 8)
@@ -233,7 +236,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     if (!a) continue;
     const t = (y * w + (flip ? w - 1 - x : x)) * 4, mat = nrm ? nrm[o + 3] : 0;
     if (mat === 255) { d[t] = rgba[o] * k + add[0]; d[t + 1] = rgba[o + 1] * k + add[1]; d[t + 2] = rgba[o + 2] * k + add[2]; d[t + 3] = a; continue; }   // all its own light: not lit
-    const lamp = mat === 254, glow = lamp ? P.lampOn || 0 : mat >= 128 ? (mat - 127) / 126 : 0;   // part its own light: lit in proportion (an ember's crust, a dim cap); a lamp by the hour
+    const lamp = mat === 254, lampOn = lamp ? (P.lampOn || 0) * PX.upLate(x, y, P.asleep, P.pane) : 0, glow = lamp ? lampOn : mat >= 128 ? (mat - 127) / 126 : 0;   // part its own light: lit in proportion (an ember's crust, a dim cap); a lamp by the hour
     let r0 = lamp ? 58 : rgba[o], g0 = lamp ? 68 : rgba[o + 1], b0 = lamp ? 86 : rgba[o + 2];   // (an unlit lamp: dark glass, lit by the scene)
     // its material (materials.js): how much a cast shadow darkens it (a leaf in another's shadow still lets the light
     // through its neighbours - its own shadow share), how much of the direct light passes through it from behind, and what
@@ -339,7 +342,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     if (lifted) {
       // the gloss: its own, or the film rain leaves on its material while wet (P.wet: rain, then drying - stone, slate
       // and tile shine, brick and earth barely); a lamp's glass shines by day and gives way to its own light as the lamp is lit
-      const gl = lamp ? Math.round(PX.GLOSS.glass * (1 - (P.lampOn || 0))) : Math.max(mat < 128 ? mat : 0, Math.round(wet * PX.GLOSS.wet * wG));   // (wet: its film's shine, PX.wetOf - a slate roof's glint after rain)
+      const gl = lamp ? Math.round(PX.GLOSS.glass * (1 - lampOn)) : Math.max(mat < 128 ? mat : 0, Math.round(wet * PX.GLOSS.wet * wG));   // (wet: its film's shine, PX.wetOf - a slate roof's glint after rain)
       if (gl > 0 && gl < 128) {                         // the shine: sharper and stronger the glossier the material
         const ndh = Math.max(0, nx * sun.hx + ny * sun.hy + nz * sun.hz), sp2 = Math.pow(ndh, 6 + gl / 6) * (gl / 254) * sun.k;
         const q = (sp2 > 0.5 ? 1 : sp2 > 0.25 ? 0.6 : sp2 > 0.1 ? 0.3 : 0) * V;

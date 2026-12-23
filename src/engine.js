@@ -105,6 +105,7 @@ class Engine extends PW.Stage {
     LS.dry = LS.wet && !this.life.raining && LS.sunL ? Math.round((1 - this.life.wet) * LS.sunL.k * (1 - (LS.night || 0)) * 8) / 8 : 0;   // drying sun-first
     LS.rimeLie = this.life.rimeLie();                    // and the rime on what stands
     LS.snowLie = this.life.snowLie() || this.life.groundRime(LS.rimeLie);   // the snow lying on the ground, else its rime: in its own colour (life.snowLie)
+    LS.asleep = this.life.asleep();                      // how many have gone to bed
     LS.iceUnder = this.life.iceUnder();                  // and what lies on open ice
     const under = this.events.mods && this.events.mods.engine.underlight; this.under = under ? Math.round(under * 8) / 8 : 0;   // (the shadow-only stretch: the light from above failing, in steps)          // how wet everything is (rain, then drying over the next twenty minutes): wet stone shines
     this.lsLast = LS;
