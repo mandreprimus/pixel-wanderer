@@ -29,7 +29,7 @@
 "use strict";
 const PW = G.PW;
 const { W, H, HORIZON, G0, Rng, hash01 } = PW;
-const NEAR = PW.PAR.near, A = G0 + 2, LOW = A + 14;   // (A: the row at the near trees' feet; LOW: the valley floor and its water go on under the road's own land to here, so nothing shows between)
+const NEAR = PW.PAR.near, A = G0 + 2, LOW = A + 23;   // (A: the row at the near trees' feet; LOW: the valley floor and its water go on under the road's own land to here, so nothing shows between)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 /* The one ground plane: the row a thing at pace p stands on, and how hazed it is. */
@@ -641,7 +641,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     "castle/crag": "stone", "stones/tor": "stone", "drowned/ruin": "stone", "drowned/farruin": "stone", "ice/spires": "ice",
     "mirror/spire": "crystal", "glacier/floe": "ice", "glacier/range": "stone",
     "canyon/farwall": "stone", "canyon/butte": "stone", "harbour/isle": "stone", "harbour/headland": "stone",
-    "harbour/moorings": "wood", "lighthouse/headland": "stone", "lighthouse/ship": "wood", "lighthouse/stack": "stone", "pithead/pit": "earth",  };
+    "harbour/moorings": "wood", "pithead/pit": "earth",  };
   const add = (id, w, h, p, sx, draw, o) => { const m = CARD_MAT[kind + "/" + id.replace(/\d+$/, "")], dr = m ? (L) => L.madeOf(m, () => draw(L)) : draw;
     const c = mkCard(id, w, h, p, Math.round(sx), dr, o); cards.push(c);
     for (const [x, y] of c.smokeAt || []) life.smoke.push({ card: c, x, y });
@@ -689,6 +689,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     const P = PW.planOf(kind, 0), p = PW.CAM.par(PW.shoreOf(P)), w = P.wide, FOOT = P.sea ? Math.ceil(HORIZON + 10.6 * PW.CAM.F / P.front) + 1 : 210, h = FOOT - 9, flip = -side, eye = { x0: w / 2, hy: HORIZON - (FOOT - h + 1), E: 10.6, flip }; if (water && P.sea) water.eye = eye.E;
     if (mist) for (const [q, pp, r0, r1, foot] of [[0, 0.07, 3, 7], [1, 0.1, 5, 11], [2, 0.2, 8, 16, FOOT + 6]]) add("bank" + q, W + 500, r1 * 2 + 4, pp, -250, (L) => cloudBank(L, seed + 2790 + q, r0, r1), foot && { foot });   // (the cloud it stands in, heaped before it and behind)
     const c = add(kind, w, h, p, hx - w / 2, () => {}, { foot: FOOT, later: ["fartown", kind, Math.floor(r(21) * 40), eye, w, h, region, season, seed] });
+    if (P.beam) { const [x, z, high] = P.beam, k = PW.CAM.F / z; c.beam = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k)]; life.lamp = c; }   // (a light turning on it)
     if (P.fall) { const [x, z, high, wide] = P.fall, k = PW.CAM.F / z; c.fall = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k), h - 2, Math.max(3, Math.round(wide * k))]; life.fall = { card: c }; }   // (a river going over an edge of it)
     life.birds = { x: hx, y: HORIZON - P.birds * 2, p, n: 5, rx: 50, ry: 9 };
     if (kind === "lake") life.boats.push({ x0: W / 2 - side * (60 + r(26) * 60), p: 0.3, ph: r(27) * 6, sail: r(28) < 0.5 ? [244, 238, 224] : [214, 96, 70] });
@@ -987,41 +988,6 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
       for (let x = 4; x < fw + 4; x++) { const tt = fh - Math.round(2 * PW.fbm1(x / 6, seed + 1880 + q, 2)) - (x < 6 || x > fw + 1 ? 2 : 0);
         for (let y = fh + 3 - tt; y < fh + 4; y++) facet(L, x, y, y - (fh + 3 - tt) < 1.5 ? ice : y > fh + 1 ? deepB : blue, x < fw * 0.45 ? -1 : 1, y - (fh + 3 - tt) < 1.5 ? -0.85 : -0.1); } }));
     life.birds = { x: hx, y: cr.y + 20, p, n: 3, rx: 50, ry: 8 };
-  } else if (kind === "lighthouse") {                   // Tidewatch's second: the light on its low island, a big sky and a big sea
-    // (a lighthouse on a low island, other pieces
-    // of interest, a big sky and a big ocean) A skerry a few metres above the waves - rounded slabs, thrift and
-    // grass on its back - the tower at its true size (26 m, gallery and lantern), the keeper's cottage, a landing with a
-    // boat; out at sea a stack white with birds, a ship under sail, surf on the reefs.
-    const cliff = [132, 120, 108], w = 300, p = 0.24, k = pxm(p), m = (v) => Math.max(1, Math.round(v * k)), h = m(30) + m(6) + 8;
-    add("stack", 60, 50, 0.13, hx - side * 210 - 30, (L) => {                                   // a far stack, white with birds
-      const RB = rockBlocks(seed + 1930, 6, 0.8), top = (x) => 49 - 38 * Math.pow(Math.max(0, 1 - Math.abs(x - 30) / 16), 0.5) - 2 * PW.fbm1(x / 4, seed + 1931, 2);
-      for (let x = 10; x < 50; x++) for (let y = Math.max(0, Math.ceil(top(x))); y < 50; y++) { if (y < top(x) + 1.5 && hash01(x, seed + 1932) < 0.7) { L.px(x, y, [244, 244, 238]); continue; } rockPx(L, x, y, cliff, RB, { lean: (x - 30) / 20, brow: y < top(x) + 1 }); }
-      for (let x = 8; x < 52; x++) if (hash01(x, seed + 1933) < 0.5) L.px(x, 49, [246, 250, 252]); });
-    add("ship", 40, 34, 0.17, hx + side * 170 - 20, (L) => {                                   // a ship under sail, hull down a little
-      L.faced([0, 0], () => { for (let x = 8; x < 32; x++) L.px(x, 32, [70, 56, 50]); for (let x = 10; x < 30; x++) L.px(x, 31, [96, 76, 64]); L.rect(19, 8, 20, 31, [80, 66, 56]); L.rect(27, 14, 28, 31, [80, 66, 56]); });
-      for (const [mx, top, bot, wd] of [[19, 9, 29, 7], [27, 15, 29, 5]]) for (let y = top; y < bot; y++) { const hw = Math.round(wd * (0.6 + 0.4 * (y - top) / (bot - top))); for (let dx = -hw; dx <= hw; dx++) L.facetPx(mx + dx, y, [240, 236, 222], dx / hw, 1.1, 1, 0.84, 0.2, -0.2, 0); } });
-    const cr = add("headland", w, h, p, hx - w / 2, (L) => {
-      const RB = rockBlocks(seed + 1920, 7, 1.5), base = h - 1, isl = (x) => { const u = Math.abs(x - w / 2) / (w * 0.42); return u >= 1 ? base + 1 : base - m(5) * Math.pow(1 - u * u, 0.35) - 1.5 * PW.fbm1(x / 11, seed + 1924, 2); };
-      for (let x = 0; x < w; x++) { const t = isl(x); for (let y = Math.max(0, Math.ceil(t)); y <= base; y++) {
-        if (y < t + 1.8) { L.faced([0, -0.8], () => L.px(x, y, hash01(x, seed + 1925) < 0.15 ? [226, 150, 170] : [118, 150, 92])); continue; }   // grass and thrift on its back
-        rockPx(L, x, y, cliff, RB, { lean: (x - w / 2) / (w / 2) * 0.6 }); } }
-      for (let q = 0; q < 6; q++) { const x = Math.round(w / 2 + (q < 3 ? -1 : 1) * (w * 0.45 + r(1950 + q) * 30)); for (let dx = -3; dx <= 3; dx++) for (let y = base - 2 + Math.abs(dx) / 2; y <= base; y++) rockPx(L, x + dx, Math.round(y), cliff, RB, {}); }   // reefs off it
-      const lx = Math.round(w / 2 + side * 20), ly = Math.round(isl(lx)) + 2, th = m(26), tw = m(5);
-      L.faced(PW.cylAt ? PW.cylAt(lx + 0.5, tw / 2 + 1) : [0, 0], () => { for (let y = ly - th; y < ly; y++) { const t = (y - (ly - th)) / th, hw = Math.round(tw / 2 * (0.8 + 0.2 * t)); L.rect(lx - hw, y, lx + hw + 1, y + 1, Math.floor((ly - y) / m(5)) % 2 ? [182, 64, 58] : [240, 238, 230]); } });
-      L.faced([0, -0.8], () => L.rect(lx - tw / 2 - 2, ly - th - 2, lx + tw / 2 + 3, ly - th, [56, 54, 60]));   // the gallery
-      for (let x = lx - Math.round(tw / 2) - 2; x <= lx + Math.round(tw / 2) + 2; x += 2) L.px(x, ly - th - 3, [56, 54, 60]);   // its rail
-      L.material("lantern", () => L.rect(lx - m(1.4), ly - th - m(3), lx + m(1.4) + 1, ly - th - 2, [255, 236, 170], true));   // the lantern
-      for (let rr = 0; rr < m(1.6); rr++) L.faced([0, -0.6], () => L.rect(lx - m(1.6) + rr, ly - th - m(3) - rr, lx + m(1.6) + 1 - rr, ly - th - m(3) - rr + 1, [56, 54, 60]));
-      const cx = Math.round(lx + side * m(9)), cyy = Math.round(isl(cx)) + 2;   // the keeper's cottage
-      building(L, cx - m(3.5), cyy, 7, 1, k, { wall: [236, 232, 222], roof: [62, 74, 100], kind: "gable", lit: 0.6, seed: seed + 1923, side: -side, deep: 4 });
-      const jx = Math.round(w / 2 - side * w * 0.3);                                                // the landing: a jetty on posts, the boat at it
-      L.faced([0, -0.85], () => L.rect(Math.min(jx, jx - side * 24), base - 2, Math.max(jx, jx - side * 24), base - 1, [150, 116, 82])); for (let i = 0; i <= 24; i += 6) L.px(jx - side * i, base - 1, [90, 70, 56]);
-      L.faced([0, 0], () => { const bx = jx - side * 20; L.rect(bx - 4, base - 1, bx + 5, base, [176, 70, 52]); L.rect(bx - 3, base, bx + 4, base + 1, [120, 50, 40]); });
-      for (let x = 0; x < w; x++) if (isl(x) < base + 1 || PW.fbm1(x / 6, seed + 1921, 2) > 0.62) if (PW.fbm1(x / 5, seed + 1926, 2) > 0.4) L.px(x, base - Math.round(PW.fbm1(x / 9, seed + 1922, 1) * 1.5), [246, 250, 252]);   // the surf round it
-      const walk = [[jx, base - 3], [lx, ly - 1], [cx, cyy - 1]];
-      return { beam: [lx, ly - th - m(1.5)], paths: [{ pts: walk, n: 1, k }] };   // (the keeper between the landing, the light and home)
-    });
-    life.birds = { x: hx - side * 210, y: cr.y + 4, p: 0.13, n: 8, rx: 30, ry: 12 }; life.lamp = cr;
   } else if (kind === "lavafall" && forged && forged.cards) {   // the lavafall with its wall forged (forge/blockouts/lavafall.py): the wall
     // a card a band as painted, the notch where the model says (forged.notch: screen px), the lava over its lip and the lake
     // the engine's as below
