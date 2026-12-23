@@ -78,6 +78,12 @@ const ahead = (E, m = 40, y = FEET_Y) => E.offRight ? E.offRight(y, m) : E.world
 const SET_Y = 214;                                  // the row of a scene set back from the road (its models drawn at the scale of it: tableaux.js BACK)
 /* Something standing still on the receding ground, its foot on row y. Until it comes into view it keeps clear of the water there: a pond in its place, and it waits further on. */
 const dry = (E, e, y) => [-26, 0, 26].every((d) => { const q = E.lakes.at(E.world.scene, e.x - E.world.camX + d); return !q || y < q[0] - 1 || y > q[1] + 8; });
+/* What is planted along the verge, here and there: one to a step (sp px of the road, at most `room` along it) where the dice `odds` keep one, on dry ground; draw(i, x on screen, row). */
+function planted(E, dice, sp, room, odds, half, draw) {
+  const w = E.world; for (let i = Math.floor(w.camX / sp) - 1, n = i + W / sp + 4; i < n; i++) { if (PW.hash01(i, dice) < odds) continue;
+    const y = Math.floor(H * 0.83) + Math.floor(PW.hash01(i, dice + 2) * 3), wx = i * sp + PW.hash01(i, dice + 1) * room, x = E.groundX(wx - w.camX, y);
+    if (x > -40 && x < W + 40 && PW.dryVerge(E.landUnder(wx - w.camX, y)[0], w.seed, wx, y, half)) E.atRow(y, () => draw(i, x, y)); }
+}
 const fixed = (E, e, name, y, LS, o) => { let sx = E.groundX(e.x - E.world.camX, y); for (let k = 0; k < 30 && sx > W + 24 && !dry(E, e, y); k++) { e.x += 12; sx = E.groundX(e.x - E.world.camX, y); } PW.blitProp(E, name, sx, y, LS, o); return sx > -80; };
 
 /* Something standing on the ground, drawn as the props are (props.js blitProp): its shadow (and a lamp's) first, lit by the
@@ -88,6 +94,7 @@ function stand(E, key, src, x, y, LS, flip = false, par, ground, up, air = 1) { 
   // it takes less of the haze the higher it is over the horizon)
   const aloft = ground != null && y < HORIZON ? Math.max(0, 1 - (HORIZON - y) / 40) : 1;
   const h = E.hazeOfRow(LS, y, par) * aloft * air, x0 = E.snap(x - src.w / 2), top = y - src.h + 1, gr = ground ?? y;
+  if (ground == null && par == null) E.footNow = Math.max(E.footNow ?? 0, y);   // (the row its feet are on: Events.standing)
   if (gr > G0 && E.life) { if (E.shadow) E.shadow.addMoving(key, src, x0, top, gr, flip, LS); }   // (a lamp's shadow of it: the light's own, light.js)
   const s = E.sprite(key, src, LS, h, flip);
   if (up) { E.g.drawImage(s, x0 * 2, top * 2, s.width * 2, s.height * 2); return s; }
@@ -525,29 +532,22 @@ const CATALOG = [
 
   /* ---- the real calendar */
   { id: "halloween", name: "Halloween", tier: "calendar", regions: any, when: (w) => { const [m, d] = md(w); return m === 10 && d === 31; },
-    dur: 3600 * 24, layer: "road",
+    dur: 3600 * 24, layer: "road", spread: true,
     draw(e, E, LS) {           // carved gourds along the road, every so often, lit after dark
-      const w = E.world, sp = 70, i0 = Math.floor(w.camX / sp) - 1;
-      for (let i = i0; i < i0 + W / sp + 3; i++) {
-        if (PW.hash01(i, 3131) < 0.55) continue;
-        const y = Math.floor(H * 0.83) + Math.floor(PW.hash01(i, 3133) * 3), x = E.groundX(i * sp + PW.hash01(i, 3132) * 30 - w.camX, y);
+      planted(E, 3131, 70, 30, 0.55, 6, (i, x, y) => {
         PW.blitProp(E, "pumpkin" + Math.floor(PW.hash01(i, 3134) * 3), x, y, LS);
-        if (E.lampOn > 0) E.emit(E.snap(x), y - 4, 1, 1, [255, 153, 51], E.lampOn * candle(E, "gourd" + i, x), null, "flame");   // the candle in it, lit at dusk: its flame's heat (air.js)
-      }
+        if (E.lampOn > 0) E.emit(E.snap(x), y - 4, 1, 1, [255, 153, 51], E.lampOn * candle(E, "gourd" + i, x), null, "flame"); });   // the candle in it, lit at dusk: its flame's heat (air.js)
       return true;
     } },
   // Christmas, from the winter solstice through Christmas Day: dressed firs along the verges, their lights twinkling in
   // turn and their stars lit at dusk, more of them on the Eve and the Day; carollers on the road in the evenings; and on
   // the Eve's night one high bright star
-  { id: "christmas", name: "Christmas", tier: "calendar", regions: any, when: xmas, dur: 3600 * 24 * 5, layer: "road",
+  { id: "christmas", name: "Christmas", tier: "calendar", regions: any, when: xmas, dur: 3600 * 24 * 5, layer: "road", spread: true,
     draw(e, E, LS) {
-      const w = E.world, sp = 92, i0 = Math.floor(w.camX / sp) - 1, [, d] = md(w), keep = d >= 24 ? 0.4 : 0.55, tw = Math.floor(E.t / 2.2) % 2;   // (slowly: a peaceful screen)
-      for (let i = i0; i < i0 + W / sp + 4; i++) {
-        if (PW.hash01(i, 5151) < keep) continue;
-        const big = PW.hash01(i, 5152) > 0.8, name = big ? "xmas-bigfir" : "xmas-fir", y = Math.floor(H * 0.83) + Math.floor(PW.hash01(i, 5153) * 3), x = E.groundX(i * sp + PW.hash01(i, 5154) * 40 - w.camX, y); if (x < -40 || x > W + 40) continue;
+      const tw = Math.floor(E.t / 2.2) % 2;             // (slowly: a peaceful screen)
+      planted(E, 5151, 92, 40, md(E.world)[1] >= 24 ? 0.4 : 0.55, 9, (i, x, y) => { const big = PW.hash01(i, 5155) > 0.8, name = big ? "xmas-bigfir" : "xmas-fir";
         PW.blitProp(E, name + "@" + ((tw + i) & 1), x, y, LS);
-        if (E.lampOn > 0) { const X = E.snap(x), h = big ? 48 : 25; E.emit(X, y - h - 1, 1, 2, [255, 226, 140], E.lampOn * (big ? 1 : 0.7), null, "flame"); }   // the star's light at dusk
-      }
+        if (E.lampOn > 0) { const X = E.snap(x), h = big ? 48 : 25; E.emit(X, y - h - 1, 1, 2, [255, 226, 140], E.lampOn * (big ? 1 : 0.7), null, "flame"); } });   // the star's light at dusk
       return true;
     } },
   { id: "carollers", name: "Carollers", tier: "common", regions: any, dur: 150, layer: "ground",
@@ -723,22 +723,30 @@ class Events {
     this.sky = null;
     for (const e of this.active) if (e.c.sky) this.sky = typeof e.c.sky === "function" ? e.c.sky(e) : e.c.sky;
   }
+  /* Drawn in its place among all that stands by the road (stage.js atRow): by the row its own feet were on when it was last drawn, or, for what has none of its
+   * own (held, or in the air), where its layer has it - "road" on the verge, behind who walks there, "ground" before them. what: an event or a moment's props;
+   * an entry whose bodies are spread over the ground (c.spread) puts each at its own row itself. */
+  standing(what, layer, draw) {
+    const E = this.E; if (layer !== "road" && layer !== "ground") return draw();
+    E.atRow(what.foot || (layer === "road" ? G0 + 10 : (E.partyRow || FEET_Y) + 0.5), () => { E.footNow = 0; draw(); what.foot = E.footNow; });
+  }
   draw(layer, LS, dt) {
     const w = this.E.world, p = w.piece, pd = p && PW.PIECES[p.kind];     // a small moment's props
     if (pd && (pd.layer || "road") === layer) {        // its props put up and packed away with the stop (engine.revealOf), their lights with them
-      const E = this.E, rv = E.revealOf(p), n0 = E.lights.length;
-      E.reveal = rv; pd.draw(p, E, LS, dt); E.reveal = 1;
-      for (let i = n0; i < E.lights.length; i++) E.lights[i] = E.lights[i].slice(0, 4).concat([(E.lights[i][4] ?? 1) * rv], E.lights[i].slice(5));
+      const E = this.E;
+      this.standing(layer === "ground" ? {} : p, layer, () => { const rv = E.revealOf(p), n0 = E.lights.length;   // (on the ground's layer: in their hands, so before them)
+        E.reveal = rv; pd.draw(p, E, LS, dt); E.reveal = 1;
+        for (let i = n0; i < E.lights.length; i++) E.lights[i] = E.lights[i].slice(0, 4).concat([(E.lights[i][4] ?? 1) * rv], E.lights[i].slice(5)); });
     }
     for (const q of [w.pieceNext, ...(w.piecesPast || [])]) {          // the ones standing in the landscape, ahead of them or left behind
       const qd = q && PW.PIECES[q.kind];
-      if (qd && (qd.stands || qd.stays) && (qd.layer || "road") === layer) qd.draw(q, this.E, LS, dt);
+      if (qd && (qd.stands || qd.stays) && (qd.layer || "road") === layer) this.standing(q, layer, () => qd.draw(q, this.E, LS, dt));
     }
     for (const under of [true, false]) for (const e of this.active) {   // what lies on the land itself (under: a wash over the ground) before what stands on it
       if (e.c.layer !== layer || !e.c.draw || !!e.c.under !== under) continue;
-      const n0 = this.E.gb.rec.length, air = layer === "fx" || layer === "sky" || layer === "space";
-      if (e.c.draw(e, this.E, LS, dt) === false) e.done = true;
-      this.credit(e, air ? null : this.E.gb.rec.length > n0);
+      const E = this.E, air = layer === "fx" || layer === "sky" || layer === "space", drawn = () => E.gb.rec.length + (E.rowQ ? E.rowQ.length : 0);
+      const draw = () => { const n0 = drawn(); if (e.c.draw(e, E, LS, dt) === false) e.done = true; this.credit(e, air ? null : drawn() > n0); };
+      if (under || e.c.spread) draw(); else this.standing(e, layer, draw);
     }
     for (const e of this.active) if (!e.c.draw || e.c.layer === "none") this.credit(e, null);
   }

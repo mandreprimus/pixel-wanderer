@@ -147,7 +147,7 @@ class Engine extends PW.Stage {
   beforeLayers() {
     const w = this.world;
     this.beachGap = this.beachOpen();
-    if (!w.prev && w.vistaPlaces && !this.events.active.some((a) => a.c && a.c.id === "vista")) {   // a vista's place coming near: open it
+    if (w.vistaPlaces && !this.events.active.some((a) => a.c && a.c.id === "vista")) {   // a vista's place coming near: open it
       // begun well ahead (VISTA.lead), so all of it comes in from the right; not where the region ends before it has gone by
       const u0 = w.camX * PAR.near, lead = PW.VISTA.lead, sp = w.vistaPlaces(u0 - 200, u0 + W + 120 + lead).find((v) => v.a - u0 <= W + 60 + lead && v.b - u0 > -20 && v.key !== this.vistaDone);
       if (sp) { this.vistaDone = sp.key; if (w.vistaOpens(sp)) { this.pendingVista = sp; this.events.force("vista"); } }
@@ -156,6 +156,7 @@ class Engine extends PW.Stage {
   recedes(scene) { return PW.recedes(scene[0]); }
   drawLayerNow(name, LS, dtWorld) {
     const w = this.world;
+    if (name === "ground") this.gather();               // (all that stands by the road, in one order: standAll, in layerAfter)
     const terr = !w.prev && this.terrain.on(w.region) && (name === "far" || name === "mid" || name === "water");
     if (terr) { if (name === "far") this.terrain.draw(LS); }   // the terrain stands for the far, middle and water layers
     else if (w.prev) this.drawWalkIn(name, LS);   // a new country coming in from the right
@@ -178,8 +179,8 @@ class Engine extends PW.Stage {
     if (name === "near") this.events.draw("back", LS, dtWorld);
     if (name === "ground") { if (this.beachGap) this.drawSurf(LS); this.cloudDiscs(LS); this.spawnCritters(dtWorld);
       if (PW.inTown && PW.inTown(w) && !this.events.active.some((a) => a.c && a.c.id === "townsfolk")) this.events.force("townsfolk");
-      this.events.draw("road", LS, dtWorld); this.drawActors(LS);
-      if (this.life.air && !(PW.off && PW.off.has("air"))) { this.life.air.draw(g, LS); } this.events.draw("ground", LS, dtWorld); this.shafts.draw(LS);
+      this.events.draw("road", LS, dtWorld); this.drawActors(LS); this.events.draw("ground", LS, dtWorld); this.standAll();
+      if (this.life.air && !(PW.off && PW.off.has("air"))) { this.life.air.draw(g, LS); } this.shafts.draw(LS);
       this.mark("actors");   // (the shafts behind the grass in front, as the air there is)
     }
   }
@@ -228,7 +229,7 @@ class Engine extends PW.Stage {
     const glow = low && grand && (PW.VISTA.sky[w.vistaKind] || {}).faces === (az < 180 ? "dawn" : "dusk"), side = glow ? (az < 180 ? -1 : 1) : 0;
     return low || grand ? { key: (low ? "low" : "") + (grand ? "grand" : "") + (glow ? "glow" + side : ""), sheetK: glow ? 4 : low ? 2.5 : 1, grand, side } : null; }
   pieceName(name) { return name === "fg" ? "fg@" + this.life.fgPose : name; }
-  pieceArgs(scene, key, name, lname, k) { return [scene[0], key.split("|")[1], lname, k, CW, this.world.seed, name === "far" ? this.world.stones : 0, this.opensOf(scene, name, k).list]; }   // (the land this piece is held to: key; the vistas opening it)
+  pieceArgs(scene, key, name, lname, k) { return [scene[0], key.split("|")[1], lname, k, CW, this.world.seed, name === "far" ? this.world.stones : 0, this.opensOf(scene, name, k).list, this.opensOf(scene, name, k).border]; }   // (the land this piece is held to: key; the vistas opening it)
   standIn(scene, name, k, key, args, ok = null) {   // ok: what a stand-in must be (its base in: stage.js baseReady)
     if (name !== "fg") return null;
     if (!this.chunks.get(key)) this.request(key, args); let c = null;
@@ -379,12 +380,35 @@ class Engine extends PW.Stage {
       d32[y * W + x] = c;
     }
   }
+  /* The border the travelers are crossing (landscape.js: a straight line across the land, at every distance the same one): the countries either side and the place
+   * along the road it starts from. Kept after the crossing until its farthest end has gone from view. */
+  borderNow() {
+    const w = this.world, B = this.border;
+    if (w.prev) { const at = Math.round(w.transCam); if (!B || B.at !== at || B.to !== w.scene[0]) this.border = { from: w.prev[0], to: w.scene[0], at }; }
+    else if (B && (B.to !== w.scene[0] || Math.abs(w.camXf - B.at) * PAR.far > 2 * W)) this.border = null;
+    return this.border;
+  }
+  /* The country whose ground lies at x along the road (from the camera, the ground's own) on row y, as a scene: near a border whatever stands, floats or is planted there asks that one. */
+  landUnder(x, y = FEET_Y) {
+    const w = this.world, B = this.borderNow(); if (!B) return w.scene;
+    return x < W / 2 + B.at - w.camXf + PW.BORDER_LINE / this.groundScale(y) ? w.prev || [B.from, w.scene[1]] : w.scene;
+  }
+  borderX(p) { return W / 2 + (this.border.at - this.world.camXf) * p + PW.BORDER_LINE; }
+  /* How a piece of the land lies to that border: 1 clear of it, 0 it runs through or near by, -1 all of the piece beyond it, in the other country. */
+  landSide(scene, b, k) {
+    const B = this.borderNow(); if (!B || (scene[0] !== B.from && scene[0] !== B.to)) return 1;
+    const { p, CW: long } = PW.landBand(b), side = scene[0] === B.from ? -1 : 1, NEAR = 300; let lo = Infinity, hi = -Infinity;   // (NEAR: as far as a mountain by the line may reach over it, px)
+    for (const q of [p[0], p[p.length - 1]]) for (const U of [k * long, (k + 1) * long]) { const s = side * ((U - B.at) * q - PW.BORDER_LINE); lo = Math.min(lo, s); hi = Math.max(hi, s); }
+    return hi < -NEAR ? -1 : lo > NEAR ? 1 : 0;
+  }
+  landBefore(scene, lname, k) { const c = this.border && scene[0] === this.border.from && this.chunks.get(`${scene[0]}|${scene[1]}|${lname}|${k}`); return c && !c.empty ? c : null; }
   /* The vistas whose clearing opens this piece of the near or middle land (regions.js openingsOf builds it into the land):
    * their near-layer spans, and a suffix for the piece's key (a piece with a clearing is its own piece). Only the places the
    * world will open (world.vistaOpens). */
   opensOf(scene, name, k) {
     const none = { list: null, sfx: "" }, w = this.world;
     const band = name.startsWith("land@") ? PW.landBand(+name.slice(5)) : null;
+    if (band && this.landSide(scene, +name.slice(5), k) === 0) { const B = this.border, own = scene[0] === B.from ? [B.to, B.at, -1] : [B.from, B.at, 1]; return { list: null, sfx: "~b" + own.join(","), border: own }; }
     if ((name !== "near" && name !== "mid" && name !== "ground" && !band) || scene[0] !== w.region || !w.vistaPlaces) return none;   // (the ground: what stands on the verge keeps out of the near land's clearing - Deepwood's trunks)
     const C = this.opensC || (this.opensC = new Map()), day = PW.dayOrdinal(w.now), ck = `${w.region}|${name}|${k}|${day}`;
     let o = C.get(ck); if (o) return o;
@@ -395,50 +419,38 @@ class Engine extends PW.Stage {
     o = list.length ? { list: list.map((v) => [v.a, v.b]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
     if (C.size > 2000) C.clear(); C.set(ck, o); return o;
   }
-  /* One layer while a new country comes in: its edge is fixed in that layer's own ground, so it
-   * enters from the right at the layer's parallax (the road first, the far hills last, as you walk
-   * further in). Behind the edge, the old country; ahead of it, the new; across a short seam the
-   * new comes up in steps over the old. */
+  /* One layer while a new country comes in. The land and the road's own ground meet it along one line (borderNow), each country made and drawn on its own side.
+   * What lies behind the land (the far ranges, the sky's islands) and the grass at the eye come in from the right at their own pace: the far ones melting one
+   * into the other across a stretch of air, the grass cut where neither country has anything standing. */
   drawWalkIn(name, LS) {
     const w = this.world, band = 120;
-    // the ground's border is a line across the receding ground (groundSeam): its far rows draw it nearer the middle, so it
-    // starts far enough out that even its farthest row comes in from the right
-    const s0 = this.groundScale(G0 + 2), lead = name === "ground" ? Math.max(0, W / 2 + (W / 2 + 4) / s0 - W) : 0;
-    let bx = W + TRANS_EDGE + lead - (w.camX - w.transCam) * PAR[name];
-    // the seam finds a gap: just before it comes into view, it moves (within 80 px) to where both
-    // countries have least standing in that layer, so it slips between trees instead of through one
-    if (!w.transOff || w.transOff.cam !== w.transCam) w.transOff = { cam: w.transCam };
-    if (w.transOff[name] === undefined && bx < W + 160) {
-      const lname = name === "fg" ? "fg@" + this.life.fgPose : name, lx = bx + w.camX * PAR[name];
-      let ready = true;                                 // the new country's scenery there, asked for ahead
-      for (let k = Math.floor((lx - 90) / CW); k <= Math.floor((lx + 160) / CW); k++) {
-        const key = this.key(w.scene, lname, k);
-        if (!this.chunks.has(key)) { ready = false; this.request(key, [w.scene[0], w.scene[1], lname, k, CW, this.world.seed, name === "far" ? this.world.stones : 0]); }
-      }
-      if (ready || bx < W + 10) w.transOff[name] = this.seamGap(name, bx, band);
+    this.borderNow();
+    if (name === "land") {
+      const P = PLANES[w.scene[0]]; if (P && this.planeOf(w.scene[0])) this.drawSea(LS, [40, W - 40], w.scene[0]);   // (the new country's sea, wherever its land leaves off; the old one's lies there already)
+      this.landMesh.draw(w.scene, 1, LS, w.prev); return;
     }
+    if (name === "ground") { this.groundSeam(LS); return; }
+    let bx = W + TRANS_EDGE - (w.camX - w.transCam) * PAR[name];
+    const lname = name === "fg" ? "fg@" + this.life.fgPose : name, sxL = w.camX * PAR[name];
+    const wanted = (a, b) => { let ready = true;         // the new country's scenery there, asked for ahead
+      for (let k = Math.floor((sxL + a) / CW); k <= Math.floor((sxL + b) / CW); k++) { const key = this.key(w.scene, lname, k);
+        if (!this.chunks.has(key)) { ready = false; this.request(key, [w.scene[0], w.scene[1], lname, k, CW, w.seed, name === "far" ? w.stones : 0]); } }
+      return ready; };
+    // the edge finds a gap just before it comes into view: it moves (within 80 px) to where both countries have least standing in that layer
+    if (!w.transOff || w.transOff.cam !== w.transCam) w.transOff = { cam: w.transCam };
+    if (w.transOff[name] === undefined && bx < W + 160 && (wanted(bx - 90, bx + 160) || bx < W + 10)) w.transOff[name] = this.seamGap(name, bx, band);
     bx += w.transOff[name] || 0;
     // The new country never comes in where its scenery is not built yet (that showed as pale blank blocks with
     // straight edges): until every piece it would uncover across the screen is here, its edge waits just off the right.
-    if (!w.transOff["in|" + name] && bx < W + 4 + lead) {   // (the ground: before its farthest row comes in)      // checked until it has come in (a seam-gap shift can jump past any window)
-      const lname = name === "fg" ? "fg@" + this.life.fgPose : name, sxL = w.camX * PAR[name];
-      let ready = true;
-      for (let k = Math.floor((sxL + Math.max(0, bx - 8)) / CW); k <= Math.floor((sxL + (name === "ground" ? W / 2 + (W / 2 + 40) / s0 : W + 40)) / CW); k++) {
-        const key = this.key(w.scene, lname, k);
-        if (!this.chunks.has(key)) { ready = false; this.request(key, [w.scene[0], w.scene[1], lname, k, CW, w.seed, name === "far" ? w.stones : 0]); }
-      }
+    if (!w.transOff["in|" + name] && bx < W + 4) {      // checked until it has come in (a seam-gap shift can jump past any window)
       const t0 = w.transOff["t|" + name] ?? (w.transOff["t|" + name] = this.t);
-      if (!ready && this.t - t0 < 10) { w.transOff[name] = (w.transOff[name] || 0) + (W + 4 + lead - bx); bx = W + 4 + lead; }   // never waits more than ten seconds
+      if (!wanted(Math.max(0, bx - 8), W + 40) && this.t - t0 < 10) { w.transOff[name] = (w.transOff[name] || 0) + (W + 4 - bx); bx = W + 4; }   // never waits more than ten seconds
       else { w.transOff["in|" + name] = true; }
     }
     w.transLag = Math.max(w.transLag || 0, (w.transOff[name] || 0) / PAR[name]);   // how far behind its pace the slowest edge runs (world.js)
-    if (name === "ground") { this.groundSeam(bx, LS); return; }
     if (bx >= W) { this.drawLayer(w.prev, name, 1, LS, true); return; }
     if (bx + band <= 0) { this.drawLayer(w.scene, name, 1, LS, true); return; }
     const edge = this.snap(bx);
-    // A transition zone, like terrain transition tiles: across the band the new country shows through an
-    // irregular, clumped mask (patches of it pushing into the old, fingers of the old reaching into the new),
-    // never a ruled line or a fade. Each layer has its own pattern so the seams do not stack into one edge.
     // the old country up to the zone, then in the zone each country only where the mask gives it (the old through
     // the inverse), so neither shows through the other's gaps
     this.clipped(w.prev, name, 1, LS, 0, edge);
@@ -466,17 +478,16 @@ class Engine extends PW.Stage {
     zone(w.prev, "destination-out", 0);
     zone(w.scene, "destination-in", 1);
     this.clipped(w.scene, name, 1, LS, edge + band, W);
-    this.seamLandform(name, edge, band, LS);
   }
   /* The ground's border (each layer's change drawn as a transition that has a reason): a line
    * across the land, running from the far fields to the near verge as a wall, hedge or stream would - so on the
-   * receding ground it lies at groundX(edge, row), slanting toward the middle as it goes back. The old country lies
+   * receding ground it slants as it goes back, on into the land beyond (borderX). The old country lies
    * left of it, the new right, each cut along it in whole pixels; the boundary itself (seamLine) is drawn along it,
    * with a gap where the road goes through. No mask: the line is the reason the ground changes. */
-  groundSeam(edge, LS) {
-    const w = this.world, L = new Int16Array(H + 1);
-    for (let y = 0; y <= H; y++) L[y] = this.groundX(edge, Math.max(G0 + 2, y) + 0.5, 1);
-    this.groundLine = { L, edge };
+  groundSeam(LS) {
+    const w = this.world, L = new Int16Array(H + 1), s0 = this.groundScale(G0 + 2);
+    for (let y = 0; y <= H; y++) L[y] = Math.round(this.borderX(this.groundScale(Math.max(G0 + 2, y) + 0.5)));
+    const sx = w.camX; for (let k = Math.floor(sx / CW) + 1; k <= Math.floor((sx + W / 2 + (W / 2 + 40) / s0) / CW) + 1; k++) { const key = this.key(w.scene, "ground", k); if (!this.chunks.has(key)) this.request(key, this.pieceArgs(w.scene, key, "ground", "ground", k), true); }   // (asked for first, before the line comes into view)
     let lo = W, hi = 0; for (let y = 0; y < H; y++) { if (L[y] < lo) lo = L[y]; if (L[y] > hi) hi = L[y]; }
     if (lo >= W) { this.drawLayer(w.prev, "ground", 1, LS, true); return; }
     if (hi <= 0) { this.drawLayer(w.scene, "ground", 1, LS, true); this.seamLine(L, LS); return; }
@@ -560,22 +571,6 @@ class Engine extends PW.Stage {
       if (kind !== "hedge" && hh > 3 && (y % 3 === 0)) { g.fillStyle = css(base, 0.7); g.fillRect(x, y - Math.round(hh / 2), ptk, 1); }   // a course line
     }
   }
-  /* The change of country is hidden behind something that belongs to both, drawn into each layer at its seam
-   * (draw transitions that make logical sense): a hill shoulder far off, a wooded ridge in the middle
-   * distance, a copse of both countries' trees behind the road, and at the roadside a boundary - a wall with a gate,
-   * or a waymark stone. Made once per crossing from the two regions' colours and trees; lit and hazed as its layer. */
-  seamLandform(name, edge, band, LS) {
-    if (PW.off && PW.off.has("seamforms")) return;
-    const w = this.world, kinds = { far: "shoulder", mid: "ridge", near: "copse" }, kind = kinds[name];   // (the ground's: its border line, seamLine)
-    if (!kind || !w.prev) return;
-    const key = `seam|${kind}|${w.prev[0]}|${w.scene[0]}|${w.scene[1]}|${Math.round(w.transCam)}`;
-    this.seamForms = this.seamForms || new Map();
-    let f = this.seamForms.get(key);
-    if (!f) { f = PW.seamForm(kind, w.prev[0], w.scene[0], w.scene[1], Math.round(w.transCam) & 0xffff); if (this.seamForms.size > 12) this.seamForms.clear(); this.seamForms.set(key, f); }
-    if (!f) return;
-    const h = PW.CAM.lens.hazeOf(LS, PAR[name]), s = this.sprite(key, f, LS, h);
-    this.blit(s, this.snap(edge + band / 2 - f.w / 2), f.y);
-  }
   seamGap(name, bx, band) {
     if (!["near", "mid", "fg", "ground"].includes(name)) return 0;
     // the zone goes where it cuts least: few things inside it (they would be broken up by the mask), and above all
@@ -606,6 +601,7 @@ class Engine extends PW.Stage {
   standAt(kind, x) {
     const span = (PW.PIECES[kind] && PW.PIECES[kind].span) || [-8, 8], at = W * 0.42 + 26;
     for (let d = 0; d <= 240; d += 4) {
+      if (!PW.dryVerge(this.landUnder(x + d - this.world.camX)[0], this.world.seed, x + d + (span[0] + span[1]) / 2, FEET_Y - 12, Math.max(8, (span[1] - span[0]) / 2))) continue;
       const cam = x + d - at, u = this.coverAt(cam, at - 12, at + 12), v = u === null ? null : this.coverAt(cam, at + span[0], at + span[1]);   // (the flat span: within ~2 px of where its things stand on the verge's receding row)
       if (u === null || v === null) return null;
       if (u <= 0.33 && v <= 0.33) return x + d;
@@ -977,7 +973,7 @@ class Engine extends PW.Stage {
       if (w.hideParty && t.state === "party") continue;
       // (what they do with themselves at a stop: PIECES[kind].pose(piece, who, whether they lead, who plays))
       { const pd = w.piece && t.state === "party" && t.pose !== "walk" && PW.PIECES[w.piece.kind], q = pd && pd.pose && pd.pose(w.piece, t, t === lead, w.cast.find((c) => c.state === "party" && PW.CHARS[c.kind].plays) || lead); if (q) t.pose = q; }
-      const list = this.charFrames[t.kind][t.pose];
+      const pose = t.waveUntil > this.t && this.charFrames[t.kind].wave ? { walk: "wave", stand: "up" }[t.pose] || t.pose : t.pose, list = this.charFrames[t.kind][pose];   // (a hand up to someone they pass: folk.js GESTURES)
       // Standing idle (after Sonic's waits): a steady breath in and out, a blink every few seconds, and once
       // they have stood a while, now and then a glance back over the shoulder or a little bounce on the toes.
       const ph = (t.kind.length * 1.37 + t.kind.charCodeAt(0) * 0.11) % 1;
@@ -1006,14 +1002,14 @@ class Engine extends PW.Stage {
         cloth=Math.round(2*relative*Math.abs(relative)/(20+relative*relative));
         if(cloth){
           const cache=frame.windFrames ||= {};
-          frame=cache[cloth] ||= PW.charFrame(t.kind,t.pose,fi,cloth);
+          frame=cache[cloth] ||= PW.charFrame(t.kind,pose,fi,cloth);
         }
       }
-      const img=blink?this.blinkFrame(t.kind+"|"+cloth,fi,frame):frame;
-      items.push([feet, `char|${t.kind}|${t.pose}|${fi}|${cloth}|${blink ? "|blink" : ""}`, img, t.x - (t.state === "party" ? w.camXf : w.camX), feet - lift, idleFlip ?? t.flip, t]);
+      const img=blink&&pose===t.pose?this.blinkFrame(t.kind+"|"+cloth,fi,frame):frame;
+      items.push([feet, `char|${t.kind}|${pose}|${fi % list.length}|${cloth}|${blink ? "|blink" : ""}`, img, t.x - (t.state === "party" ? w.camXf : w.camX), feet - lift, idleFlip ?? t.flip, t]);
       const d = PW.CHARS[t.kind], hx = this.groundX(t.x - (t.state === "party" ? w.camXf : w.camX), feet);   // (where they are drawn: on the ground at their feet's row)
       if (d.alwaysLight) {
-        const [ox, oy] = PW.carriedLight(list[fi]) || d.alwaysLight, s0 = img;
+        const [ox, oy] = PW.carriedLight(list[fi % list.length]) || d.alwaysLight, s0 = img;
         this.lights.push(this.held([hx + ((idleFlip ?? t.flip) ? -ox : ox), feet - lift + oy, PW.lightCol("lantern"), this.lanternReach(feet), 0.9], feet, [hx - s0.w / 2 - 2, feet - s0.h, hx + s0.w / 2 + 2, feet + 1]));
       } else if (this.lampOn > 0 && (d.lantern || t === lead)) {   // (lit by the hour, as every lamp: E.lampOn)
         // the one who leads carries a lantern every night, whatever they are (held at their side, half way up): out in the dark
@@ -1042,7 +1038,8 @@ class Engine extends PW.Stage {
     }
     // walkers dim as they pass through a tree's shadow (in three steps: lit, half, the sky's light alone - one shadow, as on the ground)
     const sd = this.life.shadowDir(LS);
-    for (const [, key, img, x, y, flip, who, , rv] of items) {
+    const last = items.reduce((m, it) => Math.max(m, it[0]), FEET_Y); this.partyRow = last;
+    for (const [row, key, img, x, y, flip, who, , rv] of items) this.atRow(row, () => {
       this.reveal = rv ?? 1;
       if (key === "rock") {                            // the stone a waiting traveler sits on: a shaded boulder, lit from the right
         // a boulder of the country's own stone, rounded all round (a flat bar under it read as a grey slab under the
@@ -1056,8 +1053,8 @@ class Engine extends PW.Stage {
           L.faced([0, 0.3], () => { for (let x = 2; x < 10; x++) L.px(x, 7, PW.mul(gr, 0.55)); });                     // where it meets the ground
           L.faced([0, -0.4], () => { for (const x of [1, 2, 4, 8, 10]) { L.px(x, 6, PW.mul(gr, 0.92)); if (x % 4 === 0) L.px(x, 5, PW.mul(gr, 1.04)); } });   // grass round its foot
           if (sn) L.faced([0, -0.8], () => { for (let x = 4; x < 9; x++) L.px(x, 2, [232, 238, 248]); }); });
-        PW.blitProp(this, nm2, x, y + 1, LS);
-        continue;
+        PW.blitProp(this, nm2, x, y + 1, LS); this.reveal = 1;
+        return;
       }
       const s = this.sprite(key, img, LS, h, flip), sx0 = this.snap(x - s.width / 2), sy0 = y - s.height + 1;
       this.blit(s, sx0, sy0);
@@ -1071,29 +1068,31 @@ class Engine extends PW.Stage {
             break; } cap.set(key, tops); }
         g.fillStyle = `rgb(${[240, 244, 252].map((v, i) => Math.round(Math.min(255, v * LS.mult[i])))})`; const k = Math.min(1, ((who.standT || 0) - 15) / 40);
         for (const [cx, cy] of tops) if (PW.hash01(cx, 2203) < k) g.fillRect(sx0 + (flip ? img.w - 1 - cx : cx), sy0 + cy, 1, 1); }
-    }
-    this.reveal = 1;
-    if (flameAt) { const [fl, fx, fb] = flameAt; fl.draw(g, this.groundX(fx, FEET_Y - 4), fb); }   // the flame and its embers over the hearth (own light: drawn as it is)
-    g.fillStyle = css(grade(LS, [1, 214 / 255, 120 / 255]).map((v) => v * 255));
-    // each a lantern you can read as one (not a bare coloured dot by the hand): a ring to hold it by, a
-    // dark cap, the lit glass, a dark foot
-    const lampGlass = g.fillStyle, lampIron = "rgb(118,84,54)";   // its frame, warm in its own light (dark iron could not be seen at night)
-    for (const [lx, ly] of lanterns) { const x = this.snap(Math.trunc(lx) - 1), y = Math.trunc(ly) - 1;
-      g.fillStyle = lampIron; g.fillRect(x, y - 2, 1, 1); g.fillRect(x + 1, y - 2, 1, 1); g.fillRect(x - 1, y - 1, 4, 1); g.fillRect(x, y + 3, 2, 1);
-      g.fillStyle = lampGlass; g.fillRect(x, y, 2, 3); }
-    if (w.piece && w.piece.kind === "fish") {
-      const party = w.cast.find((t) => t.state === "party");
-      if (party) {
-        const fx = this.snap(party.x - w.camXf);
-        this.pxLine(fx + 6, FEET_Y - 6, fx + 26, FEET_Y - 30, css(grade(LS, [110 * LS.mult[0], 80 * LS.mult[1], 56 * LS.mult[2]].map((v) => v / 255)).map((v) => v * 255)));
-        const pond = this.lakes.at(w.scene, fx + 34);      // the line goes into the pond in front, never the far water
-        if (pond) {
-          this.pxLine(fx + 26, FEET_Y - 30, fx + 34, pond[0] + 3, "rgb(210,210,210)");
-          const tp = Math.floor(this.t * 0.6); if (tp !== this.fishDip) { this.fishDip = tp; this.pokeWater(fx + 34, pond[0] + 3, 0.5); }   // the float bobbing: its rings are the water's (water.js)
+      this.reveal = 1;
+    });
+    this.atRow(last + 0.2, () => {                        // what they hold and sit round: before them
+      if (flameAt) { const [fl, fx, fb] = flameAt; fl.draw(g, this.groundX(fx, FEET_Y - 4), fb); }   // the flame and its embers over the hearth (own light: drawn as it is)
+      g.fillStyle = css(grade(LS, [1, 214 / 255, 120 / 255]).map((v) => v * 255));
+      // each a lantern you can read as one (not a bare coloured dot by the hand): a ring to hold it by, a
+      // dark cap, the lit glass, a dark foot
+      const lampGlass = g.fillStyle, lampIron = "rgb(118,84,54)";   // its frame, warm in its own light (dark iron could not be seen at night)
+      for (const [lx, ly] of lanterns) { const x = this.snap(Math.trunc(lx) - 1), y = Math.trunc(ly) - 1;
+        g.fillStyle = lampIron; g.fillRect(x, y - 2, 1, 1); g.fillRect(x + 1, y - 2, 1, 1); g.fillRect(x - 1, y - 1, 4, 1); g.fillRect(x, y + 3, 2, 1);
+        g.fillStyle = lampGlass; g.fillRect(x, y, 2, 3); }
+      if (w.piece && w.piece.kind === "fish") {
+        const party = w.cast.find((t) => t.state === "party");
+        if (party) {
+          const fx = this.snap(party.x - w.camXf);
+          this.pxLine(fx + 6, FEET_Y - 6, fx + 26, FEET_Y - 30, css(grade(LS, [110 * LS.mult[0], 80 * LS.mult[1], 56 * LS.mult[2]].map((v) => v / 255)).map((v) => v * 255)));
+          const pond = this.lakes.at(w.scene, fx + 34);      // the line goes into the pond in front, never the far water
+          if (pond) {
+            this.pxLine(fx + 26, FEET_Y - 30, fx + 34, pond[0] + 3, "rgb(210,210,210)");
+            const tp = Math.floor(this.t * 0.6); if (tp !== this.fishDip) { this.fishDip = tp; this.pokeWater(fx + 34, pond[0] + 3, 0.5); }   // the float bobbing: its rings are the water's (water.js)
+          }
         }
       }
-    }
-    if (w.piece && w.piece.kind === "skip") this.skipStone(w, LS);
+      if (w.piece && w.piece.kind === "skip") this.skipStone(w, LS);
+    });
   }
   settleAt(x, y, col) {
     const w = this.world, gr = this.life && this.life.ground; if (!gr || y < G0 + 3) return false;

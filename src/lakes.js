@@ -7,6 +7,8 @@
 const PW = G.PW;
 const { W, H, G0 } = PW;
 const CW = 256;                                         // chunk width, as engine.js
+const ROUND = 48;                                       // columns of water looked at past either side of the view: what lives on it is there before it comes in
+const ICE_REACH = 45;                                   // how far from its shore the hardest frost grows ice, in columns
 const mkCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 
 /* The colour of the ground lying under a film of water: level and soaked, in the light the ground round it has (one
@@ -18,7 +20,7 @@ function bedLit(col, mat, LS) {
 }
 
 class Lakes {
-  constructor(E) { this.E = E; this.field = new PW.WaveField(); this.dabbed = {}; this.struck = {}; this.calm = -1; this.calmT = -1; }   // field: the surface's waves (water.js)
+  constructor(E) { this.E = E; this.field = new PW.WaveField(); this.dwellers = new Map(); this.calm = -1; this.calmT = -1; }   // field: the surface's waves (water.js)
   /* How still the water is, 0 ruffled to 1 glass. Water goes still when the wind drops (and the wind
    * follows the hour, so calm comes back at its times of day), in spells of calm that come and go by
    * the clock; rain and storm always break it, falling snow mostly. A sheet of water on salt is almost
@@ -56,6 +58,7 @@ class Lakes {
    * with the wind; light dashes drift downwind on the surface. In the cold they are ice. */
   /* The water's [top, bottom] rows at screen x, or null where there is none. */
   at(scene, sx) {
+    if (scene === this.E.world.scene && this.E.landUnder) scene = this.E.landUnder(sx);   // (near a border: the country that lies there)
     const E = this.E, wx = Math.floor(sx + E.world.camX), k = Math.floor(wx / CW), c = E.chunks.get(E.key(scene, "ground", k));
     if (!c || !c.lake) return null;
     const i = wx - k * CW, b = c.lake[i * 2 + 1];
@@ -65,7 +68,7 @@ class Lakes {
     if (PW.off && PW.off.has("lakes")) return;
     const E = this.E;
     // the lakes lie on the receding ground (engine.groundX): its far rows show more of it, so more pieces are looked at
-    const w = E.world, sx = w.camX, s0 = E.groundScale(G0), k0 = Math.floor((sx + W / 2 - W / 2 / s0) / CW), k1 = Math.floor((sx + W / 2 + W / 2 / s0) / CW), cols = [];
+    const w = E.world, sx = w.camX, s0 = E.groundScale(G0), v0 = sx + W / 2 - W / 2 / s0 - ROUND, v1 = sx + W / 2 + W / 2 / s0 + ROUND, k0 = Math.floor(v0 / CW), k1 = Math.floor(v1 / CW), cols = [];
     let bot = 0;
     for (let k = k0; k <= k1; k++) {
       const c = E.chunks.get(E.key(scene, "ground", k));
@@ -73,7 +76,7 @@ class Lakes {
       const x0 = E.snap(k * CW - sx);
       for (let x = 0; x < CW; x++) {
         const b = c.lake[x * 2 + 1], X = E.groundX(x0 + x, (c.lake[x * 2] + b) / 2);
-        if (!b || X < -1 || X > W) continue;
+        if (!b || X < -ROUND || X > W + ROUND) continue;
         cols.push([X, c.lake[x * 2] - 1, b + 1, k * CW + x]); bot = Math.max(bot, b + 1);
       }
     }
@@ -86,9 +89,8 @@ class Lakes {
     if (iceK > 0) {
       let r0 = 0;
       for (let j = 0; j <= cols.length; j++) if (j === cols.length || (j > 0 && cols[j][3] !== cols[j - 1][3] + 1)) {   // each pond: a run of columns
-        let dmax = 1; for (let q = r0; q < j; q++) dmax = Math.max(dmax, Math.min(q - r0, j - 1 - q, (cols[q][2] - cols[q][1]) * 1.5));
         for (let q = r0; q < j; q++) { const [, t0, b0, wx] = cols[q], dh = Math.min(q - r0, j - 1 - q), cells = [];
-          for (let y = t0; y < b0; y++) { const dv = Math.min(y - t0, b0 - 1 - y) * 3, v = Math.min(dh, dv) / dmax + 0.25 * (1 - (y - t0) / Math.max(1, b0 - t0)) + (PW.hash2(wx >> 1, y, 977) - 0.5) * 0.12;
+          for (let y = t0; y < b0; y++) { const dv = Math.min(y - t0, b0 - 1 - y) * 3, v = Math.min(dh, dv) / ICE_REACH + 0.25 * (1 - (y - t0) / Math.max(1, b0 - t0)) + (PW.hash2(wx >> 1, y, 977) - 0.5) * 0.12;
             cells.push(v < iceK * 1.4); }
           iceOf.set(wx, cells); }
         r0 = j;
@@ -158,8 +160,7 @@ class Lakes {
       E.gbFace = null;
     }
     g.globalAlpha = 1;
-    const openCols = iceK > 0.5 ? cols.filter((c) => !(iceOf.get(c[3]) || [])[Math.floor((c[2] - c[1]) / 2)]) : cols;
-    if (!icy && openCols.length) this.life(openCols, LS, sx, axis);   // ducks and fish where the water is open
+    if (!icy) this.life(scene, cols, LS, sx, axis, [v0, v1]);   // ducks and fish where the water is open
   }
   /* A ground chunk's open water as an alpha mask, 60 rows from the mirror line down; made once. */
   chunkMask(c, axis) {
@@ -173,48 +174,46 @@ class Lakes {
     cg.putImageData(img, 0, 0);
     return (c.lakeMask = cv);
   }
-  /* What lives on a lake: ducks that keep to their stretch of water, paddling about with a wake and a
-   * reflection (placed by world position, so the same ducks are there each time you pass), and now
-   * and then a fish rising, its ring spreading on the water. */
-  life(cols, LS, sx, axis) {
-    const E = this.E;
-    const g = E.g, at = new Map(), F = this.field;
-    let wa = 1e9, wb = -1e9; for (const c of cols) { if (c[3] < wa) wa = c[3]; if (c[3] > wb) wb = c[3]; }
-    const sim = F.due(E.dtLast ?? 0) > 0;                           // (a step of the surface was taken this frame: lakes.surface)
-    for (const c of cols) at.set(Math.floor(c[0]), c);
+  /* What dwells on the water, one kind of it: each in its own stretch of the world (sp columns), at most one to a stretch.
+   * make(i) says who is at home in stretch i, or nothing; it is asked as the stretch comes in past the edge of the view, and
+   * whoever it gives is kept, wherever they go, until they and their home are both out of it: nobody comes or goes in sight. */
+  dwell(kind, scene, sp, [a, b], make) {
+    const M = this.dwellers, w = this.E.world, of = scene[0], here = (x) => x >= a && x <= b, out = [];
+    for (let i = Math.floor(a / sp); i <= Math.floor(b / sp); i++) { const k = kind + "|" + of + "|" + i; if (M.has(k)) continue;
+      const d = make(i); if (d) M.set(k, Object.assign(d, { kind, of, i, home: d.wx })); }
+    for (const [k, d] of M) if (d.kind === kind && d.of === of) { if (here(d.wx) || here(d.home)) out.push(d); else M.delete(k); }
+      else if (d.of !== w.scene[0] && !(w.prev && d.of === w.prev[0])) M.delete(k);   // (a country left behind)
+    return out;
+  }
+  /* What lives on a lake: ducks that keep to their stretch of water, paddling about with a wake, boats, a shoal under it, the
+   * birds that fish it. cols: its columns [screen x, top, bottom, world x]; view: the world's columns looked at. */
+  life(scene, cols, LS, sx, axis, view) {
+    const E = this.E, g = E.g, F = this.field, byWx = new Map(); for (const c of cols) byWx.set(c[3], c);
+    const colAt = (wx) => byWx.get(Math.floor(wx)), now = E.t + scene[0], stepped = this.lifeAt === now; this.lifeAt = now;   // (drawn in several spans at a crossing: they live through the frame once)
+    const sim = !stepped && F.due(E.dtLast ?? 0) > 0, dtL = stepped ? 0 : E.dtLast ?? 1 / 30;   // (sim: a step of the surface was taken this frame: lakes.surface)
     const lit = LS.mult, col = (rgb, a = 1) => `rgba(${rgb.map((v, i) => Math.round(v * lit[i]))},${a})`;
-    // ducks: each keeps to one row of its pond - a place on the water in the world, not taken from whichever column
-    // it is over (that made them leap up and down at the edges) - paddling along it and turning back where the water ends
-    // (the wave field's own mask, as the shoals do); drawn only on water, so the near bank hides what is behind it
+    // is the world's column wx open water at row r (the wave field's own mask); and the screen's pixel (px, py): the spot of
+    // the world it shows, through the ground's perspective
     const wetAt = (wx, r) => F.wet(Math.round(wx), Math.round(r)) && (F.w[(Math.round(wx) & 2047) * PW.WAVE_ROWS + Math.round(r)] & 1);
-    // is screen pixel (px, py) open water: the spot of the world it shows (through the ground's perspective) asked of the
-    // water itself. (A table of the columns by their floored screen x misses some columns each frame as the camera moves,
-    // and the ducks and boats blink pixel by pixel.)
     const onWater = (px, py) => py >= axis && wetAt(sx + W / 2 + (px + 0.5 - W / 2) / E.groundScale(py), py - axis);
-    const D = this.ducks || (this.ducks = new Map()), dtD = E.dtLast ?? 1 / 30, sp = 70, i0 = Math.floor(sx / sp) - 1, seenD = new Set();
-    if (LS.night < 0.6) for (let i = i0; i < i0 + W / sp + 3; i++) {
-      if (PW.hash01(i, 821) > 0.45) continue;
-      let d = D.get(i);
-      if (!d) { const wx = i * sp + PW.hash01(i, 822) * 40, x0 = E.groundX(wx - sx, axis + 8, 1), c = at.get(x0) || at.get(x0 - 1); if (!c || c[2] - c[1] < 6) continue;
-        const y0 = Math.round(c[1] + 2 + PW.hash01(i, 823) * (c[2] - c[1] - 5));
-        let room = 0; for (let k = -8; k <= 8; k++) if (wetAt(wx + k, y0 - axis)) room++; if (room < 14) continue;   // only where its row has water to paddle along (a stranded duck would turn on the spot)
-        d = { wx, r: y0 - axis, face: PW.hash01(i, 825) > 0.5 ? 1 : -1, pause: 0 }; D.set(i, d); }
-      seenD.add(i);
-      const sp2 = 1.6, nwx = d.wx + d.face * sp2 * dtD;   // a slow paddle; now and then it rests
-      d.pause -= dtD; if (d.pause < -8 + PW.hash01(i, 826) * 4) d.pause = 2 + PW.hash01(i + Math.floor(E.t / 10), 827) * 4;
-      if (d.pause <= 0) { if (wetAt(nwx + d.face * 3, d.r) && wetAt(nwx - d.face * 2, d.r)) d.wx = nwx;
-        else if (wetAt(d.wx - d.face * 3, d.r)) d.face = -d.face; else d.pause = 3; }   // the shore turns it; hemmed in both ways (the water drawn back), it rests, never turning on the spot
-      const y = axis + d.r, x = E.groundX(d.wx - sx, y); if (!onWater(x, y)) continue;
-      const bob = Math.round(F.at(Math.round(d.wx), d.r)), face = d.face;   // (riding the water's own ripples and swell, as the boats do)
-      const drake = PW.hash01(i, 824) > 0.5;
-      const fwx = d.wx, moving = d.pause <= 0;   // where it is on the water itself
-      if (moving && sim) F.poke(fwx - face * 2, y + 1 - axis, 0.1);       // paddling: its wake is the water's own answer
+    // ducks: each keeps to one row of its pond, paddling along it and turning back where the water ends; far enough out that the
+    // whole of it is on the water. After dark they sleep afloat.
+    const TALL = 9, BEAM = 6, asleep = LS.night > 0.6;
+    for (const d of this.dwell("duck", scene, 70, view, (i) => {
+      if (PW.hash01(i, 821) > 0.45) return null;
+      const wx = i * 70 + PW.hash01(i, 822) * 40, c = colAt(wx); if (!c || c[2] - c[1] < TALL + 3) return null;
+      const r = Math.round(c[1] + TALL + PW.hash01(i, 823) * (c[2] - c[1] - TALL - 3)) - axis;
+      for (let k = -BEAM - 3; k <= BEAM + 3; k++) if (!wetAt(wx + k, r) || !wetAt(wx + k, r - TALL + 3)) return null;   // (room to paddle, and to be seen whole)
+      return { wx, r, face: PW.hash01(i, 825) > 0.5 ? 1 : -1, pause: 0, drake: PW.hash01(i, 824) > 0.5 }; })) {
+      d.pause -= dtL; if (asleep) d.pause = Math.max(d.pause, 1); else if (d.pause < -8 + PW.hash01(d.i, 826) * 4) d.pause = 2 + PW.hash01(d.i + Math.floor(E.t / 10), 827) * 4;   // a slow paddle; now and then it rests
+      const free = (wx, face) => wetAt(wx + face * BEAM, d.r) && wetAt(wx + face * BEAM, d.r - TALL + 3), nwx = d.wx + d.face * 1.6 * dtL;
+      if (d.pause <= 0) { if (free(nwx, d.face)) d.wx = nwx; else if (free(d.wx, -d.face)) d.face = -d.face; else d.pause = 3; }   // the shore turns it; hemmed in both ways (the water drawn back), it rests
+      const y = axis + d.r, x = E.groundX(d.wx - sx, y), bob = Math.round(F.at(Math.round(d.wx), d.r));   // (riding the water's own ripples and swell, as the boats do)
+      if (d.pause <= 0 && sim) F.poke(d.wx - d.face * 2, d.r + 1, 0.1);       // paddling: its wake is the water's own answer
       // now and then a duck dabbles: tips forward, head under, tail straight up, a ring spreading where it went in
-      const dab = Math.sin(E.t * 0.23 + i * 3.7) > 0.93;
-      if (dab && !this.dabbed[i]) F.poke(fwx + face * 2, y + 1 - axis, 1.4); this.dabbed[i] = dab;
-      if (onWater(x - 3, y) && onWater(x + 3, y)) PW.blitProp(E, dab ? "duckdown" : drake ? "drake" : "duck", x, y + bob, LS, { flip: face < 0, shadow: false });   // (whole, or behind the bank)
+      const dab = !asleep && Math.sin(E.t * 0.23 + d.i * 3.7) > 0.93; if (dab && !d.dab) F.poke(d.wx + d.face * 2, d.r + 1, 1.4); d.dab = dab;
+      PW.blitProp(E, dab ? "duckdown" : d.drake ? "drake" : "duck", x, y + bob, LS, { flip: d.face < 0, shadow: false });
     }
-    for (const k of D.keys()) if (!seenD.has(k) && D.size > 40) D.delete(k);
     // on the river, boats: a punt poled along, a little sail, drifting with the current; a lantern at night
     // each boat its own all the way: they drift with the current, so a boat's place is its lane in the moving water plus
     // how far the water has carried it (lane k: k * 260 + its offset + the drift) - it never wraps back (a wrap makes a boat jump
@@ -222,7 +221,7 @@ class Lakes {
     const drift = this.riverDrift || 0;
     if (PW.hasRiver(E.world.region)) for (let i = Math.floor((sx - drift) / 260) - 1; i < Math.floor((sx - drift) / 260) + W / 260 + 2; i++) {
       if (PW.hash01(i, 831) > 0.55) continue;
-      const wx = i * 260 + PW.hash01(i, 832) * 120 + drift, x0 = E.groundX(wx - sx, axis + 8, 1), c = at.get(x0) || at.get(x0 - 1);
+      const wx = i * 260 + PW.hash01(i, 832) * 120 + drift, c = colAt(wx);
       if (!c || c[2] - c[1] < 10) continue;
       const y = Math.round(c[1] + (c[2] - c[1]) * (0.4 + 0.3 * PW.hash01(i, 833))), x = E.groundX(wx - sx, y); if (!onWater(x, y)) continue;
       const sail = PW.hash01(i, 834) > 0.5, bob = Math.round(F.at(Math.round(wx), y-axis));
@@ -238,7 +237,7 @@ class Lakes {
     // or blue) with cream trim, a stovepipe, windows lit after dusk. Fixed by where they are (moored, not drifting)
     if (PW.hasRiver(E.world.region)) for (let i = Math.floor(sx / 230) - 1; i < Math.floor(sx / 230) + W / 230 + 2; i++) {
       if (PW.hash01(i, 871) < 0.72) continue;
-      const wx = i * 230 + PW.hash01(i, 872) * 150, x = E.groundX(wx - sx, axis + 2, 1), c = at.get(x) || at.get(x - 1);
+      const wx = i * 230 + PW.hash01(i, 872) * 150, x = E.groundX(wx - sx, axis + 2, 1), c = colAt(wx);
       if (!c || c[2] - c[1] < 8) continue;
       const y=c[1]+2, paint=Math.floor(PW.hash01(i,873)*3);
       const boats=this.boats ||= [];
@@ -254,7 +253,7 @@ class Lakes {
     // ferry hauled along it, a ferryman at the rope, resting a while at each bank
     if (PW.hasRiver(E.world.region)) for (let i = Math.floor(sx / 1400) - 1; i < Math.floor(sx / 1400) + 2; i++) {
       if (PW.hash01(i, 861) > 0.4) continue;
-      const wx = i * 1400 + 300 + PW.hash01(i, 862) * 600, x0 = E.groundX(wx - sx, axis + 8, 1), c = at.get(x0) || at.get(x0 - 1);
+      const wx = i * 1400 + 300 + PW.hash01(i, 862) * 600, c = colAt(wx);
       if (!c || c[2] - c[1] < 12) continue;
       const rope = PW.litCss([170, 150, 110], LS);
       for (let y = c[1] - 2; y <= c[2] + 1; y++) { g.fillStyle = rope; g.fillRect(E.groundX(wx - sx, y), y - 3, 1, 1); }   // the rope, a little above the water all the way across
@@ -266,17 +265,14 @@ class Lakes {
       g.fillStyle = col([80, 96, 120]); g.fillRect(x - 1, y - 1 - fh, 2, fh); g.fillStyle = col([220, 186, 150]); g.fillRect(x - 1, y - 2 - fh, 2, 1);   // the ferryman, hauling
       if (sim && u > 0 && u < 1) F.poke(wx + hw, y - axis, 0.15);
     }
-    // a shoal under each pond's open water: boids kept to the water - apart from each other, toward their middle,
+    // shoals under the open water: boids kept to the water - apart from each other, toward their middle,
     // along their heading, wandering - seen as dark slips under the surface by day; now and then one rises (a ring on the
     // surface where it is: water.js)
-    const dtL = E.dtLast ?? 1 / 30, sh = this.shoals || (this.shoals = new Map()), wetOpen = (wx, r) => F.wet(Math.round(wx), Math.round(r)) && (F.w[(Math.round(wx) & 2047) * PW.WAVE_ROWS + Math.round(r)] & 1);
-    let r0 = 0; const seen = new Set();
-    for (let j = 0; j <= cols.length; j++) if (j === cols.length || (j > 0 && cols[j][3] !== cols[j - 1][3] + 1)) {
-      if (j - r0 > 12) { const a = cols[r0], key = a[3]; seen.add(key); let S = sh.get(key);
-        if (!S) { const mid = cols[Math.floor((r0 + j) / 2)], rr = (mid[1] + mid[2]) / 2 - axis;
-          S = Array.from({ length: 5 + (key & 3) }, (_, k) => ({ x: mid[3] + (k - 3) * 2, y: rr + (k & 1), vx: (k & 1 ? 1 : -1) * 3, vy: 0 }));
-          sh.set(key, S); }
-        let cx = 0, cy = 0, ax = 0, ay = 0; for (const f of S) { cx += f.x; cy += f.y; ax += f.vx; ay += f.vy; } cx /= S.length; cy /= S.length; ax /= S.length; ay /= S.length;
+    for (const d of this.dwell("shoal", scene, 160, view, (i) => {
+      const wx = i * 160 + 20 + PW.hash01(i, 841) * 120, c = colAt(wx), r = c ? (c[1] + c[2]) / 2 - axis : 0; if (!c || !wetAt(wx - 6, r) || !wetAt(wx + 6, r)) return null;
+      return { wx, S: Array.from({ length: 5 + Math.floor(PW.hash01(i, 842) * 4) }, (_, k) => ({ x: wx + (k - 3) * 2, y: r + (k & 1), vx: (k & 1 ? 1 : -1) * 3, vy: 0 })) }; })) {
+        const S = d.S, key = d.i;
+        let cx = 0, cy = 0, ax = 0, ay = 0; for (const f of S) { cx += f.x; cy += f.y; ax += f.vx; ay += f.vy; } cx /= S.length; cy /= S.length; ax /= S.length; ay /= S.length; d.wx = cx;
         // Compute every separation from the same positions.
         for (const f of S) {
           let px = 0, py = 0; for (const q of S) { if (q === f) continue; const dx = f.x - q.x, dy = (f.y - q.y) * 2.5, d2 = dx * dx + dy * dy; if (d2 < 9 && d2 > 0) { px += dx / d2; py += dy / d2; } }
@@ -284,54 +280,44 @@ class Lakes {
           const sp = Math.hypot(f.vx, f.vy * 2.5); if (sp > 6) { f.vx *= 6 / sp; f.vy *= 6 / sp; }
         }
         for (const f of S) {
-          const nx = f.x + (f.vx + (F.current || 0)) * dtL, ny = f.y + f.vy * dtL; if (wetOpen(nx, ny) && wetOpen(nx + Math.sign(f.vx) * 2, ny)) { f.x = nx;
+          const nx = f.x + (f.vx + (F.current || 0)) * dtL, ny = f.y + f.vy * dtL; if (wetAt(nx, ny) && wetAt(nx + Math.sign(f.vx) * 2, ny)) { f.x = nx;
             f.y = ny; } else { f.vx = -f.vx; f.vy = -f.vy * 0.5; }   // the shore turns them
           if (LS.night < 0.6) { const y = Math.round(axis + f.y), X = E.groundX(f.x - sx, y); g.fillStyle = `rgba(20,30,34,${0.3 * (1 - LS.night)})`; g.fillRect(X, y, 2, 1); }
         }
         if (dtL > 0 && Math.random() < 1 - 0.99 ** (30 * dtL) && LS.night < 0.8) { const f = S[Math.floor(Math.random() * S.length)]; F.poke(f.x, f.y, 1.8); }   // a fish rising
-      }
-      r0 = j;
     }
-    for (const k of sh.keys()) if (!seen.has(k) && sh.size > 12) sh.delete(k);
-    if (LS.night < 0.5) this.waders(cols, LS, sx, axis, col, onWater, wetAt);
+    this.waders(scene, LS, sx, axis, view, { colAt, wetAt, col });
     // catalog entries that live on the water (a `water(e, P)` hook: the stag swimming, the great fish under the ice) are drawn
     // here, on the pond's own columns, clipped as the ducks are
-    for (const a of E.events.active) if (a.c && a.c.water) a.c.water(a, { E, g, cols, sx, axis, col, onWater, wetAt, F, sim, LS });
+    for (const a of E.events.active) if (a.c && a.c.water) a.c.water(a, { E, g, cols: cols.filter((c) => c[0] >= -1 && c[0] <= W && wetAt(c[3], (c[1] + c[2]) / 2 - axis)), sx, axis, col, onWater, wetAt, F, sim, LS });
     // (lights above the far shore are drawn out on the water in broken streaks by the mirror itself: reflect.js)
   }
-  /* The birds that fish a pond from its edge (common: the heron fishing, the kingfisher's dive). Each pond (a run
-   * of columns, keyed by its first world column, as the shoals are) may have a heron standing in the shallows of its near
-   * shore, or a kingfisher on a stick at its edge, chosen by world position so the same pond has the same bird each pass.
+  /* The birds that fish the water from its edge (common: the heron fishing, the kingfisher's dive): here and there a heron
+   * standing in the shallows of the near shore, or by day a kingfisher on a stick at its edge.
    * Sized by the depth of the row they stand on (a person there is personAt tall); drawn in the scene's light. The heron
    * stands for a long while, then strikes - a quick small move (speed versus degree), a ring on the water where its bill
    * went in; the kingfisher sits, drops in a straight blue line, and is back on its stick a moment later. */
-  waders(cols, LS, sx, axis, col, onWater, wetAt) {
-    const E = this.E, g = E.g, F = this.field, sim = F.due(E.dtLast ?? 0) > 0;
-    const unit = PW.personAt;
-    let r0 = 0;
-    for (let j = 0; j <= cols.length; j++) if (j === cols.length || (j > 0 && cols[j][3] !== cols[j - 1][3] + 1)) {
-      const n = j - r0, a = cols[r0], key = a ? a[3] : 0; const R0 = r0; r0 = j;
-      if (n < 16) continue;
-      const pick = PW.hash01(key, 851);
-      if (pick > 0.6) continue;
-      // its column: somewhere in the pond's middle half, by world position; it stands at the near shore of that column
-      const c = cols[R0 + Math.floor(n * (0.25 + 0.5 * PW.hash01(key, 852)))], wx = c[3];
-      if (pick < 0.38) {                                // a grey heron in the shallows, side-on, neck folded or out
-        const y = c[2] - 2, x = E.groundX(wx - sx, y), face = PW.hash01(key, 853) > 0.5 ? 1 : -1;
-        if (!onWater(x, y)) continue;
-        const per = 14 + PW.hash01(key, 854) * 10, ph = (E.t + key * 0.37) % per, strike = ph > per - 0.6;
+  waders(scene, LS, sx, axis, view, { colAt, wetAt, col }) {
+    const E = this.E, g = E.g, F = this.field;
+    for (const d of this.dwell("wader", scene, 150, view, (i) => {
+      const pick = PW.hash01(i, 851), heron = pick < 0.20; if (pick > 0.32 || (!heron && LS.night > 0.5)) return null;
+      const wx = Math.floor(i * 150 + 20 + PW.hash01(i, 852) * 110), c = colAt(wx); if (!c || c[2] - c[1] < 4) return null;
+      const r = c[2] - (heron ? 2 : 1) - axis; for (const k of [-8, 0, 8]) if (!wetAt(wx + k, r - 2)) return null;
+      return { wx, r, heron, face: PW.hash01(i, 853) > 0.5 ? 1 : -1, per: heron ? 14 + PW.hash01(i, 854) * 10 : 18 + PW.hash01(i, 856) * 14 }; })) {
+      const y = axis + d.r, x = E.groundX(d.wx - sx, y), face = d.face, per = d.per, ph = PW.posmod(E.t + d.i * 5.3, per);
+      if (d.heron) {                                    // a grey heron in the shallows, side-on, neck folded or out
+        const strike = ph > per - 0.6;
         PW.blitProp(E, "pondheron" + (strike ? 1 : 0), x, y, LS, { flip: face < 0, shadow: false });
-        if (strike && !this.struck[key]) F.poke(wx + face * 3, y - axis, 1.2);
-        this.struck[key] = strike;
-      } else if (c[2] - c[1] >= 4) {                    // a kingfisher on a stick at the near edge; now and then a dive
-        const y = c[2] - 1, u = unit(y), x = E.groundX(wx - sx, y), stick = Math.max(3, Math.round(u * 0.35)), face = PW.hash01(key, 855) > 0.5 ? 1 : -1;
-        const per = 18 + PW.hash01(key, 856) * 14, ph = (E.t + key * 0.53) % per, dive = ph > per - 1.2;
-        const bx = dive ? x + face * Math.round(Math.sin((ph - per + 1.2) / 1.2 * Math.PI) * 4) : x, by = dive ? y - stick - 1 + Math.round(Math.sin((ph - per + 1.2) / 1.2 * Math.PI) * (stick + 1)) : y - stick - 1;
+        if (strike && !d.struck) F.poke(d.wx + face * 3, d.r, 1.2);
+        d.struck = strike;
+      } else {                                          // a kingfisher on a stick at the near edge; now and then a dive
+        const stick = Math.max(3, Math.round(PW.personAt(y) * 0.35)), dive = ph > per - 1.2, u = Math.sin((ph - per + 1.2) / 1.2 * Math.PI);
+        const bx = dive ? x + face * Math.round(u * 4) : x, by = dive ? y - stick - 1 + Math.round(u * (stick + 1)) : y - stick - 1;
         if (!dive) PW.blitProp(E, "kingfisher", x, y, LS, { flip: face < 0, shadow: false });
         else if (by < y - 1) { g.fillStyle = col([84, 134, 196]); g.fillRect(bx - 1, by - 1, 3, 1); g.fillStyle = col([232, 128, 80]); g.fillRect(bx, by, 2, 1); }   // (a streak of blue, down and back)
         const inW = dive && by >= y - 1;
-        if (inW && !this.struck[key]) F.poke(wx + face * 2, y - 1 - axis, 1.0);
-        this.struck[key] = inW;
+        if (inW && !d.struck) F.poke(d.wx + face * 2, d.r, 1.0);
+        d.struck = inW;
       }
     }
   }

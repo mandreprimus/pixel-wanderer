@@ -182,7 +182,7 @@ PW.CATALOG.push(
       }
       return alive;
     } },
-  { id: "shepherd", variants: 20, name: "Shepherd", tier: "uncommon", regions: ["greenmere", "bramblemoor"], dur: 90, layer: "ground",
+  { id: "shepherd", variants: 20, name: "Shepherd", tier: "uncommon", regions: ["greenmere", "bramblemoor"], dur: 90, layer: "ground", spread: true,
     when: (w) => day(w) && (!PW.hasRiver(w.region) || PW.fordsIn(w.region, w.seed, w.camX + W * 0.62, w.camX + W * 1.2).length > 0),   // (over a river: when a ford is coming up)
     // The flock crosses the road on a slant, back right to front left, every sheep stepping (two frames,
     // a bob on the step) at its own phase and pausing now and then to crop the verge; the collie runs out
@@ -227,9 +227,8 @@ PW.CATALOG.push(
       const hfi = PW.walkFrame(Math.max(0, hq) * 1.17, frames.length), hs = E.sprite("char|" + e.herder + "|walk|" + hfi + "|L", frames[hfi], LS, E.hazeOfRow(LS, hy), true);
       const hx = e.ford ? E.groundX(e.x - w.camX, hy) - 2 : sx - 16 - hq * slant;
       if (hy > G0 + 4 && hy < H + 30) items.push([hy, hs, hx - hs.width / 2, hy - hs.height + 1, true]);
-      items.sort((a, b) => a[0] - b[0]);                   // nearer ones over farther ones
       const g = E.g;
-      for (const [, s, x, y, crook] of items) {
+      for (const [row, s, x, y, crook] of items) E.atRow(row, () => {   // each at its own row among all that stands there
         E.blit(s, x, y);
         if (crook) {                                      // the crook, held out in front and swinging a little with the step
           const cx = E.snap(x - 2 + (hfi % 2)), top = y - 4;
@@ -237,7 +236,7 @@ PW.CATALOG.push(
           g.fillRect(cx - 1, top, 2, 1); g.fillRect(cx - 2, top + 1, 1, 2);
           g.fillStyle = PW.litCss([150, 114, 76], LS); g.fillRect(cx, top, 1, 1);
         }
-      }
+      });
       return sx > -40 || hx > -40;
     } },
   { id: "fisher", variants: 3, name: "Fisher in a boat", tier: "uncommon", regions: ["glimmerfen", "tidewatch"], when: (w) => dawn(w) || dusk(w), dur: 300, layer: "road",

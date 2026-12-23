@@ -25,6 +25,9 @@
 "use strict";
 const PX = G.PX;
 const { W, H, G0, PAR } = PX;
+/* A shadow's run a metre of height, in steps (n of them to a run of one, for the short ones) that widen as it lengthens: what is laid by it is laid again when the light has
+ * moved enough to show, and a long shadow's end is as soft as it is far. shadowOf: a step's run again. */
+PX.shadowStep = (v, n) => Math.round(Math.asinh(v) * n); PX.shadowOf = (k, n) => Math.sinh(k / n);
 /* The one measure every shade comes in (one edge): the ground's baked field, a moving thing's shadow, a body's, a standing
  * thing's and a flat fill's - how much of the direct light is kept off, fading smoothly at a shadow's soft edge (in 32nds:
  * finer than the eye parts on a shade, coarse enough that a shaded sprite's light is not made again for every small
@@ -101,14 +104,14 @@ class Shadow {
   /* The ground's world column (the ground layer's own coordinates, camera-free) under screen x on row y, and back. */
   gw(x, y) { const E = this.E; return E.world.camX * PAR.ground + W / 2 + (x + 0.5 - W / 2) / E.groundScale(y); }
   /* Casters still in the land around ground piece k: the near layer (one long picture, standing on row a) and everything
-   * standing on the ground (each at its foot's row, its picture's column found from its root). done: false when a
-   * piece that could cast is not built yet (the bake is tried again). */
+   * standing on the ground (each at its foot's row, its picture's column found from its root). lacks: the pieces
+   * that could cast and are not built (the bake is made again when one of them is). */
   stills(scene, k) {
-    const E = this.E, Pn = PAR.near, Pg = PAR.ground, out = { near: new Map(), list: [], done: true };
-    const nearAt = (kn) => { let n = out.near.get(kn); if (n === undefined) { n = E.chunks.get(E.key(scene, "near", kn)) || null; if (!n) out.done = false;
+    const E = this.E, Pn = PAR.near, Pg = PAR.ground, out = { near: new Map(), list: [], lacks: [] };
+    const nearAt = (kn) => { let n = out.near.get(kn); if (n === undefined) { n = E.chunks.get(E.key(scene, "near", kn)) || null; if (!n) out.lacks.push(E.key(scene, "near", kn));
         else if (n.empty || !n.rgba) n = null; out.near.set(kn, n); } return n; };
     out.nearAt = nearAt;
-    for (let kc = k - 3; kc <= k + 3; kc++) { const g2 = E.chunks.get(E.key(scene, "ground", kc)); if (!g2) { if (Math.abs(kc - k) <= 1) out.done = false; continue; }
+    for (let kc = k - 3; kc <= k + 3; kc++) { const g2 = E.chunks.get(E.key(scene, "ground", kc)); if (!g2) { if (Math.abs(kc - k) <= 1) out.lacks.push(E.key(scene, "ground", kc)); continue; }
       if (g2.standers) for (const st of E.standing(scene, "ground", kc, g2)) out.list.push(this.caster(st, kc * CW + st.ax, st.foot, st.ax - st.x, st.y)); }
     const nw0 = W / 2 + ((k - 3) * CW - W / 2) * Pn / Pg, nw1 = W / 2 + ((k + 4) * CW - W / 2) * Pn / Pg;
     for (let kn = Math.floor(nw0 / CW); kn <= Math.floor(nw1 / CW); kn++) { const n = E.chunks.get(E.key(scene, "near", kn)); if (!n || !n.standers) continue;
@@ -289,7 +292,7 @@ class Shadow {
     }
     this.soften(A, HT, CW, CH, a, sd.soft || 1);
     for (let i = 0; i < N; i++) if (A[i]) A[i] = Math.round(PX.shadeLevel(A[i] / 255) * 255);   // (in the one measure)
-    return { a: A, done: S.done };   // (its contact - the sky's, not the sun's - is found from the depth: gpass FS_GROUND ssao)
+    return { a: A, lacks: S.lacks };   // (its contact - the sky's, not the sun's - is found from the depth: gpass FS_GROUND ssao)
   }
   /* The soft edge: each lit pixel near a shadow takes some of its darkness, by its distance to the nearest shadow pixel
    * against that shadow's height (penumbra = h / SOFT_K), fading smoothly to none, never in steps with hashed edges (they speckle in motion). Only below row y0 (the ground). */

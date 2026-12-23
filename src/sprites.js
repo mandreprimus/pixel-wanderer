@@ -96,14 +96,14 @@ function seloutRGBA(a) {
   return Object.assign({}, a, { rgba: out, mid });
 }
 
-/* One frame of anyone who walks the road, feet on the last row but one (the outline's below). Pose: walk | stand | breathe | sit | lie, and the travellers' gestures (folk.js GESTURES: bow, crouch, up, play); small: as they
+/* One frame of anyone who walks the road, feet on the last row but one (the outline's below). Pose: walk | stand | breathe | sit | lie, and the travellers' gestures (folk.js GESTURES: bow, crouch, up, play, wave); small: as they
  * stand in a scene set back from the road, without what they carry. */
 const charFrame = (kind, pose = "walk", frame = 0, cloth = 0, small = false) => travelerFrame(kind, pose, frame, cloth, small);
 const npcCache = {}, npcFrames = (kind) => npcCache[kind] || (npcCache[kind] = framesOf(kind));
 /* Someone's frames by pose, each unpacked when it is first looked at. */
 function framesOf(k) {
   const list = (n, of) => { const a = new Array(n); for (let i = 0; i < n; i++) Object.defineProperty(a, i, { enumerable: true, configurable: true, get: () => { const v = of(i); Object.defineProperty(a, i, { value: v, enumerable: true }); return v; } }); return a; };
-  return { walk: list((CHARS[k] || NPCS[k]).cycle, (f) => charFrame(k, "walk", f)), stand: list(2, (f) => charFrame(k, f ? "breathe" : "stand")), sit: list(1, () => charFrame(k, "sit")), lie: list(1, () => charFrame(k, "lie")), ...(CHARS[k] ? Object.fromEntries(Object.keys(PW.GESTURES).map((g) => [g, list(1, () => charFrame(k, g))])) : {}) };
+  return { walk: list((CHARS[k] || NPCS[k]).cycle, (f) => charFrame(k, "walk", f)), stand: list(2, (f) => charFrame(k, f ? "breathe" : "stand")), sit: list(1, () => charFrame(k, "sit")), lie: list(1, () => charFrame(k, "lie")), ...(CHARS[k] ? Object.fromEntries(Object.keys(PW.GESTURES).map((g) => [g, list(PW.GESTURES[g].afoot ? CHARS[k].cycle : 1, (f) => charFrame(k, g, f))])) : {}) };
 }
 const allCharFrames = () => { const out = {}; for (const k of Object.keys(CHARS)) out[k] = framesOf(k); return out; };
 

@@ -11,7 +11,8 @@
  *
  *   project's side: PX.setup({ landBands: [[pace far, pace near], ...] }), far band first, and builder pieces named
  *     "land@B" for band B: { w, h: rings, ..., rowOf: Float32Array((COLS + 1) * h), standers: [{ ..., ring }] }
- *   PX.LandMesh(stage).draw(scene, alpha, LS)      the whole land, far to near
+ *   PX.LandMesh(stage).draw(scene, alpha, LS, beside)   the whole land, far to near; beside: a second land in the same view, each made with its own side of
+ *                                                 their border only (the stage's landSide says which pieces have none of it), drawn strip by strip with the first
  *     .note(rec, st)                               the same strips into the G-buffer (stage.gbChip)
  * Texel i of ring j in piece k stands at U = k CW + i CW / n_j, path pixels along the road, n_j the ring's texels. */
 (function (G) {
@@ -128,10 +129,11 @@ class LandMesh {
   strip(j0, j1) { const gl = this.gl; gl.drawElements(gl.TRIANGLES, (j1 - j0) * COLS * 6, gl.UNSIGNED_SHORT, j0 * COLS * 12); }
 
   /* ---- the picture. scene [country, land]; alpha; LS the light's state */
-  draw(scene, alpha, LS) {
+  draw(scene, alpha, LS, beside = null) {
     const E = this.E, g = E.g; if (PX.off && PX.off.has("land")) return;
-    this.relit = 0; const bands = PX.landBandsGiven.map((_, b) => this.gather(scene, b, LS)); this.sight(bands, alpha >= 1 && !(PX.off && PX.off.has("sight")), scene);
-    for (const G of bands) this.drawBand(scene, G, alpha, LS);
+    this.relit = 0; const lands = beside ? [beside, scene] : [scene], bands = PX.landBandsGiven.map((_, b) => lands.map((q) => this.gather(q, b, LS)));
+    this.sight(bands.flatMap((Gs) => Gs.length > 1 ? Gs.flatMap((G) => G.stand).sort((m, n) => m[0].ring - n[0].ring) : Gs[0].stand), alpha >= 1 && !(PX.off && PX.off.has("sight")), beside ? null : scene);
+    for (const Gs of bands) this.drawBand(Gs, alpha, LS);
     // (a piece gone from view keeps what it is made of, and lets go of its lit pictures: hundreds of trees would lie lit on
     // the chip behind the travelers, for as long as the pieces' cache holds them)
     if ((this.n = (this.n || 0) + 1) % 60 === 0) for (const c of this.lit) if (c.used < E.t - 3) { this.lit.delete(c);
@@ -139,14 +141,14 @@ class LandMesh {
   }
   /* What of each standing thing is seen (t.show: boxesOf): from the nearest to the farthest, each covers what is solid of it, and what lies wholly behind is not
    * painted at all, the rest only where it shows. A wood is hundreds of crowns one behind another. solid: false while the land fades (all is painted). */
-  sight(bands, solid, scene) {
+  sight(all, solid, scene) {
     // (kept until the camera has gone SLACK pixels, a thing hidden being hidden by so much and more; what comes into view meanwhile is shown whole)
-    const cam = this.E.world.camXf, all = bands.flatMap((G) => G.stand), whole = (t) => { t.show = [[0, 0, t.w, t.h]]; }, fresh = all.filter(([t]) => t.seenBy !== this.pass);
+    const cam = this.E.world.camXf, whole = (t) => { t.show = [[0, 0, t.w, t.h]]; }, fresh = all.filter(([t]) => t.seenBy !== this.pass);
     const keep = solid && this.solid && fresh.length < 12 && Math.abs(cam - this.seenAt) < SLACK;
     if (!keep) { this.seenAt = cam; this.solid = solid; this.pass = (this.pass || 0) + 1; }
     for (const [t] of keep ? fresh : all) { t.seenBy = this.pass; whole(t); }
     if (keep || !solid) return;
-    const nx = Math.ceil(PX.W / CELL), M = this.covered || (this.covered = new Uint8Array(nx * Math.ceil(PX.H / CELL))); M.fill(0); this.nearer(scene, M, nx);
+    const nx = Math.ceil(PX.W / CELL), M = this.covered || (this.covered = new Uint8Array(nx * Math.ceil(PX.H / CELL))); M.fill(0); if (scene) this.nearer(scene, M, nx);
     for (let q = all.length - 1; q >= 0; q--) { const [t, , x, p] = all[q]; if (!coverOf(t)) continue;
       const slack = SLACK * p; t.show = boxesOf(t, x, M, nx, slack, slack + (t.branch ? 10 : 1)); if (t.show) coverWith(t, x, M, nx, slack); }
   }
@@ -168,12 +170,14 @@ class LandMesh {
     if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h[1], true, true); if (lie) Object.assign(P, lie, { snowRow: [0, 0, 1] }); P.hFar = h[0];
       if (LS.src && LS.src.D0) { const t = LS.tint || [1, 1, 1]; P.D = LS.src.D0.map((v, i) => v * t[i]); } CP = CL[lname + "|P"] = { tk, P }; }
     const dk = E.dirKeyOf(CP.P); let D = CL[lname]; if (!D || D.dk !== dk) D = CL[lname] = { dk, done: false };
-    const sd = E.sdFrame && E.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? E.sdFrame : null, sk = sd ? Math.round(sd.ax * 16) + "," + Math.round(sd.ay * 16) : "-";
+    const sd = E.sdFrame && E.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? E.sdFrame : null, sk = sd ? PX.shadowStep(sd.ax, 16) + "," + PX.shadowStep(sd.ay, 16) : "-";
     for (let k = kA; k <= kB + 1; k++) {
-      const key = E.key(scene, lname, k), c = E.chunks.get(key), on = k <= kB;
-      if (!c) { E.request(key, E.pieceArgs(scene, key, lname, lname, k), on); if (on) E.missing++; continue; }
-      c.used = E.t; if (c.empty) continue; if (on) E.shown(scene, lname, k);
-      E.chipPiece(c, CP.P, tk, null, 0, 0, D, on);   // (what shades it: the sun's ray, gpass.js rayShade)
+      if (E.landSide && E.landSide(scene, b, k) < 0) continue;       // (all of it beyond its country's border)
+      const key = E.key(scene, lname, k), on = k <= kB; let c = E.chunks.get(key);
+      if (!c) E.request(key, E.pieceArgs(scene, key, lname, lname, k), on); else { c.used = E.t; if (!c.empty) E.chipPiece(c, CP.P, tk, null, 0, 0, D, on); }   // (what shades it: the sun's ray, gpass.js rayShade)
+      if (!c || (!c.empty && !c.tinted)) { const was = E.landBefore && E.landBefore(scene, lname, k); if (was && was.tinted) { c = was; c.used = E.t; E.chipPiece(c, CP.P, tk, null, 0, 0, D, on); } }   // (until it is there, the same land as it was before a border came to it)
+      if (!c) { if (on) E.missing++; continue; }
+      if (c.empty) continue; if (on) E.shown(scene, lname, k);
       this.lit.add(c); if (!c.keyed) { c.keyed = true; (c.standers || []).forEach((t, i) => { t.key = b + "|" + k + "|" + i; t.lampS = PX.hash2(k * 7 + b, i, 4406); }); }
       if (on && c.tinted) vis.push([c, cam + W / 2 - k * B.CW, k]);
     }
@@ -181,23 +185,23 @@ class LandMesh {
     const stand = [], step = b < 2 ? STEP * 2 : STEP;   // (far bands in longer strips: less to send, and no eye tells there which of two rings a hedge stands on)
     for (const [c, off] of vis) for (const t of c.standers || []) { const p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x <= W && x + t.w >= 0 && t.ring < RINGS - 1) stand.push([t, off, x, p]); }
     stand.sort((m, n) => m[0].ring - n[0].ring);
-    return { b, B, vis, stand, step, sk, sd };
+    return { scene, b, B, vis, stand, step, sk, sd, next: 0 };
   }
   /* One band: strip by strip, what stands on each before the next one nearer. */
-  drawBand(scene, { b, B, vis, stand, step, sk, sd }, alpha, LS) {
-    const E = this.E, W = PX.W; let next = 0;
+  drawBand(Gs, alpha, LS) {
+    const E = this.E, W = PX.W, { b, B, step, sk, sd } = Gs[0];
     const gl = this.gl, g = E.g, clip = E.gbClip, keys = new Map(), at = this.shifts(b);
     for (let j = 0; j < RINGS - 1; j += step) {
       const j1 = Math.min(RINGS - 1, j + step);
       g.flush(); gl.useProgram(this.scr.pr); gl.enable(gl.BLEND); const s = g.st, u = this.scr.u; g.applyClip(s.clip); g.setBlend("source-over");
       gl.uniform4f(u.T, s.a, s.e, s.d, s.f); gl.uniform2f(u.R, g.W, g.H); gl.uniform1f(u.FY, g.into ? 1 : -1); gl.uniform1f(u.AL, alpha);
       this.band(this.scr, b, E.S, at); this.on = [];
-      for (const [c, , k] of vis) { if (!this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k - at.k0); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
+      for (const { vis } of Gs) for (const [c, , k] of vis) { if (!this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k - at.k0); this.tex(U.PIC, c.tinted.chip.t); gl.uniform2i(u.PO, c.tinted.chip.ox, c.tinted.chip.oy); c.tinted.chip.used = g.frameNo;
         gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
       gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend(s.op);
-      if (alpha >= 0.5) E.gb.rec.push([PX.GB_REC.LAND, vis, b, j, j1, clip, at]);
-      g.globalAlpha = alpha; for (; next < stand.length && stand[next][0].ring < j1; next++) this.stander(stand[next], B, LS, sk, sd, keys);
-      if (E.alive) for (const [c, off, k] of vis) if (c.living) for (const o of c.living) if (o.ring >= j && o.ring < j1) { o.key ??= scene + b + "|" + k + "|" + o.U; E.alive(o, W / 2 + (o.U - off) * o.p, o.p, LS); }   // (who lives there: the project's, drawn as they go)
+      for (const { vis } of Gs) if (alpha >= 0.5) E.gb.rec.push([PX.GB_REC.LAND, vis, b, j, j1, clip, at]);
+      g.globalAlpha = alpha; for (const G of Gs) for (; G.next < G.stand.length && G.stand[G.next][0].ring < j1; G.next++) this.stander(G.stand[G.next], B, LS, sk, sd, keys);
+      if (E.alive) for (const { scene, vis } of Gs) for (const [c, off, k] of vis) if (c.living) for (const o of c.living) if (o.ring >= j && o.ring < j1) { o.key ??= scene + b + "|" + k + "|" + o.U; E.alive(o, W / 2 + (o.U - off) * o.p, o.p, LS); }   // (who lives there: the project's, drawn as they go)
       g.globalAlpha = 1;
     }
   }

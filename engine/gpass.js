@@ -174,9 +174,9 @@ float rayShade(ivec2 c, vec4 z) {
   float F = CAM.x, d0 = CAM.y / z.x, u = d0 / F, lens = length(vec3(SUNR.x, 1.0, SUNR.y)); vec2 q = APOS(c);
   vec4 n0 = texelFetch(gN, c, 0); float face = 1.0; bool stands = z.z >= 0.0;
   if (stands) { vec2 nn = n0.xy * 2.0 - 1.0; float nz = sqrt(max(0.0, 1.0 - dot(nn, nn))); face = clamp(dot(vec3(nn, nz), SUNL.xyz) * 3.0 + 0.5, 0.0, 1.0); if (face <= 0.0) return 0.0; }   // (what is turned from the sun has none of it to lose)
-  float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = roofAt(X, d0, Y); if (kept > 0.95) return kept * face;
-  for (int i = 0; i < 46; i++) {
-    t += px * u / lens; px = min(px * 1.16, 6.0);   // (never a stride a chimney could stand between)
+  float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = roofAt(X, d0, Y); if (kept > 0.9) return kept * face;
+  for (int i = 0; i < 34; i++) {
+    t += px * u / lens; px = min(px * 1.16, i < 22 ? 6.0 : 12.0);   // (never a stride a chimney could stand between; far out, where a shadow is soft, a trunk)
    
     float d = d0 + SUNR.y * t; if (d < 4.0 || t > 16.0) break;
     vec2 s = vec2(${W / 2}.0 + (X - SUNR.x * t) * F / d, CAM.w + (CAM.z - Y - t) * F / d); if (s.x < 0.0 || s.x >= ${W}.0 || s.y < 0.0) break; if (s.y >= ${H}.0) continue;
@@ -187,7 +187,7 @@ float rayShade(ivec2 c, vec4 z) {
 float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 128.0) * 0.5 * dc / F;
       bool own = stands && abs(dc - c0) < 0.35 && abs(zk.z - z.z) < 1.5;        // (its own body: well under the skin of it, so that a face does not shade itself in stripes; a crown shades its trunk, eaves their wall)
       if (own ? z.x < 0.3 || t < 0.4 || d < dc - rel + 0.35 || d > dc + rel * 0.85 : abs(d - dc) > rel + 0.45) continue;
-      kept = max(kept, 1.0 - 0.55 * matRow(matAt(k), 1).y); if (kept > 0.95) break; }
+      kept = 1.0 - (1.0 - kept) * 0.55 * matRow(matAt(k), 1).y; if (kept > 0.9) break; }   // (each layer of leaves takes its share of what the last let through)
     else if (t > 0.4) { float b = d - CAM.y / zk.x; if (b > 0.35 + 0.02 * t + 0.0012 * d * d && b < 9.0 + 0.1 * d) { kept = 1.0; break; } }
   }
   return kept * face;

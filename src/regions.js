@@ -142,6 +142,28 @@ const ORDER = Object.keys(REG);
  * its tributary and runs into its near bank; whatever crosses it from the far fields crosses at a ford. (Without this a
  * country's water is a chain of ponds with streams running up between them into nothing, and flocks walk across it.)
  * Elsewhere a pond on a stream's way is fed by it (the stream runs in at the far shore and out at the near one). */
+/* How far a place by the road lies in a pond, 0 (dry) to 1: in the land's hollows (land.js lowness, thr: how low: pondsBelow); but no pond of the road's own where a
+ * vista over open water lies ahead - a pond right beside the lake is a thing land seldom does. */
+function pondDepth(rg, seed, wx, thr) { const st = clamp((PW.lowness(rg, wx, seed) - thr + (0.5 - PW.zoneAt(wx * 0.55, seed)) * 0.3) / 0.05, 0, 1); return st > 0 && nearWaterVista(rg, wx, seed) ? 0 : st; }
+const pondsBelow = (rg, R) => PW.lakeThreshold(rg) ?? (R.mirror ? 0.45 : null);   // (land.js; a salt flat's film in its wet seasons)
+/* A river's course by the road: its middle, 40-54 m out, and half its breadth (m), before a ford narrows it. */
+const riverAt = (seed, wx) => [clamp(47 + 15 * (fbm1(wx / 1500.0, seed + 514, 2) - 0.5) * 1.6, 40, 54), 3 + 3 * fbm1(wx / 420.0, seed + 515, 2)];
+/* Is a place by the road, d metres off, under water in any season: a pond, or a river but for its fords. */
+function pondAt(rg, seed, wx, d) {
+  if (PW.hasRiver(rg)) { const [mid, half] = riverAt(seed, wx); return Math.abs(d - mid) < half + 3 && !fordsIn(rg, seed, wx - FORD_HALF, wx + FORD_HALF).length; }
+  return ["spring", "summer", "autumn", "winter"].some((sn) => { const thr = pondsBelow(rg, seasonReg(rg, sn)); return thr != null && pondDepth(rg, seed, wx, thr) > 0; });
+}
+/* A pond on a stream's way is fed at one place and spills at another: how far along the road from its outflow (a stream's x, streamsIn) the stream comes into
+ * the pond by the road; 0 where no pond lies on its way, or none so broad. The land beyond follows the same course (landscape.js streamAt). */
+function inflowOf(rg, seed, x) {
+  if (PW.hasRiver(rg)) return 0; const sw = Math.round(x), side = hash01(sw, seed + 716) > 0.5 ? 1 : -1, far = 34 + 26 * hash01(sw, seed + 717);
+  for (const d of [side * far, -side * far]) if ([0, 0.5, 1, 1.4].every((k) => pondAt(rg, seed, Math.round(sw + d * k), 40))) return Math.round(d);
+  return 0;
+}
+/* Is the verge dry at x, for something half px wide to be put up there on row y: no pond, no river, no stream. What is planted along the road asks it. */
+function dryVerge(rg, seed, x, y, half) {
+  const d = CAM.D0 / ((y - CAM.GV) / (PW.FEET_Y - CAM.GV)); return ![-half, 0, half].some((k) => pondAt(rg, seed, Math.round(x + k), d)) && !streamsIn(rg, seed, x - half - 14, x + half + 14).length;
+}
 /* The fords on a river, in ground-layer (= world) x: a shallow place where it runs wide and thin over gravel, stepping
  * stones across - where the flock and the far fields' people cross (catalog-life shepherd). Clear of the streams. */
 function fordsIn(region, seed, x0, x1) {
@@ -322,90 +344,6 @@ function seasonReg(region, season) {
   return Object.assign({}, R);
 }
 
-/* A crossing's seam landform (engine.seamLandform): drawn from both countries, so the change happens behind
- * something that belongs to each. { w, h, rgba, emit, y } with y the screen row of its top. */
-PW.seamForm = function (kind, from, to, season, seed) {
-  const A = seasonReg(from, season), B = seasonReg(to, season), mix = (a, b, t = 0.5) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
-  const r = (k) => hash01(seed * 7 + k, 990), snowy = !!(A.snow || B.snow);
-  const colOf = (R, k) => R[k] || R.mid || R.far || [120, 140, 110], folOf = (R) => (R.fol && R.fol.length ? R.fol : [R.mid || [90, 130, 80]]);
-  if (kind === "shoulder" || kind === "ridge") {
-    const Wd = kind === "shoulder" ? 300 : 280, Hh = kind === "shoulder" ? 64 : 52, L = new Layer(Wd, Hh);
-    const base = mix(colOf(A, kind === "shoulder" ? "far" : "mid"), colOf(B, kind === "shoulder" ? "far" : "mid")), lit = ramp(base, 1.12);
-    const tops = [];
-    for (let x = 0; x < Wd; x++) {                      // a broad hump, its flanks running down into both countries' land
-      const t = x / (Wd - 1), top = Math.round(Hh - 6 - (Hh - 14) * Math.pow(Math.sin(Math.PI * t), 0.75) - (fbm1(x / 23, seed + 11, 2) - 0.5) * 8);
-      tops.push(top);
-      for (let y = Math.max(0, top); y < Hh; y++) L.put(y * Wd + x, y < top + 2 ? lit : y > Hh - 8 ? ramp(base, 0.94) : base);
-    }
-    const treeN = kind === "shoulder" ? 14 : 22;         // a line of trees along the crest, each country's kind toward its own side
-    for (let k = 0; k < treeN; k++) {
-      const x = Math.round(20 + (Wd - 40) * (k + r(k)) / treeN), side = x < Wd / 2 ? A : B, fol = folOf(side)[k % folOf(side).length];
-      const rad = kind === "shoulder" ? 2.2 + r(40 + k) : 3 + r(40 + k) * 2;
-      leafyTree(L, x, tops[x] + 2, rad, [mix(fol, base, kind === "shoulder" ? 0.55 : 0.3)], 1, seed + k, "round", snowy ? "winter" : "summer");
-    }
-    const a = L.arrays(); a.y = kind === "shoulder" ? Math.round(G0 - Hh + 2) : Math.round(G0 + 2 - Hh); return a;
-  }
-  if (kind === "copse") {                                // a copse behind the road: both countries' trees grown together, thick undergrowth at the foot
-    const Wd = 220, Hh = 110, L = new Layer(Wd, Hh);
-    for (let k = 0; k < 9; k++) {
-      const x = Math.round(16 + k * 24 + (r(60 + k) - 0.5) * 10), side = (k + r(70 + k)) < 4.5 ? A : B, fols = folOf(side);
-      genTree(L, x, Hh - 2, seed * 31 + k, fols, 1, snowy ? "winter" : season, {});
-    }
-    for (let k = 0; k < 16; k++) { const x = 6 + k * 13 + r(90 + k) * 6, side = x < Wd / 2 ? A : B;
-      blob(L, x, Hh - 6, 9 + r(100 + k) * 6, 6, ramp(folOf(side)[0], 0.8), { seed: seed + k, rough: 0.3 }); }
-    const a = L.arrays(); a.y = Math.round(G0 + 3 - Hh); return a;
-  }
-  if (kind === "boundary") {                             // at the roadside, chosen by the pair of countries
-    const Wd = 130, Hh = 30, L = new Layer(Wd, Hh), st = snowy ? [190, 196, 210] : [150, 146, 138];
-    const WET = ["reedwater", "glimmerfen", "tidewatch"], FARM = ["greenmere", "applewick", "bramblemoor", "emberwood", "jadestep"],
-      ROCK = ["frostspire", "skyreach", "cinderveil", "saltglass"];
-    const either = (set) => set.includes(from) || set.includes(to), both = (set) => set.includes(from) && set.includes(to);
-    const pool = either(WET) ? ["bridge", "bridge", "gate"] : either(ROCK) ? ["cairn", "cairn", "waymark"] : both(FARM) ? ["gate", "grid", "waymark"] : ["waymark", "gate"];
-    const pick = pool[Math.floor(r(1) * pool.length)], gate = pick === "gate";
-    if (pick === "bridge") {                            // a brook under the road's edge, a plank footbridge with a rail
-      const water = [[70, 120, 150], [110, 160, 186], [180, 214, 226]];
-      for (let y = 20; y < Hh; y++) for (let x = 30; x < 100; x++) { const e = Math.abs(x - 65) - (Hh - y) * 0.9;
-        if (e < 26) L.put(y * Wd + x, e > 22 ? ramp([110, 100, 80], 0.9) : water[(y + Math.floor(x / 5)) % 7 === 0 ? 2 : y < 23 ? 0 : 1]); }
-      for (let x = 34; x < 96; x++) { L.px(x, 19, [150, 112, 76]); L.px(x, 20, [110, 80, 56]); if (x % 5 === 0) L.px(x, 19, [120, 88, 60]); }   // the planks
-      for (const px of [36, 64, 92]) { L.rect(px, 10, px + 2, 21, [110, 80, 56]); L.px(px + 1, 10, [150, 112, 76]); }
-      L.rect(36, 11, 94, 12, [140, 104, 70]); L.rect(36, 12, 94, 13, [104, 76, 52]);                   // the rail
-      for (const [x0, x1] of [[18, 34], [96, 114]]) for (let x = x0; x < x1; x++) L.px(x, 21 + (x % 3 === 0 ? 1 : 0), ramp([110, 140, 80], 0.9));   // grass to the banks
-    } else if (pick === "cairn") {                      // a cairn of stacked stones, a ribbon tied to its top stick
-      for (let k = 0; k < 7; k++) { const row = k < 3 ? 0 : k < 5 ? 1 : k < 6 ? 2 : 3, n = [3, 2, 1, 1][row], j = k - [0, 3, 5, 6][row];
-        const cx = 65 + (j - (n - 1) / 2) * 9 + (hash01(k, seed) - 0.5) * 2, cy = Hh - 4 - row * 6;
-        L.material("stone", () => blob(L, cx, cy, 5 - row * 0.7, 3.4 - row * 0.3, ramp(st, 0.9 + 0.08 * row), { seed: seed + k, rough: 0.2 })); }   // (stone: wet in rain)
-      L.line(66, 4, 66, 9, [110, 84, 60]); L.rect(67, 4, 72, 6, [200, 70, 70]); L.px(72, 6, [170, 50, 50]);
-      if (snowy) for (let x = 58; x < 72; x++) L.px(x, 9 + Math.abs(x - 65) * 0.6, [236, 240, 248]);
-    } else if (pick === "grid") {                       // a cattle grid between two wall ends, its bars lit
-      for (const [x0, x1] of [[10, 44], [86, 120]]) for (let x = x0; x < x1; x++) {
-        const top = 18 + Math.round(Math.sin(x / 6 + seed) * 1.2);
-        for (let y = top; y < Hh; y++) L.put(y * Wd + x, (y - top) % 3 === 2 || (x + Math.floor((y - top) / 3) * 2) % 5 === 0 ? ramp(st, 0.7) : ramp(st, 0.95));
-      }
-      L.rect(46, Hh - 6, 84, Hh, [60, 56, 54]);
-      for (let x = 47; x < 84; x += 3) { L.rect(x, Hh - 6, x + 2, Hh, [150, 150, 156]); L.px(x + 1, Hh - 6, [200, 200, 206]); }
-      for (const px of [44, 84]) { L.rect(px, 12, px + 3, Hh, ramp(st, 0.85)); L.rect(px + 2, 12, px + 3, Hh, ramp(st, 1.1)); }
-    }
-    if (pick === "gate") {
-      for (const [x0, x1] of [[0, 52], [78, 130]]) for (let x = x0; x < x1; x++) {
-        const top = 16 + Math.round(Math.sin(x / 7 + seed) * 1.5) + (x < 8 || x > 122 ? Math.round((x < 8 ? 8 - x : x - 122) * 1.2) : 0);
-        for (let y = top; y < Hh; y++) { const row = Math.floor((y - top) / 3), brick = Math.floor((x + row * 2) / 5);
-          L.put(y * Wd + x, (y - top) % 3 === 2 || (x + row * 2) % 5 === 0 ? ramp(st, 0.7) : ramp(st, 0.9 + 0.2 * hash01(brick, row + seed))); }
-        if (snowy) L.px(x, top - 1, [236, 240, 248]);
-      }
-      for (const px of [52, 74]) { L.rect(px, 8, px + 4, Hh, ramp(st, 0.85)); L.rect(px + 2, 8, px + 4, Hh, ramp(st, 1.08)); L.rect(px - 1, 6, px + 5, 8, ramp(st, 1.15)); }   // gateposts
-      const wood = [128, 94, 66];                        // the gate standing open, swung back against the wall
-      for (let k = 0; k < 4; k++) L.rect(56 + k * 2, 12 + k, 58 + k * 2, Hh - 4 + k, wood); L.line(56, 14, 62, 17, ramp(wood, 1.2)); L.line(56, 22, 62, 25, ramp(wood, 1.2));
-    } else if (pick === "waymark") {
-      L.rect(56, 6, 70, Hh, ramp(st, 0.9)); L.rect(64, 6, 70, Hh, ramp(st, 1.1)); L.rect(55, 4, 71, 7, ramp(st, 1.2));   // a waymark stone, an arrow cut each way
-      L.line(58, 14, 67, 14, ramp(st, 0.55)); L.px(59, 13, ramp(st, 0.55)); L.px(59, 15, ramp(st, 0.55)); L.line(58, 20, 67, 20, ramp(st, 0.55));
-      L.px(66, 19, ramp(st, 0.55)); L.px(66, 21, ramp(st, 0.55));
-      for (let k = 0; k < 5; k++) L.rect(40 + k * 9, Hh - 3 - (k % 2), 44 + k * 9, Hh, ramp(st, 0.8 + 0.08 * k));   // stones at its foot
-    }
-    const a = L.arrays(); a.y = Math.round(G0 + 2 - Hh); return a;
-  }
-  return null;
-};
-
 /* ======================================================================== layer builders */
 
 /* One chunk -> { w, h, rgba, emit, lights: [[x, y, [r,g,b] 0..1, radius]], empty } */
@@ -528,11 +466,11 @@ const landHighSummer = (ctx) => PW.curLand ? PW.curLand.leaf >= 0.99 && PW.curLa
 // what each country's road is laid with (REG path), as a material
 const PATH_MAT = { dirt: "earth", leaves: "earth", boardwalk: "wood", moss: "moss", snow: "snow", flag: "stone", salt: "salt", peat: "earth",
   sand: "sand", ash: "ash", steps: "stone", rails: "earth" };
-function buildLayer(region, season, layer, k, cw, seed = 7, stones = 0, vistas = null) {
+function buildLayer(region, season, layer, k, cw, seed = 7, stones = 0, vistas = null, border = null) {
   // season: a season's name, or a land key (climate.js landKey: the season and what the climate has done to it - the
   // trees in leaf, in blossom, turned and bare, the snow lying): ctx.season the season's name; PW.curLand the state, for
   // the trees to read each its own (gen.js treeBare, treeBloom) while this piece is built
-  if (layer.startsWith("land@")) return PW.landPiece ? PW.landPiece(region, season, layer, k, seed, vistas) : null;   // (the receding land: landscape.js)
+  if (layer.startsWith("land@")) return PW.landPiece ? PW.landPiece(region, season, layer, k, seed, vistas, border) : null;   // (the receding land: landscape.js)
   const land = PW.parseLand ? PW.parseLand(season) : { season, ph: null }, key = season; season = land.season;
   const cl0 = PW.curLand; PW.curLand = land.ph;
   try { return buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas); } finally { PW.curLand = cl0; }
@@ -2148,7 +2086,7 @@ function ground(L, ctx, R) {
   // mirrored at the far shore and rippled (engine.drawLakes). out.lake: per column [top, bottom].
   const streams = streamsIn(rg, ctx.seed, ctx.x0 - 80, ctx.x0 + Wd + 80), fords = fordsIn(rg, ctx.seed, ctx.x0 - 80, ctx.x0 + Wd + 80), river = PW.hasRiver(rg);
   const ford = new Int16Array(Wd * 2);                  // a ford's shallow rows by column (top, bottom), painted with the land
-  const lakeThr = PW.soilOf(rg) === "terrace" && R.flooded ? null : PW.lakeThreshold(rg) ?? (R.mirror ? 0.45 : null),   // (land.js; the flooded terraces are their own water; a salt flat's film in its wet seasons)
+  const lakeThr = PW.soilOf(rg) === "terrace" && R.flooded ? null : pondsBelow(rg, R),   // (the flooded terraces are their own water)
     lake = lakeThr ? new Int16Array(Wd * 2) : null, inLake = new Uint8Array(Wd * H);
   const shoreDark = rg === "cinderveil" ? C([244, 236, 222]) : rg === "rustfield" && !snowy ? C([92, 160, 140]) : C(ramp(R.grass, 0.62)), reed = C(ramp(R.grass, 0.78)), reedTip = C(ramp([150, 110, 70], 0.9));
   const hazeOf = (c, f) => [lerp(c[0], horizon[0] / 255, f), lerp(c[1], horizon[1] / 255, f), lerp(c[2], horizon[2] / 255, f)];
@@ -2166,10 +2104,7 @@ function ground(L, ctx, R) {
       // a river all the way; ponds in the open stretches. A stream on a pond's way runs into it (stream(): the water does
       // not draw back from it - that left every stream running up into a gap between two ponds, joining nothing)
       const fd = fords.reduce((m, fx) => Math.min(m, Math.abs(fx - wx)), 1e9), fk = fd < FORD_HALF + 10 ? 0.5 + 0.5 * ((t) => t * t * (3 - 2 * t))(clamp((fd - 4) / (FORD_HALF + 6), 0, 1)) : 1;   // (narrower over the ford)
-      let st = river ? fk : clamp((PW.lowness(rg, wx, ctx.seed) - lakeThr + (0.5 - PW.zoneAt(wx * 0.55, ctx.seed)) * 0.3) / 0.05, 0, 1);   // (in the land's hollows: land.js)
-      // no pond of the road's own where a vista over open water lies ahead: a pond right beside the lake is a thing land
-      // seldom does
-      if (st > 0 && !river && nearWaterVista(rg, wx, ctx.seed)) st = 0;
+      const st = river ? fk : pondDepth(rg, ctx.seed, wx, lakeThr);
       if (st > 0) {
         // each shore its own line: the far one wanders a little, the near one more, and the water's breadth swells and narrows
         // along it (in the open the breadth was the same everywhere and both shores ruler-straight)
@@ -2182,7 +2117,7 @@ function ground(L, ctx, R) {
           // Where the land opens on its broad (a lake vista, the same decision: land.js subjectOf) the far bank opens
           // and the river runs into it: one water.
           const rowAt = CAM.rowAt, SW = PW.W;
-          const dc = clamp(47 + 15 * (fbm1(wx / 1500.0, ctx.seed + 514, 2) - 0.5) * 1.6, 40, 54), half = (3 + 3 * fbm1(wx / 420.0, ctx.seed + 515, 2)) * (0.6 + 0.4 * fk);
+          const [dc, broad] = riverAt(ctx.seed, wx), half = broad * (0.6 + 0.4 * fk);
           const un = SW / 2 + (wx - SW / 2) * PAR.near / PAR.ground, vsp = vistaSpan(rg, un, ctx.seed), vs = vsp && vsp.kind === "lake" ? vsp : null;
           const open = vs ? clamp(Math.min(un - vs.a, vs.b - un) / 60, 0, 1) : 0;
           const far = rowAt(dc + half), nearRow = rowAt(dc - half);
@@ -2423,7 +2358,7 @@ function ground(L, ctx, R) {
       const y = trunc(G0 + 3 + hash01(i, 489) * (H * 0.835 - G0 - 6)); L.material("glowcap", () => { L.px(x, y, [140, 232, 176], true); if (hash01(i, 487) > 0.5) L.px(x + 1, y, [110, 200, 150], true); });
     }
   }
-  for (const sx0 of streams) stream(L, ctx, R, sx0 - ctx.x0, lake, river);
+  for (const sx0 of streamsIn(rg, ctx.seed, ctx.x0 - 160, ctx.x0 + Wd + 160)) stream(L, ctx, R, sx0 - ctx.x0, lake, river);   // (as far aside as one may come into its pond)
   if (soil && !snowy) dampBanks(L, ctx, R, (i) => onGround[i] || inPath[i], soil, lake);
   L.settleStanders();   // (what stands where a stream ran after it was put up: taken away, Layer.settleStanders)
 }
@@ -2608,6 +2543,9 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
   // either side: a bridge or a culvert is built square to the stream it carries the road over. Meandering across the
   // road's rows, its far end came out beside the deck, not under it - planks to nowhere)
   const cRoad = cxMeander(pm), cxAt = (y) => { const d = y < p0 - 2 ? p0 - 2 - y : y > p1 + 1 ? y - p1 - 1 : 0, w = clamp(1 - d / 10, 0, 1), k = w * w * (3 - 2 * w); return cxMeander(y) + (cRoad - cxMeander(y)) * k; };
+  // the pond on its way, if one is: nothing of the stream's own lies in it; at each shore the stream opens out into it
+  const inPond = (x, y, m = 0) => !!lake && x >= 0 && x < Wd && !!lake[x * 2 + 1] && y >= lake[x * 2] - 1 - m && y <= lake[x * 2 + 1] + m, over = (x, y) => !!lake && !!lake[x * 2 + 1] && y < lake[x * 2] - 1;
+  const inflow = lake ? inflowOf(ctx.region, ctx.seed, sw) : 0, mouth = (x, y) => { x = clamp(Math.round(x), 0, Wd - 1); if (!lake || river || !lake[x * 2 + 1]) return 0; const d = y < lake[x * 2] ? lake[x * 2] - y : y - lake[x * 2 + 1]; return d < 0 ? 0 : 7 * Math.exp(-d / 2.2); };
   const hwAt = (y) => (7 + 2 * Math.sin(dist(y) * 7 + ph)) * ws + 3 * ws * Math.exp(-(((y - poolY) / 3.5) ** 2));
   // on a boardwalk the deck is the bridge: the water runs under it, never over the planks (a log or a ford there laid the
   // stream - and the sky it mirrors - across the boards, a pale band through the walk)
@@ -2632,13 +2570,15 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
     if (t > 0.8 && t <= 0.95 && fbm2(wx / 5, y / 2, seed + 31, 2) > 0.56) return mid;   // lapping at the bank
     return hash2(wx >> 1, y, seed + 33) > 0.94 ? ramp(mid, 1.1) : null; };   // flecks, two wide
   for (let y = top; y < H; y++) {
-    const cx = cxAt(y), hw = hwAt(y), onRoad = y >= p0 - 2 && y <= p1 + 1;
+    const onRoad = y >= p0 - 2 && y <= p1 + 1;
     if (onRoad && !overRoad) continue;                 // under the bridge or culvert
+    for (const aside of inflow ? [0, inflow] : [0]) { const cx = cxAt(y) + aside, hw = hwAt(y) + mouth(cx, y);   // (down from its pond, and where it comes into it)
     for (let x = Math.floor(cx - hw - 3); x <= Math.ceil(cx + hw + 3); x++) {
       if (x < 0 || x >= Wd) continue;
       // where it meets standing water it runs into it at the shore (the shore row is its mouth, drawn as water); on a river
       // it is a tributary from this side: nothing of it beyond (it does not run on up the far bank)
       if (lake && lake[x * 2 + 1] && y < lake[x * 2 + 1] && (river || y >= lake[x * 2] - 1)) continue;
+      if (inflow && over(x, y) !== (aside !== 0)) continue;
       const d = x - cx, i = y * Wd + x;
       if (Math.abs(d) <= hw) {
         const t = Math.abs(d) / hw;
@@ -2653,12 +2593,13 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
         if (out < 1) { if (hb > 0.35) L.material(frozen ? null : "wet edge", () => L.faced([d < 0 ? 0.6 : -0.6, -0.45], () => L.put(i, hb > 0.8 ? bankDark : bank))); }   // (the wet earth slopes down into the water, and shines)
         else if (out < 2 && hb > 0.62) L.put(i, lip);
       }
-    }
+    } }
   }
   // rocks in the water, and plants along the banks: each stream its own
   const nRocks = Math.floor(hv(10) * 7);
   for (let k = 0; k < nRocks; k++) {
     const y = Math.round(top + 4 + hash01(k, seed + 3) * (p0 - top - 8)), x = Math.round(cxAt(y) + (hash01(k, seed + 4) - 0.5) * hwAt(y) * 1.6), sz = 1 + Math.floor(hash01(k, seed + 5) * 3);
+    if (inPond(x, y, 2) || (inflow && over(clamp(x, 0, Wd - 1), y))) continue;
     PW.boulder(L,x,y,sz+.3,1.15,look.stone,seed+k,{wet:!frozen,wear:1});
     if (!frozen) { L.material("white water", () => L.px(x - sz, y + 1, [210, 230, 240])); (L.rocks || (L.rocks = [])).push(x, y + 1); }   // the water breaking white around it (the stone above wet, glossy); the current stirs the water round it (lakes.js)
   }
@@ -2666,6 +2607,7 @@ function streamOf(L, ctx, R, sx0, lake = null, river = false) {
     const y = Math.round(top + 2 + hash01(k, seed + 21) * (H - top - 4)), side = hash01(k, seed + 22) > 0.5 ? 1 : -1;
     if (y >= p0 - 4 && y <= p1 + 3) continue;
     const x = Math.round(cxAt(y) + side * (hwAt(y) + 2 + hash01(k, seed + 23) * 2)), hgt = 3 + Math.floor(hash01(k, seed + 24) * 4);
+    if (inPond(x, y) || (inflow && over(clamp(x, 0, Wd - 1), y))) continue;
     const g0 = ramp(R.grass, 0.8), g1 = ramp(R.grass, 1.1);
     if (look.plant === "reed") L.bend(x, y, () => L.faced([0, 0], () => { for (let r = 0; r < hgt; r++) { L.faced([r > 1 ? 0.6 : 0, 0], () => L.px(x, y - r, r < hgt - 1 ? g0 : [150, 110, 70]));
         if (r > 1 && hash01(k + r, seed) > 0.5) L.faced([0.6, 0], () => L.px(x + 1, y - r, g1)); } }), "bend", "reed");   // a stem facing us, its leaf turned to the side
@@ -3011,5 +2953,5 @@ for (const T of Object.values(TREES)) { const d = T.draw; if (!d || d.shaded) co
     if (prev && b[2] >= 0) { prev[0] = Math.min(prev[0], b[0]); prev[1] = Math.min(prev[1], b[1]); prev[2] = Math.max(prev[2], b[2]); prev[3] = Math.max(prev[3], b[3]); }
     if (b[2] >= 0 && PX.shadeFacings) PX.shadeFacings(L, b); } return r; };
   T.draw.shaded = true; }
-Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, clusterClean, depthTones, streamsIn, streamCross, fordsIn, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, shard, organPipes, springTerraces });
+Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, clusterClean, depthTones, streamsIn, streamCross, fordsIn, pondAt, inflowOf, dryVerge, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, shard, organPipes, springTerraces });
 })(typeof self !== "undefined" ? self : this);

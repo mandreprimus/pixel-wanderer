@@ -2057,16 +2057,17 @@ function genFire(L, x, gy, seed, t = 0.0, s = 1.0, o = {}) {   // o.base: only t
 
 /* ------------------------------------------------------------------ clouds */
 
-/* A puff's tone step (0 shade .. 3 the lit rim) at a pixel of its sphere (dx, dy: from its middle, in radii; alt: how high
- * in the cloud, 0 its base .. 1 its top) lit from side s (-1 the left .. 1 the right, 0 overhead): genCloud's rule, with the
- * light's direction continuous. */
-function cloudTone(dx, dy, alt, s) {
-  const lx = 0.55 * s, ly = -0.83, ln = Math.hypot(lx, ly) / Math.hypot(0.55, 0.83), d2 = dx * dx + dy * dy;
-  const q = (dx * lx + dy * ly) / ln / Math.max(0.35, Math.sqrt(d2));
-  let k = d2 > 0.62 && q > 0.35 ? 3 : q > 0.05 ? 2 : q > -0.45 ? 1 : 0;
-  if (alt < 0.22 && k > 0) k--; if (alt < 0.08) k = 0; return k;
+/* A puff's tone step (0 its shaded foot .. 3 the lit crown) at a pixel of its sphere (dx, dy: from its middle, in radii; alt: how high
+ * in the cloud, 0 its base .. 1 its top) lit from side s (-1 the left .. 1 the right, 0 overhead) and
+ * from before or behind (front: 1 the light at our backs .. -1 the cloud between us and it): how it faces the light, and how much
+ * cloud stands over it - the heap lets less through the lower one looks, and its base lies in its own shadow. */
+function cloudTone(dx, dy, alt, s, front = 0) {
+  const lx = 0.55 * s, ly = -0.83, ln = Math.hypot(lx, ly), d2 = dx * dx + dy * dy, z = Math.sqrt(Math.max(0, 1 - d2));
+  const face = (dx * lx + dy * ly) / ln * 0.86 + z * (0.12 + 0.30 * front);      // (a little of the light always comes from our side: the sky's)
+  const v = 0.45 + 0.16 * Math.min(0, front) + 0.64 * face + 0.34 * (Math.min(1, alt * 1.15) - 0.5) - 0.3 * Math.max(0, 0.14 - alt) / 0.14;
+  return v > 0.82 ? 3 : v > 0.58 ? 2 : v > 0.33 ? 1 : 0;
 }
-PX.cloudTone = cloudTone; PX.CLOUD_T4 = [0.12, 0.42, 0.74, 1.0];
+PX.cloudTone = cloudTone; PX.CLOUD_T = [0.05, 0.38, 0.72, 1.0];   // (few flat tones, each a shape of its own)
 /* One cloud into L, shaded lit/mid/shade. Cumulus and towers are stacked puffs painted
  * back to front; stratus a ragged band; cirrus strokes; lenticular stacked lenses; mackerel
  * a patch of cloudlets in loose diagonal rows. */
@@ -2077,18 +2078,17 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
   const mid = [(lit[0] + shade[0]) / 2, (lit[1] + shade[1]) / 2, (lit[2] + shade[2]) / 2];
   const cols = [C(lit), C(mid), C(shade)];
   const paintPx = (i, tone) => L.set(i, cols[tone][0], cols[tone][1], cols[tone][2]);
-  // four-step shading for the puffy kinds, as in Owlboy's skies: a cool body barely off the sky, a
-  // mid tone, the lit side, and a warm highlight rim (lit and shade are white and black when masking)
-  const T4 = [0.12, 0.42, 0.74, 1.0].map((t) => [shade[0] + (lit[0] - shade[0]) * t, shade[1] + (lit[1] - shade[1]) * t, shade[2] + (lit[2] - shade[2]) * t].map((v) => v / 255));
+  // stepped shading for the puffy kinds: a cool body barely off the sky, up through the lit side to a warm highlight rim
+  // (lit and shade are white and black when masking)
+  const T4 = PX.CLOUD_T.map((t) => [shade[0] + (lit[0] - shade[0]) * t, shade[1] + (lit[1] - shade[1]) * t, shade[2] + (lit[2] - shade[2]) * t].map((v) => v / 255));
   const paint4 = (i, k) => L.set(i, T4[k][0], T4[k][1], T4[k][2]);
   // (congestus: the fair-weather afternoon's towering heap - a tower's body with no anvil; the anvil is the storm's. Drawn
   // with one, a clear summer sky held a mushroom cloud)
   const towerish = kind === "tower" || kind === "congestus";
   const form = kind.puffs;                              // (a cloud of a given shape: its puffs, [across, up, radius] in shares of its span - size, px)
   if (kind === "cumulus" || towerish || form) {
-    // a cauliflower of round puffs painted from the bottom up; each puff is shaded on its own toward
-    // the sun (upper right), so the boundaries between puffs show inside the cloud as lit rims over
-    // the shaded flank of the puff below. The base is flat and in shadow.
+    // a cauliflower of round puffs painted from the top down: the heap is broadest at its foot, so the lower billows stand
+    // nearer and each shows its lit crown against the shaded flank of the one above it. The base is flat and in shadow.
     const w = rng.uniform(30, 56) * size, base = form ? Hd : y, puffs = form ? form.map(([u, v, r]) => [x + u * size, y - v * size, r * size]) : [];
     const n = form ? 0 : !towerish ? rng.integers(14, 20) : rng.integers(32, 42);
     const height = !towerish ? rng.uniform(10, 18) * size : rng.uniform(34, 52) * size;
@@ -2098,7 +2098,7 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
         // (it narrowed to under half its width and held few puffs up high, so under its anvil it read as a stem under a
         // cap)
         hfrac = rng.uniform(0, 1) ** 1.1;
-        u = rng.uniform(-1, 1) * (1.0 - 0.36 * hfrac);
+        u = rng.uniform(-1, 1) * (1.0 - 0.62 * hfrac);
         r = rng.uniform(7, 11) * size * (1.15 - 0.25 * hfrac);
       } else {
         u = rng.uniform(-1, 1);
@@ -2115,32 +2115,28 @@ function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // 
       for (let k = 0; k < 20; k++) { const f = k / 19; puffs.push([x + w * 0.42 - f * w * 1.2, ty + f * 1.5 + rng.uniform(-1.5, 1.5), rng.uniform(4.5, 6.5) * size * (1 - 0.45 * f)]); }
       for (let k = 0; k < 6; k++) puffs.push([x + rng.uniform(-0.3, 0.3) * w, ty + rng.uniform(3, 9) * size, rng.uniform(6.5, 9) * size]);
     }
-    // small bumps along the upper rims give the cauliflower edge
-    const big = puffs.slice();
-    for (const [cx, cy, r] of big) for (let k = 0; k < 3; k++) {
-      const a = rng.uniform(Math.PI * 0.15, Math.PI * 0.85);
-      puffs.push([cx + Math.cos(a) * r * 0.85, cy - Math.sin(a) * r * 0.8, r * rng.uniform(0.28, 0.42)]);
-    }
-    puffs.sort((p, q) => (q[1] + q[2]) - (p[1] + p[2]));   // lowest first, so upper puffs overlap them
+    if (!form) for (let k = 0, m = Math.round(rng.uniform(5, 8)); k < m; k++) { const u = (k + rng.uniform(0.2, 0.8)) / m * 2 - 1; const r = rng.uniform(4.5, 7) * size * (1 - 0.62 * u * u); puffs.push([x + u * w * 0.72, base - r * rng.uniform(0.55, 0.8), r]); }   // (its foot, broader than anything over it, dwindling to small puffs at its ends)
+    // each billow with smaller ones budding from it, and those again while they are large enough to see
+    const bud = ([cx, cy, r], out, deep, on) => { out.push([cx, cy, r, on]); if (r < 4 || deep > 1) return out;
+      const n = deep ? 2 : 3 + Math.min(3, Math.round(r / 8)); for (let k = 0; k < n; k++) { const a = rng.uniform(Math.PI * 0.04, Math.PI * 0.96), d = r * (k % 3 ? 0.82 : rng.uniform(0.3, 0.7)); bud([cx + Math.cos(a) * d, cy - Math.sin(a) * d * 0.95, r * rng.uniform(0.4, 0.62)], out, deep + 1, on); }
+      return out; };
+    const heads = puffs.splice(0).sort((p, q) => (p[1] + p[2] * 0.4) - (q[1] + q[2] * 0.4)); for (const p of heads) puffs.push(...bud(p, [], 0, p));
     if (L.rec) L.rec.cloud = { puffs: puffs.map((p) => [p[0], p[1], p[2]]), base, x, kind };   // (a kit record listening: the puffs, the cloud's own shape)
     let ytop = Infinity, low = form ? 0 : base;           // (low: its underside, in its own shadow)
     for (const p of puffs) { ytop = Math.min(ytop, p[1] - p[2]); if (form) low = Math.max(low, p[1] + p[2]); }
-    const LX = 0.55 * side, LY = -0.83;                 // toward the light (the sun's side: shaded both ways, blended by where it is)
-    for (const [cx, cy, r] of puffs) {
+    for (const [cx, cy, r, on = [cx, cy, r]] of puffs) {   // (on: the billow it buds from, whose roundness it shares: a swelling of it, not a ball stuck on; and the whole heap is round, with a side of its own to the light)
       const xa = Math.max(0, Math.floor(cx - r - 1)), xb = Math.min(Wd - 1, Math.ceil(cx + r + 1));
       const ya = Math.max(0, Math.floor(cy - r - 1)), yb = Math.min(Hd - 1, Math.ceil(cy + r + 1));
       for (let yy = ya; yy <= yb; yy++) {
         if (yy > base) continue;
         for (let xx = xa; xx <= xb; xx++) {
           const dx = (xx - cx) / r, dy = (yy - cy) / r, d2 = dx * dx + dy * dy;
-          if (d2 >= 1 + (vnoise2(xx / 4.0, yy / 4.0, seed) - 0.5) * 0.18) continue;
-          const q = (dx * LX + dy * LY) / Math.max(0.35, Math.sqrt(d2));          // facing the light, 0 at the terminator
+          if (d2 >= 1 + (vnoise2(xx / 4.0, yy / 4.0, seed) - 0.5) * 0.14) continue;
+          if (!form && base - yy < 3.5 * size * (vnoise2(xx / (9 * size), 3.7, seed + 5) - 0.35)) continue;   // (a flat base, never ruled)
+          let nx = 0.30 * (xx - on[0]) / on[2] + 0.50 * dx + 0.42 * clamp((xx - x) / (w * 0.6), -1, 1), ny = 0.30 * (yy - on[1]) / on[2] + 0.58 * dy; const nl = Math.hypot(nx, ny); if (nl > 1) { nx /= nl; ny /= nl; }
           const alt = clamp((low - yy) / Math.max(1, low - ytop), 0, 1);
-          if (L.cloudGeo) { const G = L.cloudGeo, j = yy * Wd + xx; G.dx[j] = dx; G.dy[j] = dy; G.alt[j] = alt; G.on[j] = 1; }   // (its puff's shape here: lit by the light's true side when drawn - cloudTone)
-          let k = d2 > 0.62 && q > 0.35 ? 3 : q > 0.05 ? 2 : q > -0.45 ? 1 : 0;
-          if (alt < 0.22 && k > 0) k--;                 // the underside is in its own shadow
-          if (alt < 0.08) k = 0;
-          paint4(yy * Wd + xx, k);
+          if (L.cloudGeo) { const G = L.cloudGeo, j = yy * Wd + xx; G.dx[j] = nx; G.dy[j] = ny; G.alt[j] = alt; G.on[j] = 1; }   // (its puff's shape here: lit by the light's true side when drawn - cloudTone)
+          paint4(yy * Wd + xx, cloudTone(nx, ny, alt, side));
         }
       }
     }

@@ -182,6 +182,7 @@ function gait(name, phase, legFrac = 0.3) {
 function blitProp(E, name, x, y, LS, o = {}) {
   let a = made(name);
   if (!a) return null;
+  if (o.par == null) E.footNow = Math.max(E.footNow ?? 0, y);   // (the row it stands on: events.js standing)
   const w = E.world, snowy = a.w >= 30 && (PW.seasonReg(w.region, w.scene[1]).snow || (E.life && E.life.snow > 0.5));
   if (snowy) { a = snowed(name, a); name += "|snow"; }
   if (o.shadow !== false && y > G0 && E.shadow && o.alpha == null) E.shadow.addMoving("prop|" + name, a, x - a.w / 2, y - a.h + 1, y, !!o.flip, LS);   // standing things cast shadows too
@@ -277,7 +278,6 @@ function decorate(E, t, x, top, w, LS, feet) {
   const g = E.g, arcs = E.world.arcs, lead = E.world.lead === t, c = (rgb) => PW.litCss(rgb, LS);
   const fx = (dx) => E.snap(x + (t.flip ? w - 1 - dx : dx));
   if (t.pose === "stand" && t.habit > 0) habit(E, t, fx, top, w, LS, c, feet);
-  if (t.waveUntil > E.t && t.pose !== "lie") { g.fillStyle = c([226, 180, 140]); const wv = Math.sin(E.t * 12) > 0 ? 1 : 0; g.fillRect(fx(Math.floor(w / 2) + 6 + wv), feet - 16, 1, 4); }
   const crown = PW.CHARS[t.kind]?.crown; if (t.hat && crown && t.pose !== "lie") { const y = feet - crown + (t.pose === "sit" ? 3 : 0), m = Math.floor(w / 2) + 1; g.fillStyle = c([170, 60, 50]); for (let i = -4; i < 5; i++) g.fillRect(fx(m + i), y, 1, 1); for (let i = -2; i < 3; i++) g.fillRect(fx(m + i), y - 2, 1, 2); }   // (on whoever has no hat of their own)
   // (the flower of a flower day, the peddler's trinket and the starstone are carried in the pack, not drawn on the body:
   // as loose pixels laid over the sprite they read as spots, not things. Their stories still run.)

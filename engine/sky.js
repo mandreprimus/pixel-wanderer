@@ -345,7 +345,8 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
   const [sel, saz] = sun, [sx, sy] = skyXY(sel, saz);
   const offset = ((hour / 24 - 100 / 360) % 1 + 1) % 1 * bandWidth;
   const st = LS.night > 0.05 ? stars(hour, LS.latitude) : null, kStar = LS.night * clear;
-  const sunCol = v3(C([255, 250, 228]), C([255, 190, 120]), LS.gold), sunR = 7 + 3 * LS.gold;
+  const sunCol = v3(C([255, 250, 228]), C([255, 190, 120]), LS.gold), sunR = 7 + 3 * LS.gold,
+    DISC = v3(C([255, 254, 246]), C([255, 214, 150]), LS.gold);
   const moons = [];
   for (const o of moonList || []) {
     if (o.el < -2 || (LS.night < 0.15 && o.el < 10)) continue;
@@ -418,7 +419,7 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
         const d = Math.hypot(x - sx, y - sy);
         const halo = Math.floor(clamp(1 - d / (sunR * 4), 0, 1) * 4 + bay) / 4;
         for (let j = 0; j < 3; j++) sky[j] += halo * 0.25 * sunCol[j] * clear;
-        if (d < sunR) for (let j = 0; j < 3; j++) sky[j] = lerp(sky[j], sunCol[j], clear);
+        if (d < sunR) for (let j = 0; j < 3; j++) sky[j] = Math.max(sky[j], lerp(sky[j], DISC[j], clear));   // (never darker than its own glare: high up it melts into the white of it)
       }
       for (const m of moons) {
         if (m.behind && Math.hypot(x - m.behind.mx, y - m.behind.my) < m.behind.r) continue;

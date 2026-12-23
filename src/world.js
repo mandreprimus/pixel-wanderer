@@ -342,10 +342,11 @@ class World {
     return out;
   }
   /* Whether a vista's place opens (decided once for each place, so the land built for it and the view drawn agree): not
-   * where the region ends before it has gone by. */
+   * where the region ends before it has gone by, nor across the border just passed. */
   vistaOpens(sp) {
     const m = this.vistaYes || (this.vistaYes = new Map()), id = this.region + "|" + sp.key; if (m.has(id)) return m.get(id);
-    const u0 = this.camX * PW.PAR.near, ok = this.regionLeft == null || this.regionLeft > (sp.a - u0) / PW.PAR.near / 11 + 1500;
+    const u0 = this.camX * PW.PAR.near, past = !this.prev || (sp.a - W / 2) / PW.PAR.near > this.transCam + PW.BORDER_LINE / PW.PAR.near,
+      ok = past && (this.regionLeft == null || this.regionLeft > (sp.a - u0) / PW.PAR.near / 11 + 1500);
     if (m.size > 500) m.clear(); m.set(id, ok); return ok;
   }
   /* Today's sunrise and sunset, when the sun stands a degree above the horizon (each [time, dawn]). */

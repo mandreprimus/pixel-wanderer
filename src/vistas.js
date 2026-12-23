@@ -465,7 +465,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
   when: () => false,
   init(e, E) {
     const w = E.world, un = w.camXf * NEAR, sp = E.pendingVista || { a: un + W + 60 + PW.VISTA.lead, b: un + W + 60 + PW.VISTA.lead + PW.VISTA.len, key: "x" + Math.round(w.camXf), seed: w.seed };
-    E.pendingVista = null; e.key = sp.key; e.a = sp.a; e.b = sp.b; e.seed = sp.seed >>> 0; e.camSit = ((sp.a + sp.b) / 2 - SIT_X) / NEAR;
+    E.pendingVista = null; e.key = sp.key; e.region = w.region; e.a = sp.a; e.b = sp.b; e.seed = sp.seed >>> 0; e.camSit = ((sp.a + sp.b) / 2 - SIT_X) / NEAR;
     e.scene = compose(w.region, w.scene[1], e.seed, PW.vistaKind || sp.kind || null); w.vistaKey = e.key; w.vistaKind = e.scene.kind;
     // what is slow to draw is asked of the builders, long before it comes into view; its smoke with it
     for (const c of e.scene.cards) if (c.later) { const [maker, ...args] = c.later; E.pool.run("make", [maker, c.id, ...args], (a) => { if (!a) return; c.a = a; c.later = null; for (const [x, y] of a.smoke || []) e.scene.life.smoke.push({ card: c, x, y }); }); }
@@ -481,7 +481,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
   draw(e, E, LS) {
     const w = E.world, g = E.g, d = w.camXf - e.camSit, un = w.camXf * NEAR, sc = e.scene;
     const near = [e.a - un, e.b - un], mid = [MID[0] - d * 0.25, MID[1] - d * 0.25];
-    if (d > e.trail || w.prev) { w.vistaMid = null; w.vistaKey = null; w.vistaKind = null; return false; }      // gone by
+    if (d > e.trail || w.region !== e.region) { w.vistaMid = null; w.vistaKey = null; w.vistaKind = null; return false; }      // gone by
     w.vistaMid = (near[0] + near[1]) / 2;                // where the clearing's middle is on screen (world.js stops them there)
     const [a, b] = mid, x0 = Math.max(0, a), x1 = Math.min(W, b), open = x1 > x0, t = E.t;
     // the pace of row y of what lies level: on the road's own plane, or a water's, seen from its height (water.eye, m) as the place across it is

@@ -85,7 +85,13 @@ for (const k in LANDSCAPE) LANDSCAPE[k].region = k;
 PW.recedes = (region) => !!LANDSCAPE[region];
 
 /* The land's height above the plane it lies on (camera.js: the plane itself rises gently away), true metres. */
-function heightAt(S, seed, U, p) {
+function heightAt(S, seed, U, p) { const h = ownHeight(S, seed, U, p); if (!S.border) return h; const k = sm(-SLOPE, SLOPE, pastBorder(S.border, U, p)); return k === 1 ? h : h * k + ownHeight(S.border.S, seed, U, p) * (1 - k); }
+/* Where two countries meet: one straight line across the land, a sight line from where the travelers were when it came near, so it enters at the right at every
+ * distance together. border [the other country, the place along the road it starts from, 1 its land lies left of the line or -1 right]. Within SLOPE pixels of
+ * it the two lands' heights become one, a sea comes to its shore, and each country's ground and all that stands on it keep to their own side. */
+const SLOPE = 90, LINE = PW.BORDER_LINE = PW.W / 2 + 124, OVER = 8;   // (the line's start, pixels right of the middle of the view; how far the left country's ground runs on under the right's)
+const pastBorder = (B, U, p) => B.side * ((U - B.at) * p - LINE);
+function ownHeight(S, seed, U, p) {
   const qj = p < 0.32 ? 9 : Math.log(joinAt(S.region, seed, U) / p); if (qj <= 0) return 0;   // (level as far as the road's own ground lies)
   const X = U / 15, d = CAM.lens.dOf(p), q = Math.log(d / NEAR);
   let h = 0; for (let i = 0; i < S.land.length; i++) { const [form, high, a, b, c, e, f, g0, g1] = S.land[i];
@@ -103,7 +109,8 @@ function heightAt(S, seed, U, p) {
 /* How far out past the shore a place lies (in ln of distance: under 0 the land): the coast's own bays and points wandering, and by a town the shore its plan gives it. */
 function coastAt(S, seed, U, p) { const X = U / 15, q = Math.log(CAM.lens.dOf(p) / NEAR), open = S.sea[0] + 2 * S.sea[1] * (fbm1(X / S.sea[2], seed + 2261, 3) - 0.5), [v, near] = bayAt(S, seed, U);
   return q - open + (open - near) * v - 0.02 * (fbm1(X / 2.4, seed + 2262, 2) - 0.5); }
-function seaAt(S, seed, U, p) { if (!S.sea) return -9; const c = coastAt(S, seed, U, p), T = inTown(S, seed, U, p); return T && T.P.sea ? c + (clamp(T.P.sea(T.x, T.z) / 40, -1, 1) - c) * T.k : c; }
+function seaAt(S, seed, U, p) { if (!S.sea) return -9; const c = shoreAt(S, seed, U, p); if (!S.border) return c; const k = sm(0, SLOPE, pastBorder(S.border, U, p)); return c * k - 0.4 * (1 - k); }
+function shoreAt(S, seed, U, p) { const c = coastAt(S, seed, U, p), T = inTown(S, seed, U, p); return T && T.P.sea ? c + (clamp(T.P.sea(T.x, T.z) / 40, -1, 1) - c) * T.k : c; }
 /* Where the road runs along a beach (regions.js beachSpan) the shore has come in to it: how far, 0..1, and where it then lies (in ln of distance) - the line the surf breaks on (regions.js beachShore). Kept by the few metres, and read between. */
 const bays = new Map();
 const bayNode = (S, seed, c) => { const id = S.region + seed + "|" + c; let v = bays.get(id); if (v === undefined) { if (bays.size > 9000) bays.clear();
@@ -124,17 +131,24 @@ PW.crustAtRow = (wx, y, seed) => crustTone(wx / 15, Math.log(CAM.lens.dOf((y - C
 function mereAt(S, seed, U, p) { if (p > 0.60) return 1; const q = Math.log(CAM.lens.dOf(p) / NEAR); return fbm2(U / 15 / S.mere[1] + 0.2 * q, q * 2.3, seed + 2201, 2) - (0.24 + 0.5 * S.mere[0]) + 0.5 * sm(0.42, 0.60, p) + (S.afloat ? -0.4 : 0.6) * ((inTown(S, seed, U, p) || { k: 0 }).k); }
 const rowAt = (S, seed, U, p) => CAM.GV + (PW.FEET_Y - CAM.GV) * p - heightAt(S, seed, U, p) * mPx(p);
 
-/* The lanes: now and then one leaves the road and runs back over the land, bending. laneAt -> its distance from (U, p) in
+/* The lanes: now and then one leaves the road and runs back over the land, bending, by dry ground: a lane goes where people could walk it. Of the places
+ * it might leave the road (over a river, the fords alone) it takes the first it can go all its length from, or the one that takes it furthest,
+ * down to the water's edge; if water lies before every one there is no lane. laneAt -> its distance from (U, p) in
  * half breadths (under 1: on it), or 9. The road's ground asks it too (pace BOT..1). */
-const LANE = 1500;
-function laneU(seed, i, p) {
-  const q = Math.log(CAM.lens.dOf(Math.max(p, 0.02)) / 30), a = hash01(i, seed + 2111) - 0.5;
-  return (i + 0.2 + 0.6 * hash01(i, seed + 2110)) * LANE + 260 * a * q * q + 70 * Math.sin(q * 2.6 + a * 9) * Math.min(1, q * 1.4);
+const LANE = 1500, LANE_LEAST = 0.9, laneQ = (p) => Math.log(CAM.lens.dOf(Math.max(p, 0.02)) / 30), lanes = new Map();
+const laneBend = (seed, i, q) => { const a = hash01(i, seed + 2111) - 0.5; return 260 * a * q * q + 70 * Math.sin(q * 2.6 + a * 9) * Math.min(1, q * 1.4); };
+const wetGround = (S, seed, U, p) => (p > 0.5 && (PW.hasRiver(S.region) ? [0] : [-22, 0, 22]).some((d) => PW.pondAt(S.region, seed, U + d, CAM.lens.dOf(p)))) || (!!S.mere && mereAt(S, seed, U, p) < 0.05);
+function laneOf(S, seed, i) {
+  const id = S.region + seed + "|" + i; let L = lanes.get(id); if (L !== undefined) return L; if (lanes.size > 2000) lanes.clear(); L = null;
+  if (hash01(i, seed + 2112) >= 0.25) { const q0 = laneQ(CAM.D0 / 47), end = 1.3 + 1.6 * hash01(i, seed + 2113);   // (end: how far it is seen, ln of its length over the road's 30 m; q0: where a river's middle lies)
+    const from = PW.hasRiver(S.region) ? PW.fordsIn(S.region, seed, i * LANE, (i + 1) * LANE).map((x) => x - laneBend(seed, i, q0)) : [0, 1, 2, 3, 4, 5].map((n) => (i + 0.2 + 0.6 * hash01(i, seed + 2110 + n * 40)) * LANE);
+    for (const U of from) { let q = 0; while (q < end && !wetGround(S, seed, U + laneBend(seed, i, q), CAM.lens.parOf(30 * Math.exp(q)))) q += 0.05;
+      if (q >= LANE_LEAST && (!L || q > L.end)) L = { U, end: Math.min(q, end) }; if (L && L.end === end) break; } }
+  lanes.set(id, L); return L;
 }
-const laneEnd = (seed, i) => 1.3 + 1.6 * hash01(i, seed + 2113);   // (how far it is seen: ln of its length over the road's 30 m)
 function laneAt(S, seed, U, p) {
-  const i = Math.floor(U / LANE), q = Math.log(CAM.lens.dOf(p) / 30); let best = 9;
-  for (let k = i - 1; k <= i + 1; k++) { if (hash01(k, seed + 2112) < 0.25 || q > laneEnd(seed, k)) continue; const w = 1.25 * mPx(p) / p; best = Math.min(best, Math.abs(U - laneU(seed, k, p)) / w); }
+  const i = Math.floor(U / LANE), q = laneQ(p), w = 1.25 * mPx(p) / p; let best = 9;
+  for (let k = i - 1; k <= i + 1; k++) { const L = laneOf(S, seed, k); if (L && q <= L.end) best = Math.min(best, Math.abs(U - L.U - laneBend(seed, k, q)) / w); }
   return best;
 }
 /* The streams that cross the road (regions.js stream: the same course, by the same dice), followed back into the land they come out of, winding wider
@@ -142,7 +156,7 @@ function laneAt(S, seed, U, p) {
 const brooks = new Map();
 function streamAt(S, seed, U, p) {
   if (p > 0.60 || !PW.streamsAlong) return 99; const k = Math.floor(U / 512), id = S.region + seed + "|" + k; let L = brooks.get(id);
-  if (!L) { if (brooks.size > 400) brooks.clear(); brooks.set(id, L = PW.streamsIn(S.region, seed, k * 512 - 900, k * 512 + 1412).map((x) => { const sw = Math.round(x), hv = (n) => hash01(sw * 7 + n * 131, seed + 700 + n); return { x: sw, a: 7 + hv(2) * 9, k1: 5 + hv(3) * 5, b: 2 + hv(1) * 3, k2: 13 + hv(10) * 8, drift: (hv(11) - 0.5) * 14, ph: hv(12) * 6.3, ws: 1.05 + hv(4) * 0.75, end: 1.5 + 1.3 * hv(13), side: hv(14) - 0.5 }; })); }
+  if (!L) { if (brooks.size > 400) brooks.clear(); brooks.set(id, L = PW.streamsIn(S.region, seed, k * 512 - 900, k * 512 + 1412).map((x) => { const sw = Math.round(x), hv = (n) => hash01(sw * 7 + n * 131, seed + 700 + n); return { x: sw + PW.inflowOf(S.region, seed, sw), a: 7 + hv(2) * 9, k1: 5 + hv(3) * 5, b: 2 + hv(1) * 3, k2: 13 + hv(10) * 8, drift: (hv(11) - 0.5) * 14, ph: hv(12) * 6.3, ws: 1.05 + hv(4) * 0.75, end: 1.5 + 1.3 * hv(13), side: hv(14) - 0.5 }; })); }
   let best = 99; const u = 1 / p, u0 = 1 / BOT, far = Math.max(0, u - u0), q = Math.log(CAM.lens.dOf(p) / NEAR);
   for (const s of L) { if (q > s.end) continue; const c = s.x + (s.a * Math.sin(u * s.k1 + s.ph) + s.b * Math.sin(u * s.k2 + s.ph * 2)) + s.drift * (u0 - u) + far * (260 * s.side + 95 * Math.sin(far * 2.1 + s.ph)), hw = 8.6 * s.ws * (1 - 0.55 * sm(s.end - 0.7, s.end, q)); best = Math.min(best, Math.abs(U - c) / hw); }
   return best;
@@ -442,9 +456,9 @@ const farmIn = (S, seed, i, j) => j >= 1 && j <= 5 && hash2(i, j, seed + 2170) <
 const clearOf = (S, seed, U, p, m) => laneAt(S, seed, U, p) >= m;
 
 /* ---------------------------------------------------------------- a piece (landmesh.js: rows the rings, far to near) */
-PW.landPiece = function (region, season, name, k, seed, vistas = null) {
+PW.landPiece = function (region, season, name, k, seed, vistas = null, border = null) {
   const land = PW.parseLand ? PW.parseLand(season) : { season, ph: null }, was = PW.curLand; PW.curLand = land.ph;
-  try { return piece(region, land.season, season, +name.split("@")[1], k, seed, (vistas || []).filter(Boolean)); } finally { PW.curLand = was; }
+  try { return piece(region, land.season, season, +name.split("@")[1], k, seed, (vistas || []).filter(Boolean), border); } finally { PW.curLand = was; }
 };
 /* Where a vista opens the land (0 shut .. 1 open): what is seen between the clearing's two sides from the place the
  * travelers stop, at every distance - the land falls away there, its ends banks going down into the view: by the road a bank a few metres
@@ -465,8 +479,10 @@ function bitsOf(t) {
     air = 0; if (!b) b = [x, y0, x, y1]; else { b[1] = Math.min(b[1], y0); b[2] = x; b[3] = Math.max(b[3], y1); } }
   if (b) out.push(b); return out.map(([x0, y0, x1, y1]) => [x0, y0, x1 - x0 + 1, y1 - y0 + 1]);
 }
-function piece(region, season, key, b, k, seed, vistas) {
-  const S = LANDSCAPE[region]; if (!S) return null;
+function piece(region, season, key, b, k, seed, vistas, border) {
+  let S = LANDSCAPE[region]; if (!S) return null;
+  if (border) S = Object.assign(Object.create(S), { border: { S: LANDSCAPE[border[0]], at: border[1], side: border[2] } });
+  const beyond = (U, p) => !!S.border && pastBorder(S.border, U, p) < 0;
   const R = PW.seasonReg(region, key), B = PW.landBand(b), W = K.TEX, J = K.RINGS, M = K.COLS, U0 = k * B.CW, L = new Layer(W, J), snowy = !!R.snow;
   L.x0 = 0; if (snowy) { L.snowy = true; L.snowCol = R.grass; }
   const rowOf = new Float32Array(J * (M + 1));
@@ -478,7 +494,8 @@ function piece(region, season, key, b, k, seed, vistas) {
     for (let i = -1; i <= n; i++) H1[i + 1] = heightAt(S, seed, U0 + (i + 0.5) * stepU, p);
     const mX = stepU * p / px;                          // (true metres a texel spans across)
     for (let i = 0; i < n; i++) {
-      const U = U0 + (i + 0.5) * stepU, wx = Math.round(U / stepU), hz = heightAt(S, seed, U, pz), sx = (H1[i + 2] - H1[i]) / (2 * mX), sz = (hz - H1[i + 1]) / dz;
+      const U = U0 + (i + 0.5) * stepU; if (S.border && pastBorder(S.border, U, p) < (S.border.side < 0 ? -OVER : 0)) continue;
+      const wx = Math.round(U / stepU), hz = heightAt(S, seed, U, pz), sx = (H1[i + 2] - H1[i]) / (2 * mX), sz = (hz - H1[i + 1]) / dz;
       const l = Math.hypot(sx, 1, sz) / 0.85, nx = -sx / l, ny = -1 / l;   // (level ground faces up as the road's does: GROUND_UP)
       const f = fieldAt(S, seed, U, p), town = inTown(S, seed, U, p), lane = town ? 9 : laneAt(S, seed, U, p), X = U / 15, patch = fbm2(X / 8 + q * 3, q * 26, seed + 2151, 3), cl = hash2(wx >> 1, j, seed + 2152);
       let F = grass, c, mat = null;
@@ -491,7 +508,7 @@ function piece(region, season, key, b, k, seed, vistas) {
       if (!snowy && f.kind === "grass" && p > 0.40 + 0.12 * hash2(wx >> 1, j, seed + 2153)) { c = turf(F, Math.round(U), Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * p), p, seed); const dress = R.dress;
         if (dress && fbm2(U / 20, (CAM.GV + (PW.FEET_Y - CAM.GV) * p) / 6, seed + 78, 2) > 0.60 && hash2(wx, j, seed + 2154) > 0.972) { c = dress[Math.floor(hash2(wx, j, seed + 2155) * dress.length)]; } }
       // still water: the sky low over it, streaked by the air; its banks; a flooded terrace; a terrace's stone face
-      let face = null; const brook = f.kind === "mere" ? 99 : streamAt(S, seed, U, p), film = S.crust && R.mirror && !town && lane > 1.4 && p < 0.52 && fbm2(X / 26 + q, q * 5, seed + 2274, 3) < 0.60, pool = f.kind === "mere" || film || brook < 1 || (sown && sown.col === "water" && !snowy && p < 0.5);
+      let face = null; const brook = f.kind === "mere" ? 99 : streamAt(S, seed, U, p), film = S.crust && R.mirror && !town && lane > 1.4 && p < 0.52 && fbm2(X / 26 + q, q * 5, seed + 2274, 3) < 0.60, pool = f.kind === "mere" || film || brook < 1 || (sown && sown.col === "water" && !snowy && p < 0.5 && lane > 1.4);   // (between flooded fields a lane is a bank)
       let tread = 1; if (S.terrace && p < 0.5 && !town) { const t = Math.max(0, H1[i + 1]) / stepOf(S, p), ft = t - Math.floor(t); if (t > 0.05) { tread = ft > 0.52 ? 1 : 0; if (!tread) { face = "bank"; c = ramp(R.grass, (ft < 0.10 ? 0.52 : 0.66) + 0.08 * (patch - 0.5)); } else if (ft > 0.93) c = ramp(R.grass, 1.12); } }   // (from the road a stepped hill is bands along its contours: a bank in its own shade, a lit lip of what is grown above it)
       if (pool && !face) { const st = fbm2(X / 9, q * 60, seed + 2202, 2), sky = mix(R.sky[1], R.sky[0], 0.35 + 0.4 * sm(0.15, 0.5, p)); face = snowy ? "ice" : "water"; c = snowy ? (st > 0.55 ? [214, 226, 240] : [188, 206, 228]) : ramp(sky, (st > 0.58 ? 1.04 : st < 0.40 ? 0.74 : 0.88) * (1 - 0.30 * sm(0.18, 0.46, p)))   /* (looked down into nearer by: less of the sky in it) */; if (f.kind !== "mere" && !film && brook >= 1 && hash2(wx, j, seed + 2204) > 0.72) c = [122, 186, 96]; }
       if (!pool && brook < 1.9) c = brook < 1.35 ? ramp(dirt, 0.72) : F.deep;                        // (its banks)
@@ -515,7 +532,7 @@ function piece(region, season, key, b, k, seed, vistas) {
   const groups = new Map(), jOf = (p) => (p - B.p[0]) / (B.p[J - 1] - B.p[0]) * (J - 1);
   // (a landform runs across many pieces: each draws the columns over its own stretch, so they meet exactly and none is missed at the picture's edge)
   if (S.stands) for (const [U, p, hm, kind, sd] of massifsIn(S, seed, U0 - 9000, U0 + B.CW + 9000, B.p[0], B.p[J - 1])) { const k = kind.slice(7), h = Math.round(hm * mPx(p)), w = PW.massifWide(k, h); if ((U - U0) * p + w < 0 || (U - U0) * p - w > B.CW * p) continue;
-    if (cleared(S, vistas, seed, U, p)) continue; const cut = (u) => Math.round((u - U) * p), a = Math.max(-w, cut(U0)), b = Math.min(w, cut(U0 + B.CW) + 1); if (b <= a) continue;   // (one column shared: at a pace of its own a piece may lie part of a pixel off its neighbour, and the sky show between)
+    if (beyond(U, p) || cleared(S, vistas, seed, U, p)) continue; const cut = (u) => Math.round((u - U) * p), a = Math.max(-w, cut(U0)), b = Math.min(w, cut(U0 + B.CW) + 1); if (b <= a) continue;   // (one column shared: at a pace of its own a piece may lie part of a pixel off its neighbour, and the sky show between)
     const row = Math.round(rowAt(S, seed, U, p)) + 2, T = new Layer(b - a, h + 6); let hor = null; T.stand(h + 2, (Q) => { hor = new Uint8Array(Q.W * Q.H * 2); PW.massif(Q, -a, h + 2, k, h, sd % 9973, region, R, S.rock, -1e9, 1e9, hor); hor.W = Q.W; }, 0); const st = T.standers && T.standers[0]; if (!st) continue;
 { const w = hor.W, n = new Uint8Array(st.w * st.h * 2); for (let y = 0; y < st.h; y++) n.set(hor.subarray(((y + st.y) * w + st.x) * 2, ((y + st.y) * w + st.x + st.w) * 2), y * st.w * 2); st.hor = n; }   // (the horizon beside each pixel, for its own shadows)
     st.root = -(st.x + a); st.y += row - h - 2; st.foot += row - h - 2; st.U = U - U0; st.pace = p; st.ring = clamp(Math.floor(jOf(p)), 0, J - 2); out.standers.push(st); }
@@ -523,7 +540,7 @@ function piece(region, season, key, b, k, seed, vistas) {
     if (kind.startsWith("massif:")) continue;
     const h = hm * mPx(p), wd = lot ? PW.homeModel(lot.kind, lot.seed).r * lot.size / hm : kind.startsWith("own:") && PW.TREES[region] ? ownSize(kind.slice(4), sd, region, season, R).broad * 0.75 : formOf(kind)[0] + ((formOf(kind)[5] || {}).tiers ? 0.03 : formOf(kind)[3] * 0.8), bare = bareNow(kind, sd, season);
     if (U < U0 || U >= U0 + B.CW || p < B.p[0] || p >= B.p[J - 1] || (p > BOT && p >= joinAt(region, seed, U))) continue;
-    if (cleared(S, vistas, seed, U, p)) continue;
+    if (beyond(U, p) || cleared(S, vistas, seed, U, p)) continue;
     const ring = clamp(Math.floor(jOf(p)), 0, J - 2), it = { U, p, h, wd, kind, sd, bare, ring, lot, row: Math.round(rowAt(S, seed, U, p)) + 1 };
     // (whoever lives here is no part of the picture: drawn as they go about, alive.js)
     if (h >= 3.5 && /^(folk|beast)/.test(kind)) { out.living.push({ kind, h, sd, U: U - U0, p, ring, y: it.row - 1 }); continue; }

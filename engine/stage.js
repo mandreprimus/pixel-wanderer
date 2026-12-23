@@ -46,6 +46,7 @@ const { FEET_Y } = PX;   // (gen.js: the shared rows)
 /* What a frame drew, in the order drawn (this.gb.rec): the G-buffer is made from these records, on the processor
  * (buildDepth) and on the chip (gbChip). Each is an array led by its kind:
  *   [REC.PIECE, piece, x, layerName, clip]                         a layer's piece (its own runs, facings and depth)
+ *   [REC.POND, piece, x, layerName, clip]                          the water in a piece of the ground, laid before what floats on it and before the ground round it
  *   [REC.IMAGE, src, x0, y0, flip, sy0, sy1, layerName, sx0, sx1, graw, img, par, xs, ys]   (par: its own pace when the drawing gave one, E.gbPar; xs, ys: x0, y0 on the screen's grid)   a lit image (a sprite, a prop): the rows
  *                                                                  sy0..sy1 and columns sx0..sx1 of src drawn at x0, y0
  *   [REC.FILL, glow, x0, y0, x1, y1, layerName, styleWord, face, shade, par, box, material]   (box: [x0, y0, x1, y1] on the screen's grid)   a rectangle filled (glow 255: a light's own fill;
@@ -55,7 +56,7 @@ const { FEET_Y } = PX;   // (gen.js: the shared rows)
  *   [x, y, col 0..1, radius, beam, footRow, rootX]  (beam: a lighthouse's period, or 0; foot and root: a light on a
  *   standing thing goes with it), and the frame's lights (this.lights, what light.js lights by) are
  *   [x, y, col 0..1, radius, strength, beam]  with .z set when a held light has its own depth (held()). */
-const REC = PX.GB_REC = { PIECE: 0, IMAGE: 1, FILL: 2, SURFACE: 3, LAND: 4 };   // (LAND: a strip of the receding land, landmesh.js note)
+const REC = PX.GB_REC = { PIECE: 0, IMAGE: 1, FILL: 2, SURFACE: 3, LAND: 4, POND: 5 };   // (LAND: a strip of the receding land, landmesh.js note)
 const CW = 256;                                         // chunk width
 
 const mkCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
@@ -623,12 +624,13 @@ class Stage {
   drawLayer(scene, name, alpha, LS, collectLights) {
     if (name === "land") { if (this.landMesh && this.recedes(scene)) this.landMesh.draw(scene, alpha, LS); return; }
     if (PX.off && PX.off.has(name)) return;
-    this.layerUnder(scene, name, alpha, LS);            // (the project's: what lies under this layer's pieces - Pixel Wanderer's ponds, open water)
     const sx = this.world.camX * PAR[name];
     // only the pieces under the part of the screen being drawn (a crossing's strips and clipped spans ask for less)
     let r = this.drawSpan;
     if (name === "ground") { const s0 = this.groundScale(G0 - 4), u = (v) => W / 2 + (v - W / 2) / s0; r = [u(r ? r[0] : 0), u(r ? r[1] : W)]; }   // its far rows show more of it
     const k0 = Math.floor((sx + (r ? r[0] : 0)) / CW), k1 = Math.floor((sx + (r ? r[1] : W)) / CW), gnd = name === "ground", standers = [];
+    if (gnd && alpha >= 0.5) for (let k = k0; k <= k1; k++) { const c = this.chunks.get(this.key(scene, "ground", k)); if (c && c.lake) this.gb.rec.push([REC.POND, c, k * CW - sx, name, this.gbClip]); }
+    this.layerUnder(scene, name, alpha, LS);            // (the project's: what lies under this layer's pieces - Pixel Wanderer's ponds and who is on them, open water)
     // (a span of the screen - a crossing's country, a clearing's strip - fetches ahead over the whole view, not its span: its
     // edge moves across the pieces as they walk, row by row on the ground, and the piece it reaches next was never asked
     // for - the old country's ground blank at its edge for a frame or three, 8% into a crossing: pw crossings)
@@ -646,7 +648,7 @@ class Stage {
     const sdG = gnd && this.sdFrame && this.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null;
     // a far layer's own shade (landShade): its crests on its vales at a low sun, the trees standing in it on its grass
     const sdL = this.sdFrame && this.sdFrame.alpha >= 0.05 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null;
-    const land = !gnd && name !== "fg" && name !== "water", lkey = land ? (LS.prof ? LS.prof.key : "-") + "|" + (sdL ? Math.round(sdL.ax * 12) + "," + Math.round(sdL.ay * 12) : "-") : null;
+    const land = !gnd && name !== "fg" && name !== "water", lkey = land ? (LS.prof ? LS.prof.key : "-") + "|" + (sdL ? PX.shadowStep(sdL.ax, 12) + "," + PX.shadowStep(sdL.ay, 12) : "-") : null;
     const lOk = (c) => land && c.lShade && c.lShade.key === lkey;
     const shKey = (c) => sdG && c.gShadow ? "|" + c.gShadow.key + "#" + c.gShadow.v : lOk(c) ? "|p" + c.lShade.key + "#" + c.lShade.v : "";
     const shOf = (c) => sdG && c.gShadow ? c.gShadow.a : lOk(c) ? c.lShade.a : c.shade || null;   // (a piece's own shade: the nearest things)
@@ -780,12 +782,10 @@ class Stage {
     if (this.masks[key]) return this.masks[key];
     const S = this.S, c = mkCanvas(band * S, H * S), g = c.getContext("2d"), seed = name.length * 977 + name.charCodeAt(0) * 31;
     g.fillStyle = "#fff";
-    // where a landform belongs to both countries (seamLandform: the far shoulder, the middle ridge, the copse), the change
-    // is behind it: one clean cut down its middle, which it covers - no patchwork of the two. The layers with none
-    // (the water, the far sky band) keep the clumped mask.
-    // The grass nearest the eye is cut the same way, the cut fixed in their own layer and put where both
-    // countries have least standing there (seamGap), so nothing is sliced as it passes.
-    if (["far", "mid", "near", "fg"].includes(name)) { g.fillRect((band >> 1) * S, 0, (band - (band >> 1)) * S, H * S); return (this.masks[key] = c); }
+    // what is far off melts into the other through the air between; what is near is cut clean, the cut fixed in its own layer
+    // and put where both countries have least standing (seamGap), so nothing is sliced as it passes; still water goes in clumps
+    if (name === "far" || name === "skyfar") { for (let x = 0; x < band; x++) { const t = x / band; g.globalAlpha = t * t * (3 - 2 * t); g.fillRect(x * S, 0, S, H * S); } return (this.masks[key] = c); }
+    if (["mid", "near", "fg"].includes(name)) { g.fillRect((band >> 1) * S, 0, (band - (band >> 1)) * S, H * S); return (this.masks[key] = c); }
     for (let y = 0; y < H; y++) for (let x = 0; x < band; x++) {
       const t = x / band, ramp = t * t * (3 - 2 * t);                                   // 0 at the old side, 1 at the new
       const raw = PX.fbm2(x / 16, y / 7, seed, 3) * 0.92 + PX.hash2(x >> 1, y >> 1, seed + 1) * 0.08;   // islands at the scenery's own scale, a little ragged at their rims
@@ -832,17 +832,17 @@ class Stage {
     if (td) for (let y = 0; y < td.HH; y++) { const gy = td.y0 + y; if (gy >= Y1) break; if (gy < Y0) continue;
       for (let x = X0; x < X1; x++) { const z = td.zb[y * W + x]; if (z < 1e9) { Z[gy * GW + x] = PAR.near / z; gb.S[gy * GW + x] = SI.far; } } }   // the terrain's depths
     for (let ri = from; ri < rec.length; ri++) { const r = rec[ri];
-      if (r[0] === REC.PIECE) {                                  // a piece of a layer
+      if (r[0] === REC.PIECE || r[0] === REC.POND) {                                  // a piece of a layer
         const [, c, x, name, clip] = r, st = SI[name] || 0, L0 = clip ? Math.max(X0, clip[0]) : X0, L1 = clip ? Math.min(X1, clip[1]) : X1; if (!c.rgba) continue;
         const rows = this.chunkSpans(c), nrm = c.nrmPacked, s32 = nrm ? (c.n32 || (c.n32 = new Uint32Array(nrm.buffer, nrm.byteOffset, nrm.length >> 2))) : null, col = w32(rawOf(c.tinted)), shu = c.trawShade || null, cm = c.mid || null;   // (lit on the chip: read back, for the tools that ask for this copy)
         if (name === "ground") {                         // the receding ground: each row's spans at that row's scale (blitGround)
-          if (c.lake) {                                  // its ponds first (lakes.js draws them under the ground): flat water, facing the sky, glossy
+          if (r[0] === REC.POND) {                       // its water: flat, facing the sky, glossy
             const wid = PX.matId(this.water && this.water.icy ? "ice" : "water"), wd = PX.skyFace(wid);   // (frozen across: ice, lakes.icy)
             for (let u = 0; u < c.w; u++) { const lb = c.lake[u * 2 + 1]; if (!lb) continue;
               for (let v = Math.max(Y0, c.lake[u * 2] - 1); v <= Math.min(Y1 - 1, lb); v++) { const cr = clip && clip[2] ? clip[2](v) : null, a0 = Math.max(cr ? Math.max(L0, cr[0]) : L0, this.groundX(x + u, v, 1)), a1 = Math.min(cr ? Math.min(L1, cr[1]) : L1, this.groundX(x + u + 1, v, 1));
                 if (a1 > a0) { const o = v * GW; Z.fill(this.zOf("ground", v + 0.5), o + a0, o + a1); gb.S.fill(st, o + a0, o + a1);
                   N32.fill(wd, o + a0, o + a1); MM.fill(wid, o + a0, o + a1); gb.C.fill(this.water.deepWord || 0, o + a0, o + a1); gb.SH.fill(0, o + a0, o + a1); gb.FT.fill(-1, o + a0, o + a1); } } }
-          }
+            continue; }
           for (let v = Y0; v < Math.min(rows.length, Y1); v++) { const rr = rows[v]; if (!rr.length) continue;
             const zr = this.zOf("ground", v + 0.5), o = v * GW, sc = this.groundScale(v), cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;   // (a border's cut, row by row: groundSeam)
             for (let q = 0; q < rr.length; q += 2) { const a0 = Math.max(R0, this.groundX(x + rr[q], v, 1)), a1 = Math.min(R1, this.groundX(x + rr[q + 1], v, 1));
@@ -939,15 +939,16 @@ class Stage {
     C.begin(!from);
     if (td && !from) { set(K.TERRAIN, PAR.near, SI.far, -1); o.c = C.depths(td.zb, W, td.HH); o.oy = td.y0; C.quad(0, td.y0, GW, Math.min(GH, td.y0 + td.HH), o); }
     for (let ri = from; ri < to; ri++) { const r = gb.rec[ri];
-      if (r[0] === REC.PIECE) {                                  // a piece of a layer
+      if (r[0] === REC.PIECE || r[0] === REC.POND) {                                  // a piece of a layer
         const [, c, x, name, clip] = r, st = SI[name] || 0, L0 = clip ? Math.max(0, clip[0]) : 0, L1 = clip ? Math.min(GW, clip[1]) : GW; if (!c.rgba) continue;
         const pic = C.picture(c.tinted), [cox, coy] = C.picOff, [nt, nox, noy, at, mt] = c.nrmPacked ? nrmOf(c, c.w, c.h) : [null, 0, 0, null, null], has = !!c.tinted;   // (cox, coy: where the picture lies in its page - read from its own cell, not the page's corner)
         if (name === "ground") {
-          if (c.lake) { const lr = this.lakeRows(c);       // its ponds first: water, facing the sky (as buildDepth)
+          if (r[0] === REC.POND) { const lr = this.lakeRows(c);   // its water, facing the sky (as buildDepth)
             for (let v = 0; v < Math.min(lr.length, GH); v++) { const rr = lr[v]; if (!rr.length) continue;
               const cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;
               set(K.FILL, this.zOf("ground", v + 0.5), st, -1); o.mid = PX.matId(this.water && this.water.icy ? "ice" : "water"); o.face = PX.skyFace(o.mid); o.word = this.water.deepWord || 0;   // (its own colour, as lakes.js painted it: what its mirror is tinted by)
-              for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, this.groundX(x + rr[q], v, gq)), v, Math.min(R1, this.groundX(x + rr[q + 1], v, gq)), v + 1, o); } }
+              for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, this.groundX(x + rr[q], v, gq)), v, Math.min(R1, this.groundX(x + rr[q + 1], v, gq)), v + 1, o); }
+            continue; }
           const rows = this.chunkSpans(c), sh = c.trawShade ? C.array(c.trawShade, c.w, c.h) : null;
           for (let v = 0; v < Math.min(rows.length, GH); v++) { const rr = rows[v]; if (!rr.length) continue;
             const cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;
@@ -1174,42 +1175,50 @@ class Stage {
     return c.standers.filter((st) => { const d = Math.floor(st.ax / CW); if (!d) return true; const o = this.chunks.get(this.key(scene, name, k + d)); if (!o || o === c) return true;
       const ax = st.ax - d * CW; return !!o.standers && o.standers.some((t) => Math.abs(t.ax - ax) < 0.6 && t.foot === st.foot); });
   }
+  /* One order for all that stands on the ground, whoever draws it: while a frame's standing things are being gathered (gather),
+   * atRow(row, draw) keeps each with the row its feet are on, and standAll draws them, far to near, so what stands nearer hides
+   * what goes behind it. With nothing being gathered it is drawn at once. */
+  gather() { this.rowQ = []; }
+  atRow(row, draw) { if (this.rowQ) this.rowQ.push([row, this.rowQ.length, draw]); else draw(); }
+  standAll() { const Q = this.rowQ; this.rowQ = null; if (Q) for (const q of Q.sort((a, b) => a[0] - b[0] || a[1] - b[1])) q[2](); }
   /* The things standing on the ground (Layer.stand): each moves with the row its foot is on, lit as land is, and goes
    * into the depth map at its foot's depth, as a traveler does. */
   drawStanders(list, LS, h, tk) {
     const all = []; for (const [c, x] of list) for (const st of c.standers) all.push([st, x]);
     this.stBudget = 2;
     all.sort((p, q) => p[0].foot - q[0].foot);           // far to near: the nearer stands in front
-    for (const [st, x] of all) {
-      if (st.alive) { st.alive.key ??= st.id; this.alive(st.alive, this.groundX(x + st.ax, st.foot), this.groundPar(st.foot), LS); continue; }   // (who lives there: the project's, drawn as they go)
-      const left = this.groundX(x + st.ax, st.foot) - (st.ax - st.x);   // by its root (the halves of a thing cut by a piece's edge share it)
-      if (left > W || left + st.w < 0) continue;
-      st.gfootOff = st.foot - st.y;                     // (its foot is its root's row, not its image's last: the G-buffer's depth)
-      // lit with the shade of the still things around it baked in (the near trees', the other standing things': shadow.js,
-      // not its own silhouette), so a verge tree under a bigger one stands in its shade; again when the sun has moved
-      // A change of light is lit in at once, in the same frame as the land around it (a stander kept on its old light for a
-      // few frames stands lit apart from the ground); only a new shade (the sun moved:
-      // bodyShade, on the processor) waits its turn, a couple a frame, the old shade meanwhile.
-      const sd = this.sdFrame && this.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null, sk = sd ? Math.round(sd.ax * 24) + "," + Math.round(sd.ay * 24) : "-";
-      if (st.tinted && st.tinted.isLit && !st.tinted.chip.t) st.tk = null;   // (its picture let go on the chip: lit again)
-      if (st.tk !== tk || st.sk !== sk) {
-        let again = st.tk !== tk || !st.tinted;
-        if (st.sk !== sk && (!st.tinted || this.stBudget-- > 0)) { again = true;
-          let shade = null;
-          if (sd && left > -st.w && left < W) { const b = this.shadow.bodyShade(Math.round(left), st.w, st.y, st.foot, st, true); shade = new Uint8Array(st.w * st.h);
-            for (let j = 0; j < st.h; j++) for (let i = 0; i < st.w; i++) shade[j * st.w + i] = Math.round(PX.shadeLevel(b[j * st.w + i] || 0) * 255); }
-          st.shade = shade; st.sk = sd && !shade ? null : sk;   // (in view only in part: its shade worked out again when it is)
-        }
-        if (again) { st.tinted = this.lit(st, LS, h, false, true, true, st.shade || null, 0, st.tinted, LS.standLie); st.tk = tk; } }
-      // (its shadow is the ground's: baked with the piece it falls on, engine.groundShadow)
-      const rects=st.branch && this.env.sway?.(st,left,this.groundScale(st.foot),st.y);
-      if(rects) { if (!st.boughs.some((b) => b.wood)) this.g.drawImage(st.tinted, this.snap(left), st.y); this.env.drawBoughs(st.tinted,left,st.y,rects); }   // (a crown whose wood stands still swings over itself at rest)
-      else this.g.drawImage(st.tinted, this.snap(left), st.y);
-      if (st.glints) this.glints(st.glints, this.snap(left), st.foot * 131, LS, 1, st.y);
-      if (st.smoke) this.hearthSmoke(st.smoke, left, st.y);
-      if (st.sheds) this.letGo(st.sheds, left, st.y);
-      if (st.anim) this.chunkAnims(st.anim, this.snap(left), st.y, LS, h, 1);   // what hangs or bends on it, live
-    }
+    const now = this.gbClip || this.g.globalAlpha < 1;   // (one country's share of a crossing, or a layer fading: drawn within it, now)
+    for (const [st, x] of all) { const draw = () => this.drawStander(st, x, LS, h, tk); if (now) draw(); else this.atRow(st.foot, draw); }
+  }
+  drawStander(st, x, LS, h, tk) {
+    if (st.alive) { st.alive.key ??= st.id; this.alive(st.alive, this.groundX(x + st.ax, st.foot), this.groundPar(st.foot), LS); return; }   // (who lives there: the project's, drawn as they go)
+    const left = this.groundX(x + st.ax, st.foot) - (st.ax - st.x);   // by its root (the halves of a thing cut by a piece's edge share it)
+    if (left > W || left + st.w < 0) return;
+    st.gfootOff = st.foot - st.y;                     // (its foot is its root's row, not its image's last: the G-buffer's depth)
+    // lit with the shade of the still things around it baked in (the near trees', the other standing things': shadow.js,
+    // not its own silhouette), so a verge tree under a bigger one stands in its shade; again when the sun has moved
+    // A change of light is lit in at once, in the same frame as the land around it (a stander kept on its old light for a
+    // few frames stands lit apart from the ground); only a new shade (the sun moved:
+    // bodyShade, on the processor) waits its turn, a couple a frame, the old shade meanwhile.
+    const sd = this.sdFrame && this.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null, sk = sd ? PX.shadowStep(sd.ax, 24) + "," + PX.shadowStep(sd.ay, 24) : "-";
+    if (st.tinted && st.tinted.isLit && !st.tinted.chip.t) st.tk = null;   // (its picture let go on the chip: lit again)
+    if (st.tk !== tk || st.sk !== sk) {
+      let again = st.tk !== tk || !st.tinted;
+      if (st.sk !== sk && (!st.tinted || this.stBudget-- > 0)) { again = true;
+        let shade = null;
+        if (sd && left > -st.w && left < W) { const b = this.shadow.bodyShade(Math.round(left), st.w, st.y, st.foot, st, true); shade = new Uint8Array(st.w * st.h);
+          for (let j = 0; j < st.h; j++) for (let i = 0; i < st.w; i++) shade[j * st.w + i] = Math.round(PX.shadeLevel(b[j * st.w + i] || 0) * 255); }
+        st.shade = shade; st.sk = sd && !shade ? null : sk;   // (in view only in part: its shade worked out again when it is)
+      }
+      if (again) { st.tinted = this.lit(st, LS, h, false, true, true, st.shade || null, 0, st.tinted, LS.standLie); st.tk = tk; } }
+    // (its shadow is the ground's: baked with the piece it falls on, engine.groundShadow)
+    const rects=st.branch && this.env.sway?.(st,left,this.groundScale(st.foot),st.y);
+    if(rects) { if (!st.boughs.some((b) => b.wood)) this.g.drawImage(st.tinted, this.snap(left), st.y); this.env.drawBoughs(st.tinted,left,st.y,rects); }   // (a crown whose wood stands still swings over itself at rest)
+    else this.g.drawImage(st.tinted, this.snap(left), st.y);
+    if (st.glints) this.glints(st.glints, this.snap(left), st.foot * 131, LS, 1, st.y);
+    if (st.smoke) this.hearthSmoke(st.smoke, left, st.y);
+    if (st.sheds) this.letGo(st.sheds, left, st.y);
+    if (st.anim) this.chunkAnims(st.anim, this.snap(left), st.y, LS, h, 1);   // what hangs or bends on it, live
   }
   /* Every shadow cast on the ground, baked into each piece of the ground in the ground's own coordinates:
    * through the ground's perspective a point on any row of the ground maps to the same place on whatever casts on it
@@ -1220,14 +1229,13 @@ class Stage {
    * Returns the piece's shadow { key, a (0 lit .. 255 kept from the sun), v (its version: a new one re-lights it) }. */
   groundShadow(c, k, scene, sd) {
     if (PX.off && PX.off.has("envshadows")) return null;
-    const key = Math.round(sd.ax * 48) + "|" + Math.round(sd.ay * 48) + "|" + (sd.soft || 1), S0 = c.gShadow;
-    if (S0 && S0.key === key && S0.done) return S0;
-    if (S0 && S0.key === key && this.t - S0.at < 1) return S0;               // (incomplete for want of a piece nearby: tried again in a second)
+    const key = PX.shadowStep(sd.ax, 48) + "|" + PX.shadowStep(sd.ay, 48) + "|" + (sd.soft || 1), S0 = c.gShadow;
+    if (S0 && S0.key === key && !S0.lacks.some((q) => this.chunks.has(q))) return S0;   // (incomplete for want of a piece nearby: made again when it is there)
     if (S0) { if (!(this.shBudget > 0)) return S0; this.shBudget--; }        // a re-bake for a moved sun waits its turn; a new piece is baked at once
-    const ax = Math.round(sd.ax * 48) / 48, ay = Math.round(sd.ay * 48) / 48;
+    const ax = PX.shadowOf(PX.shadowStep(sd.ax, 48), 48), ay = PX.shadowOf(PX.shadowStep(sd.ay, 48), 48);
     const B = this.shadow.bake(scene, k, Object.assign({}, sd, { ax, ay }));   // (shadow.js: one caster model, one projection)
     const same = S0 && S0.a.length === B.a.length && S0.a.every((v, i) => v === B.a[i]);
-    c.gShadow = { key, done: B.done, at: this.t, a: same ? S0.a : B.a, v: same ? S0.v : (S0 ? S0.v + 1 : 0) };
+    c.gShadow = { key, lacks: B.lacks, a: same ? S0.a : B.a, v: same ? S0.v : (S0 ? S0.v + 1 : 0) };
     return c.gShadow;
   }
   /* The clouds' shadows. The clouds in view are kilometres off: their shadows fall on far land, never on
@@ -1746,11 +1754,12 @@ class Stage {
     let { lit, shade } = LS.cloudLight(1.5, 0);
     lit = grade(LS, lit); shade = grade(LS, shade);
     // the clouds' shading blended between lit-from-the-right and lit-from-the-left by where the sun (or moon) is
-    const sl = LS.sunL, side = sl ? Math.round(Math.max(-1, Math.min(1, sl.x / 0.6)) * 20) / 20 : 0, cu = Math.round((1 - side) / 2 * 10) / 10;
+    const sl = LS.sunL, side = sl ? Math.round(Math.max(-1, Math.min(1, sl.x / 0.6)) * 20) / 20 : 0, cu = Math.round((1 - side) / 2 * 10) / 10,
+      front = Math.round(-toSun[1] * Math.cos(this.world.sun()[0] * Math.PI / 180) * 5) / 5 * (1 - night);   // (the sun behind us, or behind the cloud)
     // the deck's colours, by its weather: a lower, denser, darker deck in heavier weather (k: how opaque)
     const deck = CF.sheets.find((s) => s.kind === "deck" && !s.going), DK = { overcast: [0.92, 1.0], snow: [0.97, 0.95], rain: [1, 0.80], storm: [1, 0.62] };
     const [dk, dark] = DK[(deck && deck.dark) || w.weather] || DK.overcast, sh = sc3(shade, dark), hiC = lit.map((v, i) => v * (0.6 + 0.4 * dark) - sh[i] * 0.9);
-    const hzG = grade(LS, LS.haze), tk = q(lit, 32) + q(shade, 32) + "|" + cu + "|" + side + (deck ? "|d" + q(sh, 32) : "") + "|" + (LS.beta ?? 0).toFixed(3);
+    const hzG = grade(LS, LS.haze), tk = q(lit, 32) + q(shade, 32) + "|" + cu + "|" + side + "|" + front + (deck ? "|d" + q(sh, 32) : "") + "|" + (LS.beta ?? 0).toFixed(3);
     const drawOne = (c, y0 = -1e9, y1 = 1e9) => {
       const off = Math.round(((c.x + c.m.w / 2 - W / 2) * c.Z / PX.CAM.F * toSun[0] + c.Z * toSun[1]) / 111000 / 0.25) * 0.25, own = lightOf(c.A, off), ck = tk + q(own[0], 32) + q(own[1], 32);
       if (c.tk !== ck) {
@@ -1762,11 +1771,12 @@ class Stage {
         const cv = c.surf || mkCanvas(m.w, m.h), cg = cv.getContext("2d"), img = cg.createImageData(m.w, m.h), d = img.data;
         for (let i = 0; i < m.w * m.h; i++) {
           if (!m.a[i]) continue;
-          let t = m.geo && m.geo.on[i] ? PX.CLOUD_T4[PX.cloudTone(m.geo.dx[i], m.geo.dy[i], m.geo.alt[i], side)] : m.gL ? m.g[i] * (1 - cu) + m.gL[i] * cu : m.g[i];   // (a puff lit by the light's side: gen.js cloudTone)
+          let t = m.geo && m.geo.on[i] ? PX.CLOUD_T[PX.cloudTone(m.geo.dx[i], m.geo.dy[i], m.geo.alt[i], side, front)] : m.gL ? m.g[i] * (1 - cu) + m.gL[i] * cu : m.g[i];   // (a puff lit by the light's side: gen.js cloudTone)
           // by night the moon's light is soft: the puffs' own lit rims inside the cloud pressed toward one middle tone
           // (at full contrast each puff's rim read as a ring - cratered boulders), only the top edge lit
           if (night > 0.05) t = 0.42 + (t - 0.42) * (1 - 0.7 * night);
-          if (!scud && (i < m.w || !m.a[i - m.w])) t = Math.min(1.35, t + 0.45 * (1 - 0.4 * night));     // a bright lit rim along the top
+          const x = i % m.w, thin = i < m.w || !m.a[i - m.w] ? 1 : front < 0 && (x === 0 || x === m.w - 1 || !m.a[i - 1] || !m.a[i + 1]) ? -front : 0;
+          if (!scud && thin) t = Math.min(1.35, t + thin * (0.45 - 0.4 * Math.min(0, front)) * (1 - 0.4 * night));     // a bright rim along the top; and all round where the sun stands behind it and shines through its thin edge
           d[i * 4] = (s[0] + (l[0] - s[0]) * t) * 255; d[i * 4 + 1] = (s[1] + (l[1] - s[1]) * t) * 255;
           d[i * 4 + 2] = (s[2] + (l[2] - s[2]) * t) * 255; d[i * 4 + 3] = m.a[i] * 255;
         }

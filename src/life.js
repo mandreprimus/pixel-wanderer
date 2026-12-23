@@ -352,7 +352,7 @@ class Life {
       this.rainShafts(LS);
     }
     // (the sun's or moon's path on open water: the mirrors' glitter on the chip, gpass mirrorCol, from where it stands)
-    if (name === "ground") { if (!this.surfaced) this.surface(LS); this.drawDrops(LS); this.insects(LS); }   // what is in the air over it: clumps of snow falling off the boughs, moths at the lights, bees at the flowers
+    if (name === "ground") { if (!this.surfaced) this.surface(LS); E.atRow(H, () => { this.drawDrops(LS); this.insects(LS); }); }   // what is in the air over it: clumps of snow falling off the boughs, moths at the lights, bees at the flowers
   }
   /* What lies on the ground's own surface: drawn once a frame with the ground, after its pieces and before anything that
    * stands on it (engine.drawLayer, before the standers) - so a house, a tree or a walker in front of it hides it. Drawn
