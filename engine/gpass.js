@@ -438,6 +438,15 @@ vec3 glint(ivec2 c, vec3 nU, vec3 v, float s2, float f0, float A) {   // A: the 
 // A light's radius describes its pool on land. Only the emitting surface
 // in this frame's G-buffer has radiance for the mirror to integrate.
 uniform float LAMPON; uniform float STREAKS;
+// How wide a sheet of ice in the open spreads what it mirrors: bare, as smooth as ice is; under rime and blown snow, as rough
+// as they are. They lie in patches some metres broad, kept by the place (ICEC: how much of it they cover, LS.iceUnder; CAMM:
+// the camera along the road, m), so a pond flashes where it is bare and glows where it is not.
+uniform float ICEC, CAMM;
+float iceSpread(ivec2 c, float par, float bare) {
+  float d = CAM.y / max(1e-4, par); vec2 q = vec2(((float(c.x) + 0.5 - ${W / 2}.0) * d / CAM.x + CAMM) / 3.0, d / 5.0), i = floor(q), f = q - i; f = f * f * (3.0 - 2.0 * f);
+  float n = mix(mix(hash2(int(i.x), int(i.y), 953), hash2(int(i.x) + 1, int(i.y), 953), f.x), mix(hash2(int(i.x), int(i.y) + 1, 953), hash2(int(i.x) + 1, int(i.y) + 1, 953), f.x), f.y);
+  return mix(bare, matRow(${PX.matId("snow")}.0, 5).w, smoothstep(-0.12, 0.12, ICEC * 1.24 - 0.12 - n));
+}
 vec4 mirrorCol(ivec2 c) {
   if (MIR == 0) return vec4(0.0);
   // (each cell its own, every frame: worked out two columns at a time, a pair sharing one march, what a mirror shows
@@ -481,11 +490,10 @@ vec4 mirrorCol(ivec2 c) {
   float sunned = (1.0 - zc.w / 255.0) * (1.0 - texelFetch(RAYT, ce, 0).r) * (zc.x > 0.0 ? sunPast(APOS(ce), zc.x) : 1.0);   // (what of the light reaches it: the shade laid on it, what stands about, the land behind)
   if (sunned > 0.004) {
     vec3 nU = vec3(n.x, -n.y, -n.z), vU = vec3(dv.x, -dv.y, -dv.z);
-    // (a sheet of ice in the open is frosted, and ridged by the wind that froze it: the sun on it is a wide soft sheen, not a disc)
     // (the cell's patch of water: its width and depth on the water at its distance - foreshortened by the look)
     float GVc = planeGV(), zg = water && abs(zc.y - GROUND) >= 0.5 && float(y) + 0.5 > GVc + 0.5 ? (float(y) + 0.5 - GVc) / (GP.w - GVc) * GP.z : zc.x;
     float dm = CAM.y / max(1e-4, zg), Ac = water ? (dm / CAM.x) * (dm / CAM.x) / max(cosT, 0.02) : 0.0;
-    glc = glint(c, nU, vU, water && !ice ? variance : ice && lvl ? max(m5.w, 0.05) : m5.w, F0 * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac) * sunned; }
+    glc = glint(c, nU, vU, water && !ice ? variance : ice && lvl ? iceSpread(c, zc.x, m5.w) : m5.w, F0 * (water || ice ? 1.0 : min(1.0, g / 64.0)), Ac) * sunned; }
   vec3 col;
   if (!lvl) {                            // a facet on something standing: follow the reflected ray
     vec3 r = normalize(reflect(dv, n)); float L = max(abs(r.x), abs(r.y));
@@ -1007,7 +1015,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       gl.uniform1f(u.LAMPON, PX.off && PX.off.has("lamppaths") ? 0 : this.E.lampOn || 0);
       gl.uniform1f(u.STREAKS, PX.off && PX.off.has("streaks") ? 0 : 1);
      
-      gl.uniform1f(u.ICY, mi.icy ? 1 : 0); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
+      gl.uniform1f(u.ICY, mi.icy ? 1 : 0); gl.uniform1f(u.ICEC, (this.E.lsLast && this.E.lsLast.iceUnder) || 0); gl.uniform1f(u.CAMM, PX.CAM.alongM(this.E.world.camXf)); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
       const gs = mi.glit;
       gl.uniform2f(u.DISC_RADII, gs?.radius || 0, gs?.two?.radius || 0);
       gl.uniform3f(u.SUNV, ...(gs ? gs.v : [0, 1, 0])); gl.uniform3f(u.SUNC, ...(gs ? gs.c : [0, 0, 0]));

@@ -651,6 +651,10 @@ class Life {
     return k > 0 ? { snow: k, snowCol: RIME, snowSide: 0, snowThin: 1.2, snowRow: [G0 - 2, H, 0], thaw: Math.min(8, Math.round(th * 4) / 4) } : null;
   }
 
+  /* How much of a pond's ice lies under rime or snow, 0 (black ice) .. 1 (LS.iceUnder: gpass iceSpread, how rough it is to the light): what has fallen,
+   * the night's frost until the sun and the warming air take it, and where the land about lies in snow what the wind blows across from it. */
+  iceUnder() { const F = PW.tempAt ? this.frostState() : null, blown = PW.seasonReg(this.E.world.region, this.E.world.scene[1]).snow ? 0.6 : 0; return Math.min(1, blown + Math.max(this.snow, F ? F.formed * 0.8 : 0) * (1 - blown)); }
+
   /* The same rime on the ground, near and far (LS.snowLie when no snow lies): as much as each thing takes of lying snow (its material's snowHold: a trodden road less than the grass). */
   groundRime(R) { return R ? Object.assign({}, R, { snow: Math.min(0.5, R.snow * 1.2), snowSide: 0.35, snowRow: [0, 0, 1] }) : null; }
 

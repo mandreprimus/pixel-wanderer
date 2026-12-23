@@ -633,7 +633,7 @@ class Stage {
     const sdL = this.sdFrame && this.sdFrame.alpha >= 0.05 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null;
     const land = !gnd && name !== "fg" && name !== "water", lkey = land ? (LS.prof ? LS.prof.key : "-") + "|" + (sdL ? Math.round(sdL.ax * 12) + "," + Math.round(sdL.ay * 12) : "-") : null;
     const lOk = (c) => land && c.lShade && c.lShade.key === lkey;
-    const shKey = (c) => sdG && c.gShadow ? "|" + c.gShadow.key + "#" + c.gShadow.v : lOk(c) ? "|p" + c.lShade.key : "";
+    const shKey = (c) => sdG && c.gShadow ? "|" + c.gShadow.key + "#" + c.gShadow.v : lOk(c) ? "|p" + c.lShade.key + "#" + c.lShade.v : "";
     const shOf = (c) => sdG && c.gShadow ? c.gShadow.a : lOk(c) ? c.lShade.a : c.shade || null;   // (a piece's own shade: the nearest things)
     const cur = (c) => tk + shKey(c);
     // the light now, for every piece in view, at once (chipPiece); a layer's bases for a new direction of the light
@@ -675,7 +675,7 @@ class Stage {
               this.missStack = name + " " + scene[0] + " prev=" + (this.world.prev && this.world.prev[0]) + " key " + key + " have [" + have.slice(0, 4).join(" ; ") + "] pending " + this.pending.has(key) + "/" + this.pending.size + " k " + k + " of " + k0 + ".." + k1 + " " + new Error().stack.split("\n").slice(1, 4).join(" < "); } } } continue; }
       if (sdG && !c.empty && ((k <= k1 && k >= k0) || !c.gShadow)) this.groundShadow(c, k, scene, sdG);   // its shadow first (made once, again when the sun has moved: a couple a frame)
       // (the sky shut out at the feet of what stands on the ground is found from the depth, every frame: gpass FS_GROUND ssao)
-      if (land && !c.empty && (LS.prof || (sdL && c.casters)) && !lOk(c) && (this.profBudget = (this.profBudget ?? 3) - 1) >= 0) this.landShade(c, k, scene, lname, LS.prof, c.casters ? sdL : null, lkey);   // where the sky is shut out at the feet of what stands on it (whatever the sun: shadow.js)
+      if (land && !c.empty && (LS.prof || (sdL && c.casters)) && !(lOk(c) && !c.lShade.lacks.some((q) => this.chunks.get(q)?.rgba)) && (this.profBudget = (this.profBudget ?? 3) - 1) >= 0) this.landShade(c, k, scene, lname, LS.prof, c.casters ? sdL : null, lkey);   // where the sky is shut out at the feet of what stands on it (whatever the sun: shadow.js)
       if (k > k1 || k < k0) { c.used = this.t; this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); continue; }   // a piece made ahead: its base (and its shadows laid) before it is needed
       c.used = this.t; this.shown(scene, lname, k);
       const x = k * CW - sx;
@@ -1346,7 +1346,7 @@ class Stage {
    * lies below that line is out of the sun, its edge fading over a couple of rows. The crests of the pieces either side count. */
   landShade(c, k, scene, lname, prof, sd, key) {
     const w = CW, a = new Uint8Array(w * H), rgba = c.rgba;
-    if (prof) this.horizonShade(c, k, scene, lname, prof, a);
+    const lacks = prof ? this.horizonShade(c, k, scene, lname, prof, a) : [];   // (the pieces beside it not built yet: worked out again when they are, or their crests' shadow would begin at the seam)
     // what stands in it casts on it (the middle layer's woods, regions.js L.casters: foot and size): its crown's shadow a
     // flattened oval on the grass beside its foot, away from the sun (as the ground's are cast: shadow.js), its edge fading
     if (sd && c.casters) for (const [tx, gy, sz] of c.casters) {
@@ -1356,11 +1356,11 @@ class Stage {
         for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) { if (x < 0 || x >= w) continue; const i = y * w + x; if (rgba[i * 4 + 3] <= 60) continue;
           const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2; if (d > 1) continue; const v = Math.round(255 * Math.min(1, (1 - d) / 0.4)); if (v > a[i]) a[i] = v; } } }
     if (c.shade) for (let i = 0; i < a.length; i++) if (c.shade[i] > a[i]) a[i] = c.shade[i];
-    c.lShade = { key, a, v: (c.lShade ? c.lShade.v : 0) + 1 };
+    c.lShade = { key, a, lacks, v: (c.lShade ? c.lShade.v : 0) + 1 };
   }
   horizonShade(c, k, scene, lname, prof, a) {
-    const w = CW, ext = 3 * w, cr = new Float32Array(ext).fill(H);
-    for (let d = -1; d <= 1; d++) { const n = d ? this.chunks.get(this.key(scene, lname, k + d)) : c; if (!n || !n.rgba) continue; const q = this.crestOf(n); for (let x = 0; x < w; x++) cr[(d + 1) * w + x] = q[x]; }
+    const w = CW, ext = 3 * w, cr = new Float32Array(ext).fill(H), lacks = [];
+    for (let d = -1; d <= 1; d++) { const n = d ? this.chunks.get(this.key(scene, lname, k + d)) : c; if (!n || !n.rgba) { if (!n || !n.empty) lacks.push(this.key(scene, lname, k + d)); continue; } const q = this.crestOf(n); for (let x = 0; x < w; x++) cr[(d + 1) * w + x] = q[x]; }
     // (a crest shades only from some way off - PROF_D columns: in the side view what lies under a crest is its face, turned to
     // us, not the ground behind it, and a flat top shaded its own second row)
     const b = new Float32Array(ext), dir = prof.side, Dm = 8;   // dir -1: the sun on the left (east) - the sweep runs left to right
@@ -1369,6 +1369,7 @@ class Stage {
     const rgba = c.rgba;
     for (let x = 0; x < w; x++) { const bl = b[w + x]; if (bl >= H) continue;
       for (let y = Math.max(0, Math.ceil(bl)); y < H; y++) { const i = y * w + x; if (rgba[i * 4 + 3] <= 60) continue; a[i] = Math.round(255 * Math.min(1, (y - bl + 0.5) / 2.5)); } }
+    return lacks;
   }
   /* The frame's moving shadows (shadow.js: the moving things', the clouds') and the wet ground, for the chip's pass
    * (gpass.ground: each cell the G-buffer says lies on the ground there lit again from its own colour with that much more

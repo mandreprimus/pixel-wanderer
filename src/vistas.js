@@ -652,7 +652,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   // name (its number dropped: row3 is a row): the land's cover, the rock, the ice, the falling water, the lava
   const CARD_MAT = { "mills/ridge": LAND_MAT, "mills/dyke": LAND_MAT, "caldera/cone": "stone", "terraces/terrace": LAND_MAT,
     "glacier/glacier": "ice",
-    "glasscity/quay": "salt", "hillcity/hilltown": "stone", "canalcity/quay": "brick", "storm/ridge": "stone", "lavafall/columns": "stone",
+    "glasscity/quay": "salt", "hillcity/hilltown": "stone", "canalcity/quay": "brick", "lavafall/columns": "stone",
     "lavafall/lavalake": "lava", "canyon/nearrim": "stone", "orchard/row": LAND_MAT,
     "castle/crag": "stone", "stones/tor": "stone", "drowned/ruin": "stone", "drowned/farruin": "stone", "ice/spires": "ice",
     "glasscity/crystals": "crystal", "mirror/spire": "crystal", "skycity/shore": "stone", "glacier/floe": "ice", "glacier/range": "stone",
@@ -1206,55 +1206,6 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     }, { foot: footOf(pf) - 13 });   // (its quay above the fen's own mere, which lies in front of it: on the waterline the walkway was hidden)
     for (let q = 0; q < 3; q++) life.boats.push({ x0: W / 2 + (q - 1) * 90, p: 0.3 + q * 0.03, ph: r(3110 + q) * 6, sail: [60, 50, 46] });
     life.birds = { x: W / 2, y: cr.y, p: pf, n: 5, rx: 90, ry: 8 };
-  } else if (kind === "storm") {                        // Bramblemoor's second (after Heade's Approaching Thunder Storm, 1859): a
-    // ruined chapel alone on a long ridge of moor, a dark tarn under it, a lone thorn bent by the wind
-    // A gothic chapel and its moor: the nave's pointed windows
-    // open to the storm, buttresses between them, the west gable with its great window's empty tracery, the square bell
-    // tower with its belfry, ivy, fallen stones; a graveyard with a yew, a dry-stone wall along the ridge, boulders,
-    // heather and gorse, the sheep track up, sheep.
-    const w = 640, h = 170, p = 0.34, heath = [[96, 56, 92], [116, 70, 108]], gorse = [236, 196, 60];
-    const cr = add("ridge", w, h, p, hx - w / 2, (L) => {
-      const top = hillTop(2, w / 2 + side * 40, w - 2, h - 1, 62, seed + 1910); land(L, top, landCol, seed + 1911);
-      const cx = Math.round(w / 2 + side * 40), gy = Math.round(top(cx)) + 3, st = PW.ramp(rock, 1.1);
-      const k = pxm(p), m = (v) => Math.max(1, Math.round(v * k));   // (true size: a nave 24 m long, its walls 8 m, the tower 20 m)
-      for (let q = 0; q < 160; q++) { const x = Math.round(r(1915 + q) * w), y = Math.round(top(x) + 3 + r(2080 + q) * (h - top(x))); if (y >= h - 1 || y < top(x) + 2) continue;   // heather, gorse, boulders
-        const kq = r(2240 + q); if (kq < 0.16) PW.blob(L, x, y, 2 + Math.round(kq * 24), 2, PW.ramp(rock, 1.1), { seed: seed + q }); else PW.blob(L, x, y, 2 + Math.round(r(2400 + q) * 3), 1, kq < 0.3 ? gorse : heath[q % 2], { seed: seed + q }); }
-      for (let x = 0; x < w; x++) { const y = Math.round(top(x)) + 5 + Math.round(10 * Math.abs(x - cx) / w); if (Math.abs(x - cx) < m(18)) continue;   // the dry-stone wall along the ridge
-        L.faced([0, 0], () => L.rect(x, y - 2, x + 1, y + 1, PW.ramp(rock, 0.86 + 0.14 * hash01(x >> 1, seed + 1919)))); if (x % 2) L.faced([0, -0.85], () => L.px(x, y - 3, PW.ramp(rock, 1.05))); }
-      const track = []; for (let y = gy + 2; y < h; y++) { const x = Math.round(cx + side * (y - gy) * 2.2 + 6 * Math.sin(y / 5)); L.faced([0, -0.85], () => L.rect(x - 1, y, x + 1, y + 1, mixc(landCol, [200, 188, 166], 0.45))); if (y % 3 === 0) track.push([x, y]); }   // the sheep track
-      // the chapel whole (the roof fitting, no single tilted tree):
-      // its west front toward us under a steep gable, the nave's roof running back from it, a tall pointed
-      // window, a rose over it, the door at the track's end; the square tower beside, its belfry, a short spire; lit
-      // after dusk for evensong. Hawthorns in the lee of the churchyard wall, not one thorn alone on the skyline.
-      const slate = [74, 78, 92], fw = 9, fx = Math.round(cx - m(fw) / 2);
-      const ftop = building(L, fx, gy, fw, 2.6, k, { wall: st, roof: slate, kind: "gable", blank: true, lit: 0, seed: seed + 1920, side: -side, deep: 16 });
-      { const eave = Math.round(gy - 2.6 * 3.2 * k), rh = Math.round(m(fw) * 0.42), dir2 = side > 0 ? -1 : 1;   // the nave's roof running back: its plane from the eave to the ridge over the side wall
-        let xa = dir2 < 0 ? fx - 1 : fx + m(fw); while (L.alphaAt(xa, eave + 2) && Math.abs(xa - fx) < m(30)) xa += dir2;
-        const xs = Math.min(xa, dir2 < 0 ? fx : fx + m(fw)), xe = Math.max(xa, dir2 < 0 ? fx : fx + m(fw));
-        for (let x = xs; x < xe; x++) for (let y = eave - rh; y <= eave; y++) L.faced([0, -0.5], () => L.px(x, y, y === eave - rh ? PW.ramp(slate, 1.2) : (y - eave) % 2 ? slate : PW.ramp(slate, 0.92))); }
-      const wx = Math.round(cx), ww2 = Math.max(2, m(1.6)), wt = gy - m(7.2), wb = gy - m(3.4);   // the great west window, pointed
-      L.faced([0, 0], () => { for (let y = wt; y < wb; y++) { const t = y - wt, hw = t < ww2 ? Math.round(ww2 / 2 * Math.sqrt(t / ww2)) : Math.round(ww2 / 2);
-        L.rect(wx - hw - 1, y, wx + hw + 2, y + 1, PW.ramp(st, 0.8)); if (hw > 0) L.material("lamp glass", () => L.rect(wx - hw, y, wx + hw + 1, y + 1, [255, 214, 140], true)); }
-        L.rect(wx, wt + 2, wx + 1, wb, PW.ramp(st, 0.8)); });                                                   // its mullion
-      const ry = gy - m(9.4), rr = Math.max(1, m(0.8)); L.faced([0, 0], () => { for (let y = -rr - 1; y <= rr + 1; y++) for (let x = -rr - 1; x <= rr + 1; x++) { const d = Math.hypot(x, y);
-        if (d <= rr + 0.6) { if (d > rr - 0.4) L.px(wx + x, ry + y, PW.ramp(st, 0.8)); else L.material("lamp glass", () => L.px(wx + x, ry + y, [255, 214, 140], true)); } } });   // the rose
-      const dw = Math.max(2, m(1.6)), dh = m(2.8); L.faced([0, 0], () => { for (let y = gy - dh; y < gy; y++) { const t = y - (gy - dh), hw = t < dw / 2 ? Math.round(dw / 2 * Math.sqrt(t / (dw / 2))) : Math.round(dw / 2);
-        L.rect(wx - hw - 1, y, wx + hw + 2, y + 1, PW.ramp(st, 0.78)); L.rect(wx - hw, y, wx + hw + 1, y + 1, [96, 66, 48]); } });   // the door, arched
-      for (const d of [-1, 1]) L.faced([d * 0.7, 0], () => L.rect(fx + (d < 0 ? -1 : m(fw)), gy - m(6), fx + (d < 0 ? 0 : m(fw) + 1), gy, PW.ramp(st, 0.92)));   // its corner buttresses
-      const tx = Math.round(side > 0 ? fx + m(fw) + m(1) : fx - m(7));                                        // the tower
-      const tt = building(L, tx, gy, 6, 6, k, { wall: PW.ramp(st, 0.96), kind: "flat", blank: true, lit: 0, seed: seed + 1930, side: -side, deep: 6 });
-      for (let x = tx + m(1.2); x < tx + m(5); x += m(2)) L.faced([0, 0], () => L.rect(x, tt + m(1.5), x + m(1), tt + m(4), [48, 44, 50]));   // the belfry's louvred openings
-      for (let x = tx; x < tx + m(6); x += 2) L.faced([0, -0.8], () => L.rect(x, tt - 2, x + 1, tt, PW.ramp(st, 1.08)));   // its parapet
-      building(L, tx + m(1), tt, 4, 0, k, { roof: slate, kind: "spire", seed: seed + 1931 });               // a short spire
-      PW.ivy(L, tx, gy - m(10), tx + m(4), gy, { seed: seed + 1932 });
-      const gyx = Math.round(cx - side * m(10));                                                              // the churchyard: headstones, its wall, a lychgate on the track
-      for (let q = 0; q < 12; q++) { const x = Math.round(gyx - side * (r(1940 + q) * m(14))), y = Math.round(top(x)) + 4 + Math.round(r(1941 + q) * 3);
-        L.faced([0, 0], () => { L.rect(x, y - m(1), x + Math.max(1, m(0.6)), y, PW.ramp(rock, 1.15)); L.px(x, y - m(1) - 1, PW.ramp(rock, 1.2)); }); }
-      for (let x = Math.round(Math.min(gyx, gyx - side * m(16))); x < Math.max(gyx, gyx - side * m(16)); x++) { const y = Math.round(top(x)) + 9; L.faced([0, 0], () => L.rect(x, y - 2, x + 1, y + 1, PW.ramp(rock, 0.92 + 0.12 * hash01(x, seed)))); }
-      for (let q = 0; q < 3; q++) { const x = Math.round(gyx - side * (m(16) + q * 9)); if (R.fol) PW.genTree(L, x, Math.round(top(x)) + 6, seed + 1945 + q, [[70, 88, 60], [86, 104, 70]], 1, season, { size: 0.45 + 0.1 * q, kind: "twisted" }); }   // hawthorns in the lee of its wall
-      return { paths: [{ pts: track, n: 1, k }] };   // (a shepherd on the track)
-    });
-    life.birds = { x: hx, y: cr.y + 20, p, n: 4, rx: 60, ry: 8 };
   } else if (kind === "lighthouse") {                   // Tidewatch's second: the light on its low island, a big sky and a big sea
     // (a lighthouse on a low island, other pieces
     // of interest, a big sky and a big ocean) A skerry a few metres above the waves - rounded slabs, thrift and
