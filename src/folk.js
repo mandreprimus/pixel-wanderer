@@ -28,7 +28,7 @@ const legs = (P, x, hip, lift, mat, boot, r = 1.25, br = [1.45, 1.05, 2.0]) => {
   if (P.ride) { out.push([mat, cap([s * x, 2.2, 0.2], [s * x * 2.5, 0.6, 2.0], r, r)], [mat, cap([s * x * 2.5, 0.6, 2.0], [s * x * 2.6, -3.6, 0.6], r, r * 0.9)], [boot, ell([s * x * 2.6, -4.6, 1.3], br)]); continue; }   // (astride: knees out, feet down the flanks)
   if (P.sit) { out.push([mat, cap([s * x, 1.9, 0.4], [s * x * 1.25, 3.0, 3.4], r, r)], [mat, cap([s * x * 1.25, 3.0, 3.4], [s * x * 1.25, 1.4, 5.4], r, r * 0.9)], [boot, ell([s * x * 1.25, 1.0, 6.0], br)]); continue; }
   const [z, up] = at ? at(s) : [0.35 * s, 0], y = up * lift, k = at ? 0.5 : 1; out.push([mat, cap([s * x * 0.85, hip, 0], [s * x * k, 1.6 + y, z], r, r * 0.86), s < 0 ? null : () => -0.16], [boot, ell([s * x * k, 1.0 + y, z + 0.5], br), s < 0 ? null : () => -0.14]); } return out; };
-const arms = (P, sh, hand, r, sleeve, skin, hr = 1.05, reach = 1.7) => [1, -1].flatMap((s) => { const k = P.sit ? 1.6 : -(P.f == null ? 0 : (reachOf(P)(s)[0] / 3)) * reach, h = [s * hand[0], hand[1] + abs(k) * 0.2, hand[2] + k]; return [[sleeve, cap([s * sh[0], sh[1], sh[2]], h, r, r * 0.92), s < 0 ? null : () => -0.12], [skin, ell([h[0], h[1] - 1, h[2] + 0.35], [hr, hr, hr])]]; });
+const arms = (P, sh, hand, r, sleeve, skin, hr = 1.05, reach = 1.7) => [1, -1].flatMap((s) => { const k = P.sit ? 1.6 : -(P.f == null ? 0 : (reachOf(P)(s)[0] / 3)) * reach, h = P.reach ? [s * 1.5, sh[1] - 2, sh[2] + 5.4] : P.raise && s < 0 ? [s * (sh[0] + 1.2), sh[1] + 4.6, sh[2] + 3.2] : P.mouth ? [s * 1.3, sh[1] + 1.4 - 1.1 * (s > 0), sh[2] + 4.6 + 1.6 * (s > 0)] : [s * hand[0], hand[1] + abs(k) * 0.2, hand[2] + k]; return [[sleeve, cap([s * sh[0], sh[1], sh[2]], h, r, r * 0.92), s < 0 ? null : () => -0.12], [skin, ell([h[0], h[1] - 1, h[2] + 0.35], [hr, hr, hr])]]; }).concat(P.mouth ? [["wood", cap([0.2, sh[1] + 2.4, sh[2] + 4.2], [0.6, sh[1] - 0.2, sh[2] + 9.4], 0.5)]] : []);
 const eyes = (x, y, z, o = {}) => [x, -x].map((q, i) => ({ at: [q, y, z], lid: o.lid || "skin", deep: 0.16, cells: [...Array(o.wide && i ? 2 : 1).keys()].flatMap((dx) => [...Array(o.tall || 2).keys()].map((dy) => [dx, dy, dy === 0 && dx === 0 && o.shine ? "shine" : o.stuff || "dot", o.emit])) }));
 const sitting = (P, hip) => (P.sit ? 1.9 - hip : 0), low = (P) => P.sit || P.lie;
 const turn = (p) => atan2(p[0], p[2]), fr = (v) => v - floor(v);
@@ -163,12 +163,17 @@ function localOf(region, seed, tool = null) {
 }
 /* ---- a pose as a solid the engine draws: in metres, lying down turned onto the back, head to the left */
 function folkModel(F, P) {
-  const k = F.k || 1, V = U / k; P.k = k; const M = F.make(P), back = 4.4, half = F.h * 0.5, to = P.lie ? (x, y, z) => [z, half - x, y - back] : null;
+  const k = F.k || 1, V = U / k; P.k = k; const M = F.make(P), back = 4.4, half = F.h * 0.5, hip = P.sit ? 2.4 : F.h * 0.2, bc = cos(P.bend || 0), bs = sin(P.bend || 0);
+  // (bent at the hips, all above them turned forward as one, eased in over the waist; what they carry upright - a staff, a lamp on its pole - stays upright)
+  const unbend = (x, y, z) => { const Y = y - hip, y1 = Y * bc + z * bs, z1 = z * bc - Y * bs, t = cl((y1 + 1) / 2, 0, 1); return t >= 1 ? [x, y1 + hip, z1] : t <= 0 ? [x, y, z] : [x, y + (y1 + hip - y) * t, z + (z1 - z) * t]; };
+  const stands = (s) => !P.bend || (M.light && ["wood", "glow", "iron", "lampglass"].includes(s)), to = P.lie ? (x, y, z) => [z, half - x, y - back] : null;
   const wrap = (f) => (to ? (x, y, z) => { const q = to(x * V, y * V, z * V); return f(q[0], q[1], q[2]) / V; } : (x, y, z) => f(x * V, y * V, z * V) / V), mp = (p) => (to ? to(p[0] * V, p[1] * V, p[2] * V) : [p[0] * V, p[1] * V, p[2] * V]);
-  const from = ([x, y, z]) => (to ? [(half - y) / V, (z + back) / V, x / V] : [x / V, y / V, z / V]);
-  return { stuff: F.stuff ? Object.assign({}, STUFF, F.stuff) : STUFF, grain: 0.2, r: (P.lie ? 17 : M.r || 14) / V, h: (F.h + 5) / V, light: M.light ? from(M.light) : null, marks: M.marks.map((m) => Object.assign({}, m, { at: from(m.at) })), parts: M.parts.map(([s, f, paint]) => [s, wrap(f), paint ? (p) => paint(mp(p)) : null]) };
+  const bent = ([x, y, z]) => (P.bend && y > hip ? [x, hip + (y - hip) * bc - z * bs, z * bc + (y - hip) * bs] : [x, y, z]), from = ([x, y, z]) => (to ? [(half - y) / V, (z + back) / V, x / V] : [x / V, y / V, z / V]);
+  return { stuff: F.stuff ? Object.assign({}, STUFF, F.stuff) : STUFF, grain: 0.2, r: (P.lie || P.bend ? 20 : M.r || 14) / V, h: (F.h + 5) / V, light: M.light ? from(M.light) : null, marks: M.marks.map((m) => Object.assign({}, m, { at: from(bent(m.at)) })), parts: M.parts.map(([s, f, paint]) => { if (stands(s)) return [s, wrap(f), paint ? (p) => paint(mp(p)) : null]; return [s, wrap((x, y, z) => { const q = unbend(x, y, z); return f(q[0], q[1], q[2]) * 0.9; }), paint ? (p) => { const q = mp(p); return paint(unbend(q[0], q[1], q[2])); } : null]; }) };
 }
-const YAWS = { walk: 0.82, stand: 0.62, sit: 0.78, lie: 0 };
+/* What they do with themselves at a stop, any of them: bent down to something at their feet, crouched to it, head back to look up with a hand out, a flute at the mouth (whoever has hands for it: sprites.js CHARS plays). */
+const GESTURES = { bow: { bend: 0.8, reach: true }, crouch: { sit: true, bend: 0.55, reach: true }, up: { bend: -0.3, raise: true }, play: { mouth: true } };
+const YAWS = { walk: 0.82, stand: 0.62, sit: 0.78, lie: 0, bow: 1.0, crouch: 1.0, up: 0.8, play: 0.75 };
 /* Someone of a country standing in its street or field, their feet at (x, gy), h pixels tall: drawn by whoever builds the piece they stand on. */
 /* Anyone or any animal of the models here, drawn as it is asked for (small, far off, or in a dress of its own): P their pose { yaw, sit, lie, f and cycle a step of the walk, graze }, size pixels a metre. */
 const figureOn = (L, x, gy, F, P, size, key) => PX.drawSolid(L, x, gy, folkModel(F, P), { size, yaw: P.yaw, detail: 2, line: 1, ss: 2, key });
@@ -176,5 +181,5 @@ function townsperson(L, x, gy, o) {   // (o: h, region, seed, tool; sit; f a ste
   const F = localOf(o.region, o.seed, o.tool), pose = o.f != null ? "walk" : o.sit ? "sit" : "stand", yaw = o.turn ?? YAWS[pose] * (o.flip ? -1 : 1) * (pose === "walk" ? 1 : 0.6 + 0.8 * PX.hash01(o.seed, 4402)), P = pose === "walk" ? { yaw, f: ((Math.floor(o.f) % F.cycle) + F.cycle) % F.cycle, cycle: F.cycle } : { yaw, [pose]: true };
   return figureOn(L, x, gy, F, P, (o.h || 24) / 1.6, ["folk", o.region, o.seed % 24, o.tool, pose, P.f, F.k].join());
 }
-Object.assign(PW, { folkKit: { reachOf, fluffy, eyes, dye, S, U }, FOLK, FOLK_STUFF: STUFF, FOLK_YAW: YAWS, folkModel, figureOn, townsperson, folkLocal: localOf, DRESS });
+Object.assign(PW, { folkKit: { reachOf, fluffy, eyes, dye, S, U }, FOLK, FOLK_STUFF: STUFF, FOLK_YAW: YAWS, GESTURES, folkModel, figureOn, townsperson, folkLocal: localOf, DRESS });
 })(typeof self !== "undefined" ? self : this);

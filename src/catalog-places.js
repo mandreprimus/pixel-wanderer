@@ -228,17 +228,16 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
         prop(name, 10, 40, (L) => { const up = Math.abs(sw) < 1 ? 1 : 0, c = [20, 18, 28];
           L.rect(4, 6 - up, 6, 30 - up, c); L.rect(3, 2 - up, 7, 7 - up, c);                    // body, head
           L.rect(4 + sw, 30 - up, 5 + sw, 40, c); L.rect(5 - sw, 30 - up, 6 - sw, 40, c); }, false);   // the two legs, swinging
-        blitProp(E, name, x + 1, HORIZON + 1, LS, { par: PW.PAR.mid, shadow: false }); }   // (shadow: false - they are shadows already, cast by nothing that stands)
+        blitProp(E, name, x + 1, PW.landRowAt(E.world.region, E.world.seed, E.world.camXf + W / 2 + (x - W / 2) / PW.PAR.mid, PW.PAR.mid) + 1, LS, { par: PW.PAR.mid, shadow: false }); }   // (shadow: false - they are shadows already, cast by nothing that stands)
       return -30 + e.t * 6 - 80 < W;
     } },
   { id: "waterfall-up", name: "Waterfall falling up", tier: "rare", regions: ["skyreach"], when: () => true, dur: 900, layer: "far",
     // (its island's own water rises: the one rule of falling water turned over, falls.js - not a stripe pattern of its own)
     init(e, E) { e.x = startFar(E); prop("up-island", 70, 40, (L) => { PW.floatingIsland(L, 35, 10, 26, 91); L.falls = null; }); },
     draw(e, E, LS) {
-      const x = farX(E, e), g = E.g;
+      const [x, foot] = EV.onSkyline(E, e);
       blitProp(E, "up-island", x, 70, LS, { par: PW.PAR.far });
-      g.fillStyle = PW.litCss([120, 180, 220], LS); g.fillRect(E.snap(x - 2), HORIZON, 18, 2);   // the pool it rises from
-      if (E.falls) { E.falls.add(x + 5, HORIZON - 1, 3, HORIZON - 72, PW.PAR.far, { dir: -1 }); E.falls.draw(LS); }
+      if (E.falls) { E.falls.add(x + 5, foot - 1, 3, foot - 72, PW.PAR.far, { dir: -1 }); E.falls.draw(LS); }
       return x > -50;
     } },
   // coaches or goods wagons, one to four of them, behind its little engine: they cross behind the viaduct's parapet, once over and gone
@@ -296,10 +295,12 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
   { id: "frozen-moment", name: "Frozen moment", tier: "rare", regions: ["frostspire"], when: () => true, dur: 400, layer: "far",
     init(e, E) { e.x = startFar(E); },
     draw(e, E, LS) {
-      const x = farX(E, e), g = E.g;                  // a waterfall and its spray, hanging still and ice-clear: the one rule of
-      if (E.falls) { E.falls.add(x, HORIZON - 60, 8, 64, PW.PAR.far, { still: true }); E.falls.draw(LS); }   // falling water with its time held (falls.js)
+      const [x, foot] = EV.onSkyline(E, e), g = E.g, w = E.world, crag = `crag|${w.region}|${w.season}|${e.seed % 5}`;   // a waterfall off its crag, its spray hanging still and ice-clear:
+      if (!PW.propLater(E, crag, "crag", "karst", 58, e.seed % 5, w.region, w.season)) return true;                        // the one rule of falling water with its time held (falls.js)
+      blitProp(E, crag, x, foot + 3, LS, { par: PW.PAR.far });
+      if (E.falls) { E.falls.add(x - 3, foot - 52, 7, 52, PW.PAR.far, { still: true }); E.falls.draw(LS); }
       g.fillStyle = PW.litCss([250, 252, 255], LS);
-      for (let j = 0; j < 30; j++) g.fillRect(E.snap(x - 12 + hash01(j, 81) * 32), HORIZON - 6 + hash01(j, 82) * 8, 1, 1);
+      for (let j = 0; j < 30; j++) g.fillRect(E.snap(x - 14 + hash01(j, 81) * 30), foot - 7 + hash01(j, 82) * 8, 1, 1);
       return x > -20;
     } },
   { id: "inverted-islands", name: "Inverted islands", tier: "legendary", regions: ["skyreach"], when: () => true, dur: 240, layer: "none", engine: { flipSkyfar: true } },

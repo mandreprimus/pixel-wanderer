@@ -47,6 +47,8 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
 };
 /* The sky shut out of a picture, as the chip keeps it (chiplight aux b): what its drawing marked and its contact, the most. */
 PX.skyOcc = (occ, ao) => { if (!occ && !ao) return null; const n = (occ || ao).length, o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.max(occ ? occ[i] : 0, ao ? ao[i] : 0); return o; };
+/* How far one lamp is lit, when all of them together are lit so far (on, 0..1): each has its own moment in the dusk (s, 0..1), and once its hand comes to it, it is soon alight. */
+PX.lampAt = (on, s) => Math.min(1, Math.max(0, (on - 0.75 * s) / 0.25));
 /* The light as drawn: the direct light 1 on the colours as they are, no sky, no air, no grade, no painter - what the
  * checks hold the drawing rules to (o: anything else in the params, sun among them). */
 const dimOf = (LS) => { if (!LS.src || !(LS.src.key > 0)) return 0; const t = Math.min(1, Math.max(0, (2.9 - Math.log10(LS.src.key * 1e5)) / 2)); return t * t * (3 - 2 * t); };   // (0 in some 800 lux, 1 under 8)

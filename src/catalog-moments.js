@@ -63,17 +63,17 @@ Object.assign(PW.PIECES, {
     const x = lead.x - E.world.camXf + 3, c = PW.inWind(E, p.map || (p.map = {}), x + 4, 1, 1.4, 8, "paper"), flap = c.flap * Math.sin(c.ph) > 0.3 ? 1 : 0, turned = Math.floor(p.t / 4) % 3 === 1;   // the wind fights back (the paper in the wind there: motion.js inWind)
     blitProp(E, "map" + flap, x + 4, FEET_Y - 7, LS, { shadow: false, flip: turned });   // (turned round, and turned round again)
   } },
-  drink: { layer: "road", draw(p, E, LS) {               // at the stream (part of the land: regions.js), which they stop beside: rings go out from cupped hands
+  drink: { layer: "road", pose: (p, t, first) => (first && p.t > 1 && p.left > 1.5 ? "crouch" : null), draw(p, E, LS) {               // at the stream (part of the land: regions.js), which they stop beside: rings go out from cupped hands
     if (p.t < 2) return; const u = (p.t * 0.45) % 1, x = sx(E, p, 9); E.g.fillStyle = PW.litCss([214, 232, 244], LS);
     for (let k = 0; k < 2; k++) { const v = (u + k * 0.5) % 1; E.pxRing(x, VERGE_Y + 2, 1 + v * 6, 0.5 + v * 2, (1 - v) * 0.8); }
   } },
-  pet: { layer: "road", draw(p, E, LS) {
+  pet: { layer: "road", pose: (p, t, first) => (first && p.t > 0.8 && p.left > 1 ? "crouch" : null), draw(p, E, LS) {
     const hs = PW.homesOf(E.world.region).map((x) => x[0]), tame = hs.filter((k) => ["sheep", "pony", "goat", "rabbit", "crab", "snail", "frog", "salamander", "beetle"].includes(k)), kinds = tame.length ? tame : hs.length ? hs : ["rabbit"], kind = kinds[p.seed % kinds.length];   // (one of the land's own that will come to a hand: ecology.js)
     if (!E.critterImgs[kind]) E.critterImgs[kind] = PW.critterFrames(kind);
     EV.stand(E, `crit|${kind}|0`, E.critterImgs[kind][0], sx(E, p, 4, FEET_Y + 1), FEET_Y + 1, LS, true);
   } },
-  snowman: { layer: "road", stays: true, draw(p, E, LS) { const stage = Math.min(2, Math.floor(p.t / (p.player ? 7 : 25))); /* (a player's: takes shape in a quarter minute, so it reads as what it is) */ blitProp(E, "snowman" + stage, sx(E, p, 10), FEET_Y + 1, LS); } },
-  flower: { layer: "road", draw(p, E) { if (p.t > 3) E.world.arcs.flowerDay = PW.dayOrdinal(E.world.now); } },
+  snowman: { layer: "road", stays: true, pose: (p, t) => (Math.floor(p.t / 1.6 + t.kind.length * 0.7) % 3 === 0 ? "bow" : null), draw(p, E, LS) { const stage = Math.min(2, Math.floor(p.t / (p.player ? 7 : 25))); /* (a player's: takes shape in a quarter minute, so it reads as what it is) */ blitProp(E, "snowman" + stage, sx(E, p, 10), FEET_Y + 1, LS); } },
+  flower: { layer: "road", pose: (p, t, first) => (first && p.t > 1.2 && p.t < 3 ? "bow" : null), draw(p, E) { if (p.t > 3) E.world.arcs.flowerDay = PW.dayOrdinal(E.world.now); } },
   skip: { layer: "back", draw(p, E, LS) {                          // three skips, then five, on the open water behind
     const w = E.world, party = w.cast.find((t) => t.state === "party");
     if (party && E.lakes.at(w.scene, E.snap(party.x - w.camXf) + 30)) return;   // a pond at hand: the engine throws them there (skipStone: its wave field)
@@ -85,13 +85,13 @@ Object.assign(PW.PIECES, {
       E.pxRing(rx, G0 - 4, r, r * 0.3, 1 - tk / 2.8);   // each ring spreading and breaking up
     }
   } },
-  leaf: { layer: "ground", draw(p, E, LS) {                          // reaches out; usually misses
+  leaf: { layer: "ground", pose: (p, t, first) => (first ? "up" : null), draw(p, E, LS) {                          // reaches out; usually misses
     const lead = E.world.lead; if (!lead) return;
     const f = Math.min(1, p.t / (p.left + p.t)), y = 40 + f * (FEET_Y - 52), c = PW.inWind(E, p.leaf || (p.leaf = {}), lead.x - E.world.camXf + 4, 1, (FEET_Y - y) / PW.CAM.pxPerM(1), 2, "leaf");
     const x = lead.x - E.world.camXf + 4 + c.lean * 6 + c.flap * Math.sin(c.ph) * 3 + (p.seed % 3 ? f * 8 : 0);   // (it falls swinging in the wind there: motion.js inWind)
     E.g.fillStyle = PW.litCss([230, 110, 40], LS); E.g.fillRect(E.snap(x), Math.round(y), 2, 1);
   } },
-  sneeze: { layer: "ground", draw(p, E, LS) {
+  sneeze: { layer: "ground", pose: (p, t, first) => (!first ? null : p.t > 0.4 && p.t < 1.2 ? "up" : p.t >= 1.2 && p.t < 1.9 ? "bow" : null), draw(p, E, LS) {
     const lead = E.world.lead; if (!lead) return;
     if (p.t > 1.2 && !p.puffed && E.life && E.life.air) { p.puffed = true; E.life.air.add("steam", lead.x - E.world.camXf + 8, FEET_Y - 13, 1.6); }   // the sneeze: a puff into the one air
     if (p.t > 1.2) {                                              // and a startled bird
@@ -107,12 +107,12 @@ Object.assign(PW.PIECES, {
     const land = Math.min(1, p.t / 20), x = lead.x - E.world.camXf + (1 - land) * 30 + Math.sin(E.t * 3) * 4 * (1 - land), y = FEET_Y - 10 - (1 - land) * 20;
     E.g.fillStyle = PW.litCss([250, 200, 80], LS); E.g.fillRect(E.snap(x), Math.round(y), Math.sin(E.t * 12) > 0 || land >= 1 ? 3 : 1, 2);
   } },
-  flute: { layer: "ground", draw(p, E, LS) {
-    const lead = E.world.lead; if (!lead) return;
-    notes(E, p, lead.x - E.world.camXf + 6, FEET_Y - 12, LS);
+  flute: { layer: "ground", pose: (p, t, first, player) => (t === player ? "play" : null), draw(p, E, LS) {
+    const w = E.world, who = w.cast.find((c) => c.state === "party" && PW.CHARS[c.kind].plays) || w.lead; if (!who) return;
+    notes(E, p, who.x - E.world.camXf + 6, FEET_Y - 12, LS);
     if (!p.called && p.t > 5) { p.called = true; E.critterLeft = 0; }   // the animals drift closer
   } },
-  offering: { layer: "road", stands: true, span: [0, 20], draw(p, E, LS) {                    // a cairn that grows each time the traveler passes
+  offering: { layer: "road", stands: true, span: [0, 20], pose: (p, t, first) => (first && p.t > 4.8 && p.t < 6.6 ? "bow" : null), draw(p, E, LS) {                    // a cairn that grows each time the traveler passes
     const a = E.world.arcs; if (!p.added && p.t > 6) { p.added = true; a.cairn = Math.min(30, (a.cairn || 3) + 1); }
     const n = a.cairn || 3, x = sx(E, p, 10), g = E.g;
     blitProp(E, "cairn-base", x, VERGE_Y + 1, LS);

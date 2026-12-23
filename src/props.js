@@ -408,5 +408,5 @@ function drawnPic(key, w, h, paint) {
   if (drawnCache.size >= 400) drawnCache.clear();
   drawnCache.set(key, a); return a;
 }
-Object.assign(PW, { drawnPic, sailboat, houseboat, RIGS, economize, gait, blitFar, farProp, propReady: (n) => cache.has(n), propCache: cache, prop, propLater, blitProp, npcOnto, cottage, decorate, outlineArrays: (a) => PW.seloutRGBA(a) });
+Object.assign(PW, { drawnPic, sailboat, houseboat, RIGS, economize, gait, blitFar, farProp, propReady: (n) => cache.has(n), propsAsked: () => asked.size, propCache: cache, prop, propLater, blitProp, npcOnto, cottage, decorate, outlineArrays: (a) => PW.seloutRGBA(a) });
 })(typeof self !== "undefined" ? self : this);

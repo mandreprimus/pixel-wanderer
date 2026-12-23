@@ -192,7 +192,7 @@ uniform int LIGHT;
 float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
 bool onGround(float y, float z) { return y > GP.x && abs(z - groundPar(y)) <= 0.02; }   // (lying on the road's ground at its row; above its rows are the land's, where a house stands at that very pace)
 ` + MIRROR + `
-uniform int SHAD; uniform vec4 SB; uniform vec3 Q, QG, ADD, ZS[8];   /* QG: Q on the level ground (the sun at its own height there) */ uniform float NEAR, GK;   // Q: what of the light is left without the direct light, linear; ZS: the air's own light (linear) by stage, the ground's and each land layer's; GK, ADD: the grade
+uniform int SHAD; uniform vec4 SB; uniform vec3 Q, QG, ADD, ZS[8];   /* QG: Q on the level ground (the sun at its own height there) */ uniform float NEAR, GK; uniform vec3 SUNAT;   // SUNAT: toward the sun (z -9: none); Q: what of the light is left without the direct light, linear; ZS: the air's own light (linear) by stage, the ground's and each land layer's; GK, ADD: the grade
 float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
 vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
 float l2s(float v) { return v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
@@ -286,7 +286,8 @@ vec4 shadowAt(ivec2 c) {
   // taken off), the direct light's share that the shadow keeps off taken out of it, and shown again
   // (k: the light that arrives against the whole - the direct share by what of it arrives, the sky's by what of the sky is
   // seen: a moving thing's contact shuts some out, ao)
-  vec3 Qc = lies ? QG : Q;   // (on the level ground the sun's share at its own height)
+  // (the sun's share of the light on it: on the level ground by the sun's own height, on the land lying beyond it by how squarely its slope meets the sun, on what stands, whole)
+  vec3 Qc = lies ? QG : Q; if (land && z.z < 0.0 && SUNAT.z > -2.0) { vec2 nn = texelFetch(gN, c, 0).xy * 2.0 - 1.0; float co = max(0.0, dot(vec3(nn, sqrt(max(0.0, 1.0 - dot(nn, nn)))), SUNAT)); Qc = Q / max(vec3(1e-4), Q + (1.0 - Q) * co); }
   vec3 k0 = 1.0 - was * (1.0 - Qc), k1 = (1.0 - t) * (1.0 - Qc) + Qc * (1.0 - ao), zz = ZS[clamp(st, 0, 7)], cv = floor(col.rgb * 255.0 + 0.5);
   vec3 L = s2l(clamp((cv - ADD * 255.0) / (GK * 255.0), 0.0, 1.0)), surf = max(L - zz, 0.0);
   vec3 nv = (l2s(surf * k1 / k0 * (up ? 1.0 : 1.0 - dk) + zz) * GK + ADD) * 255.0;
@@ -986,7 +987,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform1f(u.AOK, PX.off && PX.off.has("envshadows") ? 0 : 150 / 255);   // (AOK: as the painted contact was, 150 of 255)
       if (n) { gl.uniform4f(u.CLA, cd.A, cd.ax, cd.ay, cd.pen); gl.uniform1f(u.CLOUDK, cd.k);
         const f = new Float32Array(24); cd.discs.slice(0, 6).forEach((d, i) => f.set(d, i * 4)); gl.uniform4fv(u["CLD[0]"], f); } }
-    if (sh) { gl.uniform4f(u.SB, ...(sb || [0, 0, -1, -1])); gl.uniform3f(u.Q, ...sh.q); gl.uniform3f(u.QG, ...(sh.qg || sh.q)); gl.uniform3fv(u["ZS[0]"], sh.zs); gl.uniform3f(u.ADD, ...sh.add); gl.uniform1f(u.GK, sh.k); gl.uniform1f(u.NEAR, PX.GB_STAGE_ID.near); }
+    if (sh) { gl.uniform4f(u.SB, ...(sb || [0, 0, -1, -1])); gl.uniform3f(u.Q, ...sh.q); { const v = this.E.lsLast && this.E.lsLast.sunL; gl.uniform3f(u.SUNAT, v ? v.x : 0, v ? v.y : 0, v ? v.z : -9); } gl.uniform3f(u.QG, ...(sh.qg || sh.q)); gl.uniform3fv(u["ZS[0]"], sh.zs); gl.uniform3f(u.ADD, ...sh.add); gl.uniform1f(u.GK, sh.k); gl.uniform1f(u.NEAR, PX.GB_STAGE_ID.near); }
     // the sun past the land behind: the crests as they lay, by stage, and where the sun stands (stage.js crestTable)
     { const T = this.E.crestTab, sun = sh && T && T.sun, pace = new Float32Array(8);
       if (sun) { const B = this.crestBuf; B.fill(H, 0, W * 8); B.fill(0, W * 8); for (const L of T.L) { B.set(L.row, L.st * W); B.set(L.foot, (L.st + 8) * W); pace[L.st] = L.par; }

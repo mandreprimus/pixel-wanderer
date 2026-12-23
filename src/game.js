@@ -513,10 +513,10 @@ const VERGE_Y = Math.floor(H * 0.83);
 const sxOf = (E, p, dx = 0, y = VERGE_Y) => E.groundX(p.x - E.world.camX + dx, y);
 Object.assign(PW.PIECES, {
   // dug and patted up over a minute: a heap, then two towers, then the keep and its flag; left standing when they go
-  sandcastle: { layer: "road", stays: true, draw(p, E, LS) { const stage = Math.min(2, Math.floor(p.t / (p.player ? 6 : 20))); /* (a player's: takes shape in a quarter minute, so it reads as what it is) */ blitProp(E, "sandcastle" + stage, sxOf(E, p, 10), FEET_Y + 1, LS); } },
+  sandcastle: { layer: "road", stays: true, pose: (p, t) => (Math.floor(p.t / 1.8 + t.kind.length * 0.7) % 3 ? "crouch" : null), draw(p, E, LS) { const stage = Math.min(2, Math.floor(p.t / (p.player ? 6 : 20))); /* (a player's: takes shape in a quarter minute, so it reads as what it is) */ blitProp(E, "sandcastle" + stage, sxOf(E, p, 10), FEET_Y + 1, LS); } },
   // stones laid across the stream where it meets the road's edge, a few at a time; the water stays behind them
-  dam: { layer: "road", stays: true, draw(p, E, LS) { if (p.t > 3 || p.player === false) blitProp(E, "dam-stones", sxOf(E, p, 0, VERGE_Y + 1), VERGE_Y + 2, LS); } },
-  boat: { layer: "road", draw() {} },
+  dam: { layer: "road", stays: true, pose: (p, t, first) => (first && p.t % 3 < 1.4 ? "bow" : null), draw(p, E, LS) { if (p.t > 3 || p.player === false) blitProp(E, "dam-stones", sxOf(E, p, 0, VERGE_Y + 1), VERGE_Y + 2, LS); } },
+  boat: { layer: "road", pose: (p, t, first) => (first && p.t < 3 ? "crouch" : null), draw() {} },
   // a hand bell held up and rung: swinging on its handle, the sound going out from it in rings, dying away with the note
   handbell: { layer: "ground", draw(p, E, LS) {
     const w = E.world, lead = w.lead; if (!lead) return;

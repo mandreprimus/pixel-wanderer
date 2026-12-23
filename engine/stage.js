@@ -149,10 +149,16 @@ class CloudField {
       this.pending--; if (!m) return;
       // along: across the view (a fresh sky, or forming where it is), or just past the right edge
       // (lean.side: a painter's sky at a low sun - the masses banked toward the sun's side of the view, lit from it)
-      const sd = grand && this.lean.side || 0, x = scatter ? (sd ? r.uniform(sd < 0 ? -60 : W * 0.35, sd < 0 ? W * 0.65 : W) : r.uniform(-60, W)) : this.rightward ? -20 - m.ox - m.w : W + 20 - m.ox, X = this.walk + (x - W / 2) * Z / F;
+      const sd = grand && this.lean.side || 0, x = scatter ? (sd ? r.uniform(sd < 0 ? -60 : W * 0.35, sd < 0 ? W * 0.65 : W) : this.rises(kind, m)) : this.rightward ? -20 - m.ox - m.w : W + 20 - m.ox, X = this.walk + (x - W / 2) * Z / F;
       this.clouds.push({ kind, X, Z, A, x, y: PX.skyRow(A, Z), depth: clamp(1 - (Z - 2500) / 10000, 0, 1), m, surf: null, tk: null, vis: forming ? 0 : 1, shower });   // forming: condensing where it is, over minutes
       this.clouds.sort((a, b) => b.Z - a.Z);            // (far to near)
     });
+  }
+  /* Where one forms across the view: a heap of cloud over the higher ground, whose sunlit slopes send the air up first (of three places, the one
+   * the project's land stands highest under: this.high(x), 0 where it has none to say); any other kind anywhere. */
+  rises(kind, m) {
+    const at = () => this.rng.uniform(-60, W); let x = at(); if (!this.high || (kind !== "cumulus" && kind !== "congestus")) return x;
+    const over = (q) => this.high(clamp(q + m.ox + m.w / 2, 0, W)); for (let k = 0, h = over(x); k < 2; k++) { const q = at(), n = over(q); if (n > h) { x = q; h = n; } } return x;
   }
   /* hour: the time of day, for the fair-weather clouds' day: few and small in the morning, forming where they
    * are and growing through the late morning and afternoon, thinning away again toward evening - each cloud condenses
@@ -690,7 +696,9 @@ class Stage {
       if (g.globalAlpha >= 0.5) this.gb.rec.push([REC.PIECE, c, x, name, this.gbClip]);   // into the G-buffer, in the order drawn, only the span drawn (a clearing's sides)
       if (this.drawPiece(c, x, name, key, LS)) {}         // (a layer the project draws its own way: Pixel Wanderer's trees that sway, its grass that leans)
       else if (gnd) { this.blitGround(c.tinted, c.runs, x);   // (its shadows lit into it)
-        if (c.standers) standers.push([{ standers: this.standing(scene, name, k, c) }, x]); this.groundPiece(c, x, LS); }   // (what the project lays on a piece of ground as it is drawn: its flowers close up)
+        if (c.standers) standers.push([{ standers: this.standing(scene, name, k, c) }, x]);
+        if (c.living && this.alive) standers.push([{ standers: c.living.filter((o) => { const i = Math.floor(o.ax) * 2; o.id ??= scene + "|" + k + "|" + o.ax; return !(c.lake && c.lake[i + 1] && o.foot >= c.lake[i] - 3); }) }, x]);   // (nobody stands in a pond)
+        this.groundPiece(c, x, LS); }   // (what the project lays on a piece of ground as it is drawn: its flowers close up)
       else if (smooth) this.blitSmooth(c, k * CW - this.world.camXf * PAR[name]);
       else this.blitRuns(c.tinted, c.runs, x);
       if (name === "near" && c.standers && first) (this.nearSt || (this.nearSt = [])).push([c, x, scene]);   // its trees standing out on the verge (drawn with the ground's)
@@ -1066,8 +1074,8 @@ class Stage {
     const L = [x + w / 2, y + h / 2, [col[0] / m, col[1] / m, col[2] / m], rad, 1]; if (sky) L.sky = true; else if (known != null) L.z = z; if (id != null) L.id = id; L.noGlow = true; this.light(L); }
   /* The air lying low this frame (LS.air: climate.js airState): the mist's density a metre (low: what of its extinction is
    * not a fog's, by how much of it lies low) and a fog's own extinction a metre - gpass air's numbers (FS_AIR). */
-  airLow(LS) { const a = LS && LS.air, fp = a && a.parts ? a.parts.fog || 0 : 0;
-    return { low: a ? Math.max(0, a.beta - fp) * a.lie : 0, fog: fp > 0 ? fp / 1.9 * 3.912 / 300 : 0 }; }
+  airLow(LS) { const a = LS && LS.air, fp = a && a.parts ? a.parts.fog || 0 : 0, low = a ? Math.max(0, a.beta - fp) * a.lie : 0, fog = fp > 0 ? fp / 1.9 * 3.912 / 300 : 0, HM = a && a.deep || 22, M = low * 2.0e-3 * Math.sqrt(22 / HM);   // (the same water in a thinner layer lies the denser)
+    return { low, fog, M, HM, tau: (d) => M * Math.min(d, 600) * 0.5 * (Math.exp(-PX.CAM.HC / HM) + 1) + fog * d }; }
   /* What of a glow at screen (x, y) the air lets through to the eye, against what the air pass will take off the pixel it
    * lies on (gpass air thins each cell by its own depth, after the glows are laid: a spark in front of a wood took the
    * wood's fog, one over open sky none - the vista lava and the sparks shone undimmed through a fog). Its own depth: par,
@@ -1075,10 +1083,9 @@ class Stage {
    * mist's patches and the height above the land (FS_AIR's) taken at their mean: a ratio of two such, near one. */
   airKeeps(x, y, par = null) {
     const LS = this.lsLast, A = LS && LS.air; if (!A || PX.off && (PX.off.has("mist") || PX.off.has("haze") || PX.off.has("glowair"))) return 1;   // (PX.off glowair: without it)
-    const { low, fog } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return 1;
+    const { low, fog, tau: at } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return 1;
     const nm = this.curLayer; if (par == null && nm === "sky") return 1;   // (the sky's own air is its own: sky.js)
-    const C = PX.CAM, L = C.lens, M = low * 2.0e-3, HM = LS.canopy ? 40 : 22, eye = Math.exp(-C.HC / HM);
-    const tau = (p) => { const d = L.dOf(p); return M * Math.min(d, 600) * 0.5 * (eye + 1) + fog * d; };
+    const tau = (p) => at(PX.CAM.lens.dOf(p));
     const own = par ?? this.gbPar ?? (nm === "ground" || nm === "fg" || PAR[nm] == null ? this.groundPar(Math.max(G0 + 2, y)) : PAR[nm]);
     const q = this.gbAsk(), xi = Math.round(x), yi = Math.round(y), zc = q && xi >= 0 && yi >= 0 && xi < W && yi < H ? q.z(yi * W + xi) : 0;
     return Math.min(3, Math.exp(-tau(own) + (zc > 0 ? tau(zc) : 0)));
@@ -1087,8 +1094,8 @@ class Stage {
    * clear air. As gpass FS_AIR, its patches at their mean. */
   airOver(y, p) {
     const LS = this.lsLast, R = this.skyRows; if (!LS || !LS.air || !R || PX.off && (PX.off.has("mist") || PX.off.has("haze"))) return null;
-    const { low, fog } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return null;
-    const C = PX.CAM, d = C.lens.dOf(p), HM = LS.canopy ? 40 : 22, k = 1 - Math.exp(-(low * 2.0e-3 * Math.min(d, 600) * 0.5 * (Math.exp(-C.HC / HM) + 1) + fog * d)); if (k < 0.02) return null;
+    const { low, fog, tau } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return null;
+    const k = 1 - Math.exp(-tau(PX.CAM.lens.dOf(p))); if (k < 0.02) return null;
     const i = 3 * clamp(Math.round(y / H * 47), 0, 47); return { k, col: [R[i] * 255, R[i + 1] * 255, R[i + 2] * 255] };
   }
   /* The glows noted since the last flush (fx.js Glows), lit into what is drawn so far (brighten): the body at the middle
@@ -1151,6 +1158,7 @@ class Stage {
     this.stBudget = 2;
     all.sort((p, q) => p[0].foot - q[0].foot);           // far to near: the nearer stands in front
     for (const [st, x] of all) {
+      if (st.alive) { st.alive.key ??= st.id; this.alive(st.alive, this.groundX(x + st.ax, st.foot), this.groundPar(st.foot), LS); continue; }   // (who lives there: the project's, drawn as they go)
       const left = this.groundX(x + st.ax, st.foot) - (st.ax - st.x);   // by its root (the halves of a thing cut by a piece's edge share it)
       if (left > W || left + st.w < 0) continue;
       st.gfootOff = st.foot - st.y;                     // (its foot is its root's row, not its image's last: the G-buffer's depth)
@@ -1652,6 +1660,7 @@ class Stage {
    * again in place). */
   lit(src, LS, h, flip = false, lit = false, relight = false, shade = null, ax = 0, into = null, lie = null) {   // lie: what lies on it (LS.rimeLie)
     const P = PX.lightParams(LS, h, lit, relight); if (lie && lie.snow > 0) Object.assign(P, lie, { snowRow: null });
+    if (src.lampS != null) P.lampOn = PX.lampAt(P.lampOn, src.lampS);   // (a house's windows, a street lamp: lit at its own moment)
     return this.chip.light(src, P, { flip, shade, ax, base: this.baseOf(src, P), into: into && into.isLit ? into : null });
   }
   baseOf(src, P) {   // made here, on the spot: small things (the land's pieces have theirs from a builder: chipPiece)
@@ -1706,7 +1715,7 @@ class Stage {
       this.clouds.summer = w.temp >= 18;   // (fair-weather towers: warm air rising)
       this.cloudWeather = ck;
     }
-    const CF = this.clouds; CF.update(dt, this.env.U, w.camXf, w.hour(), this.env);   // the air aloft (life.js), seen from far off
+    const CF = this.clouds; CF.high = this.skylineAt ? (x) => this.skylineAt(x) : null; CF.update(dt, this.env.U, w.camXf, w.hour(), this.env);   // the air aloft (life.js), seen from far off
     for (const S of CF.dropped) if (S.T) g.dropTarget(S.T);
     const night = LS.night;
     // each cloud in the light that reaches it, where it is (sky.js cloudsBy): toSun, a metre right and a metre away as metres toward the sun
@@ -1840,6 +1849,11 @@ class Stage {
     const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.9, x = Math.round(s.x + Math.cos(a) * r * s.ex), y = Math.round(s.y + Math.sin(a) * r * s.ey); if (x < 0 || y < 0 || x >= W || y >= H) return null;
     const j = y * W + x, z = q.z(j); if (z <= 0 || !(PX.materialTable()[(7 * 256 + q.m(j)) * 4] > 0)) return null;   // (that spot of the picture is leaf: the crown's own, not sky through it nor a wall before it)
     return { x, y, z: z + 0.004, col: s.col, foot: s.foot, clear: Math.min(s.foot - 1, s.y + s.ey) }; }
+  /* Where a wet thing drips: a place on the screen, found at random, where something standing ends with open air below it - an eave, a bough, a bridge's edge. { x, y, z } or null. */
+  dripAt() {
+    const q = this.gbAsk(); if (!q) return null; const x = Math.floor(Math.random() * W), y0 = Math.floor(Math.random() * G0);
+    for (let y = y0; y < Math.min(H - 1, y0 + 40); y++) { const j = y * W + x, z = q.z(j); if (z >= 0.22 && z > q.z(j + W) + 0.03 && this.groundPar(y + 3) < z) return { x, y: y + 1, z }; }
+    return null; }
   /* How much crown on the screen is letting go, 0..1: a wood in autumn 1, one small tree far off next to nothing. */
   shedAmount() { let n = 0; for (const s of this.sheds) n += s.ex * s.ey; return Math.min(1, n / 5000); }
   /* Is it water that shows at this screen point? */
@@ -2033,7 +2047,7 @@ class Stage {
     // it lies low) - each pixel's own by its true distance and its height above the land (gpass air); its density
     // a metre M (at most 600 m of it crossed: gpass FS_AIR) - in a fog the far wood's feet half lost, the middle ones a third
     // and a fog's whole thickness by each pixel's true distance (a full fog ~300 m of seeing: Koschmieder's 3.9 / V a metre)
-    { const { low, fog } = this.airLow(LS);
+    { const { low, fog, M, HM } = this.airLow(LS);
       if ((low > 0.01 || fog > 0) && !(PX.off && PX.off.has("mist")) && !(PX.off && PX.off.has("haze"))) {
         // (its colour the sky's own at each row as drawn (the project's skyRows, graded already: gpass FS_AIR) - what a thing
         // deep in it fades to, so a fogged ridge goes into the sky behind it; without them the haze warmed by the light's hue only, by how much of the
@@ -2041,7 +2055,7 @@ class Stage {
         // and after, the fogged land goes flat brown-orange, darker than the sky over it - cardboard cut-outs)
         const Lc = LS.light, lum = Math.max(0.05, 0.2126 * Lc[0] + 0.7152 * Lc[1] + 0.0722 * Lc[2]), wk = 0.3 * clamp((LS.diffuse || 0) * 3, 0, 1);
         const col = LS.haze.map((v, i) => clamp(v * (1 + (Lc[i] / lum - 1) * wk) * LS.gradeK + LS.gradeAdd[i], 0, 1));
-        this.gpass.air({ M: low * 2.0e-3, HM: LS.canopy ? 40 : 22, drift: PX.CAM.alongM(w.camXf + this.env.airX), col, rows: this.skyRows || null, fog, shade: 0.35 * clamp((LS.diffuse || 0) * 2, 0, 1) }); } }
+        this.gpass.air({ M, HM, drift: PX.CAM.alongM(w.camXf + this.env.airX), col, rows: this.skyRows || null, fog, shade: 0.35 * clamp((LS.diffuse || 0) * 2, 0, 1) }); } }
     this.gpass.lay();                                   // (the light and the air laid in one visit to the screen)
     // a lamp's halo: its light scattered toward the eye by the air round it - in mist, rain or a damp night a soft round glow
     // (Van Gogh's lamps), in clear dry air almost none (climate.js airState scat)

@@ -105,18 +105,7 @@ class Life {
       if (ph < was) { const sx = t.x - w.camXf, face = t.flip ? -1 : 1;
         for (let k = 0; k < 3; k++) air.add("steam", sx + face * (3 + k * 2), FEET_Y - 13 + (k & 1), 1.1 * Math.min(1, (4 - temp) / 4)); }
     }
-    // mist in the low ground: on a calm evening that has it (and after rain) it gathers from dusk, settling into
-    // the hollows (air.js: heavier than the air, lying on the floor), drifting slowly with the wind, and lies through the
-    // night; as the sun climbs it lifts and burns off
-    // (from the air: near its dew point - climate.js - after the evening's cooling, in a calm; not a chance per country)
-    const el = w.sun()[0], calm = this.strength < 0.5 && !["rain", "storm", "snow"].includes(w.weather);
     const sky = w.skyAt || PW.skyOf(w.weather), Ta = PW.tempAt(w.region, w.now, w.seed, sky === "clear" ? 0.1 : 1), hum = PW.relHumidity(Ta, PW.dewAt(w.region, w.now, w.seed, sky));
-    air.floor = (x) => G0 + 4 + 9 * PW.fbm1((x + cam) / 130, 940, 2);
-    air.mistRise = el > 2 ? Math.min(6, (el - 2) * 0.7) : 0; air.mistLife = el > 2 ? Math.max(0.04, 1 - (el - 2) / 10) : 1;
-    if (calm && el < 2 && el > -40 && !(PW.inTown && PW.inTown(w)) && (hum >= 0.86 || this.wet > 0.5)) {
-      const m = Math.min(1, (2 - el) / 6) * (1 - this.strength * 1.6);
-      for (let k = 0; k < 5; k++) { const x = Math.random() * W; air.add("mist", x, air.floor(x) - 1 - Math.random() * 3, 0.5 * m); }
-    }
     // sand, salt and ash on the wind: lifted off the ground where the gust is strong, in the dry countries
     const R = PW.seasonReg(w.region, w.scene[1]), loose = (LOOSE[R.path] || 0) * (this.snow > 0.2 ? 0 : 1) * clamp((0.6 - hum) / 0.3, 0, 1) * (this.wet < 0.2 ? 1 : 0);
     air.dustCol = loose > 0 ? (R.grass || R.dirt).map((v) => Math.round(v + (128 - v) * 0.3)) : null;

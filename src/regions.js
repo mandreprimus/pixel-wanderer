@@ -600,7 +600,7 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   if (defer) out.post = { mid: out.mid, form: PW.off && PW.off.has("forms") ? 0 : FORM[lname] || 0, near: lname === "near", depth: dt, region, season,
     clean: PW.off && PW.off.has("clusterclean") ? 0 : CLEAN[lname] || 0, seed, x0: L.x0, cyc: L.cyc || null, leaf: L.leaf || null, stroke: L.stroke || null };   // (water and foliage, which the passes treat differently)
   out.lights = lights;
-  if (L.standers) out.standers = L.standers;
+  if (L.standers) out.standers = L.standers; if (L.living) out.living = L.living;
   if (L.casters) out.casters = L.casters;               // (what stands in a far layer, by its foot and size: it casts on the layer: engine.landShade)
   if (L.walk) out.walk = L.walk;                        // (a boardwalk's deck by column: it casts on the ground beneath: shadow.js bake)
   if (L.treeN) out.trees = [L.treeN, L.treeOut || 0];     // how many of the country's trees this piece holds, and how many of them stepped out (checks 19)
@@ -1641,16 +1641,6 @@ function treeLine(L, ctx, R) {
 }
 
 
-/* Detail in the middle distance (so the drop in detail from the near trees to the hills behind
- * is not sudden). Measured by tools/detail.js: far 18%, mid 36%, near 68% of pixels differing from a neighbour; the
- * mid layer is brought to about halfway. The same language as up close, smaller: the land in broad patches of a
- * lighter and a darker tone (clusters, never dither), copses of small leaf clusters on the slopes in the green
- * countries, boulders in the rocky ones, each lit like everything else. Per region: patch, woods, rocks (0..). */
-const MID_DETAIL = {
-  greenmere: [1, 1, 0], emberwood: [0.7, 1.3, 0], glimmerfen: [1, 0.6, 0], mycelium: [1, 0, 0.3], frostspire: [0.8, 0, 1],
-  skyreach: [0, 0.7, 0.6], saltglass: [0.4, 0, 0.3], bramblemoor: [0.7, 0.35, 0.3], tidewatch: [0.6, 0.3, 0], cinderveil: [1, 0.8, 1],
-  jadestep: [0.7, 0.35, 0], rustfield: [0.8, 0.55, 0.2], applewick: [0.6, 0.3, 0], reedwater: [1, 0.8, 0],
-};
 const LXsign = () => (PW.lightX ? PW.lightX() : 1);
 /* paintLand's four strokes (value, hue pull, amount), and one laid on a pixel: from src at j into dst at i, 0..1. */
 const STROKE_WARM = [255, 226, 150].map((v) => v / 255), STROKE_COOL = [80, 100, 150].map((v) => v / 255);
@@ -2087,8 +2077,7 @@ function kitRuns(L, ctx, R) {
  *   size       a size-1 one is about TREE.h px tall on the near line (the median oak), and they come in sizes 1.2-1.7;
  *              one that stands nearer or further is sized by its depth (the middle distance's at about 0.4)
  *   placement  one every TREE.spacing px along the near line, thinned into groves and clearings by the zone field;
- *              a quarter of them step out onto the verge, each at its own distance (buildLayer's stepOut); small
- *              stands of them on the middle hills (mid: MID_DETAIL's woods)
+ *              a quarter of them step out onto the verge, each at its own distance (buildLayer's stepOut)
  *   variation  eight forms in rotation, at least five of them different in silhouette (seen constantly: many versions)
  * TREES[region] = { kinds, draw(L, x, gy, size, kind, seed, o) }: the forms, and how one is drawn standing on row gy.
  * A country not listed grows real trees (genTree). treesOf is the one loop that places them; tests/checks.js (19)
@@ -3176,5 +3165,5 @@ for (const T of Object.values(TREES)) { const d = T.draw; if (!d || d.shaded) co
     if (prev && b[2] >= 0) { prev[0] = Math.min(prev[0], b[0]); prev[1] = Math.min(prev[1], b[1]); prev[2] = Math.max(prev[2], b[2]); prev[3] = Math.max(prev[3], b[3]); }
     if (b[2] >= 0 && PX.shadeFacings) PX.shadeFacings(L, b); } return r; };
   T.draw.shaded = true; }
-Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, MID_DETAIL, clusterClean, depthTones, streamsIn, streamCross, fordsIn, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, shard, organPipes, springTerraces });
+Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, clusterClean, depthTones, streamsIn, streamCross, fordsIn, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, shard, organPipes, springTerraces });
 })(typeof self !== "undefined" ? self : this);

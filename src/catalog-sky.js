@@ -17,7 +17,7 @@ PW.CATALOG.push(
     // of the world's lights (the pixel lights), not a glow laid over the picture
     init(e, E) { const r = new Rng(e.seed); e.x = E.snap(E.world.camX * 0.08 + r.uniform(W * 0.2, W * 0.6)); E.world.arcs.fallenStar = { at: E.world.now }; },
     draw(e, E) {
-      const g = E.g, gy = Math.round(HORIZON) - 4, x = EV.farX(E, e);
+      const g = E.g, [x, foot] = EV.onSkyline(E, e), gy = foot - 1;
       if (e.t < 3) {                                    // the fall: down a clean diagonal, its trail a stair of single pixels fading in steps
         const d = Math.round((gy - 10) * (1 - e.t / 3)), hx = x + d, hy = gy - d;
         for (let q = 1; q < 16; q++) E.emit(hx + q, hy - q, 1, 1, [255, 250, 220], [0.8, 0.55, 0.35, 0.2][q >> 2]);

@@ -186,6 +186,9 @@ class FX {
     if (mods.shed) for (let k = Math.floor(16 * mods.shedAmount() * (0.25 + 1.9 * Math.min(1, mods.gust ?? 0.3)) * dt + r.random()); k > 0 && this.amb.length < 500; k--) {
       const s = mods.shed(); if (!s) continue; const m = metre(s.z), vy = this.u(0.6, 1.6) * m, dx = this.u(-0.6, 0.6) * m;
       this.amb.push({ col: s.col, look: "flake", ph: this.u(0, 6.28), cam: s.z, z: s.z, land: s.foot * K + this.u(-1, 1.5) * s.z * K, x: s.x * K, y: s.y * K, vx: 0, vy: 0, fall: vy / m, dx, drag: 1, follow: 1, life: 40, settles: 1, clear: s.clear * K }); }
+    // once the rain is over, what it wetted drips (mods.drips: how wet, 0..1): slower and slower, each drop gathering speed from rest
+    if (mods.drips > 0) for (let k = Math.floor(70 * mods.drips * mods.drips * dt + r.random()); k > 0; k--) { const s = mods.dripAt(); if (!s) continue;
+      this.rain.push({ x: s.x * K, y: s.y * K, vx: 0, vy: 0, fall: 7, dx: 0, drag: 0.5, follow: 1, cam: s.z, z: s.z + 0.002, land: landY(s.z), drop: 1, life: 4, ph: 0 }); }
     const P = REGION_PARTICLES[regionKind];
     if (P) {
       let [rate, cols, motion, look] = P;

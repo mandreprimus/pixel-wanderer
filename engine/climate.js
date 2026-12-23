@@ -35,7 +35,7 @@ function yearPhase(region, t) { return yearPos(region, t).p; }
 function yearPos(region, t) {   // { p: the phase, since: the share of the year since the last midwinter }
   const ck = clockOf(), fr = CL.seasons[region] || [0.25, 0.25, 0.25, 0.25], b = [0]; for (const f of fr) b.push(b[b.length - 1] + f);
   let d;
-  if (ck.pin && ck.pin.season) { const i = CAL.seasons.indexOf(ck.pin.season); d = (b[i] + b[i + 1]) / 2; }
+  if (ck.pin && ck.pin.season) { const i = CAL.seasons.indexOf(ck.pin.season); d = b[i] + (b[i + 1] - b[i]) * (ck.pin.part ?? 0.5); }   // (part: how far through the season)
   else { const days = (t - ck.epoch) / DAY, Y = CAL.year; d = ((days % Y) + Y) % Y / Y; }
   // (the coldest a third into winter and the warmest a third into summer, as the real year's lag after the solstices -
   // coldest about 20 January, warmest about 20 July; the winter before this year's start, less a year)
@@ -122,7 +122,7 @@ const countryWeather = (region, t, seed = 0, lean = null) => weatherOf(region, t
 const forcing = new Map(), stores = new Map();
 function climateKey(region, seed) {
   const ck = clockOf();
-  return [region, seed, ck.epoch, ck.pin?.season].join(":");
+  return [region, seed, ck.epoch, ck.pin?.season, ck.pin?.part].join(":");
 }
 function historyAt(region, t, seed = 0, lean = null) {
   const end = Math.floor(t / 300000) * 300000, start = end - 8*DAY;
@@ -284,7 +284,7 @@ function climateAt(region, t, seed, sky) {
  * the air is still and near its dew point. Hand-set from tables (feedback_hand_weights): a clear dry day about 0.25, a
  * humid summer day 0.6, a fog 2 or more. PX.off "src-air": none at all (clear air: no haze, no beams, the clearest sky). */
 function airState(region, cl, el = 30, weather = "clear", canopy = 0, ash = 0) {   // ash: what a volcano has put into the air now (the world's: an eruption loads it, it settles over half an hour)
-  if (PX.off && PX.off.has("src-air")) return { beta: 0, T: 2, tauA: 0, lie: 0, col: [1, 1, 1], scat: 0, parts: {} };
+  if (PX.off && PX.off.has("src-air")) return { beta: 0, T: 2, tauA: 0, lie: 0, col: [1, 1, 1], scat: 0, deep: 22, parts: {} };
   const c = of(region), rh0 = cl ? cl.rh : 0.6, wind = cl ? cl.wind : 6, wx = weather || (cl && cl.weather) || "clear";
   const parts = {};
   parts.haze = 0.18 + 0.4 * Math.pow(clamp((rh0 - 0.3) / 0.7, 0, 1), 2.2);      // the specks swelling with the damp
@@ -304,7 +304,9 @@ function airState(region, cl, el = 30, weather = "clear", canopy = 0, ash = 0) {
   if (canopy) tint([0.86, 1.06, 0.8], 0.6);
   const T = clamp(2 + beta * 4.2, 2, 9), tauA = 0.03 + 0.16 * Math.max(0, beta - 0.15);
   const scat = Math.min(1.6, (parts.haze - 0.18) * 1.6 + parts.mist * 1.2 + parts.fog * 0.4 + parts.dust * 2.3 + parts.smoke * 1.5 + 0.3 * (beta > 0 ? 1 : 0));
-  return { beta, T, tauA, lie, col, scat, parts };
+  // how deep it lies, m: a still night's mist a few metres on the ground, the heads of the trees standing out of it; the climbing sun lifts it as it thins; a fog's low part and a damp wood's air deeper
+  const low = parts.mist + parts.fog * 0.3, deep = canopy ? 40 : low > 0 ? (parts.mist * (6 + 1.6 * clamp(el, 0, 10)) + parts.fog * 0.3 * 22) / low : 22;
+  return { beta, T, tauA, lie, deep, col, scat, parts };
 }
 /* A spell's sky from a weather name (a pinned weather, an old name): what the air then makes of it. */
 const skyOf = (wx) => wx === "rain" || wx === "snow" || wx === "shower" ? "wet" : wx === "gale" ? "storm" : wx || "clear";

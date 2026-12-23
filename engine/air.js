@@ -14,11 +14,10 @@
 const PX = G.PX;
 const C = 2;                                            // art px a cell
 const KIND = { smoke: { rise: 7, life: 9, col: [176, 172, 168] }, steam: { rise: 4.5, life: 3.2, col: [236, 240, 244] },
-  dust: { rise: -2.5, life: 3.5, col: [214, 196, 150], al: [0.14, 0.26, 0.4] },   // sand, salt or ash lifted off the ground by the wind: it falls back
-  mist: { rise: 0, life: 70, col: [222, 228, 236], al: [0.1, 0.18, 0.27] } };   // mist: as heavy as the air, it lies where it forms, on the low ground
+  dust: { rise: -2.5, life: 3.5, col: [214, 196, 150], al: [0.14, 0.26, 0.4] } };   // sand, salt or ash lifted off the ground by the wind: it falls back (a mist lying over the land is the air's own: gpass FS_AIR)
 const KINDS = Object.keys(KIND);
 
-/* The three steps every smoke, steam, dust or mist is drawn in (the field here, and the far chimneys' threads: engine
+/* The three steps every smoke, steam or dust is drawn in (the field here, and the far chimneys' threads: engine
  * chimneySmoke), lit by the scene: thin, half, thick. */
 function shades(kind, LS, col0) {
   const col = (col0 || KIND[kind].col).map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 40))), dark = 1 - 0.45 * LS.night;
@@ -30,9 +29,8 @@ const step = (v) => v > 0.9 ? 2 : v > 0.4 ? 1 : v > 0.12 ? 0 : -1;
 class Air {
   constructor(W, H) {
     this.gw = Math.ceil(W / C) + 2; this.gh = Math.ceil(H / C); this.n = this.gw * this.gh;
-    this.d = { smoke: new Float32Array(this.n), steam: new Float32Array(this.n), dust: new Float32Array(this.n), mist: new Float32Array(this.n) };
+    this.d = { smoke: new Float32Array(this.n), steam: new Float32Array(this.n), dust: new Float32Array(this.n) };
     this.dustCol = null; this.tmp = new Float32Array(this.n);   // the country's own dust (life.js): sand, salt, ash
-    this.mistRise = 0; this.mistLife = 1; this.floor = null;   // the morning sun lifts the mist and burns it off (life.js); floor(x): the low ground it lies on
     this.acc = 0; this.live = false; this.t = 0;
   }
   add(kind, x, y, amt) {
@@ -56,12 +54,9 @@ class Air {
     const b = this.box, m = 3 + Math.abs(sc)+Math.ceil((reach+1.6)*dt/C), x0b = Math.max(1, b[0] - m), x1b = Math.min(gw - 2, b[2] + m), y0b = Math.max(1, b[1] - m), y1b = Math.min(gh - 2, b[3] + 2);
     let any = false; const nb = [1e9, 1e9, -1, -1];
     for (const kind of KINDS) {
-      const a = this.d[kind], K = KIND[kind], mist = kind === "mist", fade = Math.exp(-dt / (K.life * (mist ? this.mistLife : 1)));
-      const rise = mist ? K.rise + this.mistRise : K.rise, fl = mist && this.floor ? this.floor : null, sp = mist ? 0.006 : 0.04;   // (mist hardly spreads: it lies)
+      const a = this.d[kind], K = KIND[kind], fade = Math.exp(-dt / K.life), vy = -K.rise, sp = 0.04;
       for (let y = y0b - 1; y <= y1b + 1; y++) tmp.fill(0, y * gw + x0b - 1, y * gw + x1b + 2);
       for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) {
-        let vy = -rise;
-        if (fl) { const f = fl(x * C) / C; if (y > f) vy = -Math.min(6, (y - f) * 3); }   // mist settles on the ground and goes no lower: it pools in the hollows
         const sx = x - sc - ux[x] * dt / C, sy = y - vy * dt / C;   // where this cell's air was a moment ago (semi-Lagrangian)
         const xi = Math.floor(sx), yi = Math.floor(sy), fx = sx - xi, fy = sy - yi;
         if (xi < 0 || yi < 0 || xi + 1 >= gw || yi + 1 >= gh) continue;

@@ -106,7 +106,7 @@ class World {
     this.seed = SEED;
     this.firstStart = st.firstStart ?? now;
     this.epoch = this.sky.worldEpoch(ROAD_FROM);
-    PW.climateClock = { epoch: this.epoch, pin: pins.season ? { season: pins.season } : null };   // (climate.js: the year whose temperatures these are)
+    PW.climateClock = { epoch: this.epoch, pin: pins.season ? { season: pins.season, part: pins.part } : null };   // (climate.js: the year whose temperatures these are)
     this.rhythm = new PW.Rhythm(this.seed);   // the week's and the day's shape (rhythm.js)
     // the world's day begins at five in the morning; kept with the rest, so a first look after five
     // (even if the screen was off all night) starts a new day

@@ -16,12 +16,12 @@ const WALK_FRAMES = 14;                                 // (the stride of what h
 /* The eight travellers: where each is at home, how many road pixels to a stride (their frames, one a pixel), where a lantern they are given
  * hangs, how high above the feet a hat sits (none: they have their own). How they look: made in the round in forge/travellers.js, their frames in travellers.js. */
 const CHARS = {
-  wanderer: { crown: 20, home: ["greenmere", "bramblemoor", "tidewatch"], lantern: [6, -8], fringe: true },
+  wanderer: { plays: true, crown: 20, home: ["greenmere", "bramblemoor", "tidewatch"], lantern: [6, -8], fringe: true },
   pilgrim: { home: ["glimmerfen", "jadestep", "frostspire"], alwaysLight: [9, -26] },
-  fox: { crown: 17, home: ["emberwood", "bramblemoor", "greenmere"], lantern: [6, -7] },
+  fox: { plays: true, crown: 17, home: ["emberwood", "bramblemoor", "greenmere"], lantern: [6, -7] },
   golem: { crown: 22, home: ["frostspire", "rustfield", "skyreach", "cinderveil"], lantern: [11, -6] },
-  moth: { crown: 18, home: ["mycelium", "emberwood", "saltglass"], lantern: [6, -8] },
-  shroom: { crown: 15, home: ["mycelium", "glimmerfen", "jadestep"], lantern: [6, -5] },
+  moth: { plays: true, crown: 18, home: ["mycelium", "emberwood", "saltglass"], lantern: [6, -8] },
+  shroom: { plays: true, crown: 15, home: ["mycelium", "glimmerfen", "jadestep"], lantern: [6, -5] },
   otter: { crown: 17, home: ["reedwater", "glimmerfen", "tidewatch"], lantern: [5, -8] },
   lamplighter: { home: ["emberwood", "jadestep", "greenmere", "reedwater"], alwaysLight: [9, -20], pole: true, look: "lamp" },
 };
@@ -110,14 +110,14 @@ function seloutRGBA(a) {
   return Object.assign({}, a, { rgba: out, mid });
 }
 
-/* One frame of anyone who walks the road, feet on the last row but one (the outline's below). Pose: walk | stand | breathe | sit | lie; small: as they
+/* One frame of anyone who walks the road, feet on the last row but one (the outline's below). Pose: walk | stand | breathe | sit | lie, and the travellers' gestures (folk.js GESTURES: bow, crouch, up, play); small: as they
  * stand in a scene set back from the road, without what they carry. */
 const charFrame = (kind, pose = "walk", frame = 0, cloth = 0, small = false) => travelerFrame(kind, pose, frame, cloth, small);
 const npcCache = {}, npcFrames = (kind) => npcCache[kind] || (npcCache[kind] = framesOf(kind));
 /* Someone's frames by pose, each unpacked when it is first looked at. */
 function framesOf(k) {
   const list = (n, of) => { const a = new Array(n); for (let i = 0; i < n; i++) Object.defineProperty(a, i, { enumerable: true, configurable: true, get: () => { const v = of(i); Object.defineProperty(a, i, { value: v, enumerable: true }); return v; } }); return a; };
-  return { walk: list((CHARS[k] || NPCS[k]).cycle, (f) => charFrame(k, "walk", f)), stand: list(2, (f) => charFrame(k, f ? "breathe" : "stand")), sit: list(1, () => charFrame(k, "sit")), lie: list(1, () => charFrame(k, "lie")) };
+  return { walk: list((CHARS[k] || NPCS[k]).cycle, (f) => charFrame(k, "walk", f)), stand: list(2, (f) => charFrame(k, f ? "breathe" : "stand")), sit: list(1, () => charFrame(k, "sit")), lie: list(1, () => charFrame(k, "lie")), ...(CHARS[k] ? Object.fromEntries(Object.keys(PW.GESTURES).map((g) => [g, list(1, () => charFrame(k, g))])) : {}) };
 }
 const allCharFrames = () => { const out = {}; for (const k of Object.keys(CHARS)) out[k] = framesOf(k); return out; };
 

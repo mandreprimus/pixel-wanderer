@@ -95,14 +95,15 @@ class Falls {
   lipWind(x,par,height) {
     return this.E.env?.velocityAt?.(x,par,Math.max(2,height/2)) || 0;
   }
-  /* Every lip added since the last call, drawn (after its layer: engine.drawLayer). */
+  /* Water out of the common run of things - held in time (o.still), or running up (o.dir -1) - keeps together whatever the air and the cold do.
+   * Every lip added since the last call, drawn (after its layer: engine.drawLayer). */
   draw(LS) {
     if (!this.list.length) return;
     if (PX.off && PX.off.has("falls")) { this.list.length = 0; return; }
     const E = this.E, g = E.g, S0 = this.state(), on = E.gbOn; E.gbOn = false;
     const lit = (c, k) => c.map((v, i) => Math.round(Math.min(255, v * Math.min(1.15, LS.mult[i]) * k)));
     for (const [x0, y0, w0, len, par, o] of this.list) {
-      const S = o && o.ice ? Object.assign({}, S0, { frozen: true }) : S0, t = S.frozen || (o && o.still) ? 0 : E.t, dir = (o && o.dir) || 1;
+      const whole = !!(o && (o.still || o.dir < 0)), S = o && o.ice ? Object.assign({}, S0, { frozen: true }) : whole ? { flow: Math.max(0.7, S0.flow), frozen: false } : S0, t = S.frozen || (o && o.still) ? 0 : E.t, dir = (o && o.dir) || 1;
       const mpp = PX.CAM.lens.size(par), hz = PX.CAM.lens.hazeOf(LS, par), haze = LS.haze.map((v) => v * 255);
       // Stable lip identity follows the card or terrain chunk through
       // camera travel. Sample one history for the narrow sheet.
@@ -113,7 +114,7 @@ class Falls {
         this.histories.set(id,history);
       }
       history.sample(E.t,S.frozen?0:this.lipWind(x0,par,len*mpp));
-      const drift=age=>S.frozen?0:history.displacement(age,TAU)/mpp;
+      const drift=age=>S.frozen||whole?0:history.displacement(age,TAU)/mpp;
       const tone = (c) => lit(c, 1).map((v, i) => Math.round(v + (haze[i] - v) * hz));
       const C0 = tone(S.frozen ? [206, 224, 238] : [176, 212, 240]), C1 = tone(S.frozen ? [232, 242, 250] : [222, 240, 255]), C2 = tone([240, 248, 255]);
       const flow = S.flow, wpx = o && o.wide ? w0 : Math.max(1, Math.round(w0 * (0.5 + 0.5 * flow)));   // (o.wide: a river's whole lip - its width the river's, only its water thinner when low)
@@ -125,7 +126,7 @@ class Falls {
       for (let r = 0; r < end; r++) {
         const T = fallTime((r + 0.5) * mpp), dx = drift(T);   // (the wind taken up as it falls)
         const thickness=discharge/Math.hypot(Math.sqrt(GRAV*depth),GRAV*T);
-        if(!S.frozen && PX.brokenSheet(thickness,1)) firstBreak=Math.min(firstBreak,r);
+        if(!S.frozen && !whole && PX.brokenSheet(thickness,1)) firstBreak=Math.min(firstBreak,r);
         const out=Math.max(0,r-firstBreak), y=y0+dir*r;
         for (let k = 0; k < wpx + (out > 0 ? Math.floor(out * 0.12) : 0); k++) {
           // the streaks carried down at the water's speed, each some 8 px long at any distance (the water's time down a pixel is
@@ -133,7 +134,7 @@ class Falls {
           const ph = Math.floor((t - T) * SR + PX.hash01(k * 31 + y0 * 7, 81) * 3);
           const h = PX.hash2(k, ph, 82);
           let xx = x0 + k + dx, col;
-          if (S.frozen || !PX.brokenSheet(thickness,h)) { if (S.frozen && r > sheet * (0.4 + 0.6 * PX.hash01(k, 84))) continue;   // (an icicle: its columns end raggedly)
+          if (S.frozen || whole || !PX.brokenSheet(thickness,h)) { if (S.frozen && r > sheet * (0.4 + 0.6 * PX.hash01(k, 84))) continue;   // (an icicle: its columns end raggedly)
             col = h > 0.72 ? C2 : h > 0.35 ? C1 : C0; }
           else {                                        // spray: the sheet broken into falling drops, spreading and thinning into a
             // veil that the air takes (a long fall's water reaches the ground as mist, if at all): streaks, not dots, fading
