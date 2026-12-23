@@ -61,8 +61,8 @@ const REG = {
     dress: [[120, 240, 210], [246, 176, 204], [250, 244, 236]], particles: "fireflies",
     lantern: [150, 255, 230] },
   mycelium: { name: "Mycelium Hollow", sky: [[150, 112, 192], [250, 208, 228]], night: [[14, 6, 30], [48, 20, 62]],
-    far: [130, 98, 168], mid: [122, 90, 150], fol: [[196, 64, 150], [64, 172, 184], [236, 136, 56], [150, 88, 206]],
-    grass: [130, 100, 150], dirt: [190, 164, 180], fg: [40, 20, 54], path: "moss",
+    far: [104, 134, 164], mid: [70, 130, 126], fol: [[196, 64, 150], [64, 172, 184], [236, 136, 56], [150, 88, 206]],
+    grass: [62, 128, 118], dirt: [196, 174, 158], fg: [16, 48, 52], path: "moss", patch: [[142, 156, 84], [84, 150, 120]],   // (blue-green moss, golden lichen on it)
     dress: [[240, 120, 200], [110, 230, 240]], particles: "spores",
     lantern: [240, 140, 220] },
   frostspire: { name: "Frostspire Peaks", sky: [[118, 168, 222], [228, 240, 250]], night: [[4, 12, 34], [20, 40, 80]],
@@ -198,8 +198,8 @@ const SEASONS = {
     autumn: { fol: [[180, 160, 64], [150, 128, 52]], grass: [150, 144, 74], reed: [140, 110, 60] },
     winter: { fol: [[150, 160, 166], [130, 140, 146]], grass: [208, 218, 228], mid: [190, 202, 210], snow: true, frozen: true, reed: [150, 140, 120], fg: [90, 110, 120] } },   // (mid: the fen's meadows under snow - left out, they stayed summer green)
   mycelium: { spring: { fol: [[240, 156, 206], [156, 224, 232], [250, 204, 146], [204, 174, 242]] },
-    autumn: { fol: [[204, 112, 52], [164, 82, 44], [224, 162, 72], [142, 92, 122]], grass: [120, 80, 92] },
-    winter: { grass: [222, 212, 234], snow: true, frost: true, dirt: [200, 190, 214] } },
+    autumn: { fol: [[204, 112, 52], [164, 82, 44], [224, 162, 72], [142, 92, 122]], grass: [104, 122, 88] },
+    winter: { grass: [214, 224, 234], snow: true, frost: true, dirt: [198, 194, 204] } },
   frostspire: { spring: { grass: [116, 164, 110], pine: [46, 92, 84], pinesnow: true, dirt: [146, 128, 104],   // snowmelt: a deep new green, the road thawed
       patch: [[222, 230, 242], [150, 176, 120]] },                                                // last snow lying in patches, and the old pale grass
     summer: { grass: [112, 172, 92], pine: [40, 86, 70], pinesnow: false, dirt: [150, 130, 100], mid: [120, 160, 110] },

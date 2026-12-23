@@ -57,10 +57,10 @@ ivec2 texel(float vx, out float p) {
 const FS = HEAD + `uniform highp sampler2D PIC; uniform ivec2 PO; uniform float AL, GL[${RINGS}]; out vec4 o;
 /* (a ring moves by whole steps of the screen's grid; what is left over - GL, in steps - is each pixel shared with the one beside it) */
 void main() { float p, g = GL[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]; o = texelFetch(PIC, texel(vx, p) + PO, 0); if (g != 0.0) { vec4 n = texelFetch(PIC, texel(vx - sign(g) / CELLS, p) + PO, 0); if (n.a > 0.0 && o.a > 0.0) o = mix(o, n, abs(g)); } o *= AL; if (o.a == 0.0) discard; }`;
-const FSG = HEAD + `uniform highp sampler2D PIC, NRM, BASE, AUX; uniform ivec2 PO, SO; uniform float ST;
+const FSG = HEAD + `uniform highp sampler2D PIC, NRM, BASE, AUX; uniform ivec2 PO, SO; uniform float ST, OFF[${RINGS}];
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
 void main() { float p; ivec2 t = texel(vx, p); vec4 c = texelFetch(PIC, t + PO, 0), x = texelFetch(AUX, t + SO, 0), n = texelFetch(NRM, t + SO, 0); if (c.a < 0.5) discard;
-  oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; oZ = vec4(p, ST, -1.0, floor(x.g * 255.0 + 0.5)); oA = vec4(texelFetch(BASE, t + SO, 0).rgb, x.a); }`;
+  oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; oZ = vec4(p, ST, -1.0, floor(x.g * 255.0 + 0.5) + OFF[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]); oA = vec4(texelFetch(BASE, t + SO, 0).rgb, x.a); }`;
 const U = { PIC: 0, NRM: 1, BASE: 2, AUX: 3 };
 
 /* What a standing thing covers, by the screen's rows CELL at a time (a thing never changes its row): how far across anything of it reaches, and the
@@ -122,8 +122,8 @@ class LandMesh {
   /* Where each ring of a piece lies on the screen: its first texel's x, on the screen's own grid - a ring moves whole, so nothing drawn on it ever changes against
    * its neighbours. Counted from the piece in view (at.k0), worked out here: along the road these are tens of thousands of pixels, and the chip has not the digits
    * to take one such number from another (it moved the land in steps of four and eight). Piece k's: (k - k0) n_j more. */
-  shifts(b) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, at = new Float32Array(RINGS); at.k0 = Math.floor(C / B.CW); at.over = new Float32Array(RINGS); for (let j = 0; j < RINGS; j++) { const v = (C * B.p[j] - PX.W / 2) * S, r = Math.round(v); at[j] = at.k0 * B.n[j] - r / S; at.over[j] = (r - v) * PX.glideAt(B.p[j]); } return at; }
-  band(P, b, grid, at) { const gl = this.gl; if (P.at !== at) { P.at = at; gl.uniform1fv(P.u.AT, at); if (P.u.GL) gl.uniform1fv(P.u.GL, at.over); gl.uniform1i(P.u.K0, at.k0); } if (P.b === b) return; P.b = b; const B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
+  shifts(b) { const B = PX.landBand(b), S = this.E.S, C = this.E.world.camXf + PX.W / 2, at = new Float32Array(RINGS); at.k0 = Math.floor(C / B.CW); at.over = new Float32Array(RINGS); at.off = new Float32Array(RINGS); for (let j = 0; j < RINGS; j++) { const go = this.E.world.camXf * B.p[j] * S, lie = PX.W / 2 * (B.p[j] - 1) * S, dg = Math.round(go) - go, r = Math.round(go) + Math.round(lie), dl = Math.round(lie) - lie;   /* (its scroll and its place each put on the grid on their own, as all that stands on it: stage.js stepped) */  at[j] = at.k0 * B.n[j] - r / S; const gl = PX.glideAt(B.p[j]); at.over[j] = (dg + dl) * gl; at.off[j] = PX.TRUE.pack(at[j] - Math.floor(at[j]) + (dg + dl * gl) / S); } return at; }
+  band(P, b, grid, at) { const gl = this.gl; if (P.at !== at) { P.at = at; gl.uniform1fv(P.u.AT, at); if (P.u.GL) gl.uniform1fv(P.u.GL, at.over); if (P.u.OFF) gl.uniform1fv(P.u.OFF, at.off);   /* (off: where each ring truly lies, gbgl.js PX.TRUE) */ gl.uniform1i(P.u.K0, at.k0); } if (P.b === b) return; P.b = b; const B = PX.landBand(b), u = P.u; if (u.RP) gl.uniform1fv(u.RP, B.p); gl.uniform1iv(u.RN, B.n); gl.uniform1f(u.CELLS, grid); }
   /* Whether any of rings j0..j1 comes into view: what lies off the screen is not sent. */
   inView(b, at, k, j0, j1) { const B = PX.landBand(b); for (let j = j0; j <= j1; j++) if ((k - at.k0) * B.n[j] + at[j] < PX.W && (k - at.k0 + 1) * B.n[j] + at[j] > 0) return true; return false; }
   strip(j0, j1) { const gl = this.gl; gl.drawElements(gl.TRIANGLES, (j1 - j0) * COLS * 6, gl.UNSIGNED_SHORT, j0 * COLS * 12); }
@@ -217,13 +217,13 @@ class LandMesh {
     if (t.show && t.tk !== tk && (!t.tk || !t.tinted || this.relit++ < RELIT)) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, t.hor ? LS.snowLie : LS.standLie); t.tk = tk; }   // (a landform is ground: what lies on the ground lies on it)
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
     if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? PX.lampAt(E.lampOn, t.lampS) * PX.upLate(lx, ly, (LS.asleep || 0) * (t.sleeps || 0), t.pane) : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
-    const was = E.gbPar, sn = E.snap(x), gk = PX.glideAt(p), X = sn + (x - sn) * gk;
-    if (t.show) { E.gbPar = p + 0.0005; E.g.glide = gk > 0;
+    const was = E.gbPar, sn = E.stepped(x, p), gk = PX.glideAt(p), X = sn + (x - sn) * gk;
+    if (t.show) { E.gbPar = p + 0.0005; const go = E.world.camXf * p; E.gbLies = [(E.snap(go) - go) * (1 - gk), 0]; E.g.glide = gk > 0;
       const rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null, whole = t.bits && !rects ? t.bits : [[0, 0, t.w, t.h]];   // (bits: only where its things are, when its builder says)
       for (const [x0, y0, x1, y1] of t.show) for (const [bx, by, bw, bh] of whole) { const a = Math.max(bx, x0), u = Math.max(by, y0), b = Math.min(bx + bw, x1), v = Math.min(by + bh, y1);
         if (b > a && v > u && X + a < W && X + b > 0) E.g.drawImage(t.tinted, a, u, b - a, v - u, X + a, t.y + u, b - a, v - u); }
       if (rects) { const x0 = Math.min(...t.show.map((q) => q[0])), x1 = Math.max(...t.show.map((q) => q[2])); E.env.drawBoughs(t.tinted, x, t.y, rects, [x0 || -99, t.show[0][1], x1 === t.w ? x1 + 99 : x1, t.show[t.show.length - 1][3]]); } }   // (a tree large enough to have boughs bends by them, over itself at rest: where one swings off, the leaves behind it show, not the sky)
-    E.g.glide = false; E.gbPar = was; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y); if (t.sheds) E.letGo(t.sheds, x, t.y);
+    E.g.glide = false; E.gbPar = was; E.gbLies = null; if (t.smoke) E.hearthSmoke(t.smoke, X, t.y); if (t.sheds) E.letGo(t.sheds, x, t.y);
   }
   /* ---- the same strips into the G-buffer (between C.begin and C.end) */
   note(rec) {

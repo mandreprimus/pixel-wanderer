@@ -46,7 +46,7 @@ const { FEET_Y } = PX;   // (gen.js: the shared rows)
  * (buildDepth) and on the chip (gbChip). Each is an array led by its kind:
  *   [REC.PIECE, piece, x, layerName, clip]                         a layer's piece (its own runs, facings and depth)
  *   [REC.POND, piece, x, layerName, clip]                          the water in a piece of the ground, laid before what floats on it and before the ground round it
- *   [REC.IMAGE, src, x0, y0, flip, sy0, sy1, layerName, sx0, sx1, graw, img, par, xs, ys]   (par: its own pace when the drawing gave one, E.gbPar; xs, ys: x0, y0 on the screen's grid)   a lit image (a sprite, a prop): the rows
+ *   [REC.IMAGE, src, x0, y0, flip, sy0, sy1, layerName, sx0, sx1, graw, img, par, xs, ys, off]   (par: its own pace when the drawing gave one, E.gbPar; xs, ys: x0, y0 on the screen's grid; off: how far from x0 it truly lies, gbgl.js PX.TRUE)   a lit image (a sprite, a prop): the rows
  *                                                                  sy0..sy1 and columns sx0..sx1 of src drawn at x0, y0
  *   [REC.FILL, glow, x0, y0, x1, y1, layerName, styleWord, face, shade, par, box, material]   (box: [x0, y0, x1, y1] on the screen's grid)   a rectangle filled (glow 255: a light's own fill;
  *                                                                  shade: the sun kept from it already in its colour, 0..255)
@@ -369,8 +369,10 @@ class Stage {
     let sx0 = 0, sx1 = img.width, sy0 = 0, sy1 = img.height, dx = a, dy = b;
     if (n === 5) { if (c !== img.width || d !== img.height) return; }
     else if (n === 9) { if (c !== h || d !== i) return; sx0 = a; sx1 = a + c; sy0 = b; sy1 = b + d; dx = e - a; dy = f - b; }   // a part of it: a band of rows (a thing being put up, revealOf), a box of an atlas
-    const src = img.gsrc, xs = Math.round(dx * m.a + m.e - this.ox) / S, ys = Math.round(dy * m.d + m.f) / S, x = Math.round(xs), y = Math.round(ys);
-    this.gb.rec.push([REC.IMAGE, src, x, y, !!img.gflip, sy0, sy1, this.curLayer, sx0, sx1, img.graw || null, img, this.gbPar ?? null, xs, ys]);   // (img: the lit picture itself, for the chip's copy: gbChip; gbPar: its own pace, when the drawing gives one)
+    const src = img.gsrc, xt = (dx * m.a + m.e - this.ox) / S, xs = Math.round(xt * S) / S, ys = Math.round(dy * m.d + m.f) / S, y = Math.round(ys);
+    // (gbLies: when the drawing knows better than where it was put on the screen's grid: how far off it truly lies, and its row's scroll - then its cell goes with the ground it stands on, step for step)
+    const lie = this.gbLies, go = lie ? lie[1] : 0, on = Math.round(go * S) / S, x = go ? Math.round(xs + on) - Math.round(go) : Math.round(xs), off = (lie ? (go ? xs + on - go : xt + lie[0]) : xs) - x;
+    this.gb.rec.push([REC.IMAGE, src, x, y, !!img.gflip, sy0, sy1, this.curLayer, sx0, sx1, img.graw || null, img, this.gbPar ?? null, xs, ys, off]);   // (img: the lit picture itself, for the chip's copy: gbChip; gbPar: its own pace, when the drawing gives one)
   }
   gbSky(img, a, b) {
     const m = this.gbArt(); if (!m || Math.abs(m.a / this.S - 1) > 1e-6) return;
@@ -569,6 +571,9 @@ class Stage {
   }
   close() { PX.reliefLater = null; this.pool.close(); if (this.lamps) this.lamps.close(); this.chunks.clear(); this.spriteCache.clear(); this.chip.close(); this.g.close(); }
   snap(x) { return Math.round(x * this.S) / this.S; }
+  /* The same for what stays where it is in the world, at screen x and pace p: its place and the scroll each put on the grid on
+   * their own, so all that goes by at one pace - the ground, what stands on it - steps on the same frame. k: the grid's steps an art pixel. */
+  stepped(x, p, k = this.S) { const go = (this.world.camX || 0) * p; return (Math.round((x + go) * k) - Math.round(go * k)) / k; }
   /* The picture's two scales (art pixels; the effects' half pixels). this.ox is where the picture's left edge lies on
    * whatever is being drawn on (0 on the screen; a crossing's zone canvas starts at its edge): everything that sets a
    * transform outright goes through it, so a thing drawn into a zone lands where it would on the screen. */
@@ -914,7 +919,7 @@ class Stage {
    * and loads it back (made in two parts it costs 10-30 ms a frame). */
   gbChip(from = 0, to = this.gb.rec.length, last = false) {   // from, to: the records this part makes (from 0: a new frame's, cleared first); last: the frame's whole now (packed for gbAsk)
     const C = this.gbGL, gb = this.gb, SI = PX.GB_STAGE_ID, K = PX.GBufGL.K, GW = W, GH = H, o = this.gbQ || (this.gbQ = {});
-    const set = (kind, z, st, ft) => { o.kind = kind; o.z = z; o.st = st; o.ft = ft; o.ox = o.oy = o.cox = o.coy = o.nox = o.noy = o.gx = o.cw = o.sc = o.flipW = o.shK = 0; o.c = o.n = o.s = o.a = o.m = null; o.col = false; o.face = o.word = o.mid = undefined; return o; };
+    const set = (kind, z, st, ft) => { o.kind = kind; o.z = z; o.st = st; o.ft = ft; o.ox = o.oy = o.cox = o.coy = o.nox = o.noy = o.gx = o.cw = o.sc = o.flipW = o.shK = o.off = 0; o.c = o.n = o.s = o.a = o.m = null; o.col = false; o.face = o.word = o.mid = undefined; return o; };
     // a source's facings: the chip light's own copy when it has one (in its atlas, at nox, noy), not a second upload of the same bytes
     // (and its own colour, albedo, the chip light's base beside its facings at the same place; none: worked out from its lit colour)
     const nrmOf = (src, w, h) => { const M = src.chipM; if (M && M.owner === this.chip && M.nrm) return [M.nrm, M.sx || 0, M.sy || 0, M.base || null, M.aux || null];
@@ -923,6 +928,7 @@ class Stage {
     // (each record where it is drawn: at the picture's size on the screen's grid, as blitRuns, blitGround and the images
     // put it; at the art's size, rounded to the art's grid as buildDepth does)
     const fx = C.GX > 1, fy = C.GY > 1, gq = 1 / C.GX, onGrid = (v) => Math.round(v * C.GX) / C.GX;   // (across on its columns, down on its rows)
+    const rowOff = (v) => { const c = (this.world.camX || 0) * PAR.ground * this.groundScale(v); return Math.round(c / gq) * gq - c; };   // (where a row of the ground truly lies: groundX)
     C.begin(!from);
     for (let ri = from; ri < to; ri++) { const r = gb.rec[ri];
       if (r[0] === REC.PIECE || r[0] === REC.POND) {                                  // a piece of a layer
@@ -932,19 +938,19 @@ class Stage {
           if (r[0] === REC.POND) { const lr = this.lakeRows(c);   // its water, facing the sky (as buildDepth)
             for (let v = 0; v < Math.min(lr.length, GH); v++) { const rr = lr[v]; if (!rr.length) continue;
               const cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;
-              set(K.FILL, this.zOf("ground", v + 0.5), st, -1); o.mid = PX.matId(this.water && this.water.icy ? "ice" : "water"); o.face = PX.skyFace(o.mid); o.word = this.water.deepWord || 0;   // (its own colour, as lakes.js painted it: what its mirror is tinted by)
+              set(K.FILL, this.zOf("ground", v + 0.5), st, -1); o.off = rowOff(v); o.mid = PX.matId(this.water && this.water.icy ? "ice" : "water"); o.face = PX.skyFace(o.mid); o.word = this.water.deepWord || 0;   // (its own colour, as lakes.js painted it: what its mirror is tinted by)
               for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, this.groundX(x + rr[q], v, gq)), v, Math.min(R1, this.groundX(x + rr[q + 1], v, gq)), v + 1, o); }
             continue; }
           const rows = this.chunkSpans(c), sh = c.trawShade ? C.array(c.trawShade, c.w, c.h) : null;
           for (let v = 0; v < Math.min(rows.length, GH); v++) { const rr = rows[v]; if (!rr.length) continue;
             const cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;
-            set(K.GROUND, this.zOf("ground", v + 0.5), st, v); o.c = pic; o.n = nt; o.a = at; o.m = mt; o.s = sh; o.col = has && pic; o.cox = cox; o.coy = coy; o.nox = nox;
+            set(K.GROUND, this.zOf("ground", v + 0.5), st, v); o.off = rowOff(v); o.c = pic; o.n = nt; o.a = at; o.m = mt; o.s = sh; o.col = has && pic; o.cox = cox; o.coy = coy; o.nox = nox;
             o.noy = noy; o.sc = this.groundScale(v); o.gx = x; o.cw = c.w;
             for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, this.groundX(x + rr[q], v, gq)), v, Math.min(R1, this.groundX(x + rr[q + 1], v, gq)), v + 1, o); }
           continue;
         }
         if (!pic) continue;
-        const cx0 = onGrid(x); set(K.IMAGE, this.zOf(name), st, -1); o.c = pic; o.cox = cox; o.coy = coy; o.n = nt; o.a = at; o.m = mt; o.nox = nox; o.noy = noy; o.col = has; o.ox = cx0; o.oy = 0;
+        const cx0 = onGrid(x); set(K.IMAGE, this.zOf(name), st, -1); o.off = (this.glides(name) ? x : this.snap(x)) - cx0; o.c = pic; o.cox = cox; o.coy = coy; o.n = nt; o.a = at; o.m = mt; o.nox = nox; o.noy = noy; o.col = has; o.ox = cx0; o.oy = 0;
         // (its shade already in its light - its own crests' at a low sun, what stands in it: landShade - so the passes that
         // keep more of the sun off it, the land behind it, take only what is not kept off already: gpass shadowAt)
         { const la = c.lShade ? c.lShade.a : c.shade; if (la && la.length === c.w * c.h) o.s = C.array(la, c.w, c.h, c.lShade ? c.lShade.v : 0); }
@@ -958,11 +964,11 @@ class Stage {
       }
       if (r[0] === REC.LAND) { this.landMesh.note(r); continue; }
       if (r[0] === REC.IMAGE) {                                  // a lit image
-        const [, src, xa, ya, flip, sy0, sy1, name, sx0, sx1, graw, img, par, xs, ys] = r, st = SI[name] || 0; if (!src.rgba) continue;
+        const [, src, xa, ya, flip, sy0, sy1, name, sx0, sx1, graw, img, par, xs, ys, off] = r, st = SI[name] || 0; if (!src.rgba) continue;
         const pic = C.picture(img), [cox, coy] = C.picOff; if (!pic) continue;
         const x0 = fx ? onGrid(xs) : xa, y0 = fy ? Math.round(ys * C.GY) / C.GY : ya;
         const { w, h } = src, foot = ya + (src.gfootOff ?? h - 1), z = par != null ? par : name === "ground" ? this.zOf("ground", foot) + 0.01 : this.zOf(name);
-        set(K.IMAGE, z, st, foot); o.c = pic; o.cox = cox; o.coy = coy; [o.n, o.nox, o.noy, o.a, o.m] = nrmOf(src, w, h); o.col = true; o.flipW = flip ? w : 0; o.ox = x0; o.oy = y0;
+        set(K.IMAGE, z, st, foot); o.off = xa + off - x0; o.c = pic; o.cox = cox; o.coy = coy; [o.n, o.nox, o.noy, o.a, o.m] = nrmOf(src, w, h); o.col = true; o.flipW = flip ? w : 0; o.ox = x0; o.oy = y0;
         if (src.farB) { o.s = C.array(src.farB, w, h); o.z = PX.CAM.par(src.farR[0]); o.sc = src.farR[0] / src.farR[1]; }   // (a wide place: each pixel as far off as it is)
         C.quad(Math.max(0, x0 + (flip ? w - sx1 : sx0)), Math.max(0, y0 + Math.max(0, sy0)), Math.min(GW, x0 + (flip ? w - sx0 : sx1)), Math.min(GH, y0 + Math.min(h, sy1)), o);
         continue;
@@ -975,7 +981,7 @@ class Stage {
       }
       const [, mat, xa0, ya0, xa1, ya1, name, word, given, shK, par, fb] = r, st = SI[name] || 0;   // an opaque fill
       const x0 = fx && fb ? onGrid(fb[0]) : xa0, x1 = fx && fb ? onGrid(fb[2]) : xa1, y0 = fy && fb ? Math.round(fb[1] * C.GY) / C.GY : ya0, y1 = fy && fb ? Math.round(fb[3] * C.GY) / C.GY : ya1;
-      set(K.FILL, par != null ? par : name === "ground" ? this.zOf("ground", ya1 - 1) + 0.01 : this.zOf(name), st, given != null ? -1 : ya1 - 1);
+      set(K.FILL, par != null ? par : name === "ground" ? this.zOf("ground", ya1 - 1) + 0.01 : this.zOf(name), st, given != null ? -1 : ya1 - 1); o.off = fb ? fb[0] - x0 : 0;
       o.face = given != null ? given : mat ? (PX.GB_FACE_OUT & 0x00ffffff) | (mat << 24) : PX.GB_FACE_OUT; o.word = word; o.shK = shK || 0; o.mid = r[12] || undefined;
       C.quad(Math.max(0, x0), Math.max(0, y0), Math.min(GW, x1), Math.min(GH, y1), o);
     }
@@ -1071,7 +1077,7 @@ class Stage {
    * through the same flush as the glows, so they keep the layer order. */
   emit(x, y, w, h, col, level = 1, par = null, mat = null) {   // (mat: what it is - a flame, an ember: how bright, emit.js)
     this.emitLight(x, y, w, h, col, level, par, mat);
-    level *= this.airKeeps(x + w / 2, y + h / 2, par); if (level > 0.02) this.fx.glow.px.push([Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), col, Math.min(1.5, level)]); }
+    level *= this.airKeeps(x + w / 2, y + h / 2, par); if (level > 0.02) this.fx.glow.px.push([this.snap(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), col, Math.min(1.5, level)]); }
   /* What pixels that are their own light give off (emit.js, the rule for all that glows): an area source of their size and
    * light, at their own depth (par, else what is being drawn; in the open sky over the far land, light.js). */
   emitLight(x, y, w, h, col, level = 1, par = null, mat = null, id = null) {   // id: who it is, if it moves (a spark, a firefly): its light followed from frame to frame (light.js)
@@ -1140,9 +1146,12 @@ class Stage {
    * row steps on the same frame and the gaps between never change (rounding the sum per thing put neighbours a pixel
    * apart on alternate frames: a town's houses inchworming - the motion). */
   groundX(x, y, q) {
-    const s = this.groundScale(y), c = (this.world.camX || 0) * PAR.ground, k = q ? 1 / q : this.S;
-    return Math.round((W / 2 + (x + c - W / 2) * s) * k) / k - Math.round(c * s * k) / k;
+    return this.stepped(W / 2 + (x - W / 2) * this.groundScale(y), this.groundPar(y), q ? 1 / q : this.S);
   }
+  /* How far row y of the ground has gone by, on the screen's grid (landmesh.js shifts): its texel t, a pixel of the ground that
+   * never changes, stands at t less this, and holds the ground at (t + 0.5) / groundScale(y) from the world's start. What is
+   * worked out a pixel of the ground at a time (wet earth, rime, grass leaning) asks by the texel, never by the screen's pixel. */
+  groundGone(y) { const p = this.groundPar(y), k = this.S; return (Math.round((this.world.camX || 0) * p * k) + Math.round(W / 2 * (p - 1) * k)) / k; }
   /* A picture of the ground layer (a chunk, its water's shimmer, its snow) drawn row by row on the receding ground. Each
    * row's ends are put on whole screen pixels, the same for neighbouring chunks, so no seam opens between them. */
   blitGround(img, runs, x) {
@@ -1183,8 +1192,10 @@ class Stage {
     // (its shade is the sun's ray's, asked every frame: gpass.js FS_RAY)
     if (st.tk !== tk || !st.tinted || (st.tinted.isLit && !st.tinted.chip.t)) { st.tinted = this.lit(st, LS, h, false, true, true, null, 0, st.tinted, LS.standLie); st.tk = tk; }   // (its picture let go on the chip: lit again)
     const rects=st.branch && this.env.sway?.(st,left,this.groundScale(st.foot),st.y);
+    this.gbLies = [0, (this.world.camX || 0) * PAR.ground * this.groundScale(st.foot)];
     if(rects) { if (!st.boughs.some((b) => b.wood)) this.g.drawImage(st.tinted, this.snap(left), st.y); this.env.drawBoughs(st.tinted,left,st.y,rects); }   // (a crown whose wood stands still swings over itself at rest)
     else this.g.drawImage(st.tinted, this.snap(left), st.y);
+    this.gbLies = null;
     if (st.glints) this.glints(st.glints, this.snap(left), st.foot * 131, LS, 1, st.y);
     if (st.smoke) this.hearthSmoke(st.smoke, left, st.y);
     if (st.sheds) this.letGo(st.sheds, left, st.y);

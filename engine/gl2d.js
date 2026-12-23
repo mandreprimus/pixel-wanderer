@@ -50,7 +50,7 @@ ${G[0] === "g" ? GLIDE : ""}void main() {
   // one picture a batch (T1) and the fills (slot 0, no picture): one lookup a pixel. A choice among eight pictures in one
   // batch cost every pixel all eight lookups on this chip (it runs every branch): 4-8 ms a frame (pw perf, Deepwood)
   vec4 s = vu == 0 ? vec4(1.0) : ${G};
-  o = mode == 1 ? vec4(vec3(s.a * vc.a), 1.0) : mode == 2 ? vec4(s.rgb * vc.a, 1.0) : s * vc;
+  o = mode == 1 ? vec4(vec3(s.a * vc.a), 1.0) : s * vc;
 }`;
 const UNITS = 2, FLOATS = 9, MAXQ = 8192;   // texture slots a batch (0: white, for fills; 1: the batch's one picture), floats a vertex, quads a batch
 const BUDGET = 160 * 1024 * 1024;           // texture memory kept before the longest unused are dropped
@@ -213,15 +213,6 @@ class GL2D {
   /* The same with a texture of the chip's own at the art's size (gpass.js), over its box (x, y, w, h) in art pixels. */
   brightenTex(t, x, y, w, h) {
     this.flush(); const gl = this.gl; gl.blendFunc(gl.DST_COLOR, gl.ONE); gl.uniform1i(this.uMode, 1); this.mode = 1; this.blend = "brighten";
-    const al = this.st.alpha, W = PX.W, H = PX.H; this.st.alpha = 1;
-    this.quad(t, false, x, y, w, h, x / W, y / H, (x + w) / W, (y + h) / H, 1, 1, 1, 1, 1, 1, 1, 1); this.flush();
-    this.st.alpha = al; gl.uniform1i(this.uMode, 0); this.mode = 0; this.setBlend(this.st.op);
-  }
-  /* Light on surfaces, by channel (gpass.js lamps: a lamp's and the bounce's): each pixel's own colour times (1 + the
-   * picture's colour, channel by channel) - a warm lamp brings out the reds of what it falls on and leaves a black thing
-   * black, as light does; nothing is added that the surface does not have. */
-  brightenRGB(t, x, y, w, h) {
-    this.flush(); const gl = this.gl; gl.blendFunc(gl.DST_COLOR, gl.ONE); gl.uniform1i(this.uMode, 2); this.mode = 2; this.blend = "brighten";
     const al = this.st.alpha, W = PX.W, H = PX.H; this.st.alpha = 1;
     this.quad(t, false, x, y, w, h, x / W, y / H, (x + w) / W, (y + h) / H, 1, 1, 1, 1, 1, 1, 1, 1); this.flush();
     this.st.alpha = al; gl.uniform1i(this.uMode, 0); this.mode = 0; this.setBlend(this.st.op);

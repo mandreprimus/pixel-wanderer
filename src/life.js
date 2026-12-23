@@ -431,10 +431,12 @@ class Life {
     const NR = 512, NY = H >> 1, R = this.wetR || (this.wetR = { tag: new Int32Array(NR * NY).fill(-2147483648), low: new Float32Array(NR * NY), sh: new Uint8Array(NR * NY), cr: new Uint8Array(NR * NY), t: new Float32Array(NR * NY) }), now = this.t;
     let fresh = 160, reask = 48;
     for (let y = G0 + 4; y < H - 1; y += 2) {
-      const sc = E.groundScale(y), cw = 4, rb = (y >> 1) * NR; let run = -1, rl = 0, shade = 0, crown = 0;
-      const flush = (end) => { if (run >= 0 && rl) E.wetLay(run, y, end - run, 2, rl === 2 ? d2 : d1); run = -1; rl = 0; };   // (a run of cells alike)
-      for (let sx = 0; sx < W; sx += cw) {
-        const wx = Math.floor((cam + W / 2 + (sx - W / 2) / sc) / 4), i = rb + (wx & (NR - 1));
+      const sc = E.groundScale(y), cw = 4, rb = (y >> 1) * NR; let run = 0, rl = 0, shade = 0, crown = 0;
+      const rows = [y, y + 1].map((v) => [v, E.groundScale(v), Math.floor(E.groundGone(v) + 0.5)]);
+      const flush = (end) => { if (rl) for (const [v, s, q] of rows) { const a = Math.ceil(run * cw * s - 0.5) - q, b = Math.ceil(end * cw * s - 0.5) - q; if (b > a) E.wetLay(a, v, b - a, 1, rl === 2 ? d2 : d1); } rl = 0; };   // (a run of cells alike, on each row where the ground's own pixels are)
+      const wa = Math.floor((cam + W / 2 - W / 2 / sc) / cw) - 1, wb = Math.ceil((cam + W / 2 + W / 2 / sc) / cw) + 1;
+      for (let wx = wa; wx <= wb; wx++) {
+        const sx = W / 2 + (wx * cw - cam - W / 2) * sc, i = rb + (wx & (NR - 1));
         if (R.tag[i] !== wx) { R.tag[i] = wx; R.low[i] = PW.fbm2(wx / 9, y / 5, 1407, 2); R.t[i] = -1e9; }   // (the lie: cheap, at once)
         const unasked = R.t[i] < -1e8;
         if (now - R.t[i] > 3 + (wx % 7 + 7) % 7 * 0.4 && (unasked ? fresh-- > 0 : reask-- > 0)) {
@@ -444,9 +446,9 @@ class Life {
         let v = this.wet * 1.5 - (0.25 + 0.5 * (1 - low)) * (1 - this.wet) - (1 - shade) * sun * 0.25 * (1 - this.wet);   // high and sunlit ground dries first
         if (raining && crown) v = Math.min(v, 0.05);   // under a crown, kept dry
         const lv = v < 0.25 ? 0 : v > 0.7 ? 2 : 1;
-        if (lv !== rl) { flush(sx); if (lv) { run = sx; rl = lv; } }
+        if (lv !== rl) { flush(wx); if (lv) { run = wx; rl = lv; } }
       }
-      flush(W);
+      flush(wb + 1);
     }
   }
   /* Insects drawn to light and flowers: on a mild night two or three moths at every lamp, window and fire,
@@ -503,9 +505,9 @@ class Life {
     const F0 = this.frostState(), k = Math.max(force, F0.formed); if (k <= 0.05) return;
     if (!glit) return;
     // (the rime itself lies in the ground's own colour by its light: groundRime; here its ice needles, each a facet turned its own way: the stage's facet rule)
-    const sparks = [], cam = w.camX, gb = E.gbAsk ? E.gbAsk() : null, TK = this.frostTk || (this.frostTk = Uint8Array.from({ length: 256 }, (_, i) => { try { const M = PW.material(i); return !M.gloss && !M.glow && !M.lamp ? 1 : 0; } catch (e) { return 1; } }));
-    for (let y = G0 + 4; y < H - 1; y++) { const sc = E.groundScale(y);
-      for (let sx = 0; sx < W; sx += 2) { const wx = Math.round(cam + W / 2 + (sx + 1 - W / 2) / sc) >> 1; if (hash01(wx, y * 3 + 1) > 0.14 * k || gb && !TK[gb.m(y * W + sx)]) continue;
+    const sparks = [], gb = E.gbAsk ? E.gbAsk() : null, TK = this.frostTk || (this.frostTk = Uint8Array.from({ length: 256 }, (_, i) => { try { const M = PW.material(i); return !M.gloss && !M.glow && !M.lamp ? 1 : 0; } catch (e) { return 1; } }));
+    for (let y = G0 + 4; y < H - 1; y++) { const gone = E.groundGone(y);
+      for (let wx = Math.ceil(gone / 2), sx; (sx = wx * 2 - gone) < W; wx++) { if (hash01(wx, y * 3 + 1) > 0.14 * k || gb && !TK[gb.m(y * W + Math.floor(sx))]) continue;
         const a = E.facet(sx, y, wx * 977 + y, LS, 500) * glit * 2; if (a > 0.3) sparks.push(sx, y, a); } }
     for (let i = 0; i < sparks.length; i += 3) E.emit(sparks[i], sparks[i + 1], 1, 1, [255, 255, 250], sparks[i + 2] * Math.min(1, LS.mult[1] + 0.3));   // sun (or moon) off the ice crystals
   }
@@ -608,13 +610,9 @@ class Life {
         for (let q = 0; q < nsub; q++) { v += h * (om * om * (F - d) - 2 * ze * om * v); d += h * v; }
         D[j] = d; V[j] = v;
       }
-      let ba = NaN, bb = NaN, blade = 0;
       for (let x = 0, o = y * W; x < W; x++, o++) {
-        const wx = cam + W / 2 + (x - W / 2) / sc, fi = wx / CW3 - 0.5, i = Math.floor(fi), a0 = D[i & M];
-        const bend = a0 + (D[(i + 1) & M] - a0) * (fi - i);          // the lean under this pixel, between its two springs
-        const ka = Math.floor(wx / 3), kb = Math.floor(wx * 0.37);   // each blade its own stiffness: streaks along the wind
-        if (ka !== ba || kb !== bb) { ba = ka; bb = kb; blade = H2(ka, kb + y * 7, 613) * 0.35; }
-        const L = (bend - blade) * 7 + 0.5; buf[o] = L < 0 ? 0 : L > 7 ? 7 : L;
+        const fi = (cam + W / 2 + (x + 0.5 - W / 2) / sc) / CW3 - 0.5, i = Math.floor(fi), a0 = D[i & M];
+        buf[o] = Math.max(0, Math.min(255, (a0 + (D[(i + 1) & M] - a0) * (fi - i)) * 128));          // the lean here, between its two springs (which blade it is, and how stiff: gpass lean)
       }
     }
     E.leanField = { buf, lv: Float32Array.from(LV) };   // (laid by the engine once the ground is drawn: stage.js, gpass lean)

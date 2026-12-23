@@ -36,12 +36,12 @@ const K = { FILL: 0, IMAGE: 1, GROUND: 2, SEA: 5 };
 // the Pi's chip runs every branch of a chain of lookups, so a chain of twelve asked three times was 36 reads a cell
 // (16 samplers in all: the most a shader may use on every WebGL2 screen - the Pi's chip allows 24 and hid that m's four made
 // it 18, which Windows' Chrome refuses: "FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)")
-const ROLE = { c: [0, 4], n: [4, 4], s: [8, 2], a: [10, 4], m: [24, 2] }, UNITS = 26, UP = 15, FLOATS = 26, MAXQ = 8192;   // (a: the sources' own colours, albedo - units gpass rebinds before its passes)   // [first unit, how many]; the unit used for uploads; floats a vertex; quads a batch
+const ROLE = { c: [0, 4], n: [4, 4], s: [8, 2], a: [10, 4], m: [24, 2] }, UNITS = 26, UP = 15, FLOATS = 27, MAXQ = 8192;   // (a: the sources' own colours, albedo - units gpass rebinds before its passes)   // [first unit, how many]; the unit used for uploads; floats a vertex; quads a batch
 
 const VS = `#version 300 es
-in vec2 p; in vec4 a0, a1, a2, a3, a4; in vec2 a5, a6;
+in vec2 p; in vec4 a0, a1, a2, a3, a4; in vec2 a5; in vec3 a6;
 uniform vec2 R;
-flat out vec4 b0, b1, b2, b3, b4; flat out vec2 b5, b6;
+flat out vec4 b0, b1, b2, b3, b4; flat out vec2 b5; flat out vec3 b6;
 void main() { b0 = a0; b1 = a1; b2 = a2; b3 = a3; b4 = a4; b5 = a5; b6 = a6; gl_Position = vec4(p.x / R.x * 2.0 - 1.0, p.y / R.y * 2.0 - 1.0, 0.0, 1.0); }`;
 // b0: origin x, y (where the picture's cell 0, 0 lands), kind, z
 // b1: stage, foot, colour slot, facing slot (-1: none, the given facing)
@@ -49,6 +49,15 @@ void main() { b0 = a0; b1 = a1; b2 = a2; b3 = a3; b4 = a4; b5 = a5; b6 = a6; gl_
 // b3: the given facing (low, high 16 bits), the given colour (low, high)
 // b4: the ground piece's x, its width; where the colour picture lies in its texture (a cell of chiplight's pages)
 // b5: where the facings lie in their texture (the chip light's own copy, a cell of its atlas for a small source)
+// b6: the own colour's slot, the material's slot (or a fill's id), and how far to the right of its cell it truly lies (PX.TRUE)
+/* Where a surface truly is. The cells are whole art pixels, and what goes by is almost never at one: each cell keeps how far across from itself its
+ * surface lies (-1.2 to 1.2 art px) in the fraction of its depth's fourth number, whose whole part is the shade already on it. What is worked out from
+ * the cells is worked out there (the sun's ray), and laid on the picture where the picture shows that surface (shownOff: gpass.js over) - on whole steps
+ * of the screen near by, between them far off (landmesh.js glideAt) - so nothing laid ever moves but with what it lies on. */
+PX.TRUE = { pack: (v) => 0.5 + 0.4 * Math.max(-1.2, Math.min(1.2, v)), GLSL: `
+float shadeOf(vec4 z) { return floor(z.w) / 255.0; }
+float trueOff(vec4 z) { return (fract(z.w) - 0.5) * 2.5; }
+` };
 /* The materials' properties by id (materials.js PX.materialTable: 256 ids x 8 rows of four), one float texture on a
  * unit of its own that nothing else binds: every pass that asks what a pixel is made of reads it (matRow(id, row)), so
  * a material's numbers reach every system at once. Uploaded again when a material changes. */
@@ -78,7 +87,7 @@ uniform float FOC;   // the lens's focal length, art px (PX.CAM.F): a pixel's re
 uniform vec4 SNOWM[64]; uniform float SNOW;   // (SNOWM: each material's snow hold, four ids a vector - materials.js PX.snowTable: this shader's samplers are all taken)
  uniform vec3 SNOWC, SNOWR;   // snow lying on the ground (chiplight.js snowAt): by material, how much at most, its colour (0..1), the trodden rows
 uniform vec3 MULT;   // (the light on a surface facing out, shown: what a colour not lit on the chip was lit by - its albedo is its colour over it)
-flat in vec4 b0, b1, b2, b3, b4; flat in vec2 b5, b6;
+flat in vec4 b0, b1, b2, b3, b4; flat in vec2 b5; flat in vec3 b6;
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
 ${Object.entries(ROLE).map(([r, [a, n]]) => [r, [a, plain ? (r === "s" ? 0 : PLAIN) : n]]).map(([r, [a, n]]) => `vec4 at_${r}(int s, ivec2 q) {
   ${Array.from({ length: n }, (_, i) => `if (s == ${i}) return texelFetch(T${a + i}, q, 0);`).join("\n  ")}
@@ -101,7 +110,7 @@ void main() {
     C = b2.z > 0.5 ? unpre(c) : vec4(0.0);
     if (${!plain} && b2.x >= 0.0) { float q = at_s(ss, fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t).r; if (b2.w < 1.0) z *= pow(b2.w, q); else sh = floor(q * 255.0 + 0.5); }   // (how far off each pixel of a wide place is, from its nearest to its furthest: PX.farBytes; else a land piece's own shade, baked into its light)
   } else if (kind == 2) {
-    float u = R.x * 0.5 + (fa.x - R.x * 0.5) / b2.w - b4.x;   // the source column under this cell (blitGround)
+    float u = R.x * 0.5 + (fa.x + b6.z - R.x * 0.5) / b2.w - b4.x;   // the source column under this cell (blitGround), its row moved by whole cells: a cell keeps its piece of the ground
     ivec2 q = ivec2(int(clamp(floor(u), 0.0, b4.y - 1.0)), px.y);
     if (b1.w >= 0.0) N = at_n(ns, q + ivec2(b5));
     if (b6.x >= 0.0) A = at_a(as_, q + ivec2(b5));
@@ -123,7 +132,7 @@ void main() {
   // receding up its slope, a tower's round - so the lamps, the air, the shadows' marches and the mirrors meet the shape,
   // not a sheet
   if ((kind == 1 || kind == 2) && FOC > 0.0) z /= max(0.25, 1.0 - (floor(N.b * 255.0 + 0.5) - 128.0) * 0.5 / FOC);
-  oN = N; oC = C; oZ = vec4(z, b1.x, b1.y, sh);
+  oN = N; oC = C; oZ = vec4(z, b1.x, b1.y, sh + 0.5 + 0.4 * clamp(b6.z, -1.2, 1.2));
   oA = vec4(A.x >= 0.0 ? A.rgb : min(vec3(1.0), C.rgb / max(MULT, vec3(0.02))), mid / 255.0);   // albedo: the source's own colour, or what lit it taken off; a: its material id
 }`;
 
@@ -179,7 +188,7 @@ class GBufGL {
     this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
     this.vbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf); gl.bufferData(gl.ARRAY_BUFFER, MAXQ * 4 * FLOATS * 4, gl.DYNAMIC_DRAW);
     const at = (name, n, off) => { const l = NAMES.indexOf(name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, off * 4); };
-    at("p", 2, 0); at("a0", 4, 2); at("a1", 4, 6); at("a2", 4, 10); at("a3", 4, 14); at("a4", 4, 18); at("a5", 2, 22); at("a6", 2, 24);
+    at("p", 2, 0); at("a0", 4, 2); at("a1", 4, 6); at("a2", 4, 10); at("a3", 4, 14); at("a4", 4, 18); at("a5", 2, 22); at("a6", 3, 24);
     const idx = new Uint16Array(MAXQ * 6); for (let q = 0, v = 0; q < MAXQ; q++, v += 4) idx.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6);
     this.ibuf = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     gl.bindVertexArray(g2d.vao); gl.useProgram(g2d.prog);
@@ -217,7 +226,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, this.W * this.GX, this.H * this.GY);
     gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.useProgram(this.plain); gl.uniform3fv(this.uMultP, this.mult || [1, 1, 1]); gl.useProgram(this.prog); gl.bindVertexArray(this.vao);
     if (clear) { const f = this.FACE_OUT; gl.clearBufferfv(gl.COLOR, 0, [(f & 255) / 255, ((f >> 8) & 255) / 255, ((f >> 16) & 255) / 255, (f >>> 24) / 255]);
-      gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 2, [0, 0, -1, 0]); gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]); }
+      gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 2, [0, 0, -1, PX.TRUE.pack(0)]); gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]); }
     gl.uniform3fv(this.uMult, this.mult || [1, 1, 1]);
     { const S = this.snow, [lm, ls, lc, lr] = this.uSnow; gl.uniform1f(ls, S ? S.snow : 0);   // (snow lying on the ground: engine.gbChip, the ground layer's light)
       if (S) { if (this.snowV !== PX.materialsVersion()) { gl.uniform4fv(lm, PX.snowTable()); this.snowV = PX.materialsVersion(); } gl.uniform3fv(lc, (S.snowCol || PX.material("snow").colour).map((v) => v / 255)); gl.uniform3fv(lr, S.snowRow || [0, 0, 1]); } }
@@ -244,7 +253,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   full(role, tex) { const L = this.slots[role]; return tex && !L.includes(tex) && L.length >= ROLE[role][1]; }
   holds(tex) { const S = this.slots; return S.c.includes(tex) || S.n.includes(tex) || S.s.includes(tex) || S.a.includes(tex) || S.m.includes(tex); }
   /* One quad [x0, x1) x [y0, y1) in art pixels, on the G-buffer's grid (across a multiple of 1 / GX, down of 1 / GY). o: { kind, ox, oy, z, st, ft, c (colour texture), n (facing texture),
-   * s (shade texture), flipW, col (has colour), sc, gx, cw, face, word }. */
+   * s (shade texture), flipW, col (has colour), sc, gx, cw, face, word, off (where it truly lies: PX.TRUE) }. */
   quad(x0, y0, x1, y1, o) {
     if (x1 <= x0 || y1 <= y0) return;
     if (this.nq >= MAXQ) this.flush();
@@ -259,7 +268,8 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     V[q + 9] = o.flipW || 0; V[q + 10] = o.col ? 1 : 0; V[q + 11] = o.sc || 1; V[q + 12] = f & 0xffff; V[q + 13] = f >>> 16; V[q + 14] = w & 0xffff;
     V[q + 15] = w >>> 16; V[q + 16] = o.gx || 0; V[q + 17] = o.cw || 1; V[q + 18] = o.cox || 0; V[q + 19] = o.coy || 0; V[q + 20] = o.nox || 0;
     V[q + 21] = o.noy || 0; V[q + 22] = o.a ? as : -1; V[q + 23] = o.m ? ms : o.mid ? -2 - o.mid : -1;   // (its material: the source's ids, or a fill's own)
-    for (let j = 1; j < 4; j++) V.copyWithin(b + j * FLOATS + 2, q, q + 24);
+    V[q + 24] = o.off || 0;
+    for (let j = 1; j < 4; j++) V.copyWithin(b + j * FLOATS + 2, q, q + 25);
     this.nq++; this.quads++;
   }
   flush() {

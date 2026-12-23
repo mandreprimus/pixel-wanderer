@@ -31,12 +31,14 @@ const UNIT = { N: 10, C: 11, Z: 12, A: 13, GM: 14, ENV: 16, SKY: 17, BEND: 18, L
 const HW = W >> 1;
 /* The map of the crowns overhead (shadow.js roof draws it, FS_RAY asks it): its columns, each RU world px of the road, its rows from d0 to d1 m by the log, and the heights it is known at. */
 PX.ROOF = { w: 256, h: 64, RU: 12, d0: 14, d1: 120, tall: [14, 21, 28, 35] };
+// where the picture shows a cell's surface, from the cell: whole steps of the screen near by, its true place far off (landmesh.js glideAt)
+const PRECISE = "precision highp float; precision highp int;\n", SHOWN = `float shownOff(vec4 z) { float t = trueOff(z), k = clamp((0.8 - z.x) / 0.35, 0.0, 1.0); return mix(floor(t * 2.0 + 0.5) * 0.5, t, k * k * (3.0 - 2.0 * k)); }\n`;
 /* A pass's source put on the G-buffer's lattice (see the head): every read of the G-buffer (and of the lamps' sum, LUM,
  * at its size too) by an art pixel q reads the cell q * GS + PH; the fragment's own art pixel c is gl_FragCoord / GS;
  * APOS(q) is where the lattice's cell of q lies, in art pixels (a continuous place: a ray's start, a cloud's shadow).
  * vertex: a vertex shader's (no fragment: its lattice the first cells). */
 function lat(src, [GX, GY], vertex = false) {
-  const head = `#define GF(T, Q, L) texelFetch(T, (Q) * GS + PH, L)\n#define APOS(q) ((vec2((q) * GS + PH) + 0.5) / vec2(GS))\nconst ivec2 GS = ivec2(${GX}, ${GY}); ivec2 PH = ivec2(0);\n`;
+  const head = `#define GF(T, Q, L) texelFetch(T, (Q) * GS + PH, L)\n#define APOS(q) ((vec2((q) * GS + PH) + 0.5) / vec2(GS))\nconst ivec2 GS = ivec2(${GX}, ${GY}); ivec2 PH = ivec2(0);\n${src.includes("trueOff(") || src.includes("shadeOf(") || src.includes("shownOff(") ? PRECISE + PX.TRUE.GLSL + SHOWN : ""}`;
   let t = src.replace(/^(#version 300 es\n)/, "$1" + head).replace(/texelFetch\((gN|gC|gZ|gA|gM|LUM|SHD), /g, "GF($1, ").replace(/vec2\(c\) \+ 0\.5/g, "APOS(c)");
   if (!vertex) t = t.replace(/ivec2\(gl_FragCoord\.xy\)/g, "(ivec2(gl_FragCoord.xy) / GS)").replace(/void main\(\) \{/, "void main() { PH = ivec2(gl_FragCoord.xy) % GS;");
   return t;
@@ -125,23 +127,42 @@ const FS_PIC = `#version 300 es
 precision mediump float;
 uniform sampler2D P; uniform float AL; in vec2 t; out vec4 o;
 void main() { o = texture(P, t) * AL; }`;
-// the lean: what grows on the ground bent by the wind (the project's lean field: a step 0..7 a pixel, LEANF.r) shows its
-// colour scaled by that step's factor (LV: the light its new facing takes over the upright one), each pixel by how much
+// the lean: what grows on the ground bent by the wind (the project's lean field: how far, in 128ths, LEANF.r) shows its
+// colour scaled by that lean's factor, in eight steps (LV: the light its new facing takes over the upright one). Each blade is as stiff
+// as it is, in streaks along the wind, by the pixel of the ground it is (CAMB: the camera from a round number of blades, and those), each pixel by how much
 // its own material bends (its row 5: reactions.js PX.bendOf - grass and reeds, not paving, earth, stone or a walker's cloth),
 // and only what lies on the ground (its stage). Laid with gl2d's "scale": dst x (rgb + a) - (0,0,0,1) leaves it as it is.
 const FS_LEAN = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D gZ, gM, LEANF; uniform float GROUND; uniform float LV[8]; out vec4 o;
-` + MATS + `
+uniform highp sampler2D gZ, gM, LEANF; uniform float GROUND, CAMB; uniform ivec2 BLADE; uniform float LV[8]; out vec4 o;
+` + MATS + HASH + `
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); o = vec4(0.0, 0.0, 0.0, 1.0);
-  int k = int(floor(texelFetch(LEANF, c, 0).r * 255.0 + 0.5)); if (k <= 0) return;
-  if (abs(texelFetch(gZ, c, 0).y - GROUND) >= 0.5) return;
+  float bend = texelFetch(LEANF, c, 0).r * 255.0 / 128.0; if (bend <= 0.0) return;
+  vec4 z = texelFetch(gZ, c, 0); if (abs(z.y - GROUND) >= 0.5) return;
+  float wx = (float(c.x) + 0.5 + trueOff(z) - ${W / 2}.0) / z.x + CAMB + ${W / 2}.0;
+  int k = int(floor((bend - hash2(int(floor(wx / 3.0)) + BLADE.x, int(floor(wx * 0.37)) + BLADE.y + c.y * 7, 613) * 0.35) * 7.0 + 0.5)); if (k <= 0) return;
   int mi = int(floor(texelFetch(gM, c, 0).a * 255.0 + 0.5)); float b = matRow(float(mi), 5).y; if (b <= 0.0) return;
   float f = LV[min(k, 7)] * b;
   o = f >= 0.0 ? vec4(f, f, f, 1.0) : vec4(0.0, 0.0, 0.0, 1.0 + f);
 }`;
 // the ground's passes in one, at the art's size, a fragment a cell (rows from the top, as the G-buffer's): the moving shadows and over them the mirrors, one and then the other
+// a pass's picture laid over the screen: each of the screen's pixels takes it from the cell whose surface the picture shows there (shownOff; MET: as far off as the pass itself says),
+// shared between two where that surface lies between the screen's pixels; never from beyond its own edge
+const FS_OVER = `#version 300 es
+precision highp float; precision highp int;
+uniform highp sampler2D LZ; uniform sampler2D LT, LO; uniform vec4 GRID; uniform int MET; uniform float ROW0; out vec4 o;   // GRID: cells a screen pixel across and down, the screen's height, cells an art pixel across
+void main() {
+  vec2 a = vec2(gl_FragCoord.x, GRID.z - gl_FragCoord.y) * GRID.xy; ivec2 c = ivec2(floor(a)); if (a.y < ROW0) discard;
+  int n = textureSize(LT, 0).x; ivec2 b = ivec2(clamp(c.x + (fract(a.x) < 0.5 ? -1 : 1), 0, n - 1), c.y);
+  vec4 z = texelFetch(LZ, c, 0), zb = texelFetch(LZ, b, 0); float sc = shownOff(z) * GRID.w, sb = shownOff(zb) * GRID.w, fc = a.x - float(c.x) - sc, fb = a.x - float(b.x) - sb;
+  if (fb >= 0.0 && fb < 1.0 && (zb.x > z.x || fc < 0.0 || fc >= 1.0)) { c = b; z = zb; sc = sb; }   // (the cell whose surface the picture shows here: its own, or the one beside it reaching over)
+  float e = MET == 1 ? (texelFetch(LO, c, 0).r - 0.5) * 2.5 * GRID.w : sc, h = GRID.x * 0.5, u = a.x - e;
+  int i0 = clamp(int(floor(u - h + 0.01)), 0, n - 1), i1 = clamp(int(floor(u + h - 0.01)), 0, n - 1);
+  if (i0 != c.x) { vec4 q = texelFetch(LZ, ivec2(i0, c.y), 0); if (abs(q.x - z.x) > 0.02 || (q.z >= 0.0) != (z.z >= 0.0)) i0 = c.x; }
+  if (i1 != c.x) { vec4 q = texelFetch(LZ, ivec2(i1, c.y), 0); if (abs(q.x - z.x) > 0.02 || (q.z >= 0.0) != (z.z >= 0.0)) i1 = c.x; }
+  o = texelFetch(LT, ivec2(i0, c.y), 0); if (i1 != i0) o = mix(o, texelFetch(LT, ivec2(i1, c.y), 0), clamp((u + h - floor(u + h)) / (2.0 * h), 0.0, 1.0));
+}`;
 const FS_RAY = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gZ, gMat; uniform vec4 GP, CAM; out vec4 o;
@@ -170,7 +191,7 @@ float roofAt(float X, float d0, float Y) {
 }
 float rayShade(ivec2 c, vec4 z) {
   if (SUNR.z <= 0.0 || z.x < 0.12) return 0.0;
-  float F = CAM.x, d0 = CAM.y / z.x, u = d0 / F, lens = length(vec3(SUNR.x, 1.0, SUNR.y)); vec2 q = APOS(c);
+  float F = CAM.x, d0 = CAM.y / z.x, u = d0 / F, lens = length(vec3(SUNR.x, 1.0, SUNR.y)); vec2 q = APOS(c); q.x += trueOff(z);   // (from where its surface truly is, not its cell: a shadow stays where it lies as the ground goes by)
   vec4 n0 = texelFetch(gN, c, 0); float face = 1.0; bool stands = z.z >= 0.0;
   if (stands) { vec2 nn = n0.xy * 2.0 - 1.0; float nz = sqrt(max(0.0, 1.0 - dot(nn, nn))); face = clamp(dot(vec3(nn, nz), SUNL.xyz) * 3.0 + 0.5, 0.0, 1.0); if (face <= 0.0) return 0.0; }   // (what is turned from the sun has none of it to lose)
   float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = roofAt(X, d0, Y); if (kept > 0.9) return kept * face;
@@ -179,7 +200,10 @@ float rayShade(ivec2 c, vec4 z) {
    
     float d = d0 + SUNR.y * t; if (d < 4.0 || t > 16.0) break;
     vec2 s = vec2(${W / 2}.0 + (X - SUNR.x * t) * F / d, CAM.w + (CAM.z - Y - t) * F / d); if (s.x < 0.0 || s.x >= ${W}.0 || s.y < 0.0) break; if (s.y >= ${H}.0) continue;
-    ivec2 k = ivec2(s); vec4 zk = texelFetch(gZ, k, 0); if (zk.x < 0.12 || abs(CAM.y / zk.x - d) > 14.0) continue;
+    ivec2 k = ivec2(s); vec4 zk = texelFetch(gZ, k, 0);
+    { float f = s.x - float(k.x); ivec2 k2 = ivec2(clamp(f < 0.5 ? k.x - 1 : k.x + 1, 0, ${W - 1}), k.y); vec4 z2 = texelFetch(gZ, k2, 0); float e = trueOff(z2), g = s.x - float(k2.x) - e, h = f - trueOff(zk);
+      if (g >= 0.0 && g < 1.0 && (z2.x > zk.x || h < 0.0 || h >= 1.0)) { k = k2; zk = z2; } }   // (what truly stands there: its own cell or the one beside it)
+    if (zk.x < 0.12 || abs(CAM.y / zk.x - d) > 14.0) continue;
     if (onGround(float(k.y) + 0.5, zk.x)) continue;             // (the ground at its own row: the ray is over it)
     if (zk.z >= 0.0) {
       vec4 nk = texelFetch(gN, k, 0); if (nk.a > 0.994) continue;               // (a flame, a lit pane: light, not a body)
@@ -191,22 +215,13 @@ float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 1
   }
   return kept * face;
 }
-// What is drawn glides between the pixels as the camera goes (landmesh.js glideAt); this shade is known only at whole ones. So it goes with what it lies on: the last frame's,
-// from where that place then was (the camera's move by its pace), and eased from it to this frame's. Where something else stood there, or nothing is kept yet, this frame's alone.
-// WAS: x the camera's move since (art px at pace 1), y how much of this frame's is taken (1: all of it).
-uniform highp sampler2D RAYT; uniform vec2 WAS;
 // and one who casts a shadow and is not there (stage.js unseen): a walker with a hat and a staff, WHO: its place across (m), its distance (m), how dark, the run of its shadow toward the eye; its run sideways WHOX
 uniform vec4 WHO; uniform float WHOX;
 float unseen(ivec2 c, vec4 z) {
-  if (WHO.z <= 0.0 || z.z >= 0.0 || z.x < 0.12) return 0.0; vec2 q = APOS(c); float d = CAM.y / z.x, t = (WHO.y - d) / WHO.w; if (t < 0.0 || t > 2.1) return 0.0;
+  if (WHO.z <= 0.0 || z.z >= 0.0 || z.x < 0.12) return 0.0; vec2 q = APOS(c); q.x += trueOff(z); float d = CAM.y / z.x, t = (WHO.y - d) / WHO.w; if (t < 0.0 || t > 2.1) return 0.0;
   float x = (q.x - ${W / 2}.0) * d / CAM.x - WHOX * t - WHO.x, y = CAM.z - (q.y - CAM.w) * d / CAM.x + t, a = abs(x);
   bool on = y < 0.75 ? a > 0.05 && a < 0.24 : y < 1.4 ? a < 0.30 : y < 1.62 ? a < 0.17 : y < 1.70 ? a < 0.33 : y < 1.92 && a < 0.15; return on || abs(x - 0.52) < 0.05 && y < 1.75 ? WHO.z : 0.0; }
-void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0); float now = max(rayShade(c, z), unseen(c, z)); o = vec4(now);
-  if (WAS.y >= 1.0 || z.x < 0.12) return;
-  float x = float(c.x) + WAS.x * z.x, f = fract(x), sum = 0.0, w = 0.0; ivec2 q = ivec2(int(floor(x)), c.y);
-  for (int i = 0; i < 2; i++) { ivec2 k = q + ivec2(i, 0); if (k.x < 0 || k.x >= ${W}) continue; float g = i == 0 ? 1.0 - f : f; vec4 zk = texelFetch(gZ, k, 0);
-    if (abs(zk.x - z.x) > 0.02 || (zk.z >= 0.0) != (z.z >= 0.0)) continue; sum += g * texelFetch(RAYT, k, 0).r; w += g; }
-  if (w > 0.3) o = vec4(mix(sum / w, now, WAS.y)); }`;
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0); o = vec4(max(rayShade(c, z), unseen(c, z))); }`;
 // ---- the ground's two passes: the shade (FS_SHADE), then the mirrors (FS_MIRROR), which read what they mirror's shade from the
 // picture the first made. Each its own program: the chip's compiler takes a time that grows far faster than a program's length,
 // and one that holds it for ten seconds is stopped by the browser as hung - with every picture on the screen. GROUND: what both ask.
@@ -301,7 +316,7 @@ vec4 shadowAt(ivec2 c) {
   bool stands = !lies && !land && abs(z.y - GSTAGE) < 0.5 && z.z >= 0.0;
   if (!land && !lies && !stands) return vec4(0.0);
   if (stands) { float fy = z.z + 0.5; vec2 at = vec2(APOS(c).x, fy); float cl2 = NCL > 0 ? cloudAt(at, groundPar(fy)) * CLOUDK : 0.0, hz2 = 1.0 - sunPast(at, groundPar(fy)) * (1.0 - cl2) * (1.0 - texelFetch(RAYT, c, 0).r); if (hz2 <= 0.0) return vec4(0.0);
-    float was2 = z.w / 255.0, t2 = max(was2, hz2); if (t2 <= was2) return vec4(0.0);
+    float was2 = shadeOf(z), t2 = max(was2, hz2); if (t2 <= was2) return vec4(0.0);
     vec3 k0s = 1.0 - was2 * (1.0 - Q), k1s = (1.0 - t2) * (1.0 - Q) + Q, zzs = ZS[clamp(st, 0, 7)], cvs = floor(col.rgb * 255.0 + 0.5);
     vec3 Ls = s2l(clamp((cvs - ADD * 255.0) / (GK * 255.0), 0.0, 1.0)), sfs = max(Ls - zzs, 0.0), nvs = (l2s(sfs * k1s / k0s + zzs) * GK + ADD) * 255.0;
     vec3 ncs = clamp(min(cvs, floor(nvs + 0.5)), 0.0, 255.0);
@@ -314,7 +329,7 @@ vec4 shadowAt(ivec2 c) {
   bool up = land;
   if (up && cl <= 0.0) return vec4(0.0);
   float v = cl, dk = up ? 0.0 : a.b / 255.0;
-  float was = z.w / 255.0, t = max(was, v / 255.0), ao = up ? 0.0 : ssao(c, z.x);   // (smoothly, as the shadows)
+  float was = shadeOf(z), t = max(was, v / 255.0), ao = up ? 0.0 : ssao(c, z.x);   // (smoothly, as the shadows)
   if (t <= was && dk <= 0.0 && ao <= 0.0) return vec4(0.0);
   // in linear light, as lighting.js lightBase: the shown colour back to the surface's light (the grade and the air's own light
   // taken off), the direct light's share that the shadow keeps off taken out of it, and shown again
@@ -335,7 +350,7 @@ vec4 shadowAt(ivec2 c) {
 void main() { o = shadowAt(ivec2(gl_FragCoord.xy)); }`;
 const FS_MIRROR = `#version 300 es
 precision highp float; precision highp int;
-out vec4 o;   // (premultiplied, laid over)
+layout(location = 0) out vec4 o; layout(location = 1) out vec4 off;   // (premultiplied, laid over)
 ` + GROUND + MIRROR + `
 uniform highp sampler2D SKY, BEND, SHD;   // SHD: the shade, as FS_SHADE made it
 uniform int RAIN, BENT; uniform float BEAT, ROUGH, CALM, SALT, ICY, GROUND;
@@ -392,6 +407,7 @@ vec3 skyAlong(int x, float ry) {
 }
 // returns the colour (a: 1 found) and in h the height of what it found above the plane, in rows (the sky: 0); in skyc the
 // sky the ray points at (what shows between the strokes when open water breaks what it mirrors)
+float metOff = 0.0;    // (how far from its cell the picture shows what is mirrored - the sky, nought: it is laid as far off, and goes with it)
 float gotMat = 0.0;   // (what the last march met: its material byte - a lamp's 254, its own light 255)
 int gotRow = -1; float gotDR = 0.0;   // (and the row it met it on, and the water's distance over the thing's there)
 // how far off a surface is, m: by its pace; the far range's by the lens, which draws a range kilometres off at the pace the art
@@ -416,7 +432,7 @@ vec4 marchLevel(int x, int y, float zc, float tilt, out float h, out vec3 skyc) 
       float mq = matAt(ivec2(x, yr));
       if (matRow(mq, 0).x >= 0.5 && floor(texelFetch(gN, ivec2(x, yr), 0).g * 255.0 + 0.5) < 60.0) { zp = zr; continue; }   // (another smooth sheet lying level - water, ice: the rising ray passes over it - a mere on its card is not a wall)
       vec4 cc = texelFetch(gC, ivec2(x, yr), 0); if (cc.a <= 0.0) { zp = zr; continue; }   // (its colour not known: seen past)
-      h = ry * (zr - d) * F / zr; gotMat = mq; gotRow = yr; gotDR = d / dq; return vec4(cc.rgb, 1.0); }
+      h = ry * (zr - d) * F / zr; gotMat = mq; gotRow = yr; metOff = shownOff(zq); gotDR = d / dq; return vec4(cc.rgb, 1.0); }
     zp = zr;
   }
   return vec4(skyc, 1.0);
@@ -497,7 +513,7 @@ uniform float LAMPON; uniform float STREAKS;
 // the camera along the road, m), so a pond flashes where it is bare and glows where it is not.
 uniform float ICEC, CAMM;
 float iceSpread(ivec2 c, float par, float bare) {
-  float d = CAM.y / max(1e-4, par); vec2 q = vec2(((float(c.x) + 0.5 - ${W / 2}.0) * d / CAM.x + CAMM) / 3.0, d / 5.0), i = floor(q), f = q - i; f = f * f * (3.0 - 2.0 * f);
+  float d = CAM.y / max(1e-4, par); vec2 q = vec2(((float(c.x) + 0.5 + trueOff(texelFetch(gZ, c, 0)) - ${W / 2}.0) * d / CAM.x + CAMM) / 3.0, d / 5.0), i = floor(q), f = q - i; f = f * f * (3.0 - 2.0 * f);
   float n = mix(mix(hash2(int(i.x), int(i.y), 953), hash2(int(i.x) + 1, int(i.y), 953), f.x), mix(hash2(int(i.x), int(i.y) + 1, 953), hash2(int(i.x) + 1, int(i.y) + 1, 953), f.x), f.y);
   return mix(bare, matRow(${PX.matId("snow")}.0, 5).w, smoothstep(-0.12, 0.12, ICEC * 1.24 - 0.12 - n));
 }
@@ -541,7 +557,7 @@ vec4 mirrorCol(ivec2 c) {
   // shows. (Taking the mirror's place, at dusk in fog - the light's colour nearly black - each glint along the
   // glitter's path would be a dark hole in the mirror, moving with the glitter's beat.)
   vec3 glc = vec3(0.0);
-  float sunned = (1.0 - zc.w / 255.0) * (1.0 - texelFetch(RAYT, ce, 0).r) * (zc.x > 0.0 ? sunPast(APOS(ce), zc.x) : 1.0);   // (what of the light reaches it: the shade laid on it, what stands about, the land behind)
+  float sunned = (1.0 - shadeOf(zc)) * (1.0 - texelFetch(RAYT, ce, 0).r) * (zc.x > 0.0 ? sunPast(APOS(ce), zc.x) : 1.0);   // (what of the light reaches it: the shade laid on it, what stands about, the land behind)
   if (sunned > 0.004) {
     vec3 nU = vec3(n.x, -n.y, -n.z), vU = vec3(dv.x, -dv.y, -dv.z);
     // (the cell's patch of water: its width and depth on the water at its distance - foreshortened by the look)
@@ -558,7 +574,7 @@ vec4 mirrorCol(ivec2 c) {
       for (int k2 = 1; k2 <= 48; k2++) { p += st; ivec2 q = ivec2(floor(p)); if (q.x < 0 || q.y < 0 || q.x >= ${W} || q.y >= ${H}) break;
         vec4 zk = texelFetch(gZ, q, 0);
         if (zk.x == 0.0) { vec4 sk = texelFetch(SKY, q, 0); if (sk.a > 0.0) { col = sk.rgb / sk.a; got = true; } break; }   // the open sky
-        if (reachZ(zk.x) >= zme && drawnZ(q, zk.x) >= zme) { vec4 cc = texelFetch(gC, q, 0); if (cc.a > 0.0) { col = cc.rgb; got = true; } break; } }   // a surface at or before it
+        if (reachZ(zk.x) >= zme && drawnZ(q, zk.x) >= zme) { vec4 cc = texelFetch(gC, q, 0); if (cc.a > 0.0) { col = cc.rgb; got = true; metOff = shownOff(zk); } break; } }   // a surface at or before it
       if (!got) col = dome(rU);                              // (off the screen or past everything: the dome)
     }
   } else {                                                   // a level surface: the world mirrored about its plane
@@ -611,7 +627,7 @@ vec4 mirrorCol(ivec2 c) {
   vec3 lies = min(vec3(1.0), own * (1.0 - k) + o);
   return vec4(min(vec3(1.0), o + min(glc, vec3(1.0)) * 0.9 * (1.0 - lies)), k);
 }
-void main() { o = mirrorCol(ivec2(gl_FragCoord.xy)); }`;
+void main() { o = mirrorCol(ivec2(gl_FragCoord.xy)); off = vec4(metOff * 0.4 + 0.5); }`;
 
 // ---- the lamps: each a point in the world, lit per pixel. FS_PL draws one quad a light over the
 // pixels it can reach, adding into a float picture (ACC) the light that arrives at each: the pixel and the light placed by
@@ -749,7 +765,7 @@ void main() {
   // (smoothly, as the shadows: in steps with broken edges it is a camouflage mottle over a whole mountain near the
   // dew point, and a per-pixel dither stripes)
   if (f <= 0.004) { o = vec4(0.0); return; }
-  float lit = 1.0 - MIST.w * z.w / 255.0;   // (the air in a shadow is less lit, by how much of the light is the sun's: MIST.w - a flat share would make a fogged land after sunset, all of it shade, darker than the sky over it, cut-outs)
+  float lit = 1.0 - MIST.w * shadeOf(z);   // (the air in a shadow is less lit, by how much of the light is the sun's: MIST.w - a flat share would make a fogged land after sunset, all of it shade, darker than the sky over it, cut-outs)
   vec3 col = COL;
   if (SKYN > 0) { float t = clamp(y / ${H}.0 * 47.0, 0.0, 47.0); int i = int(t); col = mix(SKYR[i], SKYR[min(i + 1, 47)], fract(t)); }   // (the sky behind it, at its row)
   o = vec4(col * lit * f, f);
@@ -784,7 +800,7 @@ vec4 bounceAt(ivec2 c) {
   int b = -1; for (int k = 1; k <= 40; k++) { int yy = c.y + k; if (yy >= ${H}) break; if (openGround(ivec2(c.x, yy))) { b = yy; break; } }
   if (b < 0) return vec4(0.0);
   vec3 cc = vec3(255.0, 214.0, 150.0) / 255.0; float lit = 1.0;
-  if (UNDER <= 0.0) { ivec2 q = ivec2(c.x, b); cc = floor(texelFetch(gC, q, 0).rgb * 255.0 + 0.5) / 255.0; lit = 1.0 - floor(texelFetch(gZ, q, 0).w + 0.5) / 255.0; }
+  if (UNDER <= 0.0) { ivec2 q = ivec2(c.x, b); cc = floor(texelFetch(gC, q, 0).rgb * 255.0 + 0.5) / 255.0; lit = 1.0 - shadeOf(texelFetch(gZ, q, 0)); }
   float t = max(ny, UNDER) * lit * K * 6.0 + dith, band = t > 0.75 ? 1.0 : t > 0.35 ? 0.5 : 0.0; if (band == 0.0) return vec4(0.0);
   // (the light the ground sends up, by channel: its colour - a green field greens the wall's own colour, multiplied)
   // (the light the ground sends up: its own lit colour, so a green field greens what it lights - added, in linear light)
@@ -941,9 +957,10 @@ class GPass {
     this.aTex = this.texture(gl.RGBA8, W, H); this.aBuf = new Uint8Array(W * H * 4);
     this.tCrest = this.texture(gl.R32F, W, 16); this.crestBuf = new Float32Array(W * 16);   // (the land layers' crests by stage: stage.js crestTable)
     // the ground's passes into one picture at the art's size; the mirrors' sky, column table, points landed (colour + the key as depth), the slope's bend
-    this.rayProg = this.program(FS_RAY, true, null, true); this.tRay = this.texture(gl.R8, W, H); this.fbRay = this.fbo(this.tRay); this.tRayWas = this.texture(gl.R8, W, H); this.fbRayWas = this.fbo(this.tRayWas);   // (this frame's and the last's, turn about)
+    this.rayProg = this.program(FS_RAY, true, null, true); this.tRay = this.texture(gl.R8, W, H); this.fbRay = this.fbo(this.tRay);
     this.shadeProg = this.program(FS_SHADE, true); this.tShade = this.texture(gl.RGBA8, GW, GH); this.fbShade = this.fbo(this.tShade);
-    this.mirrorProg = this.program(FS_MIRROR, true); this.tMirror = this.texture(gl.RGBA8, GW, GH); this.fbMirror = this.fbo(this.tMirror);
+    this.mirrorProg = this.program(FS_MIRROR, true); this.tMirror = this.texture(gl.RGBA8, GW, GH); this.tMet = this.texture(gl.R8, GW, GH); this.fbMirror = this.fbo(this.tMirror, null, this.tMet);
+    this.overProg = this.program(FS_OVER, true);
     // (LIGHT: the passes lay what they do to the light - a share kept, a light added - not a colour of their own; E.opts.passLight false: the older colour passes)
     this.light = E.opts.passLight !== false;
     this.lampsProg = this.program(FS_LAMPS, true); this.tL = this.texture(gl.RGBA8, GW, GH); this.tL2 = this.texture(gl.RGBA8, GW, GH); this.fbL = this.fbo(this.tL, null, this.tL2);
@@ -986,7 +1003,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr); const u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
-    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["RAYT", UNIT.RAY], ["ROOFT", UNIT.ROOF], ["SHD", UNIT.SHADE], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
+    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["RAYT", UNIT.RAY], ["ROOFT", UNIT.ROOF], ["SHD", UNIT.SHADE], ["LZ", UNIT.Z], ["LT", UNIT.A], ["LO", UNIT.SHADE], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
     gl.useProgram(this.g2d.prog);
     return { pr, u };
   }
@@ -1041,10 +1058,10 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       bent = this.bends(); if (lap) lap("bends");
     }
     // the sun's ray from each art pixel 
-    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, who = this.E.unseenAt, on = (who || sd && S && sd.alpha >= 0.03) && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray"))), kept = on && !this.rayOff && this.rayCam != null && !(PX.off && PX.off.has("shadeglide")), camR = this.E.world.camXf || 0, move = kept ? camR - this.rayCam : 0; this.rayCam = camR;
-      [this.tRay, this.tRayWas, this.fbRay, this.fbRayWas] = [this.tRayWas, this.tRay, this.fbRayWas, this.fbRay]; u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
-      if (!on) { gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); this.rayOff = true; }
-      else { this.rayOff = false; this.bindTex(UNIT.RAY, this.tRayWas); gl.uniform2f(u.WAS, move, kept && Math.abs(move) < 8 ? 0.25 : 1); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd ? sd.ax : 0, sd ? sd.ay : 0, sd && S && sd.alpha >= 0.03 ? sd.alpha : 0, 0); gl.uniform4f(u.SUNL, S ? S.x : 0, S ? S.y : 0, S ? S.z : 1, 0);
+    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, who = this.E.unseenAt, on = (who || sd && S && sd.alpha >= 0.03) && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray")));
+      u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
+      if (!on) gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      else { gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd ? sd.ax : 0, sd ? sd.ay : 0, sd && S && sd.alpha >= 0.03 ? sd.alpha : 0, 0); gl.uniform4f(u.SUNL, S ? S.x : 0, S ? S.y : 0, S ? S.z : 1, 0);
         gl.uniform4f(u.WHO, who ? who.x : 0, who ? who.d : 1, who ? who.k : 0, who ? who.ay : 1); gl.uniform1f(u.WHOX, who ? who.ax : 0);
         { const R = this.E.shadow.roof(), Q = PX.ROOF; if (R && R.id !== this.roofId) { this.roofId = R.id; if (!this.tRoof) this.tRoof = this.texture(gl.RGBA8, Q.w, Q.h); this.bindTex(UNIT.ROOF, this.tRoof); gl.activeTexture(gl.TEXTURE0 + UNIT.ROOF); gl.bindTexture(gl.TEXTURE_2D, this.tRoof); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, Q.w, Q.h, gl.RGBA, gl.UNSIGNED_BYTE, R.data); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
@@ -1081,9 +1098,14 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       gl.uniform3f(u.SUNV2, ...(gs && gs.two ? gs.two.v : [0, 1, 0])); gl.uniform3f(u.SUNC2, ...(gs && gs.two ? gs.two.c : [0, 0, 0])); gl.uniform1f(u.SIG2, gs ? gs.sig2 : 0.01); gl.uniform1f(u.WAVEL, gs ? gs.wavel : 0); }
       gl.drawArrays(gl.TRIANGLES, 0, 3); if (lap) lap("mirror pass"); }
     // laid over the screen, a cell an art pixel: the shade, then the mirrors (premultiplied: what holds nothing leaves the screen as it is)
-    this.lays.push(() => { const st = g.st, whole = (t) => g.quad(t, false, 0, 0, W, H, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); st.alpha = 1;
-      st.op = this.light ? "multiply" : "source-over"; whole(this.tShade);
-      if (mi) { st.op = "source-over"; whole(this.tMirror); } });
+    this.lays.push(() => { this.over(this.tShade, this.light ? "multiply" : "source-over"); if (mi) this.over(this.tMirror, "source-over", 0, this.tMet); });
+  }
+  /* One pass's picture t over the screen (within lay): op the 2D stand-in's blending, or "brighten" (a factor on what is there, over one); row0: from this row down; met: the picture's own offsets. */
+  over(t, op, row0 = 0, met = null) {
+    const gl = this.gl, g = this.g2d, P = this.overProg, u = P.u, S = this.E.S; g.flush(); if (op === "brighten") gl.blendFunc(gl.DST_COLOR, gl.ONE); else g.setBlend(op);
+    gl.useProgram(P.pr); gl.bindVertexArray(this.noVao); this.bindTex(UNIT.Z, this.gbgl.tZ); this.bindTex(UNIT.A, t); if (met) this.bindTex(UNIT.SHADE, met);
+    gl.uniform4f(u.GRID, this.GS[0] / S, this.GS[1] / S, H * S, this.GS[0]); gl.uniform1i(u.MET, met ? 1 : 0); gl.uniform1f(u.ROW0, row0 * this.GS[1]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend("source-over");
   }
   /* ---- back to the screen: what the passes made since the last time laid over it, in their order. Each return to the
    * screen on the Pi's tiling chip stores the whole of it out and loads it back, so passes that follow one another
@@ -1104,9 +1126,9 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     const u = this.offscreen(this.fbLean, this.GW, this.GH, this.leanProg); this.bindTex(UNIT.GM, this.gbgl.tA); this.bindTex(UNIT.LEAN, this.tLeanF);
     const y0 = G0 + 2, ky = this.GS[1];                // (the ground's rows alone: nothing above them is asked)
     gl.disable(gl.BLEND); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0 * ky, this.GW, (H - y0) * ky);
-    gl.uniform1fv(u["LV[0]"], o.lv); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
+    gl.uniform1fv(u["LV[0]"], o.lv); const cam = this.E.world.camXf * PAR.ground, n = Math.floor(cam / 3000); gl.uniform1f(u.CAMB, cam - n * 3000); gl.uniform2i(u.BLADE, n * 1000, n * 1110); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
     gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST);
-    this.lays.push(() => { const st = g.st; st.op = "scale"; st.alpha = 1; g.quad(this.tLean, false, 0, y0, W, H - y0, 0, y0 / H, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); });
+    this.lays.push(() => this.over(this.tLean, "scale", y0));
   }
   /* ---- light.apply on the chip: the lamps' light (the light builder's answer, uploaded when a new one comes) and the one
    * bounce, worked out per cell into one picture at the art's size (rgb: the light by channel; alpha: its mean, for the tools) and
@@ -1143,9 +1165,9 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.uniform1f(u.SGROUND, PX.GB_STAGE_ID.ground); gl.uniform1f(u.SNEAR, PX.GB_STAGE_ID.near); gl.uniform1i(u.LIGHT, this.light ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // laid over: each lit cell's colour with the light added (alpha 1 where there is any, for the tools too)
-    this.lays.push(() => { if (this.light) g.brightenRGB(this.tL2, 0, 0, W, H);   // (the bounce: a factor on the picture's own pixels)
+    this.lays.push(() => { if (this.light) this.over(this.tL2, "brighten");   // (the bounce: a factor on the picture's own pixels)
       if (this.light && !L.length && !o.moon2) return;  // (no lamp and no second moon: the bounce is all there is)
-      const st = g.st; st.op = "source-over"; st.alpha = 1; g.quad(this.tL, false, 0, 0, W, H, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); });
+      this.over(this.tL, "source-over"); });
   }
   /* The air lying low (FS_AIR), laid over the picture. o: { M (its density a metre), HM (its scale height, m), drift (m),
    * col (its colour, shown) }. */
@@ -1157,7 +1179,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.uniform1i(u.SKYN, o.rows ? 48 : 0); if (o.rows && u["SKYR[0]"]) gl.uniform3fv(u["SKYR[0]"], o.rows);
     gl.uniform1f(u.SGROUND, PX.GB_STAGE_ID.ground); gl.uniform1f(u.SFG, PX.GB_STAGE_ID.fg); gl.uniform1f(u.SWATER, PX.GB_STAGE_ID.water);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    this.lays.push(() => { const st = g.st; st.op = "source-over"; st.alpha = 1; g.quad(this.tAir, false, 0, 0, W, H, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); });
+    this.lays.push(() => this.over(this.tAir, "source-over"));
   }
   /* Tools only (slow: it waits for the chip): how much the last lamps or glows pass brightened each art pixel, 0..255 by
    * art pixel (y * W + x), each art pixel's first cell - the light detector's reading (tools/artifacts.js). which: "lamps" or "glows". */

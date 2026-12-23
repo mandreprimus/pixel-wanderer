@@ -79,7 +79,7 @@ const LANDSCAPE = PW.LANDSCAPE = {
   deepwood: { tool: "basket", herd: ["elk"], land: [["swell", 2.4, 26], ["hill", 7, 60, 0.7, 1.6, 0.4, 0.72]], rock: { rock: [104, 110, 96] }, field: 40, slant: 14, edge: "none", mere: [0.10, 30],
     crops: [["wood", 1]], fields: {}, farms: ["stump"], byre: "stump", cottages: ["stump"], farmed: 0.02, trees: ["fir", "fir", "oldoak", "fir", "fir"], high: ["fir"], wet: ["fir"], near: ["spruce", ""], sparse: 0.5, bushes: 2.6, rocks: true, wooded: 2 },
   mycelium: { tool: "basket", land: [["swell", 6, 17], ["hill", 13, 30, 0.7, 1.5, 0.34, 0.66]], field: 34, slant: -18, edge: "none",
-    crops: [["grass", 0.60], ["wood", 0.30], ["felt", 0.10]], fields: { felt: { col: [150, 116, 176] } }, farms: ["caphouse"], byre: "caphouse", cottages: ["caphouse"], farmed: 0.1, trees: ["toadstool", "toadstool", "toadstool", "toadstool"], near: ["toadstool"], sparse: 2.4, bushes: 1.2 },
+    crops: [["grass", 0.60], ["wood", 0.30], ["felt", 0.10]], fields: { felt: { col: [170, 158, 92] } }, farms: ["caphouse"], byre: "caphouse", cottages: ["caphouse"], farmed: 0.1, trees: ["toadstool", "toadstool", "toadstool", "toadstool"], near: ["toadstool"], sparse: 2.4, bushes: 1.2 },
 };
 for (const k in LANDSCAPE) LANDSCAPE[k].region = k;
 PW.recedes = (region) => !!LANDSCAPE[region];
