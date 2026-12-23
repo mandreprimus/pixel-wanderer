@@ -8,18 +8,25 @@
 "use strict";
 const PW = root.PW, { hash01 } = PW, { abs, atan2, sin, cos, exp, hypot, max, min, round, PI, floor } = Math, ZERO = PW.CAM.lens.dNear;
 /* Half a house's front and half its depth, m, walls and all that stands out of them. */
-const FOOT = { limestone: [5.6, 4.2], thatched: [5.1, 4.0], timbered: [3.9, 3.8], gabled: [3.4, 4.2], longhouse: [7.4, 3.6], minka: [5.9, 4.4], villa: [4.4, 4.1], tower: [3.1, 3.1], terrace: [6.1, 3.3], shed: [4.2, 3.0], stepgable: [2.8, 4.4],
+const FOOT = { canalhouse: [2.8, 4.4], warehouse: [5.8, 5.5], skyhouse: [5.0, 3.4], limestone: [5.6, 4.2], thatched: [5.1, 4.0], timbered: [3.9, 3.8], gabled: [3.4, 4.2], longhouse: [7.4, 3.6], minka: [5.9, 4.4], villa: [4.4, 4.1], tower: [3.1, 3.1], terrace: [6.1, 3.3], shed: [4.2, 3.0], stepgable: [2.8, 4.4],
   stilt: [4.6, 4.4], horsehead: [4.4, 4.2], harbour: [2.85, 3.6], rockhouse: [2.8, 3.6], skiff: [2.5, 1.2], saltdome: [5.8, 4.2], chalet: [5.2, 5.2], monastery: [5.2, 4.6], ashtower: [3.2, 3.2], caphouse: [5.6, 5.2], stump: [4.4, 4.2],
   spire: [5.8, 3.2], broach: [5.9, 3.2], square: [5.8, 3.2], onion: [5.8, 3.2], pagoda: [3.7, 3.7], whitepagoda: [3.7, 3.7], belfry: [2.4, 2.4], light: [5.0, 2.8], well: [1.8, 1.4], pump: [2.1, 0.7], bench: [1.1, 0.4], stall: [2.2, 1.6], stack: [2.4, 2.4], crystal: [3.0, 2.6] };
+/* The corners of the ground a building stands on, m metres clear of it; and whether two such stand apart. */
+const cornersOf = (o, m) => { const [w, d] = FOOT[o.kind].map((v) => v * o.size + m), c = cos(o.yaw), s = sin(o.yaw); return [[-w, -d], [w, -d], [w, d], [-w, d]].map(([a, b]) => [o.x + a * c + b * s, o.z + a * s - b * c]); };
+const apart = (A, B) => [A, B].some((P) => [0, 1].some((k) => { const n = [P[k][1] - P[k + 1][1], P[k + 1][0] - P[k][0]], on = (Q) => Q.map((q) => q[0] * n[0] + q[1] * n[1]), a = on(A), b = on(B); return max(...a) <= min(...b) || max(...b) <= min(...a); }));
 /* A plan being drawn: lots, rows, streets. */
 function drawing(rg, cell) {
   const P = { lots: [], ways: [], open: [], trees: [], deep: 60, hill: () => 0 }, r = (k) => hash01(cell * 31 + k, 1701 + rg.length * 7 + rg.charCodeAt(0));
-  const kindOf = (k, floors = 2) => { const K = PW.houseKinds(rg, floors); return K[floor(r(900 + k) * K.length)]; };
+  const kindOf = (k, floors = 2) => { const K = PW.houseKinds(rg, floors); return K[floor(r(900 + k) * K.length)]; }, U = PW.usesOf(rg), wide = (kind) => FOOT[kind][0]; if (U) for (const [use, foot] of [["shop", [3.8, 4.6]], ["hall", [7.1, 4.0]], ["work", [7.9, 3.8]]]) FOOT[U[use]] = FOOT[U[use]] || foot;
+  /* What is built on a plot by where it lies: shops where the town is busiest, one hall among them, what needs room and makes smoke out at its edge, homes everywhere */
+  const useAt = (x, z, k) => { if (!U) return null; const busy = max(0, 1 - hypot(x, z - P.deep * 0.3) / 62), q = r(1300 + k); return q < 0.4 * busy ? U.shop : busy > 0.35 && q > 0.9 && !P.lots.some((o) => o.kind === U.hall) ? U.hall : q > 0.76 + 0.24 * busy ? U.work : null; };
+  /* the plots already laid out, each put to its use where the building fits: clear of its neighbours and of the ways */
+  P.settle = () => { P.lots.forEach((o, k) => { if (!o.own) return; const kind = useAt(o.x, o.z, k); if (!kind) return; const at = cornersOf(Object.assign({}, o, { kind }), 0.6), clear = [...at, [o.x, o.z]].every(([x, z]) => !["street", "canal", "stair"].includes(PW.townGroundAt(P, x, z)) && abs(x) < 90 && z > -1); if (clear && P.lots.every((e) => e === o || apart(at, cornersOf(e, 0.6)))) o.kind = kind; }); };
   P.r = r;
-  P.put = (x, z, yaw, o = {}) => { const n = P.lots.length; P.lots.push({ x, z, yaw, kind: o.kind || kindOf(n, o.floors), seed: (cell * 97 + n * 13 + 5) % 9973, size: o.size || 1, row: o.row }); };
+  P.put = (x, z, yaw, o = {}) => { const n = P.lots.length; P.lots.push({ x, z, yaw, kind: o.kind || kindOf(n, o.floors), seed: (cell * 97 + n * 13 + 5) % 9973, size: o.size || 1, row: o.row, own: !o.kind }); };
   P.to = (x, z, tx, tz, o) => P.put(x, z, atan2(tx - x, z - tz), o);          // (its front toward a place)
   /* houses side by side from (x0, z0) toward (x1, z1), their fronts to the left of that line as one goes (side -1: to the right) */
-  P.row = (x0, z0, x1, z1, side = 1, o = {}) => { const L = hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, yaw = atan2(-uz * side, ux * side), id = P.lots.length + 1; let s = 0; for (;;) { const kind = o.kind || kindOf(P.lots.length, 2), w = FOOT[kind][0]; if (s + 2 * w > L + 0.5) break; const c = s + w; P.put(x0 + ux * c, z0 + uz * c, yaw, { kind, row: id }); s += 2 * w; } };
+  P.row = (x0, z0, x1, z1, side = 1, o = {}) => { const L = hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, yaw = atan2(-uz * side, ux * side), id = P.lots.length + 1; let s = 0; for (;;) { const last = P.lots[P.lots.length - 1], use = o.kind ? null : useAt(x0 + ux * s, z0 + uz * s, P.lots.length); let kind = o.kind || (use && !(last && last.row === id && last.kind === use) && use) || kindOf(P.lots.length, 2), w = wide(kind); if (s + 2 * w > L + 0.5 && !o.kind) { kind = kindOf(P.lots.length, 2); w = wide(kind); } if (s + 2 * w > L + 0.5) break; const c = s + w; P.put(x0 + ux * c, z0 + uz * c, yaw, { kind, row: id }); s += 2 * w; } };
   P.way = (x0, z0, x1, z1, w, of = "street") => P.ways.push({ x0, z0, x1, z1, w, of });
   return P;
 }
@@ -72,7 +79,7 @@ const PLAN = {
     [[-5, 9, 0.5], [2, 8.4, 0.35], [9, 9.4, 0.55], [-2, 27, 0.2], [12, 36, -0.25], [18, 22, 0.3]].forEach(([x, z, yaw]) => P.put(x, z, yaw, { kind: "skiff" })); P.way(-76, 1, 76, 1, 5, "quay"); P.way(-8, 6, 24, 6, 8, "quay");
     P.way(-37, 2, -38, 34, 2.6, "lane"); P.way(57, 2, 58, 34, 2.6, "lane"); P.trees.push([-18, 40, 7, "thorn"], [-56, 42, 8, "pine"], [56, 44, 8, "pine"], [76, 22, 6, "thorn"]); },
   /* a grid: long straight terraces along the hillside, row above row, cross streets between the blocks, the old stack behind */
-  rustfield(P) { P.deep = 100; P.hill = (x, z) => 0.10 * max(0, z - 10); for (const z of [7, 36, 65]) { for (const [a, b] of [[-71, -34], [-24, 13], [23, 60]]) P.row(a, z, b, z, 1, { kind: "terrace" }); P.way(-80, z - 9, 76, z - 9, 7); } P.way(-29, -8, -29, 85, 7); P.way(18, -8, 18, 92, 7); P.put(-29, 92, 0.2, { kind: "stack" });
+  rustfield(P) { P.deep = 100; P.hill = (x, z) => 0.10 * max(0, z - 10); for (const z of [7, 36, 65]) { for (const [a, b] of [[-71, -34], [-24, 13], [23, 60]]) P.row(a, z, b, z, 1); P.way(-80, z - 9, 76, z - 9, 7); } P.way(-29, -8, -29, 85, 7); P.way(18, -8, 18, 92, 7); P.put(-29, 92, 0.2, { kind: "stack" });
     P.trees.push([-50, 21, 6, "birch"], [-8, 22, 7, "birch"], [40, 21, 6, "thorn"], [42, 50, 7, "birch"], [-52, 50, 6, "birch"]); },
   /* a citadel: rounded houses in rings up to a peak, alleys between, palms about its foot */
   saltglass(P) { P.deep = 60; P.hill = (x, z) => 10 * exp(-((x / 30) ** 2) - ((z - 34) / 20) ** 2); [[-46, 8], [-31, 7], [-10, 5], [12, 6], [33, 8], [48, 10], [-22, 21], [1, 20], [24, 22], [-9, 35], [14, 36]].forEach(([x, z], i) => P.put(x, z, 0.4 * sin(i * 2.1))); P.way(-2, -8, 2, 12, 4); },
@@ -105,7 +112,7 @@ PW.townPlan = (region, seed, U) => {
   const id = region + "|" + seed + "|" + t.c; let P = plans.get(id); if (P) return P; if (plans.size > 40) plans.clear();
   P = PW.planOf(region, t.c); P.U = W / 2 + ((t.a + t.b) / 2 - W / 2) / k; P.R = (t.b - t.a) / 2 / k / 15; P.t = t; plans.set(id, P); return P;
 };
-PW.planOf = (region, cell) => { const P = drawing(region, cell); (PLAN[region] || AFAR[region])(P, cell); P.lots.sort((a, b) => b.z - a.z); return P; };
+PW.planOf = (region, cell) => { const P = drawing(region, cell); (PLAN[region] || AFAR[region])(P, cell); if (PLAN[region]) P.settle(); P.lots.sort((a, b) => b.z - a.z); return P; };
 /* What the ground is at a place in a town: "street", "lane", "canal", "quay", "stair", "boards", "green", "yard" - or null, its own grass. */
 PW.townGroundAt = (P, x, z) => { let on = null; for (const o of P.open) if (((x - o.x) / o.rx) ** 2 + ((z - o.z) / o.rz) ** 2 < 1) on = o.of; for (const w of P.ways) { const dx = w.x1 - w.x0, dz = w.z1 - w.z0, t = max(0, min(1, ((x - w.x0) * dx + (z - w.z0) * dz) / (dx * dx + dz * dz))); if (hypot(x - w.x0 - dx * t, z - w.z0 - dz * t) < w.w / 2) { on = w.of; if (on === "canal") break; } } return on; };
 PW.townFoot = FOOT; PW.townZero = ZERO; PW.townRegions = Object.keys(PLAN);

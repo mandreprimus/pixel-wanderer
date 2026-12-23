@@ -689,6 +689,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     const P = PW.planOf(kind, 0), p = PW.CAM.par(PW.shoreOf(P)), w = P.wide, FOOT = P.sea ? Math.ceil(HORIZON + 10.6 * PW.CAM.F / P.front) + 1 : 210, h = FOOT - 9, flip = -side, eye = { x0: w / 2, hy: HORIZON - (FOOT - h + 1), E: 10.6, flip }; if (water && P.sea) water.eye = eye.E;
     if (mist) for (const [q, pp, r0, r1, foot] of [[0, 0.07, 3, 7], [1, 0.1, 5, 11], [2, 0.2, 8, 16, FOOT + 6]]) add("bank" + q, W + 500, r1 * 2 + 4, pp, -250, (L) => cloudBank(L, seed + 2790 + q, r0, r1), foot && { foot });   // (the cloud it stands in, heaped before it and behind)
     const c = add(kind, w, h, p, hx - w / 2, () => {}, { foot: FOOT, later: ["fartown", kind, Math.floor(r(21) * 40), eye, w, h, region, season, seed] });
+    for (const way of PW.waysSeen(P, eye, w, h)) (life.walk || (life.walk = [])).push(Object.assign({ card: c }, way));   // (its people, on its ways)
     if (P.beam) { const [x, z, high] = P.beam, k = PW.CAM.F / z; c.beam = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k)]; life.lamp = c; }   // (a light turning on it)
     if (P.fall) { const [x, z, high, wide] = P.fall, k = PW.CAM.F / z; c.fall = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k), h - 2, Math.max(3, Math.round(wide * k))]; life.fall = { card: c }; }   // (a river going over an edge of it)
     life.birds = { x: hx, y: HORIZON - P.birds * 2, p, n: 5, rx: 50, ry: 9 };

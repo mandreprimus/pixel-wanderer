@@ -2,6 +2,8 @@
 (function (root) {
 "use strict";
 const PW = root.PW;
+/* The slope of the ground at a place, from the rise before it and the rise after: the lesser, none where they differ in sense - so one step in it, a kerb or a road's edge, is no hillside. */
+const lesser = (a, b) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
 /* A plan (towns.js) and the ground it lies on, seen by the one lens: from its furthest metres to its nearest, each row of land where the eye - E metres up - sees it, the houses standing among the
  * rows, smaller the further off. x0: the column straight ahead, hy: the horizon's row; flip -1: the plan turned over, left for right. Ground too steep to hold turf is rock (rough: how steep that is); its last row is the shore's face.
  * What stands there: a solid (homes.js), a tree (landscape.js crown) or a landform (massif.js). grow(x, z, h): what else covers the ground, [stuff, colour]. */
@@ -11,11 +13,11 @@ function planCard(L, P, { x0, hy, E, flip }, { R, seed, region, season }) {
   const dz = P.fine || 0.9;   // (metres from row to row of the ground)
   for (let z = P.deep; z >= P.front; z -= dz) { const k = F / z, k1 = F / (z - dz), last = z - dz < P.front;
     for (let x = 0; x < L.W; x++) { const q = (x + 0.5 - x0) / k * flip, out = P.sea ? P.sea(q, z) : -1; if (out > 0) continue; const hi = P.hill(q, z), y = Math.round(rowOf(hi, z)), q1 = (x + 0.5 - x0) / k1 * flip, shore = last || (P.sea ? P.sea(q1, z - dz) > 0 : false), y1 = Math.round(shore ? rowOf(0, z) : rowOf(P.hill(q1, z - dz), z - dz));
-      const up = (hi - P.hill(q, z - dz)) / dz, side = (P.hill(q + 0.9, z) - hi) / 0.9 * flip, steep = Math.hypot(up, side) > rough, on = PW.townGroundAt(P, q, z), l = Math.hypot(side, 1, up), n = PW.hash2(x >> 1, y, seed + 2301), bed = PW.fbm2(q / 5 + z / 7, hi / 1.6, seed + 2302, 2);
+      const drop = hi - P.hill(q, z - dz), up = lesser(drop, P.hill(q, z + dz) - hi) / dz, side = lesser(P.hill(q + 0.9, z) - hi, hi - P.hill(q - 0.9, z)) / 0.9 * flip, steep = drop > 1.6 || Math.hypot(up, side) > rough, on = PW.townGroundAt(P, q, z), l = Math.hypot(side, 1, up), n = PW.hash2(x >> 1, y, seed + 2301), bed = PW.fbm2(q / 5 + z / 7, hi / 1.6, seed + 2302, 2);
       const grown = !on && !steep && !snow && P.grow ? P.grow(q, z, hi) : null;
       const c = grown ? PW.ramp(grown[1], 0.90 + 0.2 * bed) : on === "stair" ? PW.ramp(stair, (y & 1) ? 1.06 : 0.84) : steep ? rockAt(q, hi, z) : on === "lane" ? path : on ? paved : PW.ramp(turf, 0.84 + 0.32 * bed), mat = grown ? grown[0] : steep || (on && on !== "lane") ? "stone" : on ? "earth" : snow ? "snow" : "grass";
       L.material(mat, () => L.faced(steep ? [-side / l * 0.7, -0.45] : [-side / l, -0.82], () => { for (let yy = Math.max(0, y); yy <= (shore || steep ? y : Math.min(y1, y + 1)) && yy < L.H; yy++) L.px(x, yy, PW.ramp(c, 0.93 + 0.14 * n)); }));
-      if (!shore && y1 > y + (steep ? 0 : 1)) L.material("stone", () => L.faced([-side / l * 0.7, -0.45], () => { for (let yy = Math.max(0, y + 1); yy <= y1 && yy < L.H; yy++) L.px(x, yy, rockAt(q, E - (yy - hy) * z / F, z, on, hi - E + (yy - hy) * z / F)); }));   // (a road along a steep is held up by a wall, laid in courses, all that shows of it from below; the cliff between two rows: bedded by its own height, whatever row of ground it is drawn from)
+      if (!shore && y1 > y + (steep ? 0 : 1)) L.material(steep || on ? "stone" : mat, () => L.faced([-side / l * 0.7, -0.45], () => { for (let yy = Math.max(0, y + 1); yy <= y1 && yy < L.H; yy++) L.px(x, yy, steep || on ? rockAt(q, E - (yy - hy) * z / F, z, on, hi - E + (yy - hy) * z / F) : PW.ramp(c, 0.93 + 0.14 * n)); }));   // (a road along a steep is held up by a wall, laid in courses, all that shows of it from below; the cliff between two rows: bedded by its own height, whatever row of ground it is drawn from)
       if (shore && y1 > y) L.material("stone", () => L.faced([-side / l, -0.1], () => { for (let yy = Math.max(0, y + 1); yy <= y1 && yy < L.H; yy++) L.px(x, yy, PW.ramp(on ? quay : rock, 0.72 + 0.3 * PW.hash2(x >> 1, yy, seed + 2303))); }));
       if (shore && P.surf) L.material("white water", () => L.faced([0, -0.6], () => { for (let yy = y1 - Math.round(3 * PW.fbm1(q / 3, seed + 2305, 2) * P.surf); yy <= y1 && yy < L.H; yy++) if (PW.hash2(x, yy, seed + 2306) < 0.8) L.px(x, yy, [240, 246, 250]); })); }   // (the sea breaking at its foot)
     while (lots.length && lots[0].z >= z) { const o = lots.shift(), kk = F / o.z, at = x0 + o.x * kk * flip; if (at < -90 || at > L.W + 90) continue; const foot = Math.round(rowOf(P.hill(o.x, o.z), o.z)) + 1 - (o.tree ? 0 : Math.round((o.up || 0) * kk));
@@ -24,6 +26,13 @@ function planCard(L, P, { x0, hy, E, flip }, { R, seed, region, season }) {
       const m = PW.homeModel(o.kind, sd); if (m.sails) L.live(["mill", Math.round(at + m.hub[2] * sin(yaw) * size), Math.round(foot - m.hub[1] * size), PW.hash01(o.seed, 7) * Math.PI, Math.max(4, Math.round(m.sails * size))]); }   // (this small, sixteen different houses are every house)
   }
 }
+/* The ways of a plan as they are seen, for those who walk them (vistasim.js): [{ pts: [[x, y] px on the card], n, k: px to a metre }]. The more live there, the more are about. Ways that meet end to end are one; one is cut where a house stands before it. */
+PW.waysSeen = (P, { x0, hy, E, flip }, w, h) => { const F = PW.CAM.F, out = [], runs = [], lived = Math.min(1.5, 0.2 + P.lots.filter((o) => !o.tree).length / 14); for (const q of P.ways) { if (q.of === "canal") continue; const last = runs[runs.length - 1], end = last && last[last.length - 1]; if (end && end[0] === q.x0 && end[1] === q.z0) last.push([q.x1, q.z1]); else runs.push([[q.x0, q.z0], [q.x1, q.z1]]); }
+  const stands = P.lots.filter((o) => !o.tree && !o.up).map((o) => { const m = PW.homeModel(o.kind, o.seed % 16), k = F / o.z; return { z: o.z, x: x0 + o.x * k * flip, r: m.r * 0.75 * o.size * k, top: hy + (E - P.hill(o.x, o.z) - m.h * o.size) * k, foot: hy + (E - P.hill(o.x, o.z)) * k }; });
+  for (const run of runs) { let pts = [], far = 0, long = 0; const put = () => { if (pts.length > 2) out.push({ pts, k: F * pts.length / far, n: Math.max(1, Math.min(3, Math.round(long / 40 * lived))) }); pts = []; far = long = 0; };
+    for (let i = 0; i + 1 < run.length; i++) { const [a, b] = run[i], [c, d] = run[i + 1], l = Math.hypot(c - a, d - b), n = Math.max(1, Math.ceil(l / 3)); for (let j = i ? 1 : 0; j <= n; j++) { const x = a + (c - a) * j / n, z = b + (d - b) * j / n, k = F / z, X = x0 + x * k * flip, Y = hy + (E - P.hill(x, z)) * k;
+      if (z < P.front || X < 2 || X > w - 2 || Y > h - 1 || (P.sea && P.sea(x, z) > 0) || stands.some((s) => s.z < z && Math.abs(s.x - X) < s.r && Y > s.top && Y <= s.foot + 1)) { put(); continue; } pts.push([X, Y]); far += z; long += l / n; } } put(); }
+  return out; };
 /* How far off a plan's place begins, metres: its nearest land, else the nearest metre drawn. */
 PW.shoreOf = (P) => { if (P.sea) for (let z = P.front; z < P.deep; z += 2) for (let x = -200; x <= 200; x += 5) if (P.sea(x, z) < 0) return z; return P.front; };
 PW.MAKERS.fartown = (name, plan, cell, eye, w, h, region, season, seed) => { const L = new PW.Layer(w, h), R = PW.seasonReg(region, season); L.x0 = 0; L.liveOK = true; if (R.snow) { L.snowy = true; L.snowCol = R.grass; }
