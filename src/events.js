@@ -93,14 +93,12 @@ function stand(E, key, src, x, y, LS, flip = false, par, ground, up, air = 1) { 
   // (near the eye and against the sky there is nothing for the depth's haze to set it apart from, and the true air of a few dozen metres is clear:
   // it takes less of the haze the higher it is over the horizon)
   const aloft = ground != null && y < HORIZON ? Math.max(0, 1 - (HORIZON - y) / 40) : 1;
-  const h = E.hazeOfRow(LS, y, par) * aloft * air, x0 = E.snap(x - src.w / 2), top = y - src.h + 1, gr = ground ?? y;
+  const h = E.hazeOfRow(LS, y, par) * aloft * air, x0 = E.snap(x - src.w / 2), top = y - src.h + 1;
   if (ground == null && par == null) E.footNow = Math.max(E.footNow ?? 0, y);   // (the row its feet are on: Events.standing)
-  if (gr > G0 && E.life) { if (E.shadow) E.shadow.addMoving(key, src, x0, top, gr, flip, LS); }   // (a lamp's shadow of it: the light's own, light.js)
   const s = E.sprite(key, src, LS, h, flip);
   if (up) { E.g.drawImage(s, x0 * 2, top * 2, s.width * 2, s.height * 2); return s; }
   const gp = E.gbPar; if (par != null) E.gbPar = par;   // (in the G-buffer at its own pace)
   E.blit(s, x0, top); E.gbPar = gp;
-  if (ground == null && y > G0 && E.shadeStanding) E.shadeStanding(key, src, h, flip, s, x0, top, y, LS);
   return s;
 }
 /* A solid thing the entry paints itself (a kite, a balloon, a sail, a cart), made once as a picture (props.js drawnPic) and drawn as

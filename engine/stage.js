@@ -257,7 +257,7 @@ class Stage {
     const w = this.world, [sel] = w.sun(), DP = {};
     const LS = PX.lightState(w.region, sel, w.weather || "clear", w.dayp || DP, (w.hour ? w.hour() : 12) < 12,
       w.moons ? w.moons() : [{ id: "moon", el: -40, az: 180, illum: 0.5, k: 1, col: null }], 0, null, null);
-    this.lsLast = LS; this.sdFrame = this.shadowDir(LS); this.shBudget = 2; this.profBudget = 3;
+    this.lsLast = LS; this.sdFrame = this.shadowDir(LS); this.profBudget = 3;
     return LS;
   }
   grade() {}
@@ -321,8 +321,7 @@ class Stage {
     // unit of its caster's height, cot(el) (-cos az) - negative when the sun stands north of west-east (a summer morning or
     // evening: the shadows fall south, behind what casts them as we see it); ax: east-west, cot(el) sin(az), in the
     // caster's own pixels. The camera only turns that place in the world into a place on the screen (shadow.js height). A
-    // hand-set slope makes a noon sun's shadows ten times too long. A low sun's shadows run long: four times a thing's height at most, the sun at 14 degrees - within the
-    // casters a bake gathers (shadow.js stills: three pieces either side), and still read as the thing that casts them: at six,
+    // hand-set slope makes a noon sun's shadows ten times too long. A low sun's shadows run long: four times a thing's height at most, the sun at 14 degrees: at six,
     // another crown's lacy shadow is drawn out across a near tree in horizontal streaks, a barcode.)
     const COT = 4, cot = clamp(1 / Math.tan(Math.max(4, e) * Math.PI / 180), 0, COT), r = a * Math.PI / 180;
     const ax = clamp(Math.sin(r) * cot, -COT, COT), c = -Math.cos(r) * cot, ay = c;
@@ -381,7 +380,7 @@ class Stage {
   }
   /* The shade on a thing drawn live on the ground by fills (a catalog creature, a person, a prop): a fill whose colour is
    * the sun's light alone (PX.litCss, no shade asked: PX.litOf) takes what of the light reaches the ground under it
-   * (lightLeft at its lowest row), as the sprites do pixel by pixel (shadeSprite). Each fill is asked at its own foot: a
+   * (lightLeft at its lowest row), as the sun's ray gives the picture pixel by pixel (gpass.js FS_RAY). Each fill is asked at its own foot: a
    * figure drawn of many fills is shaded part by part, a thin shadow crossing it as a band. The shade asked once a frame
    * per two-pixel cell; the shaded colours kept. PX.off "livelight": not shaded. Returns the shaded colour, or null. */
   shadeFill(g, x, y, w, h) {
@@ -643,15 +642,12 @@ class Stage {
     const h = PX.CAM.lens.hazeOf(LS, PAR[name]), tk = lightKey(LS, h) + (SL ? "|sn" + SL.snow + "," + (SL.snowRow || "") + "," + (SL.thaw || 0) : "");   // (the shade of the ranges behind it is each pixel's: sunPast, gpass shadowAt)
     (this.layerView || (this.layerView = {}))[name] = { sx: this.world.camX * PAR[name], scene, lname: name === "fg" ? null : name, at: this.profN };   // (where it lay, for the next frame's crests)
     const g = this.g, vis = [], smooth = this.glides(name);   // a layer that glides between pixels (the project's: a setting)
-    // the ground's pieces are lit with the shadow laid on them (shadow.js bake, inside the lighting: lightPixels' shade), so
-    // each piece's light is the layer's and its own shadow's: a moved sun re-lights a piece when its shadow is baked again
-    const sdG = gnd && this.sdFrame && this.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null;
     // a far layer's own shade (landShade): its crests on its vales at a low sun, the trees standing in it on its grass
     const sdL = this.sdFrame && this.sdFrame.alpha >= 0.05 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null;
     const land = !gnd && name !== "fg" && name !== "water", lkey = land ? (LS.prof ? LS.prof.key : "-") + "|" + (sdL ? PX.shadowStep(sdL.ax, 12) + "," + PX.shadowStep(sdL.ay, 12) : "-") : null;
     const lOk = (c) => land && c.lShade && c.lShade.key === lkey;
-    const shKey = (c) => sdG && c.gShadow ? "|" + c.gShadow.key + "#" + c.gShadow.v : lOk(c) ? "|p" + c.lShade.key + "#" + c.lShade.v : "";
-    const shOf = (c) => sdG && c.gShadow ? c.gShadow.a : lOk(c) ? c.lShade.a : c.shade || null;   // (a piece's own shade: the nearest things)
+    const shKey = (c) => lOk(c) ? "|p" + c.lShade.key + "#" + c.lShade.v : "";
+    const shOf = (c) => lOk(c) ? c.lShade.a : c.shade || null;   // (a piece's own shade: the nearest things)
     const cur = (c) => tk + shKey(c);
     // the light now, for every piece in view, at once (chipPiece); a layer's bases for a new direction of the light
     // changed over together, once all in view have theirs (D) - the far and middle layers jumped at their seams otherwise
@@ -670,7 +666,7 @@ class Stage {
         const Q = PX.lightParams(LS, e, true, true); P.h = e; P.zl = Q.zl; P.mt = Q.mt; P.hFar = Math.min(1, h0 - s * (G0 + 2)); }
       CP = CL[name + "|P"] = { tk, P }; }
     const dk = dirKey(CP.P); let D = CL[name]; if (!D || D.dk !== dk) D = CL[name] = { dk, done: false };
-    const svOf = (c) => sdG && c.gShadow ? c.gShadow.v : lOk(c) ? c.lShade.v : -1;
+    const svOf = (c) => lOk(c) ? c.lShade.v : -1;
     for (let k = kA; k <= kB + 2; k++) {
       // the foreground grass comes in wind poses, each built whole (life.js picks one); until the wanted
       // pose has arrived, the nearest one built stands in
@@ -690,7 +686,6 @@ class Stage {
           if (this.missLog) { this.missLog[scene[0] + "|" + name] = (this.missLog[scene[0] + "|" + name] || 0) + 1;
             if (!this.missStack) { const tail = "|" + lname + "|" + k, have = [...this.chunks.keys()].filter((q) => q.startsWith(scene[0] + "|") && q.includes(tail));   // (the same piece built under another land or opening: a key that changed)
               this.missStack = name + " " + scene[0] + " prev=" + (this.world.prev && this.world.prev[0]) + " key " + key + " have [" + have.slice(0, 4).join(" ; ") + "] pending " + this.pending.has(key) + "/" + this.pending.size + " k " + k + " of " + k0 + ".." + k1 + " " + new Error().stack.split("\n").slice(1, 4).join(" < "); } } } continue; }
-      if (sdG && !c.empty && ((k <= k1 && k >= k0) || !c.gShadow)) this.groundShadow(c, k, scene, sdG);   // its shadow first (made once, again when the sun has moved: a couple a frame)
       // (the sky shut out at the feet of what stands on the ground is found from the depth, every frame: gpass FS_GROUND ssao)
       if (land && !c.empty && (LS.prof || (sdL && c.casters)) && !(lOk(c) && !c.lShade.lacks.some((q) => this.chunks.get(q)?.rgba)) && (this.profBudget = (this.profBudget ?? 3) - 1) >= 0) this.landShade(c, k, scene, lname, LS.prof, c.casters ? sdL : null, lkey);   // where the sky is shut out at the feet of what stands on it (whatever the sun: shadow.js)
       if (k > k1 || k < k0) { c.used = this.t; this.chipPiece(c, CP.P, cur(c), shOf(c), svOf(c), k * CW, D, false); continue; }   // a piece made ahead: its base (and its shadows laid) before it is needed
@@ -1185,7 +1180,6 @@ class Stage {
    * into the depth map at its foot's depth, as a traveler does. */
   drawStanders(list, LS, h, tk) {
     const all = []; for (const [c, x] of list) for (const st of c.standers) all.push([st, x]);
-    this.stBudget = 2;
     all.sort((p, q) => p[0].foot - q[0].foot);           // far to near: the nearer stands in front
     const now = this.gbClip || this.g.globalAlpha < 1;   // (one country's share of a crossing, or a layer fading: drawn within it, now)
     for (const [st, x] of all) { const draw = () => this.drawStander(st, x, LS, h, tk); if (now) draw(); else this.atRow(st.foot, draw); }
@@ -1195,23 +1189,8 @@ class Stage {
     const left = this.groundX(x + st.ax, st.foot) - (st.ax - st.x);   // by its root (the halves of a thing cut by a piece's edge share it)
     if (left > W || left + st.w < 0) return;
     st.gfootOff = st.foot - st.y;                     // (its foot is its root's row, not its image's last: the G-buffer's depth)
-    // lit with the shade of the still things around it baked in (the near trees', the other standing things': shadow.js,
-    // not its own silhouette), so a verge tree under a bigger one stands in its shade; again when the sun has moved
-    // A change of light is lit in at once, in the same frame as the land around it (a stander kept on its old light for a
-    // few frames stands lit apart from the ground); only a new shade (the sun moved:
-    // bodyShade, on the processor) waits its turn, a couple a frame, the old shade meanwhile.
-    const sd = this.sdFrame && this.sdFrame.alpha >= 0.03 && !(PX.off && PX.off.has("envshadows")) ? this.sdFrame : null, sk = sd ? PX.shadowStep(sd.ax, 24) + "," + PX.shadowStep(sd.ay, 24) : "-";
-    if (st.tinted && st.tinted.isLit && !st.tinted.chip.t) st.tk = null;   // (its picture let go on the chip: lit again)
-    if (st.tk !== tk || st.sk !== sk) {
-      let again = st.tk !== tk || !st.tinted;
-      if (st.sk !== sk && (!st.tinted || this.stBudget-- > 0)) { again = true;
-        let shade = null;
-        if (sd && left > -st.w && left < W) { const b = this.shadow.bodyShade(Math.round(left), st.w, st.y, st.foot, st, true); shade = new Uint8Array(st.w * st.h);
-          for (let j = 0; j < st.h; j++) for (let i = 0; i < st.w; i++) shade[j * st.w + i] = Math.round(PX.shadeLevel(b[j * st.w + i] || 0) * 255); }
-        st.shade = shade; st.sk = sd && !shade ? null : sk;   // (in view only in part: its shade worked out again when it is)
-      }
-      if (again) { st.tinted = this.lit(st, LS, h, false, true, true, st.shade || null, 0, st.tinted, LS.standLie); st.tk = tk; } }
-    // (its shadow is the ground's: baked with the piece it falls on, engine.groundShadow)
+    // (its shade is the sun's ray's, asked every frame: gpass.js FS_RAY)
+    if (st.tk !== tk || !st.tinted || (st.tinted.isLit && !st.tinted.chip.t)) { st.tinted = this.lit(st, LS, h, false, true, true, null, 0, st.tinted, LS.standLie); st.tk = tk; }   // (its picture let go on the chip: lit again)
     const rects=st.branch && this.env.sway?.(st,left,this.groundScale(st.foot),st.y);
     if(rects) { if (!st.boughs.some((b) => b.wood)) this.g.drawImage(st.tinted, this.snap(left), st.y); this.env.drawBoughs(st.tinted,left,st.y,rects); }   // (a crown whose wood stands still swings over itself at rest)
     else this.g.drawImage(st.tinted, this.snap(left), st.y);
@@ -1219,24 +1198,6 @@ class Stage {
     if (st.smoke) this.hearthSmoke(st.smoke, left, st.y);
     if (st.sheds) this.letGo(st.sheds, left, st.y);
     if (st.anim) this.chunkAnims(st.anim, this.snap(left), st.y, LS, h, 1);   // what hangs or bends on it, live
-  }
-  /* Every shadow cast on the ground, baked into each piece of the ground in the ground's own coordinates:
-   * through the ground's perspective a point on any row of the ground maps to the same place on whatever casts on it
-   * whatever the camera does, so a shadow belongs to the piece of ground it falls on: baked once for the sun where it
-   * stands (shadow.js bake: the near layer's trees, huts and walls, everything standing on the ground), it is lit into
-   * the piece (lightPixels' shade: the sky's light alone there) and scrolls exactly as the grass does - no glitter, no
-   * popping in. Baked again when the sun has moved enough to show, a couple of pieces a frame, the old one meanwhile.
-   * Returns the piece's shadow { key, a (0 lit .. 255 kept from the sun), v (its version: a new one re-lights it) }. */
-  groundShadow(c, k, scene, sd) {
-    if (PX.off && PX.off.has("envshadows")) return null;
-    const key = PX.shadowStep(sd.ax, 48) + "|" + PX.shadowStep(sd.ay, 48) + "|" + (sd.soft || 1), S0 = c.gShadow;
-    if (S0 && S0.key === key && !S0.lacks.some((q) => this.chunks.has(q))) return S0;   // (incomplete for want of a piece nearby: made again when it is there)
-    if (S0) { if (!(this.shBudget > 0)) return S0; this.shBudget--; }        // a re-bake for a moved sun waits its turn; a new piece is baked at once
-    const ax = PX.shadowOf(PX.shadowStep(sd.ax, 48), 48), ay = PX.shadowOf(PX.shadowStep(sd.ay, 48), 48);
-    const B = this.shadow.bake(scene, k, Object.assign({}, sd, { ax, ay }));   // (shadow.js: one caster model, one projection)
-    const same = S0 && S0.a.length === B.a.length && S0.a.every((v, i) => v === B.a[i]);
-    c.gShadow = { key, lacks: B.lacks, a: same ? S0.a : B.a, v: same ? S0.v : (S0 ? S0.v + 1 : 0) };
-    return c.gShadow;
   }
   /* The clouds' shadows. The clouds in view are kilometres off: their shadows fall on far land, never on
    * the ground at our feet. What shades the ground in view is the clouds overhead, off the top of the screen, each a
@@ -1279,7 +1240,7 @@ class Stage {
   }
   /* How much of the sun is kept from screen point (x, y) lifted ht pixels, 0..1 (a dew drop, a dry patch, a traveler's
    * head and feet apart: a thin shadow crosses a traveler as a thin band). sd: another direction may be asked. */
-  inShade(x, y, sd, ht = 0) { return 1 - this.shadow.reach(x, y, ht, null, null, sd); }   // (shadow.js: the one question)
+  inShade(x, y, sd, ht = 0) { return 1 - this.shadow.reach(x, y, ht, sd); }   // (shadow.js: the one question)
   /* The light that reaches screen point (x, y), ht pixels up, per channel: 1 in the sun; where the sun is kept off, the
    * sky's light alone (LS.shadeQ), as the moving shadows light the ground in (gpass ground). For things drawn live. */
   lightLeft(x, y, ht, LS) {
@@ -1383,7 +1344,7 @@ class Stage {
     const w = CW, a = new Uint8Array(w * H), rgba = c.rgba;
     const lacks = prof ? this.horizonShade(c, k, scene, lname, prof, a) : [];   // (the pieces beside it not built yet: worked out again when they are, or their crests' shadow would begin at the seam)
     // what stands in it casts on it (the middle layer's woods, regions.js L.casters: foot and size): its crown's shadow a
-    // flattened oval on the grass beside its foot, away from the sun (as the ground's are cast: shadow.js), its edge fading
+    // flattened oval on the grass beside its foot, away from the sun (as the ground's fall), its edge fading
     if (sd && c.casters) for (const [tx, gy, sz] of c.casters) {
       // (toward the eye or, the sun behind it, away: sd.ay's sign - life.js shadowDir)
       const rx = Math.max(2, sz * 0.42), ry = Math.max(1, Math.min(4, sz * 0.5 * Math.min(1, Math.abs(sd.ay) * 1.2))), cx = tx + sd.ax * sz * 0.55, cy = gy + Math.sign(sd.ay) * ry * 0.6;
@@ -1406,47 +1367,16 @@ class Stage {
       for (let y = Math.max(0, Math.ceil(bl)); y < H; y++) { const i = y * w + x; if (rgba[i * 4 + 3] <= 60) continue; a[i] = Math.round(255 * Math.min(1, (y - bl + 0.5) / 2.5)); } }
     return lacks;
   }
-  /* The frame's moving shadows (shadow.js: the moving things', the clouds') and the wet ground, for the chip's pass
-   * (gpass.ground: each cell the G-buffer says lies on the ground there lit again from its own colour with that much more
-   * of the sun kept off - the sky's light alone in full shadow, LS.shadeQ, as the baked shadows are lit in), and the light
-   * they are lit with; or null when there are none. The wet ground's list is let go as it is taken. */
+  /* What the chip's ground pass (gpass.ground) lights the shade in by: the clouds, the wet ground, and the light that is left where the sun is kept off - the sky's
+   * alone, LS.shadeQ. The wet ground's list is let go as it is taken. */
   shadowLays(LS) {
-    const px = this.shadow.pending, up = this.shadow.pendingUp, wl = this.wetList || [], wa = this.wetA, clouds = this.cdFrame;   // (always: the ground pass finds the sky shut out from the depth every frame)
+    const wl = this.wetList || [], wa = this.wetA, clouds = this.cdFrame;   // (always: the ground pass finds the sky shut out from the depth every frame)
     const Pg = PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR.ground), false), Pn = PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR.near), false);
     // (the air's own light by stage: the ground's, and each land layer's at its own distance - what a shadow leaves)
     const zs = new Float32Array(24); for (const n of PX.GB_STAGES) { const i = PX.GB_STAGE_ID[n], z = n === "ground" ? Pg.zl : n === "near" ? Pn.zl : PAR[n] != null ? PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR[n]), false).zl : Pg.zl; zs.set(z.slice(0, 3), i * 3); }
-    const out = { px, up, clouds, wl: wl.slice(), wv: wl.map((i) => wa[i]), q: LS.shadeQlin || [1, 1, 1], qg: LS.shadeQlinGround || LS.shadeQlin || [1, 1, 1], qs: LS.skyQlin || [1, 1, 1], z: Pg.zl, zN: Pn.zl, zs, k: Pg.k, add: Pg.add.map((v) => v / 255) };
+    const out = { clouds, wl: wl.slice(), wv: wl.map((i) => wa[i]), q: LS.shadeQlin || [1, 1, 1], qg: LS.shadeQlinGround || LS.shadeQlin || [1, 1, 1], qs: LS.skyQlin || [1, 1, 1], z: Pg.zl, zN: Pn.zl, zs, k: Pg.k, add: Pg.add.map((v) => v / 255) };
     if (wa) { for (const i of wl) wa[i] = 0; wl.length = 0; }
     return out;
-  }
-  /* The same for anything standing on the ground that is not a walker (a stop's signpost or inn, a stall: props.js
-   * blitProp): the shade of the trees and clouds falls on it as on the travelers. */
-  shadeStanding(key, img, h, flip, s, sx0, sy0, feet, LS) {
-    const sd = this.shadowDir(LS); if (!sd) return;
-    this.shadeSprite(key, img, h, flip, s, sx0, sy0, feet, sd, LS);
-  }
-  /* A sprite's pixels in shadow, each by the ray from it toward the sun (inShade at its height; a cloud's shadow, far
-   * above, covers the body whole): the shaded versions laid over just those pixels, through a mask. */
-  shadeSprite(key, img, h, flip, s, sx0, sy0, feet, sd, LS) {
-    if (!LS.shadeQ) return;                              // (no sun to keep off)
-    const sw = s.width, sh = s.height, sh0 = this.shadow.bodyShade(sx0, sw, sy0, feet, key);   // (shadow.js: the one question, for the whole body)
-    // how much of the sun is kept off each pixel, in the one measure (PX.shadeLevel), and the sprite lit again on the chip with it -
-    // the shade inside the light, as the ground's baked shadows are (lighting.js lightBase's shade), laid over the sprite
-    // already drawn; lit again only when its shade or light has changed
-    const C = this.shPics || (this.shPics = new Map()), ck = key + (flip ? "|f" : ""), e = C.get(ck) || { pic: null, shade: null, hash: -1, lk: null };
-    if (!e.shade || e.shade.length !== sw * sh) e.shade = new Uint8Array(sw * sh);
-    const shade = e.shade; let any = 0, hash = 0;
-    for (let k = 0; k < sw * sh; k++) { const l = Math.round(PX.shadeLevel(sh0[k] || 0) * 255); shade[k] = l; any |= l; hash = (Math.imul(hash, 31) + l + k * (l ? 7 : 0)) | 0; }   // (the one measure: shadow.js)
-    if (!any) return;
-    const sl = PX.off && PX.off.has("normals") ? null : LS.sunL, lk = lightKey(LS, h);
-    if (!e.pic || !e.pic.chip.t || e.hash !== hash || e.lk !== lk || e.src !== img) {
-      const P = PX.lightParams(sl ? LS : Object.assign({}, LS, { sunL: null }), h, !!sl, false);
-      e.pic = this.chip.light(img, P, { flip, shade, sv: hash, base: this.baseOf(img, P), into: e.pic, own: true }); e.hash = hash; e.lk = lk; e.src = img;
-      if (C.size > 400) { for (const v of C.values()) this.chip.drop(v.pic); C.clear(); }
-      C.set(ck, e);
-    }
-    const g = this.g, r = this.reveal ?? 1, vis = r >= 1 ? sh : Math.max(1, Math.round(sh * r)); if (r <= 0) return;
-    e.pic.gnote = 1; this.low(); g.drawImage(e.pic, 0, sh - vis, sw, vis, this.snap(sx0), this.snap(sy0) + sh - vis, sw, vis);   // (as blit; the same sprite: already in the G-buffer)
   }
   /* Smoke rising from distant chimneys: a thread of puffs going up and leaning downwind with the one air
    * (life.airAt), thinning as it rises; paler by day, faint at night, none in rain. */
@@ -2020,7 +1950,7 @@ class Stage {
   lightBlend() {}
   frame(dtReal, dtWorld) {
     this.gbLate = this.gbGL.poll();                     // (the chip's last G-buffer, if it is back: gbAsk)
-    this.dtLast = dtWorld; this.gb.rec = []; this.gb.skyRec = []; this.afterMirror = []; this.stage("sky"); this.shadow.beginFrame();   // what is drawn this frame, for the G-buffer (buildDepth)
+    this.dtLast = dtWorld; this.gb.rec = []; this.gb.skyRec = []; this.afterMirror = []; this.stage("sky"); this.unseenAt = null;   // what is drawn this frame, for the G-buffer (buildDepth)
     const w = this.world, g = this.g, t0 = performance.now();
     this.tl = t0;
     this.profN = (this.profN || 0) + 1; this.planesNow = null;   // (the waters lying on a plane this frame: each notes itself as it is drawn)

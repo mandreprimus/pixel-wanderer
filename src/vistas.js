@@ -331,7 +331,7 @@ function pickMoment(kind, seed) {
 }
 const swell = (k, a, b) => sm(0, a, k) * (1 - sm(b, 1, k));   // up quickly, held, down at the end
 /* A boat under sail on a view's water, heading the way it goes (props.js sailboat, the sea's own: afloat, its mirror the water's, no shadow laid on it). */
-const afloatUnder = (E, rig, face, x, y, LS, p) => { E.gbPar = p; PW.blitProp(E, `sea-${rig}${face > 0 ? "" : "-l"}`, E.snap(x), y + 1, LS, { haze: hazeOf(LS, p), shadow: false }); E.gbPar = null; };
+const afloatUnder = (E, rig, face, x, y, LS, p) => { E.gbPar = p; PW.blitProp(E, `sea-${rig}${face > 0 ? "" : "-l"}`, E.snap(x), y + 1, LS, { haze: hazeOf(LS, p) }); E.gbPar = null; };
 /* Each moment's drawing: o { E, g, LS, sc, k (0..1 through it), s (seconds into it) }. */
 const subj = (sc) => sc.cards.find((q) => q.x != null && !/^(wood|frametree|ledge|bank|shore|range|ashcloud|cliff|spur|sh-?1)$/.test(q.id));   // (the subject's card)
 const at = (c, u, v) => [c.x + c.w * u, c.y + c.h * v];

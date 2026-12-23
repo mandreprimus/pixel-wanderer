@@ -122,12 +122,13 @@ PW.CATALOG.push(
       blitProp(E, "two-headed-crow@" + (Math.sin(E.t * 0.9) > 0.3 ? 1 : 0), sx, VERGE_Y, LS); return sx > -30; } },
   { id: "shadow", name: "Ownerless shadow", tier: "legendary", regions: ["glimmerfen", "emberwood"], when: dusk, dur: 40, layer: "road",
     // a traveler's shadow with nobody casting it: walking beside the lead, then drifting off on its own. A shadow is light
-    // that does not arrive, so it is cast as everyone's is (shadow.js), by someone who is not there; at dusk, from where
+    // that does not arrive, so it is cast as everyone's is (gpass.js FS_RAY), by someone who is not there; at dusk, from where
     // the sun has just gone (a long shadow away from the west)
     draw(e, E, LS) {
-      const lead = E.world.lead; if (!lead || !E.shadow) return false;
+      const lead = E.world.lead; if (!lead) return false;
       const sx = lead.x - E.world.camX + 10 + Math.max(0, e.t - 25) * 3, feet = Math.min(H - 2, FEET_Y + Math.round(Math.max(0, e.t - 25) * 1.2));
-      E.shadow.castNobody(E.groundX(sx, feet), feet, fade(e, 5, 8));
+      const sd = E.sdFrame || { ax: -1.1, ay: 1.2 }, d = PW.CAM.D0 / E.groundPar(feet);
+      E.unseenAt = { x: (E.groundX(sx, feet) - W / 2) * d / PW.CAM.F, d, k: fade(e, 5, 8), ax: sd.ax, ay: Math.abs(sd.ay) < 0.2 ? 0.2 : sd.ay };
     } },
   { id: "aurora-eels", name: "Aurora eels", tier: "legendary", regions: ["frostspire"], when: (w) => "aurora" in w.events, dur: 600, layer: "fx",
     draw(e, E) {

@@ -540,7 +540,6 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   out.lights = lights;
   if (L.standers) out.standers = L.standers; if (L.living) out.living = L.living;
   if (L.casters) out.casters = L.casters;               // (what stands in a far layer, by its foot and size: it casts on the layer: engine.landShade)
-  if (L.walk) out.walk = L.walk;                        // (a boardwalk's deck by column: it casts on the ground beneath: shadow.js bake)
   if (L.treeN) out.trees = [L.treeN, L.treeOut || 0];     // how many of the country's trees this piece holds, and how many of them stepped out (checks 19)
   out.guessed = L.guessed || 0;
   if (L.shafts && L.shafts.length) out.shafts = L.shafts;   // the gaps in a canopy, where shafts of sun come down           // things standing on the ground, each with its foot row (Layer.stand)
@@ -2241,7 +2240,6 @@ function ground(L, ctx, R) {
       if (t1 > 0.5) for (let k = 1; k <= 1 + (t1 > 0.82 ? 1 : 0); k++) L.set(Math.floor(p1 - k) * Wd + x, ...(k === 1 ? gcol : gHi));
     }
     if (path === "boardwalk") {                         // the ground beneath it shut in, and posts going down into the bog, lit on one side
-      (L.walk || (L.walk = new Int16Array(Wd).fill(-1)))[x] = Math.ceil(p1);   // (its deck's underside, for its cast shadow)
       for (let y = Math.ceil(p1); y < Math.ceil(p1) + 2; y++) L.occlude(y * Wd + x, y === Math.ceil(p1) ? 0.6 : 0.4);   // (the ground under it shut in from the sky)
       const pp = posmod(wx, 36);
       if (pp < 3) { const w0 = L.standWet; L.standWet = true; L.stand(Math.ceil(p1), (S) => S.faced([(pp - 1) * 0.8, 0], () => { for (let y = Math.ceil(p1); y < H * 0.96; y++) S.put(y * Wd + x, ramp(R.dirt, pp === 0 ? 0.75 : pp === 1 ? 0.55 : 0.42)); })); L.standWet = w0; }   // (a boardwalk's posts stand in the bog: they belong to the water, as a bridge's do) a round post, a column of it at a time   // hung from the walk's near edge

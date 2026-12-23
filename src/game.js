@@ -522,7 +522,7 @@ Object.assign(PW.PIECES, {
     const w = E.world, lead = w.lead; if (!lead) return;
     const hx = E.snap(lead.x - w.camXf + 5), hy = FEET_Y - 19, die = Math.max(0, 1 - p.t / 2.6), sw = Math.round(Math.sin(p.t * 11) * 1.4 * die);
     const g = E.g;
-    PW.blitProp(E, "handbell", hx + sw + 0.5, hy + 8, LS, { shadow: false });   // held up, swinging
+    PW.blitProp(E, "handbell", hx + sw + 0.5, hy + 8, LS, {});   // held up, swinging
     g.fillStyle = PW.litCss([252, 236, 180], LS);
     for (let k = 0; k < 2; k++) { const u = (p.t * 1.6 + k * 0.5) % 1; if (die <= 0) break;     // the rings of its sound going out
       E.pxRing(hx + sw + 0.5, hy + 5, 3 + u * 9, 2 + u * 6, (1 - u) * 0.8 * die); }

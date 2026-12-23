@@ -185,7 +185,6 @@ function blitProp(E, name, x, y, LS, o = {}) {
   if (o.par == null) E.footNow = Math.max(E.footNow ?? 0, y);   // (the row it stands on: events.js standing)
   const w = E.world, snowy = a.w >= 30 && (PW.seasonReg(w.region, w.scene[1]).snow || (E.life && E.life.snow > 0.5));
   if (snowy) { a = snowed(name, a); name += "|snow"; }
-  if (o.shadow !== false && y > G0 && E.shadow && o.alpha == null) E.shadow.addMoving("prop|" + name, a, x - a.w / 2, y - a.h + 1, y, !!o.flip, LS);   // standing things cast shadows too
   // what stands on the near line (G0 + 1: the story's places, the back layer) stands on the land there: a strip of the
   // country's own verge under its footprint, so it is grounded wherever it falls - in front of a mere or a pond the near
   // line is their bank (props stood in the water, on posts)
@@ -215,7 +214,6 @@ function blitProp(E, name, x, y, LS, o = {}) {
     }
     g.restore();
   }
-  if (y > G0 && o.alpha == null && E.shadeStanding) E.shadeStanding("prop|" + name, a, hz, !!o.flip, s, E.snap(x - s.width / 2), y - s.height + 1, y, LS);   // in a tree's shade, shaded
   if (a.anim) E.chunkAnims(a.anim, x - s.width / 2, y - s.height + 1, LS, hz, o.alpha ?? 1, !!o.flip, a.w);
   // water leaving its lips falls on the page (falls.js), at its pace (o.par, or its stage's)
   if (a.falls && E.falls && o.alpha == null) { const px0 = x - s.width / 2, py0 = y - s.height + 1, par = o.par ?? PW.PAR[E.curLayer] ?? 1;

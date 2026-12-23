@@ -8,12 +8,11 @@
  * neighbour a pixel off, a march a row at a time - and its fragment works it out on its own lattice of the G-buffer: the
  * cells at the same place within their art pixels (PH), so a pass reads what was drawn at the screen's own grid, as it
  * was drawn, and what it repaints lands where it was (lat: the G-buffer's reads, GF, put on the lattice; at the art's
- * size, the default, a cell an art pixel). Nothing is read back. What the processor still decides (where the
- * moving shadows fall: shadow.js lays them; how wet the ground is; the water's slope where it moves) comes as small
+ * size, the default, a cell an art pixel). Nothing is read back. What the processor still decides (how wet the ground is; the water's slope where it moves) comes as small
  * textures, uploaded over the box they touch.
  *   the ray   from each art pixel toward the sun through the depth: what stands in the way shades it (FS_RAY).
- *   shadows   (once engine.applyShadows) the moving shadows and the wet ground lit into whatever lies on the ground (or, for
- *             a cloud's shadow on the near layer, on it), from the G-buffer's own colour, as the baked shadows are.
+ *   shadows   the sun's ray, the clouds' shadows and the wet ground lit into whatever lies on the ground (or, for
+ *             a cloud's shadow on the near layer, on it), from the G-buffer's own colour.
  *   mirrors   (once reflect.pass) in two: the sky as drawn (the sky stage's pictures, again, at the art's size); and each
  *             mirror cell's colour from what its reflected ray meets - a level one's followed up its own column through
  *             the depth, the sky where it points past everything - bent by the water's slope (worked out by the processor,
@@ -192,7 +191,22 @@ float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 1
   }
   return kept * face;
 }
-void main() { ivec2 c = ivec2(gl_FragCoord.xy); o = vec4(rayShade(c, texelFetch(gZ, c, 0))); }`;
+// What is drawn glides between the pixels as the camera goes (landmesh.js glideAt); this shade is known only at whole ones. So it goes with what it lies on: the last frame's,
+// from where that place then was (the camera's move by its pace), and eased from it to this frame's. Where something else stood there, or nothing is kept yet, this frame's alone.
+// WAS: x the camera's move since (art px at pace 1), y how much of this frame's is taken (1: all of it).
+uniform highp sampler2D RAYT; uniform vec2 WAS;
+// and one who casts a shadow and is not there (stage.js unseen): a walker with a hat and a staff, WHO: its place across (m), its distance (m), how dark, the run of its shadow toward the eye; its run sideways WHOX
+uniform vec4 WHO; uniform float WHOX;
+float unseen(ivec2 c, vec4 z) {
+  if (WHO.z <= 0.0 || z.z >= 0.0 || z.x < 0.12) return 0.0; vec2 q = APOS(c); float d = CAM.y / z.x, t = (WHO.y - d) / WHO.w; if (t < 0.0 || t > 2.1) return 0.0;
+  float x = (q.x - ${W / 2}.0) * d / CAM.x - WHOX * t - WHO.x, y = CAM.z - (q.y - CAM.w) * d / CAM.x + t, a = abs(x);
+  bool on = y < 0.75 ? a > 0.05 && a < 0.24 : y < 1.4 ? a < 0.30 : y < 1.62 ? a < 0.17 : y < 1.70 ? a < 0.33 : y < 1.92 && a < 0.15; return on || abs(x - 0.52) < 0.05 && y < 1.75 ? WHO.z : 0.0; }
+void main() { ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0); float now = max(rayShade(c, z), unseen(c, z)); o = vec4(now);
+  if (WAS.y >= 1.0 || z.x < 0.12) return;
+  float x = float(c.x) + WAS.x * z.x, f = fract(x), sum = 0.0, w = 0.0; ivec2 q = ivec2(int(floor(x)), c.y);
+  for (int i = 0; i < 2; i++) { ivec2 k = q + ivec2(i, 0); if (k.x < 0 || k.x >= ${W}) continue; float g = i == 0 ? 1.0 - f : f; vec4 zk = texelFetch(gZ, k, 0);
+    if (abs(zk.x - z.x) > 0.02 || (zk.z >= 0.0) != (z.z >= 0.0)) continue; sum += g * texelFetch(RAYT, k, 0).r; w += g; }
+  if (w > 0.3) o = vec4(mix(sum / w, now, WAS.y)); }`;
 const FS_GROUND = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gC, gZ, A, SKY, BEND, CRT;
@@ -280,7 +294,7 @@ vec4 shadowAt(ivec2 c) {
   // does - else a hill's shadow at a low sun takes the ground and leaves the sheep in it sunlit)
   bool stands = !lies && !land && abs(z.y - GSTAGE) < 0.5 && z.z >= 0.0;
   if (!land && !lies && !stands) return vec4(0.0);
-  if (stands) { float fy = z.z + 0.5, hz2 = 1.0 - sunPast(vec2(APOS(c).x, fy), groundPar(fy)) * (1.0 - texelFetch(RAYT, c, 0).r); if (hz2 <= 0.0) return vec4(0.0);
+  if (stands) { float fy = z.z + 0.5; vec2 at = vec2(APOS(c).x, fy); float cl2 = NCL > 0 ? cloudAt(at, groundPar(fy)) * CLOUDK : 0.0, hz2 = 1.0 - sunPast(at, groundPar(fy)) * (1.0 - cl2) * (1.0 - texelFetch(RAYT, c, 0).r); if (hz2 <= 0.0) return vec4(0.0);
     float was2 = z.w / 255.0, t2 = max(was2, hz2); if (t2 <= was2) return vec4(0.0);
     vec3 k0s = 1.0 - was2 * (1.0 - Q), k1s = (1.0 - t2) * (1.0 - Q) + Q, zzs = ZS[clamp(st, 0, 7)], cvs = floor(col.rgb * 255.0 + 0.5);
     vec3 Ls = s2l(clamp((cvs - ADD * 255.0) / (GK * 255.0), 0.0, 1.0)), sfs = max(Ls - zzs, 0.0), nvs = (l2s(sfs * k1s / k0s + zzs) * GK + ADD) * 255.0;
@@ -293,7 +307,7 @@ vec4 shadowAt(ivec2 c) {
   cl = kept * 255.0;
   bool up = land;
   if (up && cl <= 0.0) return vec4(0.0);
-  float v = up ? cl : max(a.r, cl), dk = up ? 0.0 : a.b / 255.0;
+  float v = cl, dk = up ? 0.0 : a.b / 255.0;
   float was = z.w / 255.0, t = max(was, v / 255.0), ao = up ? 0.0 : ssao(c, z.x);   // (smoothly, as the shadows)
   if (t <= was && dk <= 0.0 && ao <= 0.0) return vec4(0.0);
   // in linear light, as lighting.js lightBase: the shown colour back to the surface's light (the grade and the air's own light
@@ -917,7 +931,7 @@ class GPass {
     this.aTex = this.texture(gl.RGBA8, W, H); this.aBuf = new Uint8Array(W * H * 4);
     this.tCrest = this.texture(gl.R32F, W, 16); this.crestBuf = new Float32Array(W * 16);   // (the land layers' crests by stage: stage.js crestTable)
     // the ground's passes into one picture at the art's size; the mirrors' sky, column table, points landed (colour + the key as depth), the slope's bend
-    this.rayProg = this.program(FS_RAY, true, null, true); this.tRay = this.texture(gl.R8, W, H); this.fbRay = this.fbo(this.tRay);
+    this.rayProg = this.program(FS_RAY, true, null, true); this.tRay = this.texture(gl.R8, W, H); this.fbRay = this.fbo(this.tRay); this.tRayWas = this.texture(gl.R8, W, H); this.fbRayWas = this.fbo(this.tRayWas);   // (this frame's and the last's, turn about)
     this.groundProg = this.program(FS_GROUND, true); this.tG = this.texture(gl.RGBA8, GW, GH); this.tGs = this.texture(gl.RGBA8, GW, GH); this.fbG = this.fbo(this.tG, null, this.tGs);
     // (LIGHT: the passes lay what they do to the light - a share kept, a light added - not a colour of their own; E.opts.passLight false: the older colour passes)
     this.light = E.opts.passLight !== false;
@@ -990,13 +1004,13 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   /* ---- the ground's passes (the moving shadows, then the mirrors), right after the ground's part of the G-buffer is
    * made: every offscreen pass follows it before the screen is drawn into again (each return to the screen on the Pi's
    * tiling chip stores it out and loads it back), and the screen gets one picture over it all.
-   * sh: the shadows' lays { px, up (x, y, v on the ground, on the near layer), wl, wv (the wet cells, how wet), q, z, zN
+   * sh: { wl, wv (the wet cells, how wet), q, z, zN
    * (the light in shadow, the ground's and the near layer's haze) } or null; mi: the mirrors' { wg, rain, beat, rough,
    * calm, salt, icy } or null; skyRec: the sky stage's pictures [raw, x, y, w, h, alpha, picture]. */
   ground(sh, mi, skyRec) {
     const T = this.timing, gl = this.gl, lap = T ? (k) => { gl.finish(); const n = performance.now(); T[k] = (T[k] || 0) + n - T.at; T.at = n; } : null;   // (timing: tools only - the chip made to finish after each step)
     if (T) { gl.finish(); T.at = performance.now(); }
-    const sb = sh && this.shadowTex(sh); if (lap) lap("shadow lays");
+    const sb = sh && this.wetTex(sh); if (lap) lap("shadow lays");
     const g = this.g2d, a = G0 + 2; g.flush(); if (lap) lap("before");
     let u, bent = false;
     if (mi) {
@@ -1016,9 +1030,11 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       bent = this.bends(); if (lap) lap("bends");
     }
     // the sun's ray from each art pixel 
-    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, on = sd && S && sd.alpha >= 0.03 && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray"))); u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
-      if (!on) { if (!this.rayOff) gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); this.rayOff = true; }
-      else { this.rayOff = false; gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd.ax, sd.ay, sd.alpha, 0); gl.uniform4f(u.SUNL, S.x, S.y, S.z, 0);
+    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, who = this.E.unseenAt, on = (who || sd && S && sd.alpha >= 0.03) && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray"))), kept = on && !this.rayOff && this.rayCam != null && !(PX.off && PX.off.has("shadeglide")), camR = this.E.world.camXf || 0, move = kept ? camR - this.rayCam : 0; this.rayCam = camR;
+      [this.tRay, this.tRayWas, this.fbRay, this.fbRayWas] = [this.tRayWas, this.tRay, this.fbRayWas, this.fbRay]; u = this.offscreen(this.fbRay, W, H, this.rayProg); gl.disable(gl.BLEND);
+      if (!on) { gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); this.rayOff = true; }
+      else { this.rayOff = false; this.bindTex(UNIT.RAY, this.tRayWas); gl.uniform2f(u.WAS, move, kept && Math.abs(move) < 8 ? 0.25 : 1); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.SUNR, sd ? sd.ax : 0, sd ? sd.ay : 0, sd && S && sd.alpha >= 0.03 ? sd.alpha : 0, 0); gl.uniform4f(u.SUNL, S ? S.x : 0, S ? S.y : 0, S ? S.z : 1, 0);
+        gl.uniform4f(u.WHO, who ? who.x : 0, who ? who.d : 1, who ? who.k : 0, who ? who.ay : 1); gl.uniform1f(u.WHOX, who ? who.ax : 0);
         { const R = this.E.shadow.roof(), Q = PX.ROOF; if (R && R.id !== this.roofId) { this.roofId = R.id; if (!this.tRoof) this.tRoof = this.texture(gl.RGBA8, Q.w, Q.h); this.bindTex(UNIT.ROOF, this.tRoof); gl.activeTexture(gl.TEXTURE0 + UNIT.ROOF); gl.bindTexture(gl.TEXTURE_2D, this.tRoof); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, Q.w, Q.h, gl.RGBA, gl.UNSIGNED_BYTE, R.data); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
           if (R) this.bindTex(UNIT.ROOF, this.tRoof); const w = this.E.world, wd = this.E.env ? this.E.env.U || 0 : 0, s = performance.now() / 1000; const at = w.camXf * PAR.ground + W / 2, round = Q.w * Q.RU * 20; gl.uniform4f(u.ROOFU, at - Math.floor(at / round) * round, R && !(PX.off && PX.off.has("roof")) ? 1 : 0, (0.05 + 0.02 * Math.min(12, Math.abs(wd))) * Math.sin(s * 0.9) * (1 + 0.5 * Math.sin(s * 0.37)), 0); gl.uniform3f(u.LENS, PAR.near, C.lens.dNear, C.lens.g); }
@@ -1199,17 +1215,13 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     this.upload(this.tBend, B, 0, 0, W - 1, H - 1, true);
     return true;
   }
-  /* The shadows' lays into their texture, over their box only: [x0, y0, x1, y1], or null when there are none. */
-  shadowTex(sh) {
-    const { px, up, wl, wv } = sh; let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  /* The wet cells into their texture, over their box only: [x0, y0, x1, y1], or null when there are none. */
+  wetTex(sh) {
+    const { wl, wv } = sh; let x0 = W, y0 = H, x1 = -1, y1 = -1;
     const grow = (x, y) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
-    for (let j = 0; j < px.length; j += 3) grow(px[j], px[j + 1]);
-    for (let j = 0; j < up.length; j += 3) grow(up[j], up[j + 1]);
     for (const i of wl) grow(i % W, (i / W) | 0);
     if (x1 < x0) return null;
     const B = this.aBuf; for (let y = y0; y <= y1; y++) B.fill(0, (y * W + x0) * 4, (y * W + x1 + 1) * 4);
-    for (let j = 0; j < px.length; j += 3) { const o = (px[j + 1] * W + px[j]) * 4; if (px[j + 2] > B[o]) B[o] = px[j + 2]; }
-    for (let j = 0; j < up.length; j += 3) { const o = (up[j + 1] * W + up[j]) * 4 + 1; if (up[j + 2] > B[o]) B[o] = up[j + 2]; }
     for (let k = 0; k < wl.length; k++) B[wl[k] * 4 + 2] = wv[k];
     this.upload(this.aTex, B, x0, y0, x1, y1);
     return [x0, y0, x1, y1];

@@ -82,7 +82,7 @@ const TOWNS = [
   placed("watermill", "Watermill", "uncommon", ["reedwater"], () => true, { anim(e, E, LS, x, a) {   // the wheel, six drawings to a paddle's way round
     e.turn = (e.turn || 0) + since(e, E) * 0.35; const [dx, , size] = a.hubs[0], k = Math.floor(e.turn / (Math.PI / 8) * 6) % 6;
     for (let i = 0; i < 6; i++) PW.propLater(E, `mill-wheel-${i}`, "model", "millwheel", size, i, Math.round(5.4 * size), Math.round(5 * size), 0.12);
-    if (PW.propReady(`mill-wheel-${k}`)) blitProp(E, `mill-wheel-${k}`, x + dx, BACK_Y, LS, { shadow: false });
+    if (PW.propReady(`mill-wheel-${k}`)) blitProp(E, `mill-wheel-${k}`, x + dx, BACK_Y, LS, {});
   } }),
   placed("amphitheater", "Amphitheater ruins", "rare", ["skyreach"], windy),
 ];
@@ -228,7 +228,7 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
         prop(name, 10, 40, (L) => { const up = Math.abs(sw) < 1 ? 1 : 0, c = [20, 18, 28];
           L.rect(4, 6 - up, 6, 30 - up, c); L.rect(3, 2 - up, 7, 7 - up, c);                    // body, head
           L.rect(4 + sw, 30 - up, 5 + sw, 40, c); L.rect(5 - sw, 30 - up, 6 - sw, 40, c); }, false);   // the two legs, swinging
-        blitProp(E, name, x + 1, PW.landRowAt(E.world.region, E.world.seed, E.world.camXf + W / 2 + (x - W / 2) / PW.PAR.mid, PW.PAR.mid) + 1, LS, { par: PW.PAR.mid, shadow: false }); }   // (shadow: false - they are shadows already, cast by nothing that stands)
+        blitProp(E, name, x + 1, PW.landRowAt(E.world.region, E.world.seed, E.world.camXf + W / 2 + (x - W / 2) / PW.PAR.mid, PW.PAR.mid) + 1, LS, { par: PW.PAR.mid }); }   // (shadow: false - they are shadows already, cast by nothing that stands)
       return -30 + e.t * 6 - 80 < W;
     } },
   { id: "waterfall-up", name: "Waterfall falling up", tier: "rare", regions: ["skyreach"], when: () => true, dur: 900, layer: "far",
@@ -243,7 +243,7 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
   // coaches or goods wagons, one to four of them, behind its little engine: they cross behind the viaduct's parapet, once over and gone
   placed("steam-tram", "Steam tram on a viaduct", "uncommon", ["greenmere", "frostspire"], day, { far: 6, pics: ["viaduct"], entry: { dur: 300, variants: 9 },
     init(e) { const r = new Rng(e.seed + 7); e.n = 1 + r.integers(4); e.goods = r.random() < 0.4; e.coat = r.integers(3); },
-    under(e, E, LS, x, foot) { const size = 2.7, deck = foot - Math.round(13 * size), run = e.t * 8 - 100, O = { par: PW.PAR.far, shadow: false };   // (hidden before one end of it and after the other)
+    under(e, E, LS, x, foot) { const size = 2.7, deck = foot - Math.round(13 * size), run = e.t * 8 - 100, O = { par: PW.PAR.far };   // (hidden before one end of it and after the other)
       const on = (dx) => dx > -78 && dx < 78, at = (dx, kind, seed) => { if (on(dx)) model(E, x + dx, deck, LS, kind, size, seed, 20, 12, O); };
       for (let k = e.n; k > 0; k--) at(run - k * 17, "coach", e.goods ? 51 + (k + e.coat) % 3 : e.coat); at(run, "loco", 0);
       if (on(run)) E.chimneySmoke([[x + run + 6, deck - 11, 1, e.seed % 89]], 0, LS, 0.9); } }),

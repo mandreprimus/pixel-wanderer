@@ -61,7 +61,7 @@ Object.assign(PW.PIECES, {
   map: { layer: "ground", draw(p, E, LS) {
     const lead = E.world.lead; if (!lead) return;
     const x = lead.x - E.world.camXf + 3, c = PW.inWind(E, p.map || (p.map = {}), x + 4, 1, 1.4, 8, "paper"), flap = c.flap * Math.sin(c.ph) > 0.3 ? 1 : 0, turned = Math.floor(p.t / 4) % 3 === 1;   // the wind fights back (the paper in the wind there: motion.js inWind)
-    blitProp(E, "map" + flap, x + 4, FEET_Y - 7, LS, { shadow: false, flip: turned });   // (turned round, and turned round again)
+    blitProp(E, "map" + flap, x + 4, FEET_Y - 7, LS, { flip: turned });   // (turned round, and turned round again)
   } },
   drink: { layer: "road", pose: (p, t, first) => (first && p.t > 1 && p.left > 1.5 ? "crouch" : null), draw(p, E, LS) {               // at the stream (part of the land: regions.js), which they stop beside: rings go out from cupped hands
     if (p.t < 2) return; const u = (p.t * 0.45) % 1, x = sx(E, p, 9); E.g.fillStyle = PW.litCss([214, 232, 244], LS);

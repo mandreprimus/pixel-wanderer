@@ -729,7 +729,7 @@ class Life {
   /* Where shadows fall: away from the sun (or a bright moon), longer as it gets lower. */
   shadowDir(LS) { return this.E.shadowDir(LS); }   // (the light's own geometry: the stage's, stage.js)
 
-  /* (Shadows - of the sun, the moon, a lamp - are the one shadow's and the light's: shadow.js, light.js.) */
+  /* (Shadows - of the sun, the moon, a lamp - are the light's: gpass.js FS_RAY, light.js.) */
   /* Golden hour: a line of warm light along the edge that faces the sun. */
   rim(key, src, x0, top, flip, LS) {
     if (LS.gold < 0.15) return;

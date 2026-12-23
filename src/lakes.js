@@ -212,7 +212,7 @@ class Lakes {
       if (d.pause <= 0 && sim) F.poke(d.wx - d.face * 2, d.r + 1, 0.1);       // paddling: its wake is the water's own answer
       // now and then a duck dabbles: tips forward, head under, tail straight up, a ring spreading where it went in
       const dab = !asleep && Math.sin(E.t * 0.23 + d.i * 3.7) > 0.93; if (dab && !d.dab) F.poke(d.wx + d.face * 2, d.r + 1, 1.4); d.dab = dab;
-      PW.blitProp(E, dab ? "duckdown" : d.drake ? "drake" : "duck", x, y + bob, LS, { flip: d.face < 0, shadow: false });
+      PW.blitProp(E, dab ? "duckdown" : d.drake ? "drake" : "duck", x, y + bob, LS, { flip: d.face < 0 });
     }
     // on the river, boats: a punt poled along, a little sail, drifting with the current; a lantern at night
     // each boat its own all the way: they drift with the current, so a boat's place is its lane in the moving water plus
@@ -307,13 +307,13 @@ class Lakes {
       const y = axis + d.r, x = E.groundX(d.wx - sx, y), face = d.face, per = d.per, ph = PW.posmod(E.t + d.i * 5.3, per);
       if (d.heron) {                                    // a grey heron in the shallows, side-on, neck folded or out
         const strike = ph > per - 0.6;
-        PW.blitProp(E, "pondheron" + (strike ? 1 : 0), x, y, LS, { flip: face < 0, shadow: false });
+        PW.blitProp(E, "pondheron" + (strike ? 1 : 0), x, y, LS, { flip: face < 0 });
         if (strike && !d.struck) F.poke(d.wx + face * 3, d.r, 1.2);
         d.struck = strike;
       } else {                                          // a kingfisher on a stick at the near edge; now and then a dive
         const stick = Math.max(3, Math.round(PW.personAt(y) * 0.35)), dive = ph > per - 1.2, u = Math.sin((ph - per + 1.2) / 1.2 * Math.PI);
         const bx = dive ? x + face * Math.round(u * 4) : x, by = dive ? y - stick - 1 + Math.round(u * (stick + 1)) : y - stick - 1;
-        if (!dive) PW.blitProp(E, "kingfisher", x, y, LS, { flip: face < 0, shadow: false });
+        if (!dive) PW.blitProp(E, "kingfisher", x, y, LS, { flip: face < 0 });
         else if (by < y - 1) { g.fillStyle = col([84, 134, 196]); g.fillRect(bx - 1, by - 1, 3, 1); g.fillStyle = col([232, 128, 80]); g.fillRect(bx, by, 2, 1); }   // (a streak of blue, down and back)
         const inW = dive && by >= y - 1;
         if (inW && !d.struck) F.poke(d.wx + face * 2, d.r, 1.0);

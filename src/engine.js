@@ -109,7 +109,7 @@ class Engine extends PW.Stage {
     LS.iceUnder = this.life.iceUnder();                  // and what lies on open ice
     const under = this.events.mods && this.events.mods.engine.underlight; this.under = under ? Math.round(under * 8) / 8 : 0;   // (the shadow-only stretch: the light from above failing, in steps)          // how wet everything is (rain, then drying over the next twenty minutes): wet stone shines
     this.lsLast = LS;
-    this.sdFrame = this.shadowDir(LS); this.shBudget = 2; this.profBudget = 3;   // the sun's shadow this frame, for every shadow on the ground (groundShadow)
+    this.sdFrame = this.shadowDir(LS); this.profBudget = 3;   // the sun's shadow this frame, for every shadow on the ground (groundShadow)
     // the scene's colour keys (lighting.js harmonize): the light (horizon), the land (the region's foliage), the shadow (sky overhead)
     if (PW.csK && !(PW.off && PW.off.has("colourscript"))) {   // off unless chosen (subtle)
       const hue = (c) => { const [r, g, b] = c.map((v) => v * 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b); if (mx === mn) return 0;
@@ -929,7 +929,6 @@ class Engine extends PW.Stage {
         c.ground = c.ground ?? c.y;
         const fly = this.flyFrames || (this.flyFrames = PW.birdFlyFrames()), fi = Math.trunc(c.t * 12) % 2, sx = c.x - w.camX, up = c.ground - c.y;
         items.push([c.y, `fly|${c.kind}|${fi}`, fly[fi], sx, Math.round(c.y), c.flip, null, true]);
-        const im = fly[fi]; if (this.shadow && c.ground > G0) this.shadow.addMoving(`fly|${c.kind}|${fi}`, im, this.snap(sx - im.w / 2), Math.round(c.y) - im.h + 1, Math.round(c.ground), c.flip, LS);   // its shadow cast by the sun from where it flies onto the ground under it, as a leaper's is (shadow.js)
         continue;
       }
       const frames = this.critterImgs[c.kind];
@@ -1034,10 +1033,7 @@ class Engine extends PW.Stage {
       if (!img || airborne || key.startsWith("fire") || key.startsWith("relic") || (rv ?? 1) < 0.99) continue;   // (a thing still going up casts its shadow once it stands)
       const f = who ? (this.life.facing(who, x) ?? flip) : flip;
       it[5] = f;
-      this.shadow.addMoving(key, img, this.snap(x - img.w / 2), y - img.h + 1, it[0], f, LS);   // (it[0]: the ground under them - off the ground in a jump or a hop, the shadow stays down and parts from the feet)
     }
-    // walkers dim as they pass through a tree's shadow (in three steps: lit, half, the sky's light alone - one shadow, as on the ground)
-    const sd = this.life.shadowDir(LS);
     const last = items.reduce((m, it) => Math.max(m, it[0]), FEET_Y); this.partyRow = last;
     for (const [row, key, img, x, y, flip, who, , rv] of items) this.atRow(row, () => {
       this.reveal = rv ?? 1;
@@ -1058,7 +1054,6 @@ class Engine extends PW.Stage {
       }
       const s = this.sprite(key, img, LS, h, flip), sx0 = this.snap(x - s.width / 2), sy0 = y - s.height + 1;
       this.blit(s, sx0, sy0);
-      if (sd) this.shadeSprite(key, img, h, flip, s, sx0, sy0, y, sd, LS);   // each pixel in the shade that reaches it
       if (key.startsWith("char") || key.startsWith("crit")) this.life.rim(key, img, this.snap(x - s.width / 2), y - s.height + 1, flip, LS);
       if (who && PW.decorate) PW.decorate(this, who, this.snap(x - s.width / 2), y - s.height + 1, s.width, LS, y);
       if (who && this.life.snow > 0.3 && (who.standT || 0) > 15 && img.rgba) {   // standing about in the snow, it settles on a hat and shoulders

@@ -23,7 +23,6 @@ onmessage = (e) => {
       transfer = out && out.rgba ? [out.rgba.buffer, out.emit.buffer, out.nrmPacked.buffer] : [];
       if (out.cyc) transfer.push(out.cyc.buffer);
       if (out.occ) transfer.push(out.occ.buffer);
-      if (out.walk) transfer.push(out.walk.buffer);
     } else if (job === "relief") {                      // a sprite's relief (normals.js reliefOf), from its packed facings: the z bytes back
       const [w, h, rgba, nrm] = args, N = w * h, n = new Float32Array(N * 3), z = new Uint8Array(N);
       for (let i = 0; i < N; i++) { const nx = nrm[i * 4] / 255 * 2 - 1, ny = nrm[i * 4 + 1] / 255 * 2 - 1; n[i * 3] = nx; n[i * 3 + 1] = ny; n[i * 3 + 2] = PX.nzOf(nx, ny); }

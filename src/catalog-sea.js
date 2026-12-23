@@ -88,7 +88,7 @@ const CAT = [
         const y = seaRow(E, x, b.f); if (y == null) continue;
         const bob = pw ? Math.round(pw.F.at(pw.colOf(x,y),y-pw.yW)) : 0, name = `sea-${b.rig}${b.dir > 0 ? "" : "-l"}`;
         if (!clipSea(E, x - 10, x + 10, y)) { E.g.restore(); continue; }
-        blitProp(E, name, x, y + 2 + bob, LS, { par: PAR_FAR, shadow: false });   // (afloat: the sea shows its mirror and takes no clean shadow, and the far layer has no ground shadow)
+        blitProp(E, name, x, y + 2 + bob, LS, { par: PAR_FAR });   // (afloat: the sea shows its mirror and takes no clean shadow, and the far layer has no ground shadow)
         if (pw && b.wake !== pw.F.tick) {
           pokeSea(E, x - b.dir * 5, y + 3, Math.min(.5, .25 * Math.abs(b.v - (E.coast?.current || 0))));
           pw.F.wake(pw.colOf(x - b.dir*5, y+3), Math.round(y+3)-pw.yW, b.v - (E.coast?.current || 0));
