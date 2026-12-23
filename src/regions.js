@@ -1401,7 +1401,7 @@ function inAir(L, a, b, air, draw, k = 0.38) {
 /* One thing standing far off on the land's crest, made in the round (homes.js): a keep, a viaduct, a ring of stones, a mill. size: pixels to a metre there */
 function farThing(L, x, gy, kind, size, air, seed, yaw = 0) { const r = PW.homeModel(kind, seed).r * size + 2; inAir(L, x - r, x + r, air, () => PW.home(L, Math.round(x), Math.round(gy), kind, { size, yaw, seed })); }
 /* a mill on a ridge, its sails turning live on its shaft */
-function farMill(L, x, gy, size, air, turn, seed) { const m = PW.homeModel("windmill", seed); farThing(L, x, gy, "windmill", size, air, seed, 0.3); L.live(["mill", Math.round(x + m.hub[2] * Math.sin(0.3) * size), Math.round(gy - m.hub[1] * size), turn, Math.round(5.6 * size)]); }
+function farMill(L, x, gy, size, air, turn, seed) { const m = PW.homeModel("windmill", seed); farThing(L, x, gy, "windmill", size, air, seed, 0.3); L.live(["mill", Math.round(x + m.hub[2] * Math.sin(0.3) * size), Math.round(gy - m.hub[1] * size), turn, Math.round(5.6 * size), air, 0.38]); }   // (its sails in the same air as its tower: inAir)
 function punt(L, x, gy, R, lights) {                   // a far punt on the river: a low dark hull, the fisher a stroke, a lantern on a crook at the stern
   const d = ramp(R.far, 0.62);
   L.faced([0, -0.3], () => { L.rect(x - 3, gy, x + 3, gy + 1, d); L.px(x - 4, gy - 1, d); });

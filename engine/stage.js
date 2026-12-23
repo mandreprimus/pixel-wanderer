@@ -1538,7 +1538,7 @@ class Stage {
           rotor.angle += rotor.rate * dt;
           rotor.frame = this.profN;
         }
-        this.sails(px, sy, a[4], a[3] + rotor.angle, lit);
+        this.sails(px, sy, a[4], a[3] + rotor.angle, a[5] ? (c) => lit(c.map((v, i) => v * (1 - a[6]) + a[5][i] * a[6])) : lit);   // (a[5], a[6]: the colour of the air it stands behind, and how much of it)
       }
     }
     g.globalAlpha = 1;

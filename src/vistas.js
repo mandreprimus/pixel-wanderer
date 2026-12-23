@@ -651,7 +651,7 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
   // what each card is made of where its painters do not say (step 0: every pixel a material) - by the vista and the card's
   // name (its number dropped: row3 is a row): the land's cover, the rock, the ice, the falling water, the lava
   const CARD_MAT = { "mills/ridge": LAND_MAT, "mills/dyke": LAND_MAT, "caldera/cone": "stone", "terraces/terrace": LAND_MAT,
-    "grotto/grotto": "bark", "glacier/glacier": "ice",
+    "glacier/glacier": "ice",
     "glasscity/quay": "salt", "hillcity/hilltown": "stone", "canalcity/quay": "brick", "storm/ridge": "stone", "lavafall/columns": "stone",
     "lavafall/lavalake": "lava", "canyon/nearrim": "stone", "orchard/row": LAND_MAT,
     "castle/crag": "stone", "stones/tor": "stone", "drowned/ruin": "stone", "drowned/farruin": "stone", "ice/spires": "ice",
@@ -935,56 +935,6 @@ function compose(region, season, seed, kindWanted, anchor = 0) {   // anchor: th
     });
     life.birds = { x: nx, y: cr.y - 10, p, n: 6, rx: 80, ry: 10 }; }
   } else if (kind === "glade") {                        // the old wood: the land itself, its nearest trees standing back (landscape.js cleared)
-  } else if (kind === "grotto") {                       // Mycelium's second: the fallen colossus (the grotto scrapped)
-    // A tree of the old forest lying where it fell across the valley, a nurse log (the
-    // valley's second subject): its torn-up root plate
-    // standing on end, a wall of roots and earth; its trunk, 20 m through, banded by the light as any trunk is, bark split
-    // along it; shelf fungi in tiers along its flank, saplings on its back, its broken end hollow, and foxfire - the glow of
-    // fungus in rotting wood - in the hollow and along its underside after dark. Folk have cut a door and windows into it.
-    const p = 0.33, k = pxm(p), w = 600, D = Math.round(18 * k), h = D + Math.round(34 * k) + 20, cols = R.fol && R.fol.length ? R.fol : [[226, 120, 96]], bark = [104, 86, 78];
-    const cr = add("grotto", w, h, p, hx - w / 2, (L) => {
-      const mound = hillTop(2, w / 2, w - 2, h - 1, 6, seed + 1860); land(L, mound, landCol, seed + 14);
-      // lying away from us into the valley: its broken end near, facing us, the trunk narrowing and rising to its root plate far off
-      const dir = side < 0 ? 1 : -1, xe = Math.round(w / 2 - dir * 95), xr = Math.round(w / 2 + dir * 125), ye = Math.round(mound(xe)) + 2 - D * 0.45, Df = Math.round(D * 0.6), yr = Math.round(mound(xr)) - Df * 0.5 - D * 0.5;
-      const ga = Math.round(yr + Df * 0.5), gb = ga, rootEnd = true;
-      const Dat = (t) => Df + (D - Df) * t, yAt = (t) => yr + (ye - yr) * t;                            // (t 0 at the root plate .. 1 at the broken end)
-      for (let i = 0; i < 10; i++) { const t0 = i / 10, t1 = (i + 1) / 10; PW.limb(L, xr + (xe - xr) * t0, yAt(t0), xr + (xe - xr) * t1, yAt(t1), Dat((t0 + t1) / 2), bark, 1); }   // the trunk, lit as a trunk is
-      for (let i = 0; i < 70; i++) { const t = r(2200 + i), x = Math.round(xr + (xe - xr) * t), yc = yAt(t), off = (r(2240 + i) - 0.5) * Dat(t) * 0.8, len = 6 + Math.round(r(2280 + i) * 18);
-        for (let j = 0; j < len * (0.4 + t); j++) L.px(x + (xe > xr ? j : -j), Math.round(yc + off), PW.ramp(bark, off < 0 ? 0.86 : 0.62)); }   // its bark split along it
-      for (let x = Math.min(xr, xe); x <= Math.max(xr, xe); x++) { const t = (x - xr) / (xe - xr), yt = Math.round(yAt(t) - Dat(t) / 2);   // moss along its back
-        for (let y = yt; y < yt + 2 + (hash01(x, seed) < 0.3 ? 1 : 0); y++) L.faced([0, -0.8], () => L.px(x, y, PW.ramp(R.grass || [110, 140, 90], y === yt ? 1.1 : 0.95))); }
-      // the root plate standing on end where it tore out of the ground: a disc of earth and stones twice the trunk's breadth,
-      // roots standing out of its rim and hanging from it, a crater at its foot
-      const pr = Df * 1.15;
-      for (let y = Math.round(yr - pr); y <= Math.round(yr + pr); y++) for (let x = Math.round(xr - pr * 0.45); x <= Math.round(xr + pr * 0.45); x++) {
-        const u = (x - xr) / (pr * 0.45), v = (y - yr) / pr, d = Math.sqrt(u * u + v * v) - (PW.fbm1(Math.atan2(v, u) * 4, seed + 1890, 2) - 0.5) * 0.35; if (d > 1) continue;
-        const stone = PW.fbm2(x / 3, y / 3, seed + 1891, 2) > 0.68;
-        L.faced([dir * -0.6, v * 0.5], () => L.px(x, y, stone ? [132, 126, 120] : PW.ramp([96, 72, 56], 0.8 + 0.3 * (1 - d) + (v < 0 ? 0.1 : 0)))); }
-      for (let i = 0; i < 34; i++) { const a = (i / 34) * Math.PI * 2 + (r(1900 + i) - 0.5) * 0.3, len = pr * (0.12 + r(1930 + i) * 0.3), ex = xr + Math.cos(a) * pr * 0.42, ey = yr + Math.sin(a) * pr * 0.95;
-        const hang = Math.sin(a) > -0.1; let px = ex, py = ey;                                             // (roots curling out of its rim; the lower ones hanging, earth still on them)
-        for (let t = 1; t <= 4; t++) { const u = t / 4, x2 = ex + Math.cos(a) * len * 0.6 * u + Math.sin(u * 3 + i) * 1.5, y2 = ey + (hang ? len * u * 1.4 : Math.sin(a) * len * u - len * 0.3 * u * u);
-          PW.limb(L, px, py, x2, y2, Math.max(1.2, Df * 0.05 * (1 - u * 0.6)), PW.ramp(bark, 0.78), dir); px = x2; py = y2; } }
-      // the broken end: the hollow, rings of pale wood round a dark heart
-      const er = D / 2;
-      for (let y = Math.round(ye - er); y <= Math.round(ye + er); y++) for (let x = Math.round(xe - er * 0.7); x <= Math.round(xe + er * 0.7); x++) {
-        const u = (x - xe) / (er * 0.7), v = (y - ye) / er, d = Math.sqrt(u * u + v * v) + (PW.fbm1(Math.atan2(v, u) * 3, seed + 2300, 2) - 0.5) * 0.12; if (d > 1) continue;
-        L.faced([xe > xr ? 0.9 : -0.9, 0], () => L.px(x, y, d > 0.82 ? PW.ramp(bark, 0.8) : d > 0.62 ? ((Math.round(d * 30) % 2) ? [196, 168, 132] : [170, 140, 108]) : [24, 20, 26])); }
-      for (let i = 0; i < 18; i++) { const a = r(2320 + i) * Math.PI * 2, d = Math.sqrt(r(2340 + i)) * 0.58; L.material("foxfire", () => L.px(Math.round(xe + Math.cos(a) * d * er * 0.7), Math.round(ye + Math.sin(a) * d * er), [150, 255, 200], true)); }   // foxfire in the hollow
-      // shelf fungi along its flank, in tiers
-      for (let c = 0; c < 9; c++) { const t = 0.12 + 0.76 * r(2400 + c), x = Math.round(xr + (xe - xr) * t), yc = yAt(t), fc = cols[c % cols.length];
-        for (let tier = 0; tier < 2 + Math.floor(r(2420 + c) * 3); tier++) { const sw2 = Math.round((3 + r(2440 + c + tier) * 4) * k * 0.5), yy = Math.round(yc - Dat(t) * 0.3 + tier * Math.max(3, k * 1.8) + (r(2460 + c) - 0.5) * Dat(t) * 0.3), xx = x + Math.round((r(2480 + c * 3 + tier) - 0.5) * 10);
-          for (let dx = -sw2; dx <= sw2; dx++) { const u = dx / sw2, th2 = Math.max(1, Math.round(2 * Math.sqrt(1 - u * u)));
-            L.facet3Px(xx + dx, yy - 1, PW.ramp(fc, 1.12), u, 1.1, 1, 0.8, 0.2, -0.3, -0.8); for (let y2 = yy; y2 < yy + th2; y2++) L.faced([0, 0.7], () => L.px(xx + dx, y2, PW.ramp(fc, 0.6), 0.25)); } } }
-      for (let i = 0; i < 60; i++) { const t = r(2500 + i), x = Math.round(xr + (xe - xr) * t), y = Math.round(yAt(t) + Dat(t) * (0.25 + r(2520 + i) * 0.22)); L.material("foxfire", () => L.px(x, y, [150, 255, 200], true)); }   // foxfire along its underside
-      // the folk's door and windows cut into it, a stair of planks up to its back
-      const dxp = Math.round(xr + (xe - xr) * 0.62), dyc = yAt(0.62), dw = Math.max(2, Math.round(1.6 * k)), dh = Math.round(2.4 * k), dy0 = Math.round(dyc + Dat(0.62) * 0.5 - dh) - 1;
-      L.faced([0, 0], () => { L.rect(dxp, dy0, dxp + dw, dy0 + dh, [70, 48, 36]); L.rect(dxp, dy0, dxp + dw, dy0 + 1, [40, 30, 26]); });
-      for (const f of [0.5, 0.7, 0.76]) { const wx = Math.round(xr + (xe - xr) * f), wy = Math.round(yAt(f) - Dat(f) * 0.05); glassWindow(L, wx, wy, Math.max(2, Math.round(k)), Math.max(3, Math.round(1.4 * k)), seed + wx, true); }
-      for (let i = 0; i < 4; i++) { const t = 0.2 + i * 0.17, x = Math.round(xr + (xe - xr) * t), y = Math.round(yAt(t) - Dat(t) / 2) + 1;   // saplings on its back
-        PW.genTree(L, x, y, seed + 2600 + i, R.fol || [[110, 140, 90]], 1, season, { size: 0.3 + r(2610 + i) * 0.2, kind: "bushy" }); }
-      return { topY: Math.round(Math.min(yr, ye) - D) };
-    });
-    life.birds = { x: hx, y: cr.y + 10, p, n: 3, rx: 60, ry: 8 };
   } else if (kind === "glacier") {                      // Frostspire's second: a glacier coming down its valley to the lake
     // A valley glacier
     // as it is (Alaska's and Patagonia's tidewater glaciers, Church's The Icebergs): its tongue pouring down between two dark
