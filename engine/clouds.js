@@ -131,10 +131,10 @@ function composeCloud(o) {
 }
 /* The light a cloud's tone f (0 its shaded side .. 1 its lit one) gives back: from D, the sky's light on its shade, to S, the sun's or the moon's on its lit side (linear).
  * What light a middle tone has came by a longer way, through cloud and low air, which takes the blue first and then the green, never the red: gold on the lit side is rose toward the shade; white stays white, and a moon's blue
- * blue. (low: how far the sun's light has been reddened already: the ozone and the haze it came through take of the green too.) */
+ * blue. That is the low air's doing, not the cloud's, whose drops send every colour on alike: it tells as the sun goes down and no more once it is well up (far), when a cloud goes from its light to its shade by grey. (low: how far the sun's light has been reddened already: the ozone and the haze it came through take of the green too.) */
 function cloudMix(S, D, f) {
-  const low = clamp(1 - S[2] / max(1e-6, S[0]), 0, 1), L = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], k = f * (0.72 + 0.28 * f);
-  const by = (n) => { const c = S.map((v, i) => v * pow(clamp(v / max(1e-6, S[0]), 1e-3, 1), n * [0, 1.45, 0.8][i]) * (i === 1 ? 1 - 0.28 * low * min(1, n) : 1)), keep = pow(L(S) / max(1e-6, L(c)), 0.85); return c.map((v) => v * keep); };
+  const low = clamp(1 - S[2] / max(1e-6, S[0]), 0, 1), L = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], k = f * (0.72 + 0.28 * f), rose = clamp((low - 0.35) / 0.4, 0, 1), far = rose * rose * (3 - 2 * rose);
+  const by = (m) => { const n = m * far, c = S.map((v, i) => v * pow(clamp(v / max(1e-6, S[0]), 1e-3, 1), n * [0, 1.45, 0.8][i]) * (i === 1 ? 1 - 0.28 * low * min(1, n) : 1)), keep = pow(L(S) / max(1e-6, L(c)), 0.85); return c.map((v) => v * keep); };
   const Dl = L(D), dome = D.map((v, i) => (v * 0.62 + Dl * 0.38) * [1.05, 0.95, 1.08][i]), way = by(1.9 * (1 - f)), deep = by(2.2), c = way.map((v, i) => (dome[i] * (0.44 + 0.30 * min(1, f * 3.5)) + deep[i] * 0.03) * pow(1 - k, 1.25) + v * 1.34 * k), m = max(...c), over = m > 1 ? (1 - 1 / m) * 0.5 : 0;   // (dome: its shade sees the whole sky, the pale and the warm low down too: greyer than the blue overhead; deep: what comes right through to the shade; over: a light too strong for its colour goes paler, as film's does)
   return c.map((v) => { const q = m > 1 ? v / m : v; return q + (1 - q) * over; });
 }

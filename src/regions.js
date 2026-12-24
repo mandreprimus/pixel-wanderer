@@ -501,7 +501,7 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   // as the vistas' own (vistas.js madeOfP): the country's cover (snow lying, else ash, salt or sand where that is the
   // soil, else grass), the high ranges of a mountain country stone; anything drawn as something (a tree's bark and
   // leaves, a house, water, the road below) says so itself, nearer, and wins
-  const so = PW.soilOf ? PW.soilOf(region) : null, cover = R.snow ? "snow" : ["ash", "salt", "sand"].includes(so) ? so : "grass";
+  const cover = coverStuff(region, R);
   const high = PW.LAND && PW.LAND[region] && PW.LAND[region].relief >= 0.6;
   const made = { skyfar: high ? (R.snow ? "snow" : "stone") : cover, far: high ? "stone" : cover, water: "water" }[lname] || cover;
   if (fn) L.madeOf(made, () => fn(L, ctx, R, lights, stones));
@@ -728,13 +728,13 @@ function organPipes(L, x0, x1, gy, hAt, seed, o = {}) {
   });
 }
 /* A slow bright thread of lava down a slope, far off: wandering, a pixel or two wide, brightest at its head. */
-function lavaThread(L, x, y0, len, seed, lights, slope = 0, wide = 0, on = null) {   // slope: how far it runs sideways a row (down a cone's flank); wide: pixels more across; on: where it may run (its mountain's own pixels)
-  let cx = x; const landOK = on ? (L2, px, py) => on(px, py) : onLand;
+function lavaThread(L, x, y0, len, seed, lights, slope = 0, wide = 0) {   // slope: how far it runs sideways a row (down a cone's flank); wide: pixels more across
+  let cx = x;
   // a ribbon, not a thread: it winds slowly down the slope and widens as it goes, a dark crust at its edges (a pixel wide and
   // jittering every row, it read as a zig-zag line drawn on the mountain)
   for (let r = 0; r < len; r++) { cx += (fbm1(r / 14, seed, 2) - 0.5) * 1.1 + slope; const f = r / len, px = Math.round(cx), y = Math.round(y0 + r), wd = 1 + wide + Math.floor(f * (2.4 + wide));
-    if (!landOK(L, px, y)) { if (r > 2) break; continue; }   // (its first pixels too: drawn off the slope they hung in the air)
-    for (let q = 0; q < wd; q++) { const xx = px + q - (wd >> 1); if (!landOK(L, xx, y)) continue;
+    if (!onLand(L, px, y)) { if (r > 2) break; continue; }   // (its first pixels too: drawn off the slope they hung in the air)
+    for (let q = 0; q < wd; q++) { const xx = px + q - (wd >> 1); if (!onLand(L, xx, y)) continue;
       const edge = wd > 2 && (q === 0 || q === wd - 1) && hash01(r * 3 + q, seed + 1) > 0.4;
       L.px(xx, y, edge ? [150, 60, 46] : f < 0.35 ? [255, 190, 96] : f < 0.75 ? [255, 140, 60] : [226, 96, 50], edge ? 0.35 : f < 0.75 ? true : 0.7); if (!edge) L.cycle(xx, y, 3); } }
 }
@@ -1055,20 +1055,25 @@ function pondBoathouse(L, x, lt, seed, snowy) {
 function fern(L,x,gy,h,col,i) { PW.specimen(L,x,gy,h,i,"fern",col); }
 
 
+/* The range at the horizon: a country's own mountains (landscape.js range, else the last of what stands on its land) farther off, in ranks, the farther the paler. The same shapes in the
+ * same strokes as the near ones: only the air between tells how far. RANGE: how high each kind stands there (px), how far apart (in its heights). */
+const RANGE = { alp: [40, 92, 0.95], worn: [30, 64, 1.9], cone: [30, 72, 1.7], mesa: [22, 50, 2.6] };
+function farRange(L, ctx, R) {
+  const S = PW.LANDSCAPE && PW.LANDSCAPE[ctx.region], own = S && (S.range || (S.stands || []).map((m) => m[0]).filter((k) => RANGE[k]).pop()); if (!own || S.sea) return;
+  const [h0, h1, apart] = RANGE[own], salt = ctx.seed + regionSalt(ctx.region);
+  for (const [n, k, air] of [[0, 1, 0.5], [1, 0.8, 0.26], [2, 0.56, 0.08]]) for (const [x, , a, b] of scatter(ctx, Math.round(apart * h1 * k), salt + 1040 + n, Math.ceil(PW.massifWide(own, h1)))) {
+    const h = 4 * Math.round(k * (h0 + (h1 - h0) * a * (0.6 + 0.4 * b)) / 4); if (a > 0.12) PW.massif(L, Math.round(x), Math.round(H * 0.665), own, h, Math.round(x + ctx.x0) % 23, ctx.region, R, { ...S.rock, air: [R.sky[1], air] }); }
+}
 function far(L, ctx, R, lights, stones) {
+  // (first, what stands behind the range: one volcano nearly always in view, the country's own mountain)
+  if (ctx.region === "cinderveil") for (const [x, i, a, b] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 916, 250)) if (a > 0.3) volcano(L, x, H * 0.62, R, lights, trunc(104 + b * 34), i * 31 + 7);
+  farRange(L, ctx, R);
   const rg = ctx.region, snowy = !!R.snow, sd = ctx.seed + 1 + regionSalt(rg);   // each region its own skyline
   if (rg === "deepwood") {                              // (its distance is its own trees, rank behind rank: landscape.js)
   } else if (rg === "frostspire") {
-    // Three ranges overlapping, each further one lighter, bluer and lower in contrast (Slynyrd, Pixelblog
-    // 62: "saturation reduces with each receding plane, while lightness increases"; the furthest takes
-    // the sky's colour). Each is faces in light and faces in shadow, with snow lying on the upper slopes.
-    const sky = R.sky[1], toward = (c, k) => c.map((v, i) => Math.round(v + (sky[i] - v) * k));
-    fillRidge(L, ctx, H * 0.5, H * 0.3, 52, sd + 11, toward(R.far, 0.62), toward(mul(R.far, 0.86), 0.6), { oct: 4, snow: H * 0.34, snowDepth: 10, snowLit: toward([240, 244, 252], 0.4), snowShade: toward([200, 210, 232], 0.5) });
-    const rock = R.snow ? [120, 134, 160] : [96, 110, 138];                    // granite, blue-grey: the near range is rock, snow only above
-    fillRidge(L, ctx, H * 0.58, H * 0.3, 38, sd, toward(ramp(rock, 1.35), 0.32), toward(rock, 0.32), { oct: 5, snow: H * 0.44, snowDepth: 14 });
-    const tops = fillRidge(L, ctx, H * 0.645, H * 0.16, 30, sd + 23, ramp(rock, 1.25), mul(rock, 0.72), { oct: 5, snow: H * 0.53, snowDepth: R.snow ? 16 : 7 });
+    const rock = R.snow ? [120, 134, 160] : [96, 110, 138];                    // granite, blue-grey: the foothills before the range
+    const tops = fillRidge(L, ctx, H * 0.655, H * 0.07, 60, sd + 23, ramp(rock, 1.25), mul(rock, 0.72), { oct: 4, snow: R.snow ? H * 0.6 : null, snowDepth: 10 });
     sleepers(L, ctx, R, tops);
-    snowStreaks(L, ctx, tops, R);
   } else if (rg === "glimmerfen") {
     const tops = fillRidge(L, ctx, H * 0.64, H * 0.06, 90, sd, R.far, mul(R.far, 0.85), { oct: 3, soft: true });
     for (const [x, i, a, b] of scatter(ctx, 30, ctx.seed + regionSalt(ctx.region) + 310)) {      // alders on the far bank, in leaf
@@ -1080,7 +1085,7 @@ function far(L, ctx, R, lights, stones) {
     }
     for (const [x, , a] of scatter(ctx, 420, ctx.seed + regionSalt(ctx.region) + 918, 60)) if (a > 0.5) farThing(L, x, restAt(L, tops, x, 7) + 3, "drownedtower", 1, R.far, Math.round(a * 97), (a - 0.75) * 3);
   } else if (rg === "skyreach") {
-    const tops = fillRidge(L, ctx, H * 0.66, H * 0.2, 60, sd, R.far, mul(R.far, 0.8), { oct: 3, mesa: true, strata: true });
+    const tops = fillRidge(L, ctx, H * 0.66, H * 0.1, 60, sd, R.far, mul(R.far, 0.8), { oct: 3, mesa: true, strata: true });
     sleepers(L, ctx, R, tops);
     for (const [x, i, a, b] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 910, 140)) if (a > 0.5) farThing(L, x, restAt(L, tops, x, 12) + 1, "brokenarch", 0.6 + 0.25 * b, R.far, i & 15, (b - 0.5) * 1.6);   // (a giant broken arch of the old age on the far mesas)
   } else if (rg === "mycelium") {
@@ -1098,13 +1103,13 @@ function far(L, ctx, R, lights, stones) {
       L.rect(x - 4, gy - 3, x + 5, gy + 1, mul(R.far, 0.74)); L.rect(x - 2, gy - 5, x + 3, gy - 2, mul(R.far, 0.8));   // the root flare, gripping the ridge
     }
   } else if (rg === "emberwood") {
-    const tops = fillRidge(L, ctx, H * 0.58, H * 0.26, 50, sd, R.far, mul(R.far, 0.8), { snow: snowy ? H * 0.5 : null });
+    const tops = fillRidge(L, ctx, H * 0.655, H * 0.08, 50, sd, R.far, mul(R.far, 0.8), { soft: true });
     for (const [x, i, a] of scatter(ctx, 480, ctx.seed + regionSalt(ctx.region) + 911, 100)) if (a > 0.5) farTown(L, x, (X) => topAt(L, tops, Math.round(X)) + 2, ["villa", "minka"], "pagoda", R.far, ctx.seed + i, { rise: 5, half: 26, rows: [[2, 11, 2], [3, 15, 6]] });   // (a mountain temple: its pagoda over its halls)
   } else if (rg === "saltglass") {
-    const tops = fillRidge(L, ctx, H * 0.64, H * 0.12, 80, sd, R.far, mul(R.far, 0.86), { oct: 3 });
+    const tops = fillRidge(L, ctx, H * 0.655, H * 0.07, 80, sd, R.far, mul(R.far, 0.86), { oct: 3 });
     for (const [x, , a] of scatter(ctx, 380, ctx.seed + regionSalt(ctx.region) + 912, 80)) if (a > 0.45) crystalSpires(L, x, restAt(L, tops, x, 8) + 3, R);
   } else if (rg === "bramblemoor") {
-    const tops = fillRidge(L, ctx, H * 0.61, H * 0.22, 90, sd, R.far, mul(R.far, 0.82), { oct: 4, snow: snowy ? H * 0.6 : null, snowDepth: 12, soft: true });   // (big moor hills; in winter the snow down their upper slopes, not a rim)
+    const tops = fillRidge(L, ctx, H * 0.655, H * 0.08, 90, sd, R.far, mul(R.far, 0.82), { oct: 4, soft: true });
     for (const [x, i, a] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 913, 100)) if (a > 0.55) farThing(L, x, restAt(L, tops, x, 10) + 3, "ruinkeep", 1.6, R.far, ctx.seed + i, (hash01(i, 914) - 0.5) * 1.2);
     else if (a > 0.3) farThing(L, x, restAt(L, tops, x, 13) + 2, "stonering", 1.5, R.far, ctx.seed + i, hash01(i, 915) * 6);
     for (const [x, , a] of scatter(ctx, 170, ctx.seed + regionSalt(ctx.region) + 929, 60)) if (a > 0.5) { const gy = restAt(L, tops, x, 5) + 3; farThing(L, x, gy, "longhouse", 0.8, R.far, Math.round(a * 97), (a - 0.75) * 3); (L.smoke || (L.smoke = [])).push([x + 3, gy - 7, 1]); }   // (a shepherd's bothy, its peat fire lit)
@@ -1129,8 +1134,7 @@ function far(L, ctx, R, lights, stones) {
       dome(x, w, n);
     }
   } else if (rg === "cinderveil") {
-    const t = fillRidge(L, ctx, H * 0.60, H * 0.34, 90, sd, R.far, mul(R.far, 0.75), { oct: 3 });
-    for (const [x, i, a, b] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 916, 250)) if (a > 0.3) volcano(L, x, H * 0.62, R, lights, trunc(104 + b * 34), i * 31 + 7);   // (one nearly always in view: the country's own mountain)
+    const t = fillRidge(L, ctx, H * 0.64, H * 0.14, 90, sd, R.far, mul(R.far, 0.75), { oct: 3 });
     for (const [x, , a] of scatter(ctx, 220, ctx.seed + 305)) if (a > 0.4) (L.smoke || (L.smoke = [])).push([x, Math.round(topAt(L, t, Math.round(x))) + 1, 1]);   // fumaroles on the range: thin live threads of smoke (engine.chimneySmoke; at a vent's size, columns of stacked puffs read as ladders)
     // on the peaks: a crown of great crystals on some (the lava is the volcanoes' own: volcano)
     const pale = (c, k) => c.map((v, q) => Math.round(v + (R.sky[1][q] - v) * k));
@@ -1160,7 +1164,7 @@ function far(L, ctx, R, lights, stones) {
       }
     }
   } else if (rg === "rustfield") {
-    const tops = fillRidge(L, ctx, H * 0.63, H * 0.27, 80, sd, R.far, mul(R.far, 0.8), { oct: 3, mesa: true, strata: true });   // (the red mesas big enough to know the country by; in their strata)
+    const tops = fillRidge(L, ctx, H * 0.655, H * 0.09, 80, sd, R.far, mul(R.far, 0.8), { oct: 3, mesa: true, strata: true });
     const fgreen = snowy ? [226, 230, 240] : R.fol[0].map((v, q) => Math.round(v * 0.45 + R.far[q] * 0.55));          // green in the far air
     // (a colossus is seen one at a time: at most one in view, the picture's width and its own between them - two at once,
     // each cut by an edge, framed the picture in halves of cranes)
@@ -1351,26 +1355,17 @@ function volcano(L, x, gy, R, lights, h, seed = 0) {
   // its rock the dark of fresh lava and ash, not the range's own colour: it stands out of the range as the mountain it is
   // (drawn the range's colour it read as one more peak); the tallest thing on the skyline
   const rock = R.far.map((v, i) => Math.round(v * 0.62 + BASALT[i] * 0.38 * 0.9));
-  const half = (r) => 5 + 1.75 * h * Math.pow((h - r) / h, 1.6);       // its half-width r rows up: concave, a narrow top
-  // it stands behind the range: drawn where the range does not already stand (a cone laid over the range ended in a
-  // ruled line across it); its own pixels kept, for the flows to run on
-  const mine = new Set();
-  // snow on its cone above the freezing level (climate.js snowLineOf, as every range's: gen.js fillRidge), ragged at its foot
-  // in tongues down the gullies, the crater's lip kept bare by the vent's heat
-  const zl = PW.curLand && PW.curLand.line, yl = zl != null && zl < 9 ? gy - zl * 250 * CAM.F / CAM.lens.dOf(PAR.far) : -1e9;
-  const snowC = rock.map((v) => Math.round(v + (250 - v) * 0.9));   // (a far snowcap the brightest thing on the skyline, as Fuji's is from far off)
-  for (let r = 0; r < h; r++) { const ww = half(r); for (let dx = Math.ceil(-ww); dx <= ww; dx++) { const f = dx / ww, px = Math.round(x + dx), py = Math.round(gy - r);
-      if (px < 0 || px >= L.W || py < 0 || py >= L.H || L.a[py * L.W + px] > 0.5) continue;
-      const snowy = r < h - 3 && py < yl + (fbm1((px + (L.x0 || 0)) / 3, seed + 1615, 2) - 0.3) * 10;
-      L.facet3Px(px, py, snowy ? snowC : rock, f, 1.1, 0.96, 0.82, 0.3, -0.5, -0.4); mine.add(py * L.W + px); } }   // a cone: lit on the light's side
-  const top = gy - h, lip = Math.round(half(h - 1)) - 1;
-  const on = (px, py) => mine.has(py * L.W + px);
+  // snow on its cone above the freezing level (climate.js snowLineOf, as every range's: gen.js fillRidge)
+  const zl = PW.curLand && PW.curLand.line, line = zl != null && zl < 9 ? zl * 250 * CAM.F / CAM.lens.dOf(PAR.far) / h : 2;
+  const own = { rock, scree: rock.map((v, i) => Math.round(v + ([150, 92, 84][i] - v) * 0.4)), snow: line }, at = ["volcano", h, seed % 23, "cinderveil", R, own]; x = Math.round(x); gy = Math.round(gy);
+  PW.massif(L, x, gy, ...at);
+  const top = gy - PW.massifTop(...at)[1], lip = 4;
   L.clear(Math.round(x - lip + 2), top, 2 * lip - 3, 1);   // (the crater: the middle of its top row a notch between its lips)
   for (let d = -lip + 2; d <= lip - 2; d++) L.material("lava", () => L.px(x + d, top + 1, PW.blackbody(PW.material("lava").temperature - (Math.abs(d) < lip - 3 ? 0 : 250)), true));   // the vent's glow in the notch: the lava's own heat, cooler at its lips
   // the flows: from the lip down the flanks, wandering a little, cooling as they go
   const n = 1 + Math.floor(hash01(seed, 1611) * 2.99);
   for (let k = 0; k < n; k++) { const side = hash01(seed + k, 1612) > 0.5 ? 1 : -1, x0 = x + side * (lip - 1);
-    lavaThread(L, x0, top + 2, Math.round(h * (0.45 + 0.45 * hash01(seed + k, 1613))), seed * 7 + k, null, side * (0.4 + 0.3 * hash01(seed + k, 1614)), 2, on); }
+    lavaThread(L, x0, top + 2, Math.round(h * (0.45 + 0.45 * hash01(seed + k, 1613))), seed * 7 + k, null, side * (0.4 + 0.3 * hash01(seed + k, 1614)), 2); }
   // its vent's light and its plume once, from the piece it stands in (its cone is drawn into its neighbours too: each pushed
   // them, three plumes and three lights at one crater)
   if (x >= 0 && x < L.W) {
@@ -1453,15 +1448,6 @@ function farFields(L, ctx, R, tops) {                  // fields striping the fa
     // one diagonal, every field the same width, they read as regular stripes)
     const row = Math.floor((y - tops[x]) / 6), fw = 22 + Math.floor(hash01(row, ctx.seed + 906) * 18), id = hash01(Math.floor((wx + y * 0.5 + hash01(row, ctx.seed + 907) * 40) / fw) * 13 + row, ctx.seed + 905);
     if (id > 0.55) L.px(x, y, ramp(R.far, id > 0.8 ? 1.06 : 0.95)); } }
-}
-function snowStreaks(L, ctx, tops, R) {                // snow lying in the gullies below the caps
-  // each gully runs down the fall line from the crest, leaning as the slope does and narrowing to its foot (plumb strips
-  // of one width read as a fence of white posts across a slanting face)
-  const at = (x) => tops.ext ? tops.ext(x) : tops[Math.max(0, Math.min(L.W - 1, x))];
-  for (let x = -24; x < L.W + 24; x++) { const wx = x + ctx.x0, n = fbm1(wx / 5, ctx.seed + 906, 2); if (n < 0.66) continue;
-    const top = at(x), lean = Math.max(-0.8, Math.min(0.8, (at(x + 18) - at(x - 18)) / 36 * 2.5)), len = (n - 0.66) * 120;
-    for (let y = Math.ceil(top) + 3; y < top + 3 + len; y++) { const px = Math.round(x + (y - top) * lean); if (px < 0 || px >= L.W || !L.a[y * L.W + px]) continue;
-      L.px(px, y, y > top + len * 0.7 ? [204, 216, 236] : [234, 240, 250]); } }
 }
 
 /* The old age's sleepers: colossal heads standing out of the rock, met seldom. */
@@ -1735,6 +1721,54 @@ function grownDraw(country) {
 TREES.greenmere = { kinds: ["oak", "beech", "birch", "oak", "hawthorn", "poplar", "beech", "twisted"], draw: grownDraw("greenmere"), grown: true };
 
 
+/* What a country's bare ground is made of, near and far: snow lying, else ash, salt or sand where that is the soil, else grass. */
+const coverStuff = PW.coverStuff = (rg, R) => { const so = PW.soilOf ? PW.soilOf(rg) : null; return R.snow ? "snow" : ["ash", "salt", "sand"].includes(so) ? so : "grass"; };
+/* What covers a country's level ground, by place: wx along the road, its row y, its pace p. The land paints itself with it as far as the eye's feet (landscape.js), and the road's layer asks it to know
+ * what is bare there. { c: its colour, 0..1; emit: a light of its own (a material), cycle: how it moves }. */
+function coverOf(rg, R, seed) {
+  const snowy = !!R.snow, soil = PW.soilOf(rg), fam = (c) => ({ g: C(c), hi: C(ramp(c, 1.12)), lo: C(ramp(c, 0.84)), deep: C(ramp(c, 0.7)) });
+  const fam0 = fam(R.grass), fams = snowy && !R.thin ? [] : (R.patch || []).map(fam);   // R.patch: other growth in broad patches among the main one (heather, bracken, moor grass)
+  return (wx, y, p) => {
+    let F = fam0, c, emit, cycle = 0;
+    if (fams.length) { const pv = fbm2(wx / 58.0, y / 9.0, seed + 81, 3); F = pv > 0.6 ? fams[0] : pv < 0.38 && fams[1] ? fams[1] : fam0; }
+    if (snowy) {                                          // snow: soft drifts, blue in their hollows, a few dry stalks
+      // (broad drifts the wind laid, a few metres across, in three tones - lit crest, the snow, its blue hollow; four tones
+      // from a finer field broke into a salt-and-pepper speckle across the whole ground)
+      const dr = fbm2(wx / 72.0, y / 10.0, seed + 77, 1) * 0.8 + fbm2(wx / 26.0, y / 5.0, seed + 177, 1) * 0.2;
+      c = dr > 0.6 ? C([240, 244, 250]) : dr < 0.34 ? C([186, 200, 226]) : fam0.g;   // snow (an off-white, never white: matte): warm light, blue shadow in the hollows (never flat white)
+      if (hash2(wx, Math.floor(y / 3), seed + 78) > 0.985 && fbm2(wx / 9.0, 1, seed + 79, 1) > 0.5) c = C([150, 130, 100]);
+      if (R.thin && F !== fam0 && dr < 0.55) c = hash2(wx >> 1, y, seed + 82) > 0.8 ? F.lo : F.g;   // thin snow on a windswept moor: the heather and peat through it, where it did not drift
+    } else c = PW.turf(F, wx, y, p, seed);
+    if (soil === "salt") { if (!snowy) c = C(ramp(R.grass, PW.crustAtRow(wx, y, seed)));   // the salt's plates, as they run on over the flat (landscape.js)
+      if (!snowy && hash2(wx >> 1, y, seed + 86) > 0.986 && fbm2(wx / 40.0, y / 8.0, seed + 87, 2) > 0.42) { c = C([255, 240, 248]); emit = "salt"; }   // crystals in it holding the starlight, two pixels each, in drifts; by day lost in the white
+    } else if (soil === "ash") {                             // a crust of polygons, foreshortened
+      const e = crackle(wx, y, seed + 72);
+      c = e.v < 0.5 ? fam0.g : fam0.lo;                                  // each plate a shade of its own
+      if (snowy) {                                          // snow does not lie on warm ground: round the hot cracks the
+        const hot = fbm2(wx / 30.0, y / 8.0, seed + 73, 2);    // crust is bare, dark and wet, its edge ragged where it melts back
+        if (hot > 0.62 || (hot > 0.56 && hash2(wx, y, seed + 88) < (hot - 0.56) / 0.06)) c = C(ramp(BASALT, e.v < 0.5 ? 0.78 : 0.62));
+      }
+      if (!snowy) {                                                // cooled lava: here and there a field of plates stained by what came up with it
+        const st = fbm2(wx / 60.0, y / 14.0, seed + 75, 2);
+        if (st > 0.66 && e.v > 0.35) c = C(ramp(R.grass, 1).map((v, q) => v * 0.84 + [226, 200, 96][q] * 0.16));         // sulphur
+        else if (st < 0.32 && e.v > 0.4) c = C(ramp(R.grass, 1).map((v, q) => v * 0.84 + [104, 184, 160][q] * 0.16));    // copper-green
+      }
+      if (e.edge < 0.9) {
+        c = C(ramp(R.grass, 0.55));
+        { const hot = fbm2(wx / 30.0, y / 8.0, seed + 73, 2), vein = fbm2(wx / 44.0, y / 9.0, seed + 74, 2);
+          if (hot > 0.71) { emit = hot > 0.75 ? "lava" : "ember"; c = C(hot > 0.75 ? [255, 140, 60] : [214, 96, 60]); cycle = 3; }   // the fire still under it, seen in a few cracks: brightest in the middle of the patch
+          else if (vein > 0.7) { emit = "crystal"; c = C(vein > 0.75 ? [150, 110, 230] : [110, 84, 176]); } }                       // veins of crystal filling the others
+      } else if (e.edge < 1.9 && e.above) c = fam0.hi;   // the raised lip of each plate catches the light
+    }
+    return { c: c.map((v) => Math.min(1, v)), emit, cycle };
+  };
+}
+PW.coverOf = coverOf;
+/* What is laid on the ground and no more: bare ground as its cover has it is the land's to draw. bare: the ground's colours and what it was made of before anything was laid there (ground). */
+function laidOnly(L) {
+  const B = L.bare; if (!B) return; L.bare = null; const n = L.W * L.H;
+  for (let i = 0; i < n; i++) if (B.is[i] && !L.emit[i] && !(L.cyc && L.cyc[i]) && !(L.occ && L.occ[i]) && L.mid[i] === B.mid[i] && L.rgb[i * 3] === B.rgb[i * 3] && L.rgb[i * 3 + 1] === B.rgb[i * 3 + 1] && L.rgb[i * 3 + 2] === B.rgb[i * 3 + 2]) L.a[i] = 0;
+}
 /* ---------------------------------------------------------------- the ground band */
 function ground(L, ctx, R) {
   const rg = ctx.region, snowy = !!R.snow, Wd = L.W;
@@ -1745,8 +1779,7 @@ function ground(L, ctx, R) {
   // warmest and richest; texture is clusters of blades that grow with nearness, in patches with quiet
   // ground between them (no dither, no lone pixels).
   const horizon = R.sky[1], gHi = C(ramp(R.grass, 1.12)), gLo = C(ramp(R.grass, 0.84)), gDeep = C(ramp(R.grass, 0.7));
-  const fam = (c) => ({ g: C(c), hi: C(ramp(c, 1.12)), lo: C(ramp(c, 0.84)), deep: C(ramp(c, 0.7)) });
-  const fam0 = { g: gcol, hi: gHi, lo: gLo, deep: gDeep }, fams = snowy && !R.thin ? [] : (R.patch || []).map(fam);   // R.patch: other growth in broad patches among the main one (heather, bracken, moor grass)
+  const cover = coverOf(rg, R, ctx.seed);
   const dk = new Map(), dirtAt = (k) => { let v = dk.get(k); if (!v) dk.set(k, v = C(ramp(R.dirt, k))); return v; };
   // Lakes (after Kingdom and Sword & Sworcery): now and then the meadow between the trees and the
   // road is still water. Its pixels are left empty; the engine fills them with the scene above,
@@ -1811,45 +1844,10 @@ function ground(L, ctx, R) {
         inLake[y * Wd + x] = 1; continue; }   // the shore line
       const i = y * Wd + x;
       onGround[i] = 1;
-      // grass: broad patches of light and shade, then blade clusters on top
-      const near = y >= p1 ? 1 : clamp((y - edge) / (p0 - edge), 0, 1);      // 0 at the far edge .. 1 at the path
-      const patch = fbm2(wx / 26.0, y / 7.0, ctx.seed + 71, 3);
-      let F = fam0;
-      if (fams.length) { const pv = fbm2(wx / 58.0, y / 9.0, ctx.seed + 81, 3); F = pv > 0.6 ? fams[0] : pv < 0.38 && fams[1] ? fams[1] : fam0; }
-      let c = patch > 0.6 ? F.hi : patch < 0.36 ? F.lo : F.g, emit;
-      const bladeH = y >= p1 ? 3 : near > 0.55 ? 2 : 1;
-      if (snowy) {                                          // snow: soft drifts, blue in their hollows, a few dry stalks
-        // (broad drifts the wind laid, a few metres across, in three tones - lit crest, the snow, its blue hollow; four tones
-        // from a finer field broke into a salt-and-pepper speckle across the whole ground)
-        const dr = fbm2(wx / 72.0, y / 10.0, ctx.seed + 77, 1) * 0.8 + fbm2(wx / 26.0, y / 5.0, ctx.seed + 177, 1) * 0.2;
-        c = dr > 0.6 ? C([240, 244, 250]) : dr < 0.34 ? C([186, 200, 226]) : gcol;   // snow (an off-white, never white: matte): warm light, blue shadow in the hollows (never flat white)
-        if (hash2(wx, Math.floor(y / 3), ctx.seed + 78) > 0.985 && fbm2(wx / 9.0, 1, ctx.seed + 79, 1) > 0.5) c = C([150, 130, 100]);
-        if (R.thin && F !== fam0 && dr < 0.55) c = hash2(wx >> 1, y, ctx.seed + 82) > 0.8 ? F.lo : F.g;   // thin snow on a windswept moor: the heather and peat through it, where it did not drift
-      } else if (fbm2(wx / 14.0, y / 5.0, ctx.seed + 77, 2) > 0.45 && hash2(bladeH === 1 ? wx >> 1 : wx, Math.floor(y / bladeH), ctx.seed + 78) > 0.86) c = (y % bladeH) === 0 ? F.hi : F.deep;   // (far off a blade is a cluster of two, never one pixel: Slynyrd)
       if (y < p0) { const pc = PAR.near + (PAR.ground - PAR.near) * (y - G0 - 2) / (PW.FEET_Y - G0 - 2), ln = PW.laneAt(rg, ctx.seed, wx + 0.5, pc) + (hash2(wx >> 1, y, ctx.seed + 87) - 0.5) * 0.3;
         if (ln < 1 && !(ln < 0.2 && hash2(wx >> 1, y, ctx.seed + 88) > 0.35)) { inPath[i] = 1; const v = snowy ? PACKED : dirtAt(ln > 0.42 && ln < 0.72 ? 0.86 : 1); L.madeOf(snowy ? "trodden snow" : "earth", () => L.set(i, ...v)); continue; } }
-      if (soil === "salt") { if (!snowy) c = C(ramp(R.grass, PW.crustAtRow(wx, y, ctx.seed)));   // the salt's plates, as they run on over the flat (landscape.js)
-        if (!snowy && hash2(wx >> 1, y, ctx.seed + 86) > 0.986 && fbm2(wx / 40.0, y / 8.0, ctx.seed + 87, 2) > 0.42) { c = C([255, 240, 248]); emit = "salt"; }   // crystals in it holding the starlight, two pixels each, in drifts; by day lost in the white
-      } else if (soil === "ash") {                             // a crust of polygons, foreshortened
-        const e = crackle(wx, y, ctx.seed + 72);
-        c = e.v < 0.5 ? gcol : gLo;                                  // each plate a shade of its own
-        if (snowy) {                                          // snow does not lie on warm ground: round the hot cracks the
-          const hot = fbm2(wx / 30.0, y / 8.0, ctx.seed + 73, 2);    // crust is bare, dark and wet, its edge ragged where it melts back
-          if (hot > 0.62 || (hot > 0.56 && hash2(wx, y, ctx.seed + 88) < (hot - 0.56) / 0.06)) c = C(ramp(BASALT, e.v < 0.5 ? 0.78 : 0.62));
-        }
-        if (!snowy) {                                                // cooled lava: here and there a field of plates stained by what came up with it
-          const st = fbm2(wx / 60.0, y / 14.0, ctx.seed + 75, 2);
-          if (st > 0.66 && e.v > 0.35) c = C(ramp(R.grass, 1).map((v, q) => v * 0.84 + [226, 200, 96][q] * 0.16));         // sulphur
-          else if (st < 0.32 && e.v > 0.4) c = C(ramp(R.grass, 1).map((v, q) => v * 0.84 + [104, 184, 160][q] * 0.16));    // copper-green
-        }
-        if (e.edge < 0.9) {
-          c = C(ramp(R.grass, 0.55));
-          { const hot = fbm2(wx / 30.0, y / 8.0, ctx.seed + 73, 2), vein = fbm2(wx / 44.0, y / 9.0, ctx.seed + 74, 2);
-            if (hot > 0.71) { emit = hot > 0.75 ? "lava" : "ember"; c = C(hot > 0.75 ? [255, 140, 60] : [214, 96, 60]); L.cycle(x, y, 3); }   // the fire still under it, seen in a few cracks: brightest in the middle of the patch
-            else if (vein > 0.7) { emit = "crystal"; c = C(vein > 0.75 ? [150, 110, 230] : [110, 84, 176]); } }                       // veins of crystal filling the others
-        } else if (e.edge < 1.9 && e.above) c = gHi;   // the raised lip of each plate catches the light
-      }
-      if (emit) L.material(emit, () => L.set(i, Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]), true)); else L.set(i, Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]), emit);
+      const g = cover(wx, y, (y + 0.5 - CAM.GV) / (PW.FEET_Y - CAM.GV));
+      L.material(g.emit || null, () => L.set(i, ...g.c, g.emit ? true : undefined)); if (g.cycle) L.cycle(x, y, g.cycle);
     }
     // the path
     for (let y = Math.max(0, Math.ceil(p0)); y < p1 && y < H; y++) {
@@ -1921,7 +1919,8 @@ function ground(L, ctx, R) {
   if (R.shoots) dress = [[110, 170, 80], [255, 170, 96], [176, 124, 236]];
   const verge = new Uint8Array(Wd * H);
   for (let i = 0; i < verge.length; i++) verge[i] = onGround[i] && !inPath[i] && !inLake[i] ? 1 : 0;
-  const base = L.mid ? L.mid.slice() : null;             // (the bare ground's own material, before anything is put on it: dampBanks)
+  L.bare = L.mid ? { is: verge, rgb: L.rgb.slice(), mid: L.mid.slice() } : null;
+  const base = L.bare && L.bare.mid;             // (the bare ground's own material, before anything is put on it: dampBanks)
   if (lake && rg === "cinderveil") {                    // a hot spring: a rim of travertine, a second lip below it, steam rising here and there
     for (let x = 0; x < Wd; x++) { const lb = lake[x * 2 + 1], wx = x + ctx.x0; if (!lb) continue;
       if (onGround[(lb + 1) * Wd + x] && !inPath[(lb + 1) * Wd + x]) L.set((lb + 1) * Wd + x, ...C(hash01(wx >> 1, ctx.seed + 503) > 0.8 ? [232, 186, 116] : TRAVERTINE));
@@ -2587,7 +2586,7 @@ const BUILDERS = { skyfar, far: (L, ctx, R, lights, stones) => { far(L, ctx, R, 
   // sand, setts, flowers, roots lying flat, the water of a stream - records that facing as it is painted; things with a
   // shape of their own (a bank, a rock, a bridge's edge) record theirs inside, and things standing on it (Layer.stand)
   // are drawn into their own layer and record their own
-  ground: (L, ctx, R, lights) => L.faced(GROUND_UP, () => { ground(L, ctx, R); townGround(L, ctx, R, lights); beachGround(L, ctx, R); }) };
+  ground: (L, ctx, R, lights) => L.faced(GROUND_UP, () => { ground(L, ctx, R); townGround(L, ctx, R, lights); beachGround(L, ctx, R); laidOnly(L); }) };
 /* The ground plane's facing (up, tipped a little toward us, as landFacing gave it), and that of a thing's flat top. */
 const GROUND_UP = [0, -0.85];
 

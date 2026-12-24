@@ -120,6 +120,7 @@ void main() {
   } else if (kind == 2) {
     float u = R.x * 0.5 + (fa.x + b6.z - R.x * 0.5) / b2.w - b4.x;   // the source column under this cell (blitGround), its row moved by whole cells: a cell keeps its piece of the ground
     ivec2 q = ivec2(int(clamp(floor(u), 0.0, b4.y - 1.0)), px.y);
+    if (at_c(cs, q + ivec2(b4.zw)).a < 0.5) discard;   // (bare between what is laid: laidSpans)
     if (b1.w >= 0.0) N = at_n(ns, q + ivec2(b5));
     if (b6.x >= 0.0) A = at_a(as_, q + ivec2(b5));
     vec4 X = b6.y >= 0.0 ? at_m(ms, q + ivec2(b5)) : vec4(0.0);

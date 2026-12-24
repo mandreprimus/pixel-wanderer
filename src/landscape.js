@@ -4,17 +4,18 @@
  *
  * Places. U: path pixels along the road (15 to a metre at the road). p: the pace, D0 / distance; d: the true distance, m
  * (CAM.lens.dOf). X = U / 15; q = ln(d / near). A true metre at pace p spans F / d pixels. Everything here is a pure
- * function of (U, p) and the seed, so pieces join whatever builds them, and the road's own ground asks the same lane. */
+ * function of (U, p) and the seed, so pieces join whatever builds them, and what is laid by the road asks the same lane. */
 (function (root) {
 "use strict";
 const PW = root.PW, { hash01, hash2, fbm1, fbm2, C, ramp, clamp, Layer, CAM } = PW;
 const K = PW.MESH, NEAR = CAM.lens.dNear, mPx = (p) => CAM.F / CAM.lens.dOf(p);   // pixels a true metre spans at pace p
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-PW.setup({ landBands: [[0.10, 0.19], [0.19, 0.33], [0.33, 0.80]] });
+const ROWS = 199, ROWP = (ROWS + 0.5 - CAM.GV) / (PW.FEET_Y - CAM.GV);   // (the row from which the land's rings are the picture's rows, and its pace)
+PW.setup({ landBands: [[0.10, 0.22], [0.22, ROWP], { rows: ROWS }] });
 const CARD = 24;                                       // the height under which a tree is drawn with its neighbours, px
-const BOT = 0.552, REACH = 0.775;                      // the paces between which the road's own ground takes over (joinAt), its ragged edge always short of the land's last ring
-/* Where the road's own ground - the level by the road, with its ponds, streams and all that is laid on it - gives way to
+const BOT = 0.552, REACH = 0.775;                      // the paces between which the land comes level by the road (joinAt), its ragged edge always short of the land's last ring
+/* Where the level by the road, with its ponds, streams and all that is laid on it, gives way to
  * the land: no line, but an edge wandering nearer and further, so swells begin at every distance from the road. It keeps
  * back where water lies or runs there, and at a town. */
 const joins = new Map();
@@ -34,7 +35,7 @@ const roadBend = (region, seed, U) => 9.5 * clamp((fbm1(U / 230, seed + 2192, 2)
 /* What each receding country's land is. land: its gentle ground (docs/briefs/landforms.md), forms laid one on another - swell [m high, m across]; hill [m high,
  * m across, how far off it begins and is full (q), how much of the ground it takes (two levels of a noise), where it ends]; ridge [m high, m across, how far
  * off, how broad]: a long line of hill along the skyline; dyke [m high, how far apart]. stands: what is steep, standing on it (massif.js) - [kind, m high from,
- * to, m apart, from how far, to, how many places have one]; rock: their colours. Then what the fields
+ * to, m apart, from how far, to, how many places have one]; range: what stands along its horizon, where that is not the last of these; rock: their colours. Then what the fields
  * hold and how often (crops), what each of those looks like (fields: its colour, null the turf's own; rows: sown in rows; stand: what is planted
  * in it, [kind, m high, m apart, rows deep]), what parts them (edge: bushes, a dry-stone wall, or nothing; edges: how many have it), the trees
  * (trees; high up; where it is wet; near, by the road; left in the hedges), the tool its people work its fields with (folk.js CARRY), the houses of its farms, byres and cottages. mere: still water lying in its
@@ -47,13 +48,13 @@ const LANDSCAPE = PW.LANDSCAPE = {
   applewick: { sights: ["spire", "watermill", "belfry", "ruinchapel"], tool: "basket", herd: ["pony", "goat"], land: [["swell", 3, 70], ["hill", 9, 150, 0.6, 1.6, 0.36, 0.7], ["ridge", 74, 210, 2.75, 0.42]], field: 44, slant: -12,
     crops: [["orchard", 0.34], ["wheat", 0.28], ["grass", 0.26], ["crop", 0.06], ["wood", 0.06]], fields: { orchard: { col: null, stand: ["apple", 5.2, 7.5, 4] }, wheat: { col: "wheat", rows: true }, crop: { col: [128, 158, 74], rows: true } },
     farms: ["gabled", "timbered", "gabled"], byre: "barn", cottages: ["gabled", "timbered"], trees: ["apple", "lime", "oak", "apple", "chestnut", "lime"], high: ["oak", "chestnut", "spruce"], wet: ["willow", "poplar"], near: ["apple", "apple", "thorn"], hedge: ["lime", "apple", "chestnut", "oak"] },
-  bramblemoor: { sights: ["stonering", "ruinkeep", "sheeppen", "ruinchapel", "builderstone"], tool: "spade", herd: ["sheep", "sheep", "black-sheep", "elk"], land: [["swell", 2.2, 80], ["hill", 5, 170, 1.0, 2.0, 0.4, 0.75]], stands: [["edge", 9, 20, 520, 1.5, 2.6, 0.55]], rock: { rock: [128, 118, 126] }, field: 70, slant: 30, edge: "wall", edges: 0.42,
+  bramblemoor: { sights: ["stonering", "ruinkeep", "sheeppen", "ruinchapel", "builderstone"], tool: "spade", herd: ["sheep", "sheep", "black-sheep", "elk"], land: [["swell", 2.2, 80], ["hill", 5, 170, 1.0, 2.0, 0.4, 0.75]], stands: [["edge", 9, 20, 520, 1.5, 2.6, 0.55]], range: "worn", rock: { rock: [128, 118, 126] }, field: 70, slant: 30, edge: "wall", edges: 0.42,
     crops: [["grass", 0.88], ["pasture", 0.09], ["wood", 0.03]], fields: { pasture: { col: [132, 156, 84] } }, farms: ["longhouse"], byre: "fieldbarn", cottages: ["longhouse"], farmed: 0.07,
     trees: ["rowan", "thorn", "birch", "gnarl"], high: ["thorn", "pine"], wet: ["birch", "willow"], near: ["thorn", "gnarl", "rowan"], hedge: ["thorn", "rowan"], sparse: 0.35, bushes: 1.6, rocks: true },
-  emberwood: { sights: ["pagoda", "shrine", "gatetower", "bellgate", "watermill"], tool: "basket", herd: ["elk", "goat"], land: [["swell", 2, 60], ["ridge", 15, 90, 2.45, 0.28], ["ridge", 38, 120, 3.2, 0.36]], field: 34, slant: 20, edge: "none",
+  emberwood: { sights: ["pagoda", "shrine", "gatetower", "bellgate", "watermill"], tool: "basket", herd: ["elk", "goat"], land: [["swell", 2, 60], ["ridge", 15, 90, 2.45, 0.28], ["ridge", 38, 120, 3.2, 0.36]], range: "worn", rock: { rock: [126, 118, 120], wooded: true }, field: 34, slant: 20, edge: "none",
     crops: [["wood", 0.52], ["grass", 0.26], ["vine", 0.12], ["paddy", 0.10]], fields: { vine: { col: [150, 112, 72], rows: true, stand: ["vine", 1.7, 3.2, 7] }, paddy: { col: [206, 170, 88], rows: true } }, farms: ["minka", "minka", "villa"], byre: "storehouse", cottages: ["minka"],
     trees: ["maple", "maple", "chestnut", "maple", "oak", "maple"], high: ["cypress", "pine", "maple", "cypress"], wet: ["maple", "willow"], near: ["maple"], hedge: ["maple", "cypress"], sparse: 3.2 },
-  rustfield: { sights: ["headframe", "stack", "viaduct", "beegantry", "scaffold"], tool: "spade", herd: ["pony", "goat", "rabbit"], land: [["swell", 1.8, 70]], stands: [["heap", 11, 24, 260, 1.1, 2.4, 0.7]], rock: { rock: [150, 108, 88], scree: [156, 122, 96] }, field: 38, slant: 8, edges: 0.4,
+  rustfield: { sights: ["headframe", "stack", "viaduct", "beegantry", "scaffold"], tool: "spade", herd: ["pony", "goat", "rabbit"], land: [["swell", 1.8, 70]], stands: [["heap", 11, 24, 260, 1.1, 2.4, 0.7]], range: "mesa", rock: { rock: [172, 98, 72], scree: [164, 116, 88] }, field: 38, slant: 8, edges: 0.4,
     crops: [["grass", 0.62], ["hay", 0.16], ["plots", 0.12], ["wood", 0.10]], fields: { hay: { col: [206, 186, 104], rows: false }, plots: { col: [120, 100, 72], rows: true, stand: ["bush", 1.0, 4, 5] } }, farms: ["terrace", "shed"], byre: "shed", cottages: ["terrace", "shed"],
     trees: ["birch", "birch", "alder", "poplar", "thorn"], high: ["acacia", "pine"], wet: ["willow", "alder"], near: ["birch", "thorn"], hedge: ["birch", "thorn"] },
   reedwater: { sights: ["laketower", "belfry", "light", "ruinkeep"], tool: "scythe", herd: ["heron", "crane", "pony"], land: [["swell", 0.7, 60], ["dyke", 3.2, 0.62]], field: 40, slant: 6, edges: 0.5, mere: [0.62, 60],
@@ -91,7 +92,7 @@ function heightAt(S, seed, U, p) { const h = ownHeight(S, seed, U, p); if (!S.bo
 const SLOPE = 90, LINE = PW.BORDER_LINE = PW.W / 2 + 124, OVER = 8;   // (the line's start, pixels right of the middle of the view; how far the left country's ground runs on under the right's)
 const pastBorder = (B, U, p) => B.side * ((U - B.at) * p - LINE);
 function ownHeight(S, seed, U, p) {
-  const qj = p < 0.32 ? 9 : Math.log(joinAt(S.region, seed, U) / p); if (qj <= 0) return 0;   // (level as far as the road's own ground lies)
+  const qj = p < 0.32 ? 9 : Math.log(joinAt(S.region, seed, U) / p); if (qj <= 0) return 0;   // (level by the road)
   const X = U / 15, d = CAM.lens.dOf(p), q = Math.log(d / NEAR);
   let h = 0; for (let i = 0; i < S.land.length; i++) { const [form, high, a, b, c, e, f, g0, g1] = S.land[i];
     if (form === "swell") h += high * (0.5 + 0.5 * sm(0.1, 0.8, q)) * (fbm2(X / a + 0.31 * q, q * 1.5 + 7, seed + 2101, 3) - 0.46) * 2 * sm(0, 0.5, qj);
@@ -171,13 +172,14 @@ function fieldAt(S, seed, U, p) {
   return { i, j, kind, fa: a - i, fr: r - j, v: hash2(i, j, seed + 2125) };
 }
 
-/* The turf by the road: broad patches of light and shade, blades in clusters on them (regions.js ground: the same). */
-function turf(F, wx, y, p, seed) {
-  const patch = fbm2(wx / 26, y / 7, seed + 71, 3), bh = p > 0.75 ? 2 : 1;
-  if (fbm2(wx / 14, y / 5, seed + 77, 2) > 0.45 && hash2(bh === 1 ? wx >> 1 : wx, Math.floor(y / bh), seed + 78) > 0.86) return y % bh === 0 ? F.hi : F.deep;
+/* Turf seen near: broad patches of light and shade, blades in clusters on them, larger the nearer (regions.js coverOf asks it too). */
+const turf = PW.turf = function (F, wx, y, p, seed) {
+  const patch = fbm2(wx / 26, y / 7, seed + 71, 3), bh = p > 1.07 ? 3 : p > 0.75 ? 2 : 1;
+  const own = y + Math.floor(hash01(wx, seed + 79) * bh);   // (each blade from a row of its own: from one row, their tips and their feet are stripes across the meadow)
+  if (fbm2(wx / 14, y / 5, seed + 77, 2) > 0.45 && hash2(bh === 1 ? wx >> 1 : wx, Math.floor(own / bh), seed + 78) > 0.86) return own % bh === 0 ? F.hi : F.deep;
   return patch > 0.6 ? F.hi : patch < 0.36 ? F.lo : F.g;
-}
-/* What stands on the road's own ground, nearer than the land (regions.js ground): [U, p, h m, kind, seed]. */
+};
+/* What stands on the level by the road (regions.js ground): [U, p, h m, kind, seed]. */
 PW.vergeTrees = (region, seed, U0, U1) => { const S = LANDSCAPE[region]; return S ? standing(S, seed, U0, U1, BOT, 0.91).filter(([U, p]) => p >= joinAt(region, seed, U)) : []; };
 /* What stands on this side of the road, between it and the eye: trees of a wood it runs through, drawn at the front layer's pace, on the strip of ground that pace stands for. */
 PW.raiseFront = (L, ctx, R, snowy) => { const { region, seed, season } = ctx, S = LANDSCAPE[region]; if (!S) return; const P = PW.PAR.fg, gy = Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * P), toU = (n) => PW.W / 2 + (n - PW.W / 2) / P;
@@ -510,15 +512,17 @@ function piece(region, season, key, b, k, seed, vistas, border) {
   L.x0 = 0; if (snowy) { L.snowy = true; L.snowCol = R.grass; }
   const rowOf = new Float32Array(J * (M + 1));
   const lies = through(S, vistas);   // (the views the land falls away before)
-  for (let j = 0; j < J; j++) for (let m = 0; m <= M; m++) rowOf[j * (M + 1) + m] = rowAt(S, seed, U0 + m * B.CW / M, B.p[j]) + (lies.length ? 110 * openIn(lies, seed, U0 + m * B.CW / M, B.p[j]) : 0) + (S.sea ? 130 * sm(0.01, 0.10, seaAt(S, seed, U0 + m * B.CW / M, B.p[j])) : 0);   // (past its shore the land is not: the sea is)
+  for (let j = 0; j < J; j++) for (let m = 0; m <= M; m++) { const U = U0 + m * B.CW / M, p = B.p[j], off = p < BOT ? 1 : sm(0, 0.05, joinAt(region, seed, U) - p);   // off: how far off the level by the road, which keeps its height before every view
+    rowOf[j * (M + 1) + m] = rowAt(S, seed, U, p) - 0.5 + (off && lies.length ? off * 110 * openIn(lies, seed, U, p) : 0) + (off && S.sea ? off * 130 * sm(0.01, 0.10, seaAt(S, seed, U, p)) : 0); }   // (a ring is a row of the picture on level ground, from its top edge; past its shore the land is not: the sea is)
   const H1 = new Float32Array(W + 2), fams = {}; const fam = (n, c) => fams[n] || (fams[n] = { g: c, hi: ramp(c, 1.13), lo: ramp(c, 0.85), deep: ramp(c, 0.7) });
-  const grass = fam("grass", R.grass), dirt = R.dirt || [196, 166, 116];
-  L.madeOf(snowy ? "snow" : "grass", () => { for (let j = 0; j < J; j++) {
+  const grass = fam("grass", R.grass), dirt = R.dirt || [196, 166, 116], cover = PW.coverOf(region, R, seed);
+  L.madeOf(PW.coverStuff(region, R), () => { for (let j = 0; j < J; j++) {
     const p = B.p[j], n = B.n[j], d = CAM.lens.dOf(p), px = mPx(p), stepU = B.CW / n, pz = p * 0.985, dz = CAM.lens.dOf(pz) - d, q = Math.log(d / NEAR);
     for (let i = -1; i <= n; i++) H1[i + 1] = heightAt(S, seed, U0 + (i + 0.5) * stepU, p);
     const mX = stepU * p / px;                          // (true metres a texel spans across)
     for (let i = 0; i < n; i++) {
       const U = U0 + (i + 0.5) * stepU; if (S.border && pastBorder(S.border, U, p) < (S.border.side < 0 ? -OVER : 0)) continue;
+      if (p >= BOT && p >= joinAt(region, seed, U)) { const g = cover(Math.floor(U), Math.floor(CAM.GV + (PW.FEET_Y - CAM.GV) * p), p); L.faced([0, -0.85], () => L.set(j * W + i, ...g.c)); continue; }   // (the level by the road: what lies on it - the road, water, flowers - is laid over it, regions.js ground)
       const wx = Math.round(U / stepU), hz = heightAt(S, seed, U, pz), sx = (H1[i + 2] - H1[i]) / (2 * mX), sz = (hz - H1[i + 1]) / dz;
       const l = Math.hypot(sx, 1, sz) / 0.85, nx = -sx / l, ny = -1 / l;   // (level ground faces up as the road's does: GROUND_UP)
       const f = fieldAt(S, seed, U, p), town = inTown(S, seed, U, p), lane = town ? 9 : laneAt(S, seed, U, p), X = U / 15, patch = fbm2(X / 8 + q * 3, q * 26, seed + 2151, 3), cl = hash2(wx >> 1, j, seed + 2152);
@@ -528,7 +532,7 @@ function piece(region, season, key, b, k, seed, vistas, border) {
       c = patch > 0.60 ? F.hi : patch < 0.38 ? F.lo : F.g;
       if (sown && sown.rows && Math.floor((f.fa * S.field) / 1.5) % 2 === 0 && p > 0.16) c = c === F.lo ? F.deep : F.lo;   // (sown or cut in rows running back)
       else if (cl > 0.88 && patch > 0.42) c = F.hi; else if (cl < 0.09 && patch < 0.56) c = F.deep;
-      // nearer than the first hedges it is the verge's own turf, by the verge's own rule, so nothing shows where one gives way to the other
+      // nearer than the first hedges it is turf as the level by the road has it
       if (!snowy && f.kind === "grass" && p > 0.40 + 0.12 * hash2(wx >> 1, j, seed + 2153)) { c = turf(F, Math.round(U), Math.round(CAM.GV + (PW.FEET_Y - CAM.GV) * p), p, seed); const dress = R.dress;
         if (dress && fbm2(U / 20, (CAM.GV + (PW.FEET_Y - CAM.GV) * p) / 6, seed + 78, 2) > 0.60 && hash2(wx, j, seed + 2154) > 0.972) { c = dress[Math.floor(hash2(wx, j, seed + 2155) * dress.length)]; } }
       // still water: the sky low over it, streaked by the air; its banks; a flooded terrace; a terrace's stone face

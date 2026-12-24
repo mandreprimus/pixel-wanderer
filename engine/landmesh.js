@@ -9,7 +9,8 @@
  * a mesh. What stands on the land (trees, houses) are the piece's standers, each at its own ring, drawn between the
  * strips of land behind and before it.
  *
- *   project's side: PX.setup({ landBands: [[pace far, pace near], ...] }), far band first, and builder pieces named
+ *   project's side: PX.setup({ landBands: [[pace far, pace near], ..., { rows: Y }] }), far band first, the nearest by the row its first ring is
+ *     (its rings are the picture's own rows from there to the eye, so all that is worked out a row at a time - feet, wind, water - lies on it exactly), and builder pieces named
  *     "land@B" for band B: { w, h: rings, ..., rowOf: Float32Array((COLS + 1) * h), standers: [{ ..., ring }] }
  *   PX.LandMesh(stage).draw(scene, alpha, LS)   the whole land, far to near, and the land left behind (the stage's landBeside) while it is in view, each made with its own side of
  *                                                 their border only (the stage's landSide says which pieces have none of it), drawn strip by strip with the first
@@ -18,12 +19,12 @@
 (function (G) {
 "use strict";
 const PX = G.PX;
-const TEX = 256, RINGS = 64, COLS = 32, STEP = 8;      // a piece's texels across at its nearest ring, its rings, its mesh's columns, rings a strip
+const TEX = 256, RINGS = 72, COLS = 32, STEP = 8;      // a piece's texels across at its nearest ring, its rings, its mesh's columns, rings a strip
 PX.MESH = { TEX, RINGS, COLS, STEP, bands: [] };
 /* A band's numbers: the paces of its rings (even in pace: even in rows on level land), a piece's length along the road,
  * and how many texels each ring has of it. */
 PX.landBand = function (b) {
-  if (!PX.MESH.bands.length && PX.landBandsGiven) PX.MESH.bands = PX.landBandsGiven.map((v) => v.slice());
+  if (!PX.MESH.bands.length && PX.landBandsGiven) PX.MESH.bands = PX.landBandsGiven.map((v) => v.rows == null ? v.slice() : [v.rows, v.rows + RINGS - 1].map((y) => (y + 0.5 - PX.CAM.GV) / (PX.FEET_Y - PX.CAM.GV)));
   const B = PX.MESH.bands[b]; if (B.p) return B;
   const [p0, p1] = B; B.p = new Float32Array(RINGS); B.n = new Int32Array(RINGS); B.CW = Math.round(TEX / p1);
   for (let j = 0; j < RINGS; j++) { B.n[j] = Math.min(TEX, Math.round(B.CW * (p0 + (p1 - p0) * j / (RINGS - 1)))); B.p[j] = B.n[j] / B.CW; }   // (its pace such that a texel is a pixel, exactly)
@@ -57,11 +58,12 @@ ivec2 texel(float vx, out float p) {
 const FS = HEAD + `uniform highp sampler2D PIC; uniform ivec2 PO; uniform float AL, GL[${RINGS}]; out vec4 o;
 /* (a ring moves by whole steps of the screen's grid; what is left over - GL, in steps - is each pixel shared with the one beside it) */
 void main() { float p, g = GL[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]; o = texelFetch(PIC, texel(vx, p) + PO, 0); if (g != 0.0) { vec4 n = texelFetch(PIC, texel(vx - sign(g) / CELLS, p) + PO, 0); if (n.a > 0.0 && o.a > 0.0) o = mix(o, n, abs(g)); } o *= AL; if (o.a == 0.0) discard; }`;
-const FSG = HEAD + `uniform highp sampler2D PIC, NRM, BASE, AUX; uniform ivec2 PO, SO; uniform float ST, OFF[${RINGS}];
+const FSG = HEAD + `uniform highp sampler2D PIC, NRM, BASE, AUX; uniform ivec2 PO, SO; uniform float ST, OFF[${RINGS}]; uniform vec4 LEVEL;   // LEVEL: the row the level ground vanishes at, its pace a row, the pace it begins at, its stage
 ${PX.SNOW_GLSL}
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
 void main() { float p; ivec2 t = texel(vx, p); vec4 c = texelFetch(PIC, t + PO, 0), x = texelFetch(AUX, t + SO, 0), n = texelFetch(NRM, t + SO, 0); if (c.a < 0.5) discard;
-  oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; oZ = vec4(p, ST, -1.0, floor(x.g * 255.0 + 0.5) + OFF[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]); oA = vec4(snowed(texelFetch(BASE, t + SO, 0).rgb, n, int(x.a * 255.0 + 0.5), x.b, 0.0), x.a); }`;
+  oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; float row = floor(vy + 0.001), lp = (row + 0.5 - LEVEL.x) * LEVEL.y; bool level = p >= LEVEL.z && abs(p - lp) < 0.01;   // (the level ground by the road, at its row's own pace: what lies, leans, wets and mirrors asks for it)
+  oZ = vec4(level ? lp : p, level ? LEVEL.w : ST, level ? row : -1.0, floor(x.g * 255.0 + 0.5) + OFF[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]); oA = vec4(snowed(texelFetch(BASE, t + SO, 0).rgb, n, int(x.a * 255.0 + 0.5), x.b, 0.0), x.a); }`;
 const U = { PIC: 0, NRM: 1, BASE: 2, AUX: 3 };
 
 /* What a standing thing covers, by the screen's rows CELL at a time (a thing never changes its row): how far across anything of it reaches, and the
@@ -166,7 +168,8 @@ class LandMesh {
     // the pieces whose farthest ring - the widest look along the road - comes into view
     const U0 = cam + W / 2 - W / 2 / B.p[0], U1 = cam + W / 2 + W / 2 / B.p[0], kA = Math.floor(U0 / B.CW), kB = Math.floor(U1 / B.CW), vis = [];
     const lie = LS.snowLie && LS.snowLie.snow > 0 ? LS.snowLie : null;   // (what lies on the ground lies on the land beyond it: snow, else rime; the road's trodden rows are the near ground's alone)
-    const h = [0, 1].map((e) => PX.CAM.lens.hazeOf(LS, B.p[e ? RINGS - 1 : 0])), tk = E.lightKeyOf(LS, h[1]) + "|" + h[0].toFixed(3) + (lie ? "|sn" + lie.snow + "," + (lie.thaw || 0) : "");
+    const h = [0, 1].map((e) => Math.max(0.01, PX.CAM.lens.hazeOf(LS, B.p[e ? RINGS - 1 : 0]))),   // (never none: the air's own light is reckoned from its near end's)
+      tk = E.lightKeyOf(LS, h[1]) + "|" + h[0].toFixed(3) + (lie ? "|sn" + lie.snow + "," + (lie.thaw || 0) : "");
     const CL = E.chipL || (E.chipL = {}); let CP = CL[lname + "|P"];
     if (!CP || CP.tk !== tk) { const P = PX.lightParams(LS, h[1], true, true); if (lie) Object.assign(P, lie, { snowRow: [0, 0, 1] }); P.hFar = h[0];
       if (LS.src && LS.src.D0) { const t = LS.tint || [1, 1, 1]; P.D = LS.src.D0.map((v, i) => v * t[i]); } CP = CL[lname + "|P"] = { tk, P }; }
@@ -183,7 +186,7 @@ class LandMesh {
       if (on && c.tinted) vis.push([c, cam + W / 2 - k * B.CW, k]);
     }
     if (!D.done && vis.every(([c]) => (c.rb && c.rb.k === D.dk) || (c.rbNext && c.rbNext.k === D.dk))) D.done = true;
-    const stand = [], step = b < 2 ? STEP * 2 : STEP;   // (far bands in longer strips: less to send, and no eye tells there which of two rings a hedge stands on)
+    const stand = [], step = B.p[RINGS - 1] < 0.4 ? STEP * 2 : STEP;   // (far bands in longer strips: less to send, and no eye tells there which of two rings a hedge stands on)
     for (const [c, off] of vis) for (const t of c.standers || []) { const p = t.pace || B.p[t.ring], x = W / 2 + (t.U - off) * p - t.root; if (x <= W && x + t.w >= 0 && t.ring < RINGS - 1) stand.push([t, off, x, p]); }
     stand.sort((m, n) => m[0].ring - n[0].ring);
     return { scene, b, B, vis, stand, step, sk, sd, next: 0 };
@@ -229,7 +232,7 @@ class LandMesh {
   /* ---- the same strips into the G-buffer (between C.begin and C.end) */
   note(rec) {
     const [, vis, b, j, j1, clip, at] = rec, C = this.E.gbGL, gl = this.gl, P = this.gbp, u = P.u; C.flush();
-    gl.useProgram(P.pr); gl.uniform4f(u.T, 1, 0, 1, 0); gl.uniform2f(u.R, C.W, C.H); gl.uniform1f(u.FY, 1); gl.uniform1f(u.ST, PX.GB_STAGE_ID.near); C.layInSnow(P.snow || (P.snow = C.snowPlaces(P.pr)), false);
+    gl.useProgram(P.pr); gl.uniform4f(u.T, 1, 0, 1, 0); gl.uniform2f(u.R, C.W, C.H); gl.uniform1f(u.FY, 1); gl.uniform1f(u.ST, PX.GB_STAGE_ID.near); { const G = PX.CAM.GV; gl.uniform4f(u.LEVEL, G, 1 / (PX.FEET_Y - G), PX.PAR.near * 0.96, PX.GB_STAGE_ID.ground); } C.layInSnow(P.snow || (P.snow = C.snowPlaces(P.pr)), false);
     this.band(P, b, C.GX, at); this.on = [];
     if (clip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, clip[0]) * C.GX, 0, Math.max(0, Math.min(C.W, clip[1]) - Math.max(0, clip[0])) * C.GX, C.H * C.GY); }
     for (const [c, , k] of vis) { const M = this.E.chip.record(c), t = c.tinted && c.tinted.chip; if (!M || !t || !t.t || !this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k - at.k0);

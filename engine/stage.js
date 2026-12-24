@@ -706,7 +706,7 @@ class Stage {
       g.globalAlpha = alpha * (ea ?? 1);
       if (g.globalAlpha >= 0.5) this.gb.rec.push([REC.PIECE, c, x, name, this.gbClip]);   // into the G-buffer, in the order drawn, only the span drawn (a clearing's sides)
       if (this.drawPiece(c, x, name, key, LS)) {}         // (a layer the project draws its own way: Pixel Wanderer's trees that sway, its grass that leans)
-      else if (gnd) { this.blitGround(c.tinted, c.runs, x);   // (its shadows lit into it)
+      else if (gnd) { this.blitGround(c.tinted, c.runs, x, this.laidSpans(c));   // (its shadows lit into it)
         if (c.standers) standers.push([{ standers: this.standing(scene, name, k, c) }, x]);
         if (c.living && this.alive) standers.push([{ standers: c.living.filter((o) => { const i = Math.floor(o.ax) * 2; o.id ??= scene + "|" + k + "|" + o.ax; return !(c.lake && c.lake[i + 1] && o.foot >= c.lake[i] - 3); }) }, x]);   // (nobody stands in a pond)
         this.groundPiece(c, x, LS); }   // (what the project lays on a piece of ground as it is drawn: its flowers close up)
@@ -808,6 +808,10 @@ class Stage {
       for (let x = 0; x <= c.w; x++) { const on = x < c.w && c.rgba[(y * c.w + x) * 4 + 3] >= 128; if (on && u0 < 0) u0 = x; else if (!on && u0 >= 0) { r.push(u0, x); u0 = -1; } }
       rows.push(r); }
     return (c.spans = rows);
+  }
+  /* The stretches of each row of a piece of the ground that hold anything laid on it, those a short way apart as one: most of a row is bare, the land's own. */
+  laidSpans(c) {
+    return c.laid || (c.laid = this.chunkSpans(c).map((r) => { const o = []; for (let i = 0; i < r.length; i += 2) if (o.length && r[i] - o[o.length - 1] < 24) o[o.length - 1] = r[i + 1]; else o.push(r[i], r[i + 1]); return o; }));
   }
   /* The G-buffer (gbuffer.js), made from what this frame drew, in the order it drew it:
    * each piece of each layer (its runs; the ground's at each row's scale, blitGround), each lit image and each opaque
@@ -937,7 +941,7 @@ class Stage {
               set(K.FILL, this.zOf("ground", v + 0.5), st, -1); o.off = rowOff(v); o.mid = PX.matId(this.water && this.water.icy ? "ice" : "water"); o.face = PX.skyFace(o.mid); o.word = this.water.deepWord || 0;   // (its own colour, as lakes.js painted it: what its mirror is tinted by)
               for (let q = 0; q < rr.length; q += 2) C.quad(Math.max(R0, this.groundX(x + rr[q], v, gq)), v, Math.min(R1, this.groundX(x + rr[q + 1], v, gq)), v + 1, o); }
             continue; }
-          const rows = this.chunkSpans(c), sh = c.trawShade ? C.array(c.trawShade, c.w, c.h) : null;
+          const rows = this.laidSpans(c), sh = c.trawShade ? C.array(c.trawShade, c.w, c.h) : null;
           for (let v = 0; v < Math.min(rows.length, GH); v++) { const rr = rows[v]; if (!rr.length) continue;
             const cr = clip && clip[2] ? clip[2](v) : null, R0 = cr ? Math.max(L0, cr[0]) : L0, R1 = cr ? Math.min(L1, cr[1]) : L1;
             set(K.GROUND, this.zOf("ground", v + 0.5), st, v); o.off = rowOff(v); o.c = pic; o.n = nt; o.a = at; o.m = mt; o.s = sh; o.col = has && pic; o.cox = cox; o.coy = coy; o.nox = nox;
@@ -1150,13 +1154,13 @@ class Stage {
   groundGone(y) { const p = this.groundPar(y), k = this.S; return (Math.round((this.world.camX || 0) * p * k) + Math.round(W / 2 * (p - 1) * k)) / k; }
   /* A picture of the ground layer (a chunk, its water's shimmer, its snow) drawn row by row on the receding ground. Each
    * row's ends are put on whole screen pixels, the same for neighbouring chunks, so no seam opens between them. */
-  blitGround(img, runs, x) {
+  blitGround(img, runs, x, laid = null) {   // laid: only those stretches of each row (laidSpans)
     img.gnote = 1;                                      // (the ground's picture, its shadows and shimmer: in the G-buffer as the piece)
     const g = this.g, w = img.width;
     for (const [a, b] of runs || [[0, img.height]]) for (let y = a; y < b; y++) {
-      const x0 = this.groundX(x, y), x1 = this.groundX(x + w, y);
-      if (x0 > W || x1 < 0) continue;
-      g.drawImage(img, 0, y, w, 1, x0, y, x1 - x0, 1);
+      const r = laid ? laid[y] : [0, w];
+      for (let i = 0; i < r.length; i += 2) { const x0 = this.groundX(x + r[i], y), x1 = this.groundX(x + r[i + 1], y);
+        if (x0 <= W && x1 >= 0 && x1 > x0) g.drawImage(img, r[i], y, r[i + 1] - r[i], 1, x0, y, x1 - x0, 1); }
     }
   }
   /* What of a piece's standing things is really there. A thing drawn across a piece's edge is made in both, each its own part; the piece its

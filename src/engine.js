@@ -413,7 +413,7 @@ class Engine extends PW.Stage {
     o = list.length ? { list: list.map((v) => [v.a, v.b, V.within(PW.vistaKind || v.kind)]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
     if (C.size > 2000) C.clear(); C.set(ck, o); return o;
   }
-  /* One layer while a new country comes in. The land and the road's own ground meet it along one line (borderNow), each country made and drawn on its own side.
+  /* One layer while a new country comes in. The land and what is laid by the road meet it along one line (borderNow), each country made and drawn on its own side.
    * What lies behind the land (the far ranges, the sky's islands) and the grass at the eye come in from the right at their own pace: the far ones melting one
    * into the other across a stretch of air, the grass cut where neither country has anything standing. */
   drawWalkIn(name, LS) {

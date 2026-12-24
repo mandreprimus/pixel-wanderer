@@ -25,8 +25,14 @@ const SHAPE = {
   /* a cinder cone: straight slopes at the angle loose ash lies, a crater at its head breached on one side, old flows from its foot */
   cone: { wide: 1.9, deep: 3.2, make(sd) { const r = (k) => hash01(sd, 5401 + k), rim = 0.22 + 0.16 * r(0), br = (r(1) - 0.5) * 2.4;
     return (x, z) => { const dx = x, dz = z - 1.6, d = hypot(dx, dz), t = atan2(dx, -dz), g = 0.05 * (fbm1(t * 7 + 30, sd + 5, 2) - 0.5) * sm(rim, 1, d) * 2, out = 1 - (d - rim) / 1.42 + g, dip = d < rim ? 1 - 0.42 * (1 - d / rim) : 9; return max(0, min(out, dip, 1) * (1 - 0.16 * sm(0.5, 0, abs(t - br)) * sm(1.0, 0.1, d))); }; } },
+  /* a volcano: a great cone built of its own flows and ash, steeper the higher, a narrow top */
+  volcano: { wide: 1.85, deep: 3.6, make(sd) { return (x, z) => { const dz = z - 1.8, d = hypot(x, dz), t = atan2(x, -dz), y = 1 - (max(0, d - 0.05) / (1.75 + 0.16 * (fbm1(t * 3 + 30, sd + 5, 2) - 0.5))) ** 0.625; return max(0, y); }; } },
   /* a spoil heap: a long tipped bank, steep at the end where the last wagon stood */
   heap: { wide: 2.6, deep: 2.4, make(sd) { const s = hash01(sd, 5501) > 0.5 ? 1 : -1; return (x, z) => { const a = x * s, dz = abs(z - 1.2) / 1.15, L = a < 1.1 ? sm(-2.6, 0.9, a) : 1 - (a - 1.1) / 1.1; return dz > 1 || L < 0 ? 0 : max(0, min(L, 1) * (1 - dz * dz) + 0.10 * (fbm2(x * 2, z * 2, sd, 2) - 0.5) * sm(0, 0.2, L)); }; } },
+  /* an old mountain, worn down: broad rounded heads one behind another, each long on one side and steeper on the other where the ice went over, no ridge sharp */
+  worn: { wide: 2.5, deep: 3.4, make(sd) { const r = (k) => hash01(sd, 5701 + k), P = [[0, 1.5, 1, 0.95]]; for (let i = 0; i < 4; i++) P.push([(i % 2 ? 1 : -1) * (0.45 + 0.95 * r(i)), 0.7 + 1.4 * r(i + 4), 0.42 + 0.44 * r(i + 8), 0.78 + 0.5 * r(i + 12)]);
+    const lean = r(20) > 0.5 ? 1 : -1; return (x, z) => { let h = 0; for (const [px, pz, ph, w] of P) { const dx = (x - px) * lean, d = hypot(dx * (dx > 0 ? 1.35 : 0.85), (z - pz) * 0.95) / w, q = ph / (1 + d * d * (0.9 + 0.5 * d)); h = h > q ? h + 0.12 * q * sm(0.25, 0, h - q) : q + 0.12 * h * sm(0.25, 0, q - h); }
+      return max(0, min(1, h * 0.96 + 0.07 * (fbm2(x * 2.2 + 5, z * 2.2, sd + 3, 3) - 0.5) - 0.12)) * 1.1 * sm(2.5, 1.7, abs(x)) * sm(0, 0.5, z); }; } },
   /* a gritstone edge or a tor: a long low scarp, blocky, broken into buttresses */
   edge: { wide: 6.5, deep: 5, make(sd) { const r = (k) => hash01(sd, 5601 + k); return (x, z) => { const end = sm(6.5, 3.6, abs(x + (r(0) - 0.5) * 2)), front = 0.9 + 0.55 * fbm1(x * 0.8 + 20, sd + 3, 3) + 0.22 * hash01(floor(x * 2.4), sd + 4), h = end * (0.55 + 0.45 * fbm1(x * 0.5 + 40, sd + 6, 2)) * 1.25; return max(0, h * (0.34 * sm(front - 1.3, front, z) + 0.66 * sm(front, front + 0.10, z)) * sm(5, 1.6, z)); }; } },
 };
@@ -36,12 +42,14 @@ const MADE = {
   karst: (P, s, y, n) => (s < 1.4 || n > 0.60 - 0.10 * y ? ["foliage", n > 0.5 ? P.turf : ramp(P.turf, 0.84)] : ["stone", P.rock]),
   mesa: (P, s, y, n) => (s > 1.0 ? ["stone", P.rock] : y < 0.32 ? ["stone", n > 0.55 ? P.turf : P.scree] : ["grass", P.turf]),
   cone: (P, s, y, n) => ["ash", n > 0.62 && y > 0.55 ? P.scree : P.rock],
+  volcano: (P, s, y, n) => (y < 0.97 && y > P.snow + 0.16 * (n - 0.5) ? ["snow", P.white] : ["ash", n > 0.60 ? P.scree : P.rock]),   // (its lip kept bare by the vent's heat)
   heap: (P, s, y, n) => (n > 0.66 ? ["earth", P.scree] : ["grass", P.turf]),
+  worn: (P, s, y, n) => (y > P.snow - 0.4 * (n - 0.5) ? ["snow", P.white] : s > 1.05 && n > 0.5 ? ["stone", P.rock] : P.leaf ? ["foliage", n > 0.60 ? P.leaf2 : n > 0.34 ? P.leaf : P.wood] : n > 0.62 ? ["stone", P.scree] : ["grass", n > 0.45 ? P.turf : ramp(P.turf, 0.86)]),
   edge: (P, s, y, n) => (s > 0.9 ? ["stone", P.rock] : ["grass", n > 0.5 ? P.turf : ramp(P.turf, 0.9)]),
 };
 /* What water has done to it: gullies and the ribs between them, down the fall of the ground, great ones first and in them smaller (each size follows the slope the
  * last has left). CARVE: how many to a height, how deep (heights), how many sizes. */
-const CARVE = { alp: [1.9, 0.12, 4], karst: [4.4, 0.036, 3], mesa: [2.4, 0.05, 3], cone: [2.6, 0.042, 3], edge: [3.2, 0.05, 2], heap: [2.6, 0.03, 2] };
+const CARVE = { alp: [1.9, 0.12, 4], karst: [4.4, 0.036, 3], mesa: [2.4, 0.05, 3], cone: [2.6, 0.042, 3], volcano: [3.4, 0.03, 3], worn: [1.5, 0.05, 3], edge: [3.2, 0.05, 2], heap: [2.6, 0.03, 2] };
 function carve(A, W, N, h, dz, seed, [f, amp, sizes]) {
   let G = A; const dx = 1 / h, D = max(2, round(h * 0.03)); for (let k = 0; k < sizes; k++) { const B = new Float32Array(G), e = max(1, D - k);
     for (let j = 0; j < N; j++) for (let i = 0; i < W; i++) { const q = j * W + i, y = G[q]; if (y <= 0.01) continue; const i0 = max(0, i - e), i1 = min(W - 1, i + e), j0 = max(0, j - e), j1 = min(N - 1, j + e), sx = (G[j * W + i1] - G[j * W + i0]) / ((i1 - i0) * dx), sz = (G[j1 * W + i] - G[j0 * W + i]) / ((j1 - j0) * dz), s = hypot(sx, sz); if (s < 0.12) continue;
@@ -92,15 +100,16 @@ function look(kind, h, seed, P, key) {
   for (let y = 0; y < HH; y++) for (let x = 0; x < W; x++) { const v = col[y * W + x]; if (v) out.push([x - (W >> 1), y, v[0], v[1], (1 - (at[y * W + x] / W | 0) / N) * 8, v[2], v[3], side(at[y * W + x], -1), side(at[y * W + x], 1), max(0, min(0.55, (F[at[y * W + x]] - G[at[y * W + x]]) * 7))]); }
   const v = { w: W, h: HH, px: out }; if (seen.size > 40) seen.delete(seen.keys().next().value); seen.set(id, v); return v;
 }
-/* Its colours in a country at a season. */
-const tones = (region, R, own = {}) => { const cold = !!R.snow; return { rock: own.rock || [150, 144, 142], scree: cold ? [206, 212, 226] : own.scree || ramp(own.rock || [150, 144, 142], 1.12), turf: cold ? [232, 238, 248] : own.turf || R.grass, wood: cold ? [150, 172, 184] : [58, 96, 78], white: [240, 244, 252], snow: cold ? 0.16 : own.snow ?? 2 }; };
+/* Its colours in a country at a season; own.wooded: the country's own trees climb it to the top, in their leaf; own.air [colour, k]: seen through so much more air, every one of them k of the way to it. */
+const tones = (region, R, own = {}) => { const cold = !!R.snow, P = { rock: own.rock || [150, 144, 142], scree: cold ? [206, 212, 226] : own.scree || ramp(own.rock || [150, 144, 142], 1.12), turf: cold ? [232, 238, 248] : own.turf || R.grass, wood: cold ? [150, 172, 184] : [58, 96, 78], white: [240, 244, 252], snow: cold ? 0.16 : own.snow ?? 2 }, A = own.air; if (own.wooded && !cold) { P.leaf = R.fol[0]; P.leaf2 = R.fol[1 % R.fol.length].map((v, i) => (v + P.leaf[i]) / 2); } if (A) for (const k in P) if (k !== "snow") P[k] = P[k].map((v, i) => round(v + (A[0][i] - v) * A[1])); return P; };
+const nameOf = (region, R, own) => region + !!R.snow + R.grass + (own && own.rock || "") + (own && own.wooded ? R.fol : "") + (own && own.air || "");
 /* Drawn with its foot's middle at (x, gy), only its columns from x0 to x1. hor: a picture's worth of pairs to write the horizon beside each pixel into. */
 PW.massif = (L, x, gy, kind, h, seed, region, R, own, x0 = -1e9, x1 = 1e9, hor = null) => {
-  const v = look(kind, h, seed, tones(region, R, own), region + !!R.snow + R.grass + (own && own.rock || "")); let mat = null, run = []; const flush = () => { if (run.length) L.material(mat, () => { for (const r of run) L.hit(...r); }); run = []; }, shut = [];
+  const v = look(kind, h, seed, tones(region, R, own), nameOf(region, R, own)); let mat = null, run = []; const flush = () => { if (run.length) L.material(mat, () => { for (const r of run) L.hit(...r); }); run = []; }, shut = [];
   for (const [px, y, nx, ny, z, m, c, hl, hr, oc] of v.px) { const X = x + px, Y = gy - y; if (X < x0 || X >= x1) continue; if (m !== mat) { flush(); mat = m; } run.push([X, Y, z, nx, ny, c]); if (X >= 0 && X < L.W && Y >= 0 && Y < L.H) { if (hor) { hor[(Y * L.W + X) * 2] = hl; hor[(Y * L.W + X) * 2 + 1] = hr; } if (oc > 0.05) shut.push([Y * L.W + X, oc]); } } flush();
   for (const [i, oc] of shut) L.occlude(i, oc);
 };
 /* Where its highest point is: [x, y up from its foot]. */
-PW.massifTop = (kind, h, seed, region, R, own) => { let t = [0, 0]; for (const p of look(kind, h, seed, tones(region, R, own), region + !!R.snow + R.grass + (own.rock || "")).px) if (p[1] > t[1]) t = p; return [t[0], t[1]]; };
+PW.massifTop = (kind, h, seed, region, R, own) => { let t = [0, 0]; for (const p of look(kind, h, seed, tones(region, R, own), nameOf(region, R, own)).px) if (p[1] > t[1]) t = p; return [t[0], t[1]]; };
 PW.massifWide = (kind, h) => ceil(SHAPE[kind].wide * h) + 2; PW.massifKinds = Object.keys(SHAPE);
 })(typeof self !== "undefined" ? self : this);
