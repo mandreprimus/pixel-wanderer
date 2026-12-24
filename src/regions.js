@@ -809,7 +809,8 @@ PW.beachSpan = beachSpan;
  * (its screen span then). */
 const VISTA = { cell: 8800, odds: 0.55, len: 430, lead: 1600, none: [], sit: 290, mid: [-40, 520] };
 /* The views that are the land itself, seen within it: every other lies beyond it, and the land opens all the way to them. */
-VISTA.within = (kind) => kind === "glade";
+const OWN_LAND = new Set(["glade"]);
+VISTA.within = (kind) => OWN_LAND.has(kind);
 /* What a place shows: one of its country's subjects by its cell, so they come by turns (land.js subjectsOf). */
 VISTA.kindAt = (rg, c) => { const ks = PW.subjectsOf ? PW.subjectsOf(rg) : []; return ks.length ? ks[((c % ks.length) + ks.length) % ks.length] : null; };
 /* Each view's sky: the weather of its painting. faces: the low sun it is seen in - "dawn" (the castle
@@ -1754,7 +1755,10 @@ function ground(L, ctx, R) {
   const ford = new Int16Array(Wd * 2);                  // a ford's shallow rows by column (top, bottom), painted with the land
   const lakeThr = PW.soilOf(rg) === "terrace" && R.flooded ? null : pondsBelow(rg, R),   // (the flooded terraces are their own water)
     lake = lakeThr ? new Int16Array(Wd * 2) : null, inLake = new Uint8Array(Wd * H);
-  const shoreDark = rg === "cinderveil" ? C([244, 236, 222]) : rg === "rustfield" && !snowy ? C([92, 160, 140]) : C(ramp(R.grass, 0.62)), reed = C(ramp(R.grass, 0.78)), reedTip = C(ramp([150, 110, 70], 0.9));
+  // (what the ground is decides it, land.js: hot springs leave white sinter at their rim, ore stains the water's edge green; where nothing grows
+  // to bind it the ground is stony and what is loose drifts, as sand does)
+  const land = PW.LAND[rg], soil = PW.soilOf(rg), bare = land.woods === "none" || land.woods === "crystal", loose = bare || soil === "sand";
+  const shoreDark = land.heat >= 0.5 ? C([244, 236, 222]) : land.ore && !snowy ? C([92, 160, 140]) : C(ramp(R.grass, 0.62)), reed = C(ramp(R.grass, 0.78)), reedTip = C(ramp([150, 110, 70], 0.9));
   const hazeOf = (c, f) => [lerp(c[0], horizon[0] / 255, f), lerp(c[1], horizon[1] / 255, f), lerp(c[2], horizon[2] / 255, f)];
   for (let x = 0; x < Wd; x++) {
     const wx = x + ctx.x0;
@@ -1824,9 +1828,9 @@ function ground(L, ctx, R) {
       } else if (fbm2(wx / 14.0, y / 5.0, ctx.seed + 77, 2) > 0.45 && hash2(bladeH === 1 ? wx >> 1 : wx, Math.floor(y / bladeH), ctx.seed + 78) > 0.86) c = (y % bladeH) === 0 ? F.hi : F.deep;   // (far off a blade is a cluster of two, never one pixel: Slynyrd)
       if (y < p0) { const pc = PAR.near + (PAR.ground - PAR.near) * (y - G0 - 2) / (PW.FEET_Y - G0 - 2), ln = PW.laneAt(rg, ctx.seed, wx + 0.5, pc) + (hash2(wx >> 1, y, ctx.seed + 87) - 0.5) * 0.3;
         if (ln < 1 && !(ln < 0.2 && hash2(wx >> 1, y, ctx.seed + 88) > 0.35)) { inPath[i] = 1; const v = snowy ? PACKED : dirtAt(ln > 0.42 && ln < 0.72 ? 0.86 : 1); L.madeOf(snowy ? "trodden snow" : "earth", () => L.set(i, ...v)); continue; } }
-      if (rg === "saltglass") { if (!snowy) c = C(ramp(R.grass, PW.crustAtRow(wx, y, ctx.seed)));   // the salt's plates, as they run on over the flat (landscape.js)
+      if (soil === "salt") { if (!snowy) c = C(ramp(R.grass, PW.crustAtRow(wx, y, ctx.seed)));   // the salt's plates, as they run on over the flat (landscape.js)
         if (!snowy && hash2(wx >> 1, y, ctx.seed + 86) > 0.986 && fbm2(wx / 40.0, y / 8.0, ctx.seed + 87, 2) > 0.42) { c = C([255, 240, 248]); emit = "salt"; }   // crystals in it holding the starlight, two pixels each, in drifts; by day lost in the white
-      } else if (rg === "cinderveil") {                             // a crust of polygons, foreshortened
+      } else if (soil === "ash") {                             // a crust of polygons, foreshortened
         const e = crackle(wx, y, ctx.seed + 72);
         c = e.v < 0.5 ? gcol : gLo;                                  // each plate a shade of its own
         if (snowy) {                                          // snow does not lie on warm ground: round the hot cracks the
@@ -1917,15 +1921,15 @@ function ground(L, ctx, R) {
   if (R.shoots) dress = [[110, 170, 80], [255, 170, 96], [176, 124, 236]];
   const verge = new Uint8Array(Wd * H);
   for (let i = 0; i < verge.length; i++) verge[i] = onGround[i] && !inPath[i] && !inLake[i] ? 1 : 0;
-  const soil = L.mid ? L.mid.slice() : null;             // (the bare ground's own material, before anything is put on it: dampBanks)
+  const base = L.mid ? L.mid.slice() : null;             // (the bare ground's own material, before anything is put on it: dampBanks)
   if (lake && rg === "cinderveil") {                    // a hot spring: a rim of travertine, a second lip below it, steam rising here and there
     for (let x = 0; x < Wd; x++) { const lb = lake[x * 2 + 1], wx = x + ctx.x0; if (!lb) continue;
       if (onGround[(lb + 1) * Wd + x] && !inPath[(lb + 1) * Wd + x]) L.set((lb + 1) * Wd + x, ...C(hash01(wx >> 1, ctx.seed + 503) > 0.8 ? [232, 186, 116] : TRAVERTINE));
       if (posmod(wx, 37) === 0 && hash01(wx, ctx.seed + 504) > 0.4) (L.smoke || (L.smoke = [])).push([x, lake[x * 2] + 2 + Math.floor(hash01(wx, ctx.seed + 505) * Math.max(1, lb - lake[x * 2] - 4)), 1]); }
-  } else if (lake && rg !== "saltglass") {              // the shores: each country's own banks, changing along the way
+  } else if (lake && soil !== "salt") {              // the shores: each country's own banks, changing along the way
     // (ponds are passed many times a day: reeds alone everywhere read as one pond). Each stretch of shore has a kind by its
     // world position; now and then a jetty runs out from the near bank, or a boathouse stands on the far one.
-    const kinds = rg==="jadestep" || rg==="glimmerfen" ? [...PW.pondBanks(rg),"boathouse"] : PW.pondBanks(rg), stone = PW.stoneOf(rg), sand = [212, 194, 150], bark = [78, 58, 46];
+    const kinds = PW.pondBanks(rg), stone = PW.stoneOf(rg), sand = [212, 194, 150], bark = [78, 58, 46];
     const kindAt = (wx) => kinds[Math.floor(hash01(Math.floor(wx / 260), ctx.seed + 506) * kinds.length)];
     const reed255 = reed.map((v) => v * 255);
     for (let x = 0; x < Wd; x++) {
@@ -1975,15 +1979,13 @@ function ground(L, ctx, R) {
   // the trees on this side of the land: a thing cut by a piece's edge is drawn by both, its halves placed by the one root
   PW.raiseVerge(L, ctx.x0, Wd, ctx.seed, rg, ctx.season, R, snowy, ctx.vistas);
   // props in the band behind the path
-  const ROCK = { saltglass: [236, 232, 240], cinderveil: ramp(BASALT, 0.8), rustfield: [150, 86, 62] };
   for (const [x, i, a, b] of scatter(ctx, 24, ctx.seed + 80)) {
     if (a < 0.45 || (lake && lake[xi(L, x) * 2 + 1])) continue;
     const gy = trunc(G0 + 6 + b * (H * 0.835 - G0 - 8));
-    const stony = rg === "saltglass" || rg === "cinderveil" || rg === "skyreach";
-    if (a > 0.85 && !stony && fbm1((x + ctx.x0) / 180, ctx.seed + 85, 2) < 0.45) continue;   // (stones where the ground is stony, none for long stretches: one every so often read as a row)
-    if (a > 0.85 || stony) {
-      const w = trunc(2 + b * 4), rc = ROCK[rg] || [126, 122, 130];
-      if (rg === "cinderveil" && hash01(i, ctx.seed + 81) > 0.45) { L.stand(gy, (S) => gemCluster(S, x, gy, 4 + b * 7, gemOf(hash01(i, ctx.seed + 82)), i * 31 + ctx.seed, null, { n: 2 + (i & 1), bare: snowy }), x, true);
+    if (a > 0.85 && !bare && fbm1((x + ctx.x0) / 180, ctx.seed + 85, 2) < 0.45) continue;   // (stones where the ground is stony, none for long stretches: one every so often read as a row)
+    if (a > 0.85 || bare) {
+      const w = trunc(2 + b * 4), rc = PW.stoneOf(rg);
+      if (land.woods === "crystal" && hash01(i, ctx.seed + 81) > 0.45) { L.stand(gy, (S) => gemCluster(S, x, gy, 4 + b * 7, gemOf(hash01(i, ctx.seed + 82)), i * 31 + ctx.seed, null, { n: 2 + (i & 1), bare: snowy }), x, true);
         continue; }
       // a boulder, rough and rounded, its own squatness, now and then a smaller one beside it; snow on its top in winter (stepped
       // rectangles read as flat bricks, a row of stumps along the verge)
@@ -1992,7 +1994,7 @@ function ground(L, ctx, R) {
         PW.boulder(S,x,gy,w,ry,rc,i*7+3,{snow:snowy});
         if(pair) PW.boulder(S,x+w+1,gy,w*.45,ry*.45,ramp(rc,.92),i*7+4,{snow:snowy});
       }, x, true);
-      if (snowy || rg === "saltglass" || rg === "skyreach" || rg === "cinderveil") {   // sand, salt, ash or snow drifted into its lee (the wind blows toward the left)
+      if (snowy || loose) {   // sand, salt, ash or snow drifted into its lee (the wind blows toward the left)
         const dc = snowy ? [232, 238, 248] : ramp(R.grass, 1.06), dl = w + 3 + Math.floor(b * 4);
         L.faced([-0.2, -0.75], () => { for (let k = 0; k < dl; k++) { const hh = Math.round((1 - k / dl) * Math.min(2, w / 2));
             for (let r = 0; r <= hh; r++) L.px(x - w - k, gy - r, r === hh ? ramp(dc, 1.05) : dc); } }); }
@@ -2022,7 +2024,7 @@ function ground(L, ctx, R) {
     }
   }
   for (const sx0 of streamsIn(rg, ctx.seed, ctx.x0 - 160, ctx.x0 + Wd + 160)) stream(L, ctx, R, sx0 - ctx.x0, lake, river);   // (as far aside as one may come into its pond)
-  if (soil && !snowy) dampBanks(L, ctx, R, (i) => onGround[i] || inPath[i], soil, lake);
+  if (base && !snowy) dampBanks(L, ctx, R, (i) => onGround[i] || inPath[i], base, lake);
   L.settleStanders();   // (what stands where a stream ran after it was put up: taken away, Layer.settleStanders)
 }
 

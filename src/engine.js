@@ -372,8 +372,8 @@ class Engine extends PW.Stage {
    * along the road it starts from. Kept after the crossing until its farthest end has gone from view. */
   borderNow() {
     const w = this.world, B = this.border;
-    if (w.prev) { const at = Math.round(w.transCam); if (!B || B.at !== at || B.to !== w.scene[0]) this.border = { from: w.prev[0], to: w.scene[0], at }; }
-    else if (B && (B.to !== w.scene[0] || Math.abs(w.camXf - B.at) * PAR.far > 2 * W)) this.border = null;
+    if (w.prev) { const at = Math.round(w.transCam); if (!B || B.at !== at || B.to !== w.scene[0]) this.border = { from: w.prev[0], to: w.scene[0], at, scene: w.prev }; }
+    else if (B && (B.to !== w.scene[0] || [0, 1, 2].every((b) => (Math.abs(w.camXf - B.at) - 2 * PW.landReach(B.from, b)) * PW.landBand(b).p[0] > 2 * W))) this.border = null;   // (its last mountain gone by, too)
     return this.border;
   }
   /* The country whose ground lies at x along the road (from the camera, the ground's own) on row y, as a scene: near a border whatever stands, floats or is planted there asks that one. */
@@ -381,28 +381,34 @@ class Engine extends PW.Stage {
     const w = this.world, B = this.borderNow(); if (!B) return w.scene;
     return x < W / 2 + B.at - w.camXf + PW.BORDER_LINE / this.groundScale(y) ? w.prev || [B.from, w.scene[1]] : w.scene;
   }
+  /* The country left behind, as a scene, while any of its land may still be in view (landmesh.js draws it beside this one's). */
+  landBeside() { const B = this.borderNow(); return B && this.world.scene[0] === B.to ? this.world.prev || B.scene : null; }
   borderX(p) { return W / 2 + (this.border.at - this.world.camXf) * p + PW.BORDER_LINE; }
   /* How a piece of the land lies to that border: 1 clear of it, 0 it runs through or near by, -1 all of the piece beyond it, in the other country. */
   landSide(scene, b, k) {
     const B = this.borderNow(); if (!B || (scene[0] !== B.from && scene[0] !== B.to)) return 1;
-    const { p, CW: long } = PW.landBand(b), side = scene[0] === B.from ? -1 : 1, NEAR = 300; let lo = Infinity, hi = -Infinity;   // (NEAR: as far as a mountain by the line may reach over it, px)
-    for (const q of [p[0], p[p.length - 1]]) for (const U of [k * long, (k + 1) * long]) { const s = side * ((U - B.at) * q - PW.BORDER_LINE); lo = Math.min(lo, s); hi = Math.max(hi, s); }
-    return hi < -NEAR ? -1 : lo > NEAR ? 1 : 0;
+    const { p, CW: long } = PW.landBand(b), side = scene[0] === B.from ? -1 : 1, reach = PW.landReach(scene[0], b); let lo = Infinity, hi = -Infinity;   // (as far as what stands by the line may reach over it)
+    for (const q of [p[0], p[p.length - 1]]) for (const U of [k * long, (k + 1) * long]) { const s = side * ((U - B.at) * q - PW.BORDER_LINE), near = 300 + reach * q; lo = Math.min(lo, s - near); hi = Math.max(hi, s + near); }
+    return hi < 0 ? -1 : lo > 0 ? 1 : 0;
   }
   landBefore(scene, lname, k) { const c = this.border && scene[0] === this.border.from && this.chunks.get(`${scene[0]}|${scene[1]}|${lname}|${k}`); return c && !c.empty ? c : null; }
   /* The vistas whose clearing opens this piece of the near or middle land (regions.js openingsOf builds it into the land):
    * their near-layer spans and whether each is the land itself (regions.js VISTA.within), and a suffix for the piece's key (a piece with a clearing is its own piece). Only the places the
    * world will open (world.vistaOpens). */
   opensOf(scene, name, k) {
-    const none = { list: null, sfx: "" }, w = this.world;
     const band = name.startsWith("land@") ? PW.landBand(+name.slice(5)) : null;
-    if (band && this.landSide(scene, +name.slice(5), k) === 0) { const B = this.border, own = scene[0] === B.from ? [B.to, B.at, -1] : [B.from, B.at, 1]; return { list: null, sfx: "~b" + own.join(","), border: own }; }
+    if (band && this.landSide(scene, +name.slice(5), k) === 0) { const B = this.border, own = scene[0] === B.from ? [B.to, B.at, -1] : [B.from, B.at, 1], V = this.viewsOf(scene, name, k, band); return { list: V.list, sfx: V.sfx + "~b" + own.join(","), border: own }; }
+    return this.viewsOf(scene, name, k, band);
+  }
+  /* The views alone, a border or none; for a piece of the land, all that reach any mountain with a part of it here (PW.landReach): each piece it crosses decides alike whether it stands. */
+  viewsOf(scene, name, k, band) {
+    const none = { list: null, sfx: "" }, w = this.world;
     if ((name !== "near" && name !== "ground" && !band) || scene[0] !== w.region || !w.vistaPlaces) return none;   // (the ground: what stands on the verge keeps out of the near land's clearing - Deepwood's trunks)
     const C = this.opensC || (this.opensC = new Map()), day = PW.dayOrdinal(w.now), ck = `${w.region}|${name}|${k}|${day}`;
     let o = C.get(ck); if (o) return o;
     const V = PW.VISTA, Pn = PAR.near, len = V.len;
-    const toN = (u) => W / 2 + (u - W / 2) * Pn / PAR.ground;   // (a ground position in the near layer's)
-    const [lo, hi] = band ? [toN(k * band.CW) - 240 * Pn / band.p[0], toN((k + 1) * band.CW) + 240 * Pn / band.p[0]] : name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : [toN(k * CW - 120), toN((k + 1) * CW + 120)];
+    const reach = band ? PW.landReach(scene[0], +name.slice(5)) : 0, toN = (u) => W / 2 + (u - W / 2) * Pn / PAR.ground;   // (a ground position in the near layer's)
+    const [lo, hi] = band ? [toN(k * band.CW - reach) - 240 * Pn / band.p[0], toN((k + 1) * band.CW + reach) + 240 * Pn / band.p[0]] : name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : [toN(k * CW - 120), toN((k + 1) * CW + 120)];
     const list = w.vistaPlaces(lo - len, hi + len).filter((v) => v.b > lo && v.a < hi && w.vistaOpens(v));
     o = list.length ? { list: list.map((v) => [v.a, v.b, V.within(PW.vistaKind || v.kind)]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
     if (C.size > 2000) C.clear(); C.set(ck, o); return o;
@@ -415,7 +421,7 @@ class Engine extends PW.Stage {
     this.borderNow();
     if (name === "land") {
       const P = PLANES[w.scene[0]]; if (P && this.planeOf(w.scene[0])) this.drawSea(LS, [40, W - 40], w.scene[0]);   // (the new country's sea, wherever its land leaves off; the old one's lies there already)
-      this.landMesh.draw(w.scene, 1, LS, w.prev); return;
+      this.landMesh.draw(w.scene, 1, LS); return;
     }
     if (name === "ground") { this.groundSeam(LS); return; }
     let bx = W + TRANS_EDGE - (w.camX - w.transCam) * PAR[name];

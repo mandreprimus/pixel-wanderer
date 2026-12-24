@@ -918,9 +918,9 @@ class Stage {
     const set = (kind, z, st, ft) => { o.kind = kind; o.z = z; o.st = st; o.ft = ft; o.ox = o.oy = o.cox = o.coy = o.nox = o.noy = o.gx = o.cw = o.sc = o.flipW = o.off = 0; o.c = o.n = o.s = o.a = o.m = null; o.col = false; o.face = o.word = o.mid = undefined; return o; };
     // a source's facings: the chip light's own copy when it has one (in its atlas, at nox, noy), not a second upload of the same bytes
     // (and its own colour, albedo, the chip light's base beside its facings at the same place; none: worked out from its lit colour)
-    const nrmOf = (src, w, h) => { const M = src.chipM; if (M && M.owner === this.chip && M.nrm) return [M.nrm, M.sx || 0, M.sy || 0, M.base || null, M.aux || null];
+    const nrmOf = (src, w, h) => { const M = this.chip.record(src); if (M && M.nrm) return [M.nrm, M.sx || 0, M.sy || 0, M.base || null, M.aux || null];
       const a = src.nrmPacked || (src.rgba ? PX.normalsPacked(src) : null); return a ? [C.array(a, w, h, src.nrmV || 0), 0, 0, null, null] : [null, 0, 0, null, null]; };
-    C.mult = this.lsLast ? this.lsLast.mult : [1, 1, 1]; C.snow = this.lsLast && this.lsLast.snowLie && this.lsLast.snowLie.snow > 0 ? this.lsLast.snowLie : null;   // (the snow lying on the ground: in its albedo as in its light)
+    C.mult = this.lsLast ? this.lsLast.mult : [1, 1, 1]; C.snow = this.lsLast && this.lsLast.snowLie && this.lsLast.snowLie.snow > 0 ? this.lsLast.snowLie : null; C.sunV = this.lsLast && this.lsLast.sunL || null;   // (the snow lying on the ground: in its albedo as in its light)
     // (each record where it is drawn: at the picture's size on the screen's grid, as blitRuns, blitGround and the images
     // put it; at the art's size, rounded to the art's grid as buildDepth does)
     const fx = C.GX > 1, fy = C.GY > 1, gq = 1 / C.GX, onGrid = (v) => Math.round(v * C.GX) / C.GX;   // (across on its columns, down on its rows)

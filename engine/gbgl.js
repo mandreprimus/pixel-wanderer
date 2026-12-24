@@ -78,15 +78,23 @@ PX.SAMPLER_LIMIT = 16;   // WebGL2's guaranteed MAX_TEXTURE_IMAGE_UNITS: no shad
 if (Object.values(ROLE).reduce((n, [, k]) => n + k, 0) > PX.SAMPLER_LIMIT) throw new Error("gbgl: the G-buffer shader samples more than " + PX.SAMPLER_LIMIT + " textures");
 /* The shader of every kind of surface; plain: the same with its kind known - a picture with no shade of its own, from PLAIN pages of each sort at most,
  * as nearly everything that stands is. The Pi's chip runs a small shader on more pixels at once. */
+// Snow lying on the ground, laid into its own colour as the chip light lays it into its lit colour (chiplight.js snowAt), so that the light finds the colour it lit. SNOW: how much at most (0 none); SNOWM:
+// each material's hold, four ids a vector (materials.js PX.snowTable: the G-buffer's shader has no sampler left); SNOWC: its colour (0..1) and how much an upright face takes; SNOWR: the trodden rows;
+// SNOWT: toward the sun, and how much a surface square to it has lost to it. N, mi, shut: the pixel's facing, its material, how much of the sky is shut from it.
+PX.SNOW_GLSL = `uniform vec4 SNOWM[64], SNOWC, SNOWT; uniform float SNOW; uniform vec3 SNOWR;
+vec3 snowed(vec3 own, vec4 N, int mi, float shut, float y) {
+  if (SNOW <= 0.0 || floor(N.a * 255.0 + 0.5) >= 254.0) return own;
+  vec2 n = floor(N.rg * 255.0 + 0.5) / 127.5 - 1.0; float thaw = SNOWT.w * max(0.0, dot(vec3(n, sqrt(max(0.0, 1.0 - dot(n, n)))), SNOWT.xyz));
+  return mix(own, SNOWC.rgb, SNOW * (1.0 - min(1.0, thaw)) * SNOWM[mi >> 2][mi & 3] * (1.0 - shut) * clamp(SNOWC.a - (1.0 - SNOWC.a) * n.y, 0.0, 1.0) * (y >= SNOWR.x && y < SNOWR.y ? SNOWR.z : 1.0));
+}
+`;
 const PLAIN = 2, fsOf = (plain) => `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D ${Object.values(plain ? Object.fromEntries(Object.entries(ROLE).filter(([k]) => k !== "s").map(([k, [a]]) => [k, [a, PLAIN]])) : ROLE).flatMap(([a, n]) => Array.from({ length: n }, (_, i) => "T" + (a + i))).join(", ")};
 uniform vec2 R;
 uniform vec2 GS;     // cells an art pixel, across and down
 uniform float FOC;   // the lens's focal length, art px (PX.CAM.F): a pixel's relief in px of its picture is FOC-ths of its distance
-uniform vec4 SNOWM[64]; uniform float SNOW;   // (SNOWM: each material's snow hold, four ids a vector - materials.js PX.snowTable: this shader's samplers are all taken)
- uniform vec3 SNOWC, SNOWR;   // snow lying on the ground (chiplight.js snowAt): by material, how much at most, its colour (0..1), the trodden rows
-uniform vec3 MULT;   // (the light on a surface facing out, shown: what a colour not lit on the chip was lit by - its albedo is its colour over it)
+${PX.SNOW_GLSL}uniform vec3 MULT;   // (the light on a surface facing out, shown: what a colour not lit on the chip was lit by - its albedo is its colour over it)
 flat in vec4 b0, b1, b2, b3, b4; flat in vec2 b5; flat in vec3 b6;
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
 ${Object.entries(ROLE).map(([r, [a, n]]) => [r, [a, plain ? (r === "s" ? 0 : PLAIN) : n]]).map(([r, [a, n]]) => `vec4 at_${r}(int s, ivec2 q) {
@@ -117,9 +125,7 @@ void main() {
     vec4 X = b6.y >= 0.0 ? at_m(ms, q + ivec2(b5)) : vec4(0.0);
     if (b6.y >= 0.0) mid = floor(X.a * 255.0 + 0.5);
     // the snow lying, in its own colour as the chip light lays it into its lit colour (chiplight.js snowAt): what the lamps light
-    if (SNOW > 0.0 && b6.x >= 0.0 && floor(N.a * 255.0 + 0.5) < 254.0) { int mi = int(mid); float ny = floor(N.g * 255.0 + 0.5) / 127.5 - 1.0, y = float(q.y);
-      float sn = SNOW * SNOWM[mi >> 2][mi & 3] * (1.0 - X.b) * clamp(0.3 - 0.7 * ny, 0.0, 1.0) * (y >= SNOWR.x && y < SNOWR.y ? SNOWR.z : 1.0);
-      A.rgb += (SNOWC - A.rgb) * sn; }
+    if (b6.x >= 0.0) A.rgb = snowed(A.rgb, N, int(mid), X.b, float(q.y));
     C = b2.z > 0.5 ? unpre(at_c(cs, q + ivec2(b4.zw))) : vec4(0.0);
     if (b2.x >= 0.0) sh = floor(at_s(ss, q).r * 255.0 + 0.5);
   } else if (kind == 5) {
@@ -183,7 +189,7 @@ class GBufGL {
       for (const [a, n] of Object.values(ROLE)) for (let i = a; i < a + n; i++) gl.uniform1i(u("T" + i), i);
       return [pr, u]; };
     const [pr, u] = program(false), [plain, up] = program(true); this.prog = pr; this.plain = plain; this.uMultP = up("MULT");
-    this.uMult = u("MULT"); this.uSnow = ["SNOWM", "SNOW", "SNOWC", "SNOWR"].map(u);
+    this.uMult = u("MULT"); this.uSnow = this.snowPlaces(pr);
     this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
     this.vbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf); gl.bufferData(gl.ARRAY_BUFFER, MAXQ * 4 * FLOATS * 4, gl.DYNAMIC_DRAW);
     const at = (name, n, off) => { const l = NAMES.indexOf(name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, off * 4); };
@@ -227,8 +233,14 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (clear) { const f = this.FACE_OUT; gl.clearBufferfv(gl.COLOR, 0, [(f & 255) / 255, ((f >> 8) & 255) / 255, ((f >> 16) & 255) / 255, (f >>> 24) / 255]);
       gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 2, [0, 0, -1, PX.TRUE.pack(0)]); gl.clearBufferfv(gl.COLOR, 3, [0, 0, 0, 0]); }
     gl.uniform3fv(this.uMult, this.mult || [1, 1, 1]);
-    { const S = this.snow, [lm, ls, lc, lr] = this.uSnow; gl.uniform1f(ls, S ? S.snow : 0);   // (snow lying on the ground: engine.gbChip, the ground layer's light)
-      if (S) { if (this.snowV !== PX.materialsVersion()) { gl.uniform4fv(lm, PX.snowTable()); this.snowV = PX.materialsVersion(); } gl.uniform3fv(lc, (S.snowCol || PX.material("snow").colour).map((v) => v / 255)); gl.uniform3fv(lr, S.snowRow || [0, 0, 1]); } }
+    this.layInSnow(this.uSnow);
+  }
+  /* What a program that writes the G-buffer asks, to lay the lying snow into a colour (PX.SNOW_GLSL): its places in it; and the snow as it now lies (engine.gbChip: LS.snowLie). */
+  snowPlaces(pr) { return ["SNOWM", "SNOW", "SNOWC", "SNOWR", "SNOWT"].map((n) => this.gl.getUniformLocation(pr, n)); }
+  layInSnow(at, rows = true) {                         // (rows: the road's trodden ones keep less)
+    const gl = this.gl, S = this.snow, V = this.sunV, [lm, ls, lc, lr, lt] = at; gl.uniform1f(ls, S ? S.snow : 0); if (!S) return;
+    if (at.v !== PX.materialsVersion()) { gl.uniform4fv(lm, PX.snowTable()); at.v = PX.materialsVersion(); }
+    gl.uniform4f(lc, ...(S.snowCol || PX.material("snow").colour).map((v) => v / 255), S.snowSide ?? 0.3); gl.uniform3fv(lr, rows && S.snowRow || [0, 0, 1]); gl.uniform4f(lt, V ? V.x : 0, V ? V.y : 0, V ? V.z : 0, V ? S.thaw || 0 : 0);
   }
   end(pack = false) {   // pack: the frame's G-buffer is whole: packed and read back for the processor (late; this.cam: the camera it was made under, LateGB)
     this.flush(); const gl = this.gl, g = this.g2d;

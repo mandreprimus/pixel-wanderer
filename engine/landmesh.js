@@ -11,7 +11,7 @@
  *
  *   project's side: PX.setup({ landBands: [[pace far, pace near], ...] }), far band first, and builder pieces named
  *     "land@B" for band B: { w, h: rings, ..., rowOf: Float32Array((COLS + 1) * h), standers: [{ ..., ring }] }
- *   PX.LandMesh(stage).draw(scene, alpha, LS, beside)   the whole land, far to near; beside: a second land in the same view, each made with its own side of
+ *   PX.LandMesh(stage).draw(scene, alpha, LS)   the whole land, far to near, and the land left behind (the stage's landBeside) while it is in view, each made with its own side of
  *                                                 their border only (the stage's landSide says which pieces have none of it), drawn strip by strip with the first
  *     .note(rec, st)                               the same strips into the G-buffer (stage.gbChip)
  * Texel i of ring j in piece k stands at U = k CW + i CW / n_j, path pixels along the road, n_j the ring's texels. */
@@ -58,9 +58,10 @@ const FS = HEAD + `uniform highp sampler2D PIC; uniform ivec2 PO; uniform float 
 /* (a ring moves by whole steps of the screen's grid; what is left over - GL, in steps - is each pixel shared with the one beside it) */
 void main() { float p, g = GL[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]; o = texelFetch(PIC, texel(vx, p) + PO, 0); if (g != 0.0) { vec4 n = texelFetch(PIC, texel(vx - sign(g) / CELLS, p) + PO, 0); if (n.a > 0.0 && o.a > 0.0) o = mix(o, n, abs(g)); } o *= AL; if (o.a == 0.0) discard; }`;
 const FSG = HEAD + `uniform highp sampler2D PIC, NRM, BASE, AUX; uniform ivec2 PO, SO; uniform float ST, OFF[${RINGS}];
+${PX.SNOW_GLSL}
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
 void main() { float p; ivec2 t = texel(vx, p); vec4 c = texelFetch(PIC, t + PO, 0), x = texelFetch(AUX, t + SO, 0), n = texelFetch(NRM, t + SO, 0); if (c.a < 0.5) discard;
-  oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; oZ = vec4(p, ST, -1.0, floor(x.g * 255.0 + 0.5) + OFF[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]); oA = vec4(texelFetch(BASE, t + SO, 0).rgb, x.a); }`;
+  oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; oZ = vec4(p, ST, -1.0, floor(x.g * 255.0 + 0.5) + OFF[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]); oA = vec4(snowed(texelFetch(BASE, t + SO, 0).rgb, n, int(x.a * 255.0 + 0.5), x.b, 0.0), x.a); }`;
 const U = { PIC: 0, NRM: 1, BASE: 2, AUX: 3 };
 
 /* What a standing thing covers, by the screen's rows CELL at a time (a thing never changes its row): how far across anything of it reaches, and the
@@ -129,9 +130,9 @@ class LandMesh {
   strip(j0, j1) { const gl = this.gl; gl.drawElements(gl.TRIANGLES, (j1 - j0) * COLS * 6, gl.UNSIGNED_SHORT, j0 * COLS * 12); }
 
   /* ---- the picture. scene [country, land]; alpha; LS the light's state */
-  draw(scene, alpha, LS, beside = null) {
+  draw(scene, alpha, LS) {
     const E = this.E, g = E.g; if (PX.off && PX.off.has("land")) return;
-    this.relit = 0; const lands = beside ? [beside, scene] : [scene], bands = PX.landBandsGiven.map((_, b) => lands.map((q) => this.gather(q, b, LS)));
+    this.relit = 0; const by = E.landBeside && E.landBeside(), own = PX.landBandsGiven.map((_, b) => this.gather(scene, b, LS)), left = by ? own.map((_, b) => this.gather(by, b, LS)) : [], beside = left.some((G) => G.vis.length), bands = own.map((G, b) => beside ? [left[b], G] : [G]);   // (the country left behind, while any of it is in view)
     this.sight(bands.flatMap((Gs) => Gs.length > 1 ? Gs.flatMap((G) => G.stand).sort((m, n) => m[0].ring - n[0].ring) : Gs[0].stand), alpha >= 1 && !(PX.off && PX.off.has("sight")), beside ? null : scene);
     for (const Gs of bands) this.drawBand(Gs, alpha, LS);
     // (a piece gone from view keeps what it is made of, and lets go of its lit pictures: hundreds of trees would lie lit on
@@ -228,10 +229,10 @@ class LandMesh {
   /* ---- the same strips into the G-buffer (between C.begin and C.end) */
   note(rec) {
     const [, vis, b, j, j1, clip, at] = rec, C = this.E.gbGL, gl = this.gl, P = this.gbp, u = P.u; C.flush();
-    gl.useProgram(P.pr); gl.uniform4f(u.T, 1, 0, 1, 0); gl.uniform2f(u.R, C.W, C.H); gl.uniform1f(u.FY, 1); gl.uniform1f(u.ST, PX.GB_STAGE_ID.near);
+    gl.useProgram(P.pr); gl.uniform4f(u.T, 1, 0, 1, 0); gl.uniform2f(u.R, C.W, C.H); gl.uniform1f(u.FY, 1); gl.uniform1f(u.ST, PX.GB_STAGE_ID.near); C.layInSnow(P.snow || (P.snow = C.snowPlaces(P.pr)), false);
     this.band(P, b, C.GX, at); this.on = [];
     if (clip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, clip[0]) * C.GX, 0, Math.max(0, Math.min(C.W, clip[1]) - Math.max(0, clip[0])) * C.GX, C.H * C.GY); }
-    for (const [c, , k] of vis) { const M = c.chipM, t = c.tinted && c.tinted.chip; if (!M || !t || !t.t || !this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k - at.k0);
+    for (const [c, , k] of vis) { const M = this.E.chip.record(c), t = c.tinted && c.tinted.chip; if (!M || !t || !t.t || !this.inView(b, at, k, j, j1)) continue; gl.uniform1f(u.K, k - at.k0);
       this.tex(U.PIC, t.t); this.tex(U.NRM, M.nrm); this.tex(U.BASE, M.base); this.tex(U.AUX, M.aux); gl.uniform2i(u.PO, t.ox, t.oy); gl.uniform2i(u.SO, M.sx, M.sy);
       gl.bindVertexArray(this.geo(c).vao); this.strip(j, j1); }
     gl.disable(gl.SCISSOR_TEST); gl.useProgram(C.prog); gl.bindVertexArray(C.vao);

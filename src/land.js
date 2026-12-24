@@ -96,7 +96,7 @@ function pondBanks(rg) { return once("banks" + rg, () => { const L = landIn(rg),
   if (C.damp >= 0.5 && s !== "peat") out.push("reeds", "reeds"); else if (C.damp >= 0.5) out.push("reeds");
   if (L.relief >= 0.4 || ROCK[L.rock].slate) out.push("stones", "stones"); else if (L.relief >= 0.25 && !L.sandy) out.push("stones");
   if (L.settled >= 0.3 && L.woods !== "ember" && L.woods !== "fungal") out.push("jetty");
-  if (L.settled >= 0.6 && L.farmed >= 0.5 && !L.sandy) out.push("boathouse"); else if (L.settled >= 0.6 && L.farmed >= 0.5 && C.damp >= 0.75) out.push("boathouse");
+  if ((L.settled >= 0.6 && L.farmed >= 0.5 && (!L.sandy || C.damp >= 0.75)) || (L.settled >= 0.4 && C.damp >= 0.8)) out.push("boathouse");   // (a wet country goes about by boat)
   if (L.woods === "ember" || L.woods === "fungal") out.push("roots", "roots");
   if (L.sandy) out.push("sand");
   return out.length ? out : ["reeds"]; }); }

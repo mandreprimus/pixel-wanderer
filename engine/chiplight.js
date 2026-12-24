@@ -327,9 +327,9 @@ class ChipLight {
         if (pg.top + h <= SPAGE) { pg.shelves.push({ y: pg.top, h, x: w }); const r = { pg, x: 0, y: pg.top, key }; pg.top += h; return r; } }
       return null; };
     let r = take();
-    if (!r && this.recycle(this.spages, null, (pg) => [...this.srcs].filter((s) => s.chipM && s.chipM.cell && s.chipM.cell.pg === pg), (s) => s.chipM.used, (s) => this.dropSrc(s), this.scells)) r = take();
+    if (!r && this.recycle(this.spages, null, (pg) => [...this.srcs].filter((s) => s.chipM && s.chipM.cell && s.chipM.cell.pg === pg), (s) => s.chipM.used, (s) => this.letGo(s), this.scells)) r = take();
     if (!r) { const old = [...this.srcs].filter((s) => s.chipM && s.chipM.cell && (s.chipM.used || 0) < f - 2).sort((a, b) => a.chipM.used - b.chipM.used);
-      for (const s of old.filter((s) => s.chipM.cell.key === key).slice(0, 4)) this.dropSrc(s);
+      for (const s of old.filter((s) => s.chipM.cell.key === key).slice(0, 4)) this.letGo(s);
       r = take(); }
     return r;
   }
@@ -427,7 +427,7 @@ class ChipLight {
     for (const p of this.live) if (!p.chip.cell) all.push([p.chip.used || 0, p, 0]);
     for (const s of this.srcs) if (s.chipM && !s.chipM.cell) all.push([s.chipM.used || 0, s, 1]);   // (the atlas's cells hold no memory of their own: let go only for room in it, scell)
     all.sort((a, b) => a[0] - b[0]);
-    for (const [used, o, kind] of all) { if (this.bytes <= budget * 0.8 || used >= f - 2) break; if (kind) this.dropSrc(o); else this.drop(o); }
+    for (const [used, o, kind] of all) { if (this.bytes <= budget * 0.8 || used >= f - 2) break; if (kind) this.letGo(o); else this.drop(o); }
   }
   /* the lit colours read back, unpremultiplied as a canvas's getImageData gives them (tools, and the processor's copy of the
    * G-buffer when a tool asks for it: slow) */
@@ -444,6 +444,12 @@ class ChipLight {
     const c = pic.chip; if (c.cell) { const L = this.cells.get(c.cell.key) || []; L.push(c.cell); this.cells.set(c.cell.key, L);
       c.cell = null; } else { this.gl.deleteTexture(c.t); this.bytes -= c.w * c.h * 4; }   // (a cell: free for the next of its size)
     c.t = null; }
+  /* A source's textures as the G-buffer reads them for what is drawn (null: it holds none): asked for is used, as lit is - what stands on the
+   * screen, lit once and drawn for minutes, is never the longest unused. */
+  record(src) { const M = src.chipM; if (!M || M.owner !== this) return null; M.used = this.g2d.frameNo; return M; }
+  /* A source let go for room, and the pictures lit from it that are not on the screen with it: a picture never comes back into view without
+   * what the light on it asks of its source (its own colour, facings, material), but is lit again whole. */
+  letGo(src) { const f = this.g2d.frameNo; this.dropSrc(src); for (const p of [...this.live]) if (p.gsrc === src && (p.chip.used || 0) < f - 2) this.drop(p); }
   dropSrc(src) { const M = src && src.chipM; this.srcs.delete(src); if (!M || M.owner !== this) return;
     if (M.cell) { const L = this.scells.get(M.cell.key) || []; L.push(M.cell); this.scells.set(M.cell.key, L); src.chipM = null; return; }   // (in the atlas: its cell free for the next of its size)
     const gl = this.gl; this.g2d.flush(); this.bytes -= M.w * M.h * 10; src.chipM = null;

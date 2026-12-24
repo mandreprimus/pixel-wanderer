@@ -10,7 +10,9 @@
 (function (PX) {
 "use strict";
 const { clamp } = PX, { min, max, floor, round, hypot, sin, cos, sqrt, exp, pow, PI, abs } = Math;
-const TONES = 8, VEILS = 7;                                        // the flat tones a cloud is painted in (1 the darkest .. TONES; 0: no cloud)
+const TONES = 10, VEILS = 7;                                       // the flat tones a cloud is painted in (1 the darkest .. TONES; 0: no cloud)
+/* The tones stand as far apart as the eye sees them, not as the light does: closer together in the shade, where a little light is much. step: light 0..1 -> its place among the tones; lightAt: back. */
+const EYE = 0.7, step = (v) => pow(v, EYE), lightAt = (f) => pow(f, 1 / EYE);
 /* a small quick generator: every shape is its seed's */
 const dice = (sd) => { const rnd = () => { sd = (sd + 0x6D2B79F5) | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; rnd.in = (a, b) => a + (b - a) * rnd(); for (let k = 0; k < 3; k++) rnd(); return rnd; };
 
@@ -97,7 +99,7 @@ function cloudForm(day, seed, w, sun) {
   // the tones: the brightest is kept for each cloud's own brightest parts, as the eye and a painter do. Where most of it stands full in the light, a place is brought down toward its rank in the cloud, so its
   // roundness shows there too; nothing is made brighter than its light
   { const rank = new Float32Array(257); let all = 0; for (let i = 0; i < N; i++) if (Z[i] > -1e8) { rank[1 + floor(V[i] * 255)] += a8[i]; all += a8[i]; } for (let k = 1; k <= 256; k++) rank[k] += rank[k - 1];
-    for (let i = 0; i < N; i++) if (Z[i] > -1e8) t[i] = 1 + min(TONES - 1, floor((V[i] + 0.35 * min(0, rank[floor(V[i] * 255)] / (all || 1) - V[i])) * TONES)); }
+    for (let i = 0; i < N; i++) if (Z[i] > -1e8) t[i] = 1 + min(TONES - 1, floor(step(max(0, V[i] + 0.35 * min(0, rank[floor(V[i] * 255)] / (all || 1) - V[i]))) * TONES)); }
   // tones into shapes: each pixel goes with most of those round it (within the cloud: its outline is its own, whatever the light)
   for (let pass = 0; pass < 2; pass++) { const O = t.slice(), n = new Uint8Array(TONES + 1); for (let y = 1; y < Hc - 1; y++) for (let x = 1; x < Wc - 1; x++) { const i = y * Wc + x; if (!t[i]) continue; n.fill(0); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) n[t[i + b * Wc + a]]++; let best = t[i]; for (let k = 1; k <= TONES; k++) if (n[k] > n[best] && n[k] >= 4) best = k; O[i] = best; } t.set(O); }
   // the light behind it shines through its thin edge, where that faces it
@@ -141,7 +143,7 @@ function cloudMix(S, D, f) {
 function cloudRamp(lit, shade, hzc, hz, LS) {
   const S = lit.map(PX.srgb2lin), D = shade.map(PX.srgb2lin), memo = new Map(), up = LS.src ? LS.src.Hd.map((v) => v * 0.8) : [0, 0, 0];   // (up: what the land under it sends up, of the sun's and the sky's light by its own colour: sky.js albedoOf)
   return (t, g) => { const key = t * 256 + g; let c = memo.get(key); if (c) return c;
-    c = cloudMix(S, D, (t - 1) / (TONES - 1)).map((v, i) => { const q = PX.lin2srgb(min(1, v + up[i] * g / 255)); return (q + (hzc[i] - q) * hz) * 255; }); memo.set(key, c); return c; };
+    c = cloudMix(S, D, lightAt((t - 1) / (TONES - 1))).map((v, i) => { const q = PX.lin2srgb(min(1, v + up[i] * g / 255)); return (q + (hzc[i] - q) * hz) * 255; }); memo.set(key, c); return c; };
 }
 Object.assign(PX, { CLOUD_TONES: TONES, cloudForm, cloudMix, cloudRamp, composeCloud, cloudMasses: (day, seed) => grow(seed, airOf(seed, day)) });
 })(typeof PX !== "undefined" ? PX : self.PX);

@@ -452,6 +452,22 @@ function standing(S, seed, U0, U1, p0, p1) {
 const massifsIn = (S, seed, U0, U1, p0, p1) => { const out = []; (S.stands || []).forEach(([kind, h0, h1, apart, qa, qb, share], n) => { const rows = Math.max(1, Math.round((qb - qa) / 0.42)); for (let r = 0; r < rows; r++) for (let i = Math.floor(U0 / 15 / apart) - 2; i <= Math.ceil(U1 / 15 / apart) + 1; i++) {
     const sd = i * 613 + r * 37 + n * 7 + 90001, v = (k) => hash01(sd, seed + 2230 + k); if (v(0) > share) continue; const q = qa + (r + 0.15 + 0.7 * v(1)) / rows * (qb - qa), U = (i + v(2)) * apart * 15, p = CAM.lens.parOf(NEAR * Math.exp(q)); if (U < U0 || U >= U1 || p < p0 || p >= p1) continue;
     out.push([U, p, h0 + (h1 - h0) * (0.35 * (q - qa) / (qb - qa) + 0.65 * v(3)), "massif:" + kind, Math.abs(sd)]); } }); return out; };
+/* How far along the road the widest landform of a country's band reaches to either side of its middle (the road's own pixels; 0 where none stands): as far as
+ * that must a piece of the land be told of what decides whether one stands - a view it would hide, a border - or one piece draws its part of a mountain and the next does not. */
+const reaches = new Map();
+PW.landReach = (region, b) => { const id = region + b; let r = reaches.get(id); if (r === undefined) { const S = LANDSCAPE[region], { p } = PW.landBand(b), far = p[0], near = p[p.length - 1]; r = 0;
+  for (const [kind, , h1, , qa, qb] of S && S.stands || []) if (CAM.lens.parOf(NEAR * Math.exp(qb)) < near && CAM.lens.parOf(NEAR * Math.exp(qa)) >= far) r = Math.max(r, Math.ceil(PW.massifWide(kind, Math.round(h1 * mPx(near))) / near) + 60);
+  reaches.set(id, r); } return r; };
+/* Whether a landform w pixels to either side of (U, p) stands by a border: one of the country being left that was in view as the border came stays, whole, over the line; one
+ * of the country beyond stands only where all of it is past the line. */
+const byBorder = (B, U, p, w) => !B || (B.side < 0 ? pastBorder(B, U, p) + w > LINE - PW.W / 2 : pastBorder(B, U, p) - w > 0);
+/* The landforms with a part of them in piece k of band b, [U, p, m high, kind, its number, half its width in pixels]: every piece one crosses answers alike. */
+const landformsIn = (S, seed, b, k, vistas) => { const B = PW.landBand(b), U0 = k * B.CW, reach = PW.landReach(S.region, b), out = [];
+  for (const [U, p, hm, id, sd] of massifsIn(S, seed, U0 - reach, U0 + B.CW + reach, B.p[0], B.p[B.p.length - 1])) { const kind = id.slice(7), w = PW.massifWide(kind, Math.round(hm * mPx(p)));
+    if ((U - U0) * p + w >= 0 && (U - U0) * p - w <= B.CW * p && byBorder(S.border, U, p, w) && !cleared(S, vistas, seed, U, p)) out.push([U, p, hm, kind, sd, w]); }
+  return out; };
+const bordered = (S, border) => border ? Object.assign(Object.create(S), { border: { S: LANDSCAPE[border[0]], at: border[1], side: border[2] } }) : S;
+PW.landforms = (region, seed, b, k, vistas, border) => landformsIn(bordered(LANDSCAPE[region], border), seed, b, k, vistas || []);
 /* The lone sights of a country (S.sights: homes.js kinds): one here and there out on the land, as far off as makes it a sight - so many pixels high, whatever its size -
  * clear of water, lanes and towns, on dry open ground. Each a plot of its own, as a town's houses are; nothing grows through it (sightOver). */
 const SIGHT = 430 * 15;
@@ -488,8 +504,7 @@ function bitsOf(t) {
   if (b) out.push(b); return out.map(([x0, y0, x1, y1]) => [x0, y0, x1 - x0 + 1, y1 - y0 + 1]);
 }
 function piece(region, season, key, b, k, seed, vistas, border) {
-  let S = LANDSCAPE[region]; if (!S) return null;
-  if (border) S = Object.assign(Object.create(S), { border: { S: LANDSCAPE[border[0]], at: border[1], side: border[2] } });
+  let S = LANDSCAPE[region]; if (!S) return null; S = bordered(S, border);
   const beyond = (U, p) => !!S.border && pastBorder(S.border, U, p) < 0;
   const R = PW.seasonReg(region, key), B = PW.landBand(b), W = K.TEX, J = K.RINGS, M = K.COLS, U0 = k * B.CW, L = new Layer(W, J), snowy = !!R.snow;
   L.x0 = 0; if (snowy) { L.snowy = true; L.snowCol = R.grass; }
@@ -540,9 +555,8 @@ function piece(region, season, key, b, k, seed, vistas, border) {
   // picture at their one pace: a thousand pictures a frame otherwise. What is large stands alone, at its own.)
   const groups = new Map(), jOf = (p) => (p - B.p[0]) / (B.p[J - 1] - B.p[0]) * (J - 1);
   // (a landform runs across many pieces: each draws the columns over its own stretch, so they meet exactly and none is missed at the picture's edge)
-  if (S.stands) for (const [U, p, hm, kind, sd] of massifsIn(S, seed, U0 - 9000, U0 + B.CW + 9000, B.p[0], B.p[J - 1])) { const k = kind.slice(7), h = Math.round(hm * mPx(p)), w = PW.massifWide(k, h); if ((U - U0) * p + w < 0 || (U - U0) * p - w > B.CW * p) continue;
-    if (beyond(U, p) || cleared(S, vistas, seed, U, p)) continue; const cut = (u) => Math.round((u - U) * p), a = Math.max(-w, cut(U0)), b = Math.min(w, cut(U0 + B.CW) + 1); if (b <= a) continue;   // (one column shared: at a pace of its own a piece may lie part of a pixel off its neighbour, and the sky show between)
-    const row = Math.round(rowAt(S, seed, U, p)) + 2, T = new Layer(b - a, h + 6); let hor = null; T.stand(h + 2, (Q) => { hor = new Uint8Array(Q.W * Q.H * 2); PW.massif(Q, -a, h + 2, k, h, sd % 9973, region, R, S.rock, -1e9, 1e9, hor); hor.W = Q.W; }, 0); const st = T.standers && T.standers[0]; if (!st) continue;
+  for (const [U, p, hm, kind, sd, w] of landformsIn(S, seed, b, k, vistas)) { const h = Math.round(hm * mPx(p)); const cut = (u) => Math.round((u - U) * p), a = Math.max(-w, cut(U0)), b = Math.min(w, cut(U0 + B.CW) + 1); if (b <= a) continue;   // (one column shared: at a pace of its own a piece may lie part of a pixel off its neighbour, and the sky show between)
+    const row = Math.round(rowAt(S, seed, U, p)) + 2, T = new Layer(b - a, h + 6); let hor = null; T.stand(h + 2, (Q) => { hor = new Uint8Array(Q.W * Q.H * 2); PW.massif(Q, -a, h + 2, kind, h, sd % 9973, region, R, S.rock, -1e9, 1e9, hor); hor.W = Q.W; }, 0); const st = T.standers && T.standers[0]; if (!st) continue;
 { const w = hor.W, n = new Uint8Array(st.w * st.h * 2); for (let y = 0; y < st.h; y++) n.set(hor.subarray(((y + st.y) * w + st.x) * 2, ((y + st.y) * w + st.x + st.w) * 2), y * st.w * 2); st.hor = n; }   // (the horizon beside each pixel, for its own shadows)
     st.root = -(st.x + a); st.y += row - h - 2; st.foot += row - h - 2; st.U = U - U0; st.pace = p; st.ring = clamp(Math.floor(jOf(p)), 0, J - 2); out.standers.push(st); }
   for (const [U, p, hm, kind, sd, lot] of standing(S, seed, U0 - pad, U0 + B.CW + pad, B.p[0] - pp, B.p[J - 1] + pp)) {
