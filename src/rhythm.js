@@ -1,14 +1,17 @@
 /* Pixel Wanderer: rhythm. The world should look a little different every time you glance at it,
  * a lot different from one day or week to the next, and still grow familiar, the way a place you
- * live in does. Variety comes from chance (events.js, the weather, the cast); familiarity comes
- * from cycles that repeat, built here from the calendar and the world's seed:
+ * live in does. Variety comes from chance (events.js, the weather, the cast); what is likelier now than at
+ * another time is likelier for a reason in the world:
  *
- *   the week   a weekday rhythm of themes (Wednesday is market day, Friday evenings are festive,
- *              Sunday is still): each theme leans the catalog toward some kinds of things
- *   the week   a home country (where the Old Tree stands, what the painter paints)
+ *   the people    a country's own holidays and market days (catalog-customs.js): crowds, lanterns, company on the road
+ *   the season    animals by the time of year and the warmth (ecology.js stirring)
+ *   the weather   fewer out on the road in the wet
+ *
+ * and a little of it is familiar by chance:
+ *
+ *   the week   a home country (where the Old Tree stands, what the painter paints), a companion who is likelier
+ *              to walk with you, and a visitor (the peddler, the painter...) whom you keep meeting
  *   the day    a motif: one small thing that keeps turning up all day (a red kite, the cat)
- *   the week   a companion who is likelier to walk with you, and a visitor (the peddler, the
- *              painter...) whom you keep meeting
  *
  * Everything is a pure function of (seed, date), so it is the same all day on every screen. */
 (function (G) {
@@ -16,51 +19,31 @@
 const PW = G.PW;
 const { Rng, strHash, NEIGHBORS, ORDER, CHARS } = PW;
 
-// Kinds of catalog entry, by id. An id may be in more than one.
+// Kinds of catalog entry, by id, whose likelihood the world moves (rate). An id may be in more than one.
 const KINDS = {
   people: ["fellow", "courier", "lantern-pilgrims", "peddler", "shepherd", "fisher", "painter", "cartographer", "kite-children",
-    "woodcutter", "knight", "hermit", "masked-dancers", "sleeper", "stilt-walkers", "dragon-rider", "lost-sprite"],
-  places: ["hamlet", "windmills", "treetop", "stilt-village", "mushroom-homes", "hot-spring", "watchtower", "circus", "night-market",
-    "fort", "amphitheater", "monastery", "observatory", "lake-lighthouse", "bridge-town", "steam-tram", "giants-garden",
-    "bell-forest", "castle-hill", "market", "watermill"],
-  nature: ["hawk", "dragonflies", "puffballs", "glass-deer", "ember-salamander", "twig-sprites", "cloud-grazers", "two-headed-crow",
-    "frog-choir", "moss-turtle", "cat", "rabbit-knights", "picnic", "snail-caravan", "jellies", "lantern-moths", "wisps",
-    "leaf-whirl", "spore-fog", "hoarfrost"],
-  sky: ["green-flash", "sun-dogs", "noctilucent", "heat-lightning", "double-rainbow", "kites", "balloons", "sky-ferry", "paper-birds",
-    "moonbow", "sunshower", "cloud-sea", "fog-river", "mirage", "leviathan", "gale"],
-  festival: ["ridge-lanterns", "fire-festival", "lake-lanterns", "night-market", "masked-dancers", "circus", "balloons", "kites",
-    "lantern-pilgrims", "hamlet", "market", "festival-lanterns", "fireworks"],
+    "woodcutter", "knight", "hermit", "sleeper", "stilt-walkers", "picnic"],
+  nature: ["hawk", "dragonflies", "puffballs", "glass-deer", "twig-sprites", "cloud-grazers", "two-headed-crow",
+    "frog-choir", "moss-turtle", "rabbit-knights", "snail-caravan", "lantern-moths", "paper-birds"],
+  festival: ["ridge-lanterns", "fire-festival", "lake-lanterns", "night-market", "masked-dancers", "circus", "lantern-pilgrims"],
+  market: ["market", "peddler"],
 };
 const KIND_OF = {};
 for (const [k, ids] of Object.entries(KINDS)) for (const id of ids) (KIND_OF[id] = KIND_OF[id] || []).push(k);
-
-/* The week, Sunday first. lean: multipliers by kind; rare: on rare and legendary things; pace: the
- * walking speed; pieces: how often the travelers stop for a small moment; drama: stormier weather. */
-const THEMES = [
-  { id: "still", name: "a quiet day", lean: { people: 0.6, places: 0.7, nature: 1.3, sky: 1.2 }, pace: 0.85, pieces: 1.6 },
-  { id: "road", name: "a day on the road", lean: { people: 1.6, places: 0.9 }, pace: 1.08, pieces: 0.8, company: [0.02, 0.3, 0.38, 0.22, 0.08] },
-  { id: "wild", name: "a wild day", lean: { nature: 2.2, people: 0.7 }, critters: 2.5 },
-  { id: "market", name: "market day", lean: { people: 1.8, places: 1.8, festival: 1.3 } },
-  { id: "weather", name: "a day for weather", lean: { sky: 2.2 }, drama: true },
-  { id: "festival", name: "festival day", lean: { festival: 1.6, people: 1.2 }, evening: { festival: 4 } },
-  { id: "wonder", name: "a day of wonders", lean: { sky: 1.3, nature: 1.2 }, rare: 2.2 },
-];
+/* How much likelier each kind is here and now, and why. */
+const LIKELIER = {
+  people: (w) => (["rain", "storm", "snow"].includes(w.weather) ? 0.5 : 1) * (PW.marketDay(w) ? 1.6 : 1) * (1 + 0.6 * PW.festive(w)),
+  nature: (w) => PW.stirring(w),
+  festival: (w) => 0.4 + 9 * PW.festive(w),
+  market: (w) => PW.marketDay(w) ? 6 : 1,
+};
 
 // Small things that can be the day's motif: existing catalog entries that read as "that again!"
 const MOTIFS = ["cat", "kites", "hawk", "balloons", "two-headed-crow", "dragonflies", "paper-birds", "courier", "snail-caravan", "puffballs"];
-/* The day's light: a small lean on the whole grade, so one day feels crisp and the next soft. */
-const MOODS = [
-  { id: "plain", w: 0.36 },
-  { id: "golden", w: 0.16, mult: [1.08, 1.01, 0.87] },
-  { id: "cool", w: 0.16, mult: [0.92, 0.98, 1.08] },
-  { id: "crisp", w: 0.2, haze: 0.65 },
-  { id: "soft", w: 0.08, haze: 1.2, contrast: 0.95 },
-  { id: "hazy", w: 0.04, haze: 1.6, contrast: 0.9, mult: [1.02, 1.0, 0.97], pale: 0.3 },   // a washed-out day is lovely when rare
-];
 const VISITORS = ["peddler", "painter", "cartographer", "shepherd", "woodcutter", "fisher", "hermit", "knight"];
 
-// the world's day runs from five in the morning to five the next (world.js), so Friday night stays Friday
-const DAY_START = 5 * 3600e3, worldTime = (now) => now - DAY_START;
+// the world's day runs from when the travelers wake to when they wake next (world.js), so Friday night stays Friday
+const DAY_HOUR = 6, DAY_START = DAY_HOUR * 3600e3, worldTime = (now) => now - DAY_START;
 const dayNo = (now) => PW.dayOrdinal(worldTime(now));
 const weekNo = (now) => Math.floor((dayNo(now) + 4) / 7);      // weeks start on Sunday
 
@@ -83,48 +66,30 @@ class Rhythm {
   day(now) {
     const d = dayNo(now);
     if (this.cache.has(d)) return this.cache.get(d);
-    const date = new Date(worldTime(now)), wk = weekNo(now);
+    const wk = weekNo(now);
     const wr = new Rng(strHash(`week:${this.seed}:${wk}`)), dr = new Rng(strHash(`day:${this.seed}:${d}`));
     const home = wr.choice(ORDER), companion = wr.choice(Object.keys(CHARS)), visitor = wr.choice(VISITORS);
-    const theme = THEMES[date.getDay()];
-    const mood = dr.choice(MOODS, MOODS.map((m) => m.w));
-    const out = { d, theme, home, companion, visitor, motif: dr.choice(MOTIFS), mood };
+    const out = { d, home, companion, visitor, motif: dr.choice(MOTIFS) };
     this.cache.clear(); this.cache.set(d, out);
     return out;
   }
   /* How much likelier a catalog entry is today (events.js multiplies its rate by this). */
   rate(c, w) {
-    const D = this.day(w.now), th = D.theme;
+    const D = this.day(w.now);
     let k = 1;
-    for (const kind of KIND_OF[c.id] || []) k *= (th.lean && th.lean[kind]) || 1;
-    const hr = w.hour();
-    if (th.evening && (hr >= 17 || hr < 5)) for (const kind of KIND_OF[c.id] || []) k *= th.evening[kind] || 1;
-    if (th.rare && (c.tier === "rare" || c.tier === "legendary")) k *= th.rare;
+    for (const kind of KIND_OF[c.id] || []) k *= LIKELIER[kind](w);
     if (c.id === D.motif) k *= 8;
     if (c.id === D.visitor) k *= 3;
     return k;
   }
-  /* Lean the scene's light by the day's mood (engine.js, after lightState). */
-  grade(LS, w) {
-    const m = this.day(w.now).mood;
-    if (m.mult) {
-      LS.mult = LS.mult.map((v, i) => v * m.mult[i]);
-      for (const k of ["top", "mid", "bot"]) LS[k] = LS[k].map((v, i) => Math.min(1, v * (1 + (m.mult[i] - 1) * 0.6)));   // the sky leans too
-    }
-    if (m.pale) for (const k of ["top", "mid"]) LS[k] = LS[k].map((v, i) => v + (LS.bot[i] - v) * m.pale);
-    if (m.haze) { LS.beta = Math.min(3, LS.beta * m.haze); LS.hazeK = 1 - Math.exp(-LS.beta); }   // (a hazier day's air: climate.js airState)
-    if (m.contrast) LS.contrast = Math.min(1, LS.contrast * m.contrast);
-  }
   /* The week's home country (the Old Tree's, the painter's subject). Where the travelers are is the road's: world.visitAt. */
   home(w) { return this.day(w.now).home; }
-  pace(w) { return this.day(w.now).theme.pace || 1; }
-  critters(w) { return this.day(w.now).theme.critters || 1; }
-  castOdds(w, odds) { return this.day(w.now).theme.company || odds; }
-  pieces(w) { return this.day(w.now).theme.pieces || 1; }
-  drama(w) { return !!this.day(w.now).theme.drama; }
+  /* Company on the road: more when the people here have somewhere to be going. */
+  castOdds(w, odds) { return PW.marketDay(w) || PW.festive(w) === 1 ? [0.02, 0.3, 0.38, 0.22, 0.08] : odds; }
   companion(w) { return this.day(w.now).companion; }
-  /* For the caption: "Wednesday · market day". */
-  label(w) { const D = this.day(w.now); return new Date(worldTime(w.now)).toLocaleDateString([], { weekday: "long" }) + " · " + D.theme.name; }
+  /* For the caption: "Wednesday · market day", where the people here have one. */
+  label(w) { const here = PW.festive(w) === 1 ? " · a festival" : PW.marketDay(w) ? " · market day" : "";
+    return new Date(worldTime(w.now)).toLocaleDateString([], { weekday: "long" }) + here; }
   /* "This week from Emberwood, with the otter." */
   week(w) {
     const D = this.day(w.now), names = { wanderer: "the wanderer", pilgrim: "the pilgrim", fox: "the fox", golem: "the stone golem", moth: "the moth",
@@ -133,5 +98,5 @@ class Rhythm {
   }
 }
 
-Object.assign(PW, { Rhythm, ROAD_ODDS, RHYTHM_KINDS: KINDS, THEMES });
+Object.assign(PW, { Rhythm, ROAD_ODDS, RHYTHM_KINDS: KINDS, DAY_HOUR });
 })(typeof self !== "undefined" ? self : this);

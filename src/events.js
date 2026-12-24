@@ -637,8 +637,10 @@ let watchLog = null;
 const watchLoad = () => { if (watchLog) return watchLog;
   try { const o = JSON.parse(localStorage.getItem(WATCH_KEY) || "null"); if (o && Array.isArray(o.n) && o.n.length === 168) return (watchLog = o); } catch (e) {}
   return (watchLog = { since: 0, n: new Array(168).fill(0), last: -1 }); };
+/* A day the children are home: the weekend, and the week from Christmas Eve to New Year's Day. */
+const dayOff = (d) => d.getDay() % 6 === 0 || (d.getMonth() === 11 && d.getDate() >= 24) || (d.getMonth() === 0 && d.getDate() === 1);
 PW.watched = function (w, E) {
-  const d = w.date(), h = d.getHours() + d.getMinutes() / 60, day = d.getDay(), weekend = day === 0 || day === 6;
+  const d = w.date(), h = d.getHours() + d.getMinutes() / 60, day = d.getDay(), weekend = dayOff(d);
   let p = h < 6.5 ? 0.04 : h < 9 ? (weekend ? 0.5 : 0.45) : h < 17 ? (weekend ? 0.7 : 0.12) : h < 23.5 ? 0.9 : 0.25;
   if (E && E.life && E.life.listen && E.life.listen.playing && E.life.listen.playing()) p = Math.max(p, 0.9);
   // live: a button pressed lately means someone is there, fading over two hours
@@ -656,7 +658,11 @@ PW.watched = function (w, E) {
 const GAP_H = { common: 0, uncommon: 24, rare: 96, legendary: 720 };
 PW.GAP_H = GAP_H;
 PW.eventGapMs = (c) => (c.gapH ?? GAP_H[c.tier] ?? 0) * 3600e3 / (c.variants || 1);   // an entry may set its own gapH
-PW.watchLean = (p) => 0.1 + 1.6 * p;   // rates leaned toward the hours someone is likely watching (mean ~1 over a week)
+/* How an entry's rate leans toward the hours someone is likely watching, p (mean ~1 over a week); and the wonders - the rare
+ * and the legendary - toward the hours the children are home and up, to be pointed out. Which wonder, and when, stays chance. */
+const WONDERS = 2.5;
+PW.watchLean = (c, w, p) => { if (c.tier === "common") return 1; const d = w.date(), h = d.getHours();
+  return (0.1 + 1.6 * p) * ((c.tier === "rare" || c.tier === "legendary") && dayOff(d) && h >= 7 && h < 21 ? WONDERS : 1); };
 
 /* ---------------------------------------------------------------- the manager */
 class Events {
@@ -692,8 +698,8 @@ class Events {
       const seen = w.arcs.seen && w.arcs.seen[c.id], gap = PW.eventGapMs(c);
       if (gap && seen != null && w.now - seen < gap) continue;
       if (c.tier === "calendar" || c.tier === "arc") { this.start(c); continue; }
-      const lean = c.tier === "common" ? 1 : PW.watchLean(PW.watched(w, this.E));
-      if (w.rng.random() < TIER[c.tier] * w.rhythm.rate(c, w) * lean / 3600 * dt) this.start(c);   // leaned by the day (rhythm.js) and by who is likely watching
+      const lean = PW.watchLean(c, w, PW.watched(w, this.E));
+      if (w.rng.random() < TIER[c.tier] * w.rhythm.rate(c, w) * lean / 3600 * dt) this.start(c);   // leaned by what is going on here (rhythm.js) and by who is likely watching
     }
     for (const e of this.active) e.t += dt;
     // an event ends when its time is up, or when it stops being possible (except a forced one)

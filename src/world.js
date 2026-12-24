@@ -71,7 +71,10 @@ const VISIT_MIN = 45, VISIT_MAX = 90;    // minutes in each region
 const SEED = 7, ROAD_FROM = Date.UTC(2026, 11, 1);
 const WALK_EPOCH = 20758;                // the first day of the unbroken walk (a day number)
 const STEER = 3, STEER_NEW = 72 * 3600e3;   // the walk's lean toward the country left longest ago (dayVisits); one not yet seen counts as three days away
-const dayStart = (d) => { const u = new Date(d * DAY); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), 5).getTime(); };   // five in the morning of day number d
+/* The travelers sleep where midnight finds them and wake at DAY_HOUR (rhythm.js), when the world's day begins: the road and the visits wait for them. */
+const hourOf = (d, h) => { const u = new Date(d * DAY); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), h).getTime(); };   // hour h of day number d, by the clock on the wall
+const dayStart = (d) => hourOf(d, PW.DAY_HOUR), nightOf = (d) => hourOf(d + 1, 0), WAKING = (24 - PW.DAY_HOUR) * 3600e3;
+const walkDayOf = (t) => { const d = dayOrdinal(t - PW.DAY_HOUR * 3600e3); return t < dayStart(d) ? d - 1 : t >= dayStart(d + 1) ? d + 1 : d; };
 const JOURNEY_PACE = 11.5;               // ground px per second on average, the walking (13) less the stops
 PW.TRANS_EDGE = 60; const TRANS_EDGE = 60;                    // a new country's edge starts this far off the right of the screen (art px)
 
@@ -107,12 +110,12 @@ class World {
     this.firstStart = st.firstStart ?? now;
     this.epoch = this.sky.worldEpoch(ROAD_FROM);
     PW.climateClock = { epoch: this.epoch, pin: pins.season ? { season: pins.season, part: pins.part } : null };   // (climate.js: the year whose temperatures these are)
-    this.rhythm = new PW.Rhythm(this.seed);   // the week's and the day's shape (rhythm.js)
+    this.rhythm = new PW.Rhythm(this.seed);   // what is likelier now, and why (rhythm.js)
     // the world's day begins at five in the morning; kept with the rest, so a first look after five
     // (even if the screen was off all night) starts a new day
     this.dayNow = st.dayNow ?? dayOrdinal(now) - 1;           // never seen a day yet: today is a new one
     this.rng = new Rng([this.seed, Math.floor(now / 1000)]);
-    this.now = now;
+    this.now = this.opened = now;
     this.branches = st.seed === SEED && st.branches || [];   // where a player took the walk elsewhere (game.js): the clock goes on from each
     // The journey is a function of the clock, not of how long the screen has been on: opened at any
     // moment, the travelers are where they would be had it run all along (nothing runs while closed).
@@ -166,10 +169,13 @@ class World {
 
   /* ---------------------------------------------------------------- helpers */
   /* ---------------------------------------------------------------- the journey, by the clock */
-  /* How far along the road, in ground px: the walking pace (less the stops along the way) times the time
+  /* How far along the road, in ground px: the walking pace (less the stops along the way) times the time awake
    * since this world began, from a starting point of its own. */
   roadAt(t) { let off = 0; for (const b of this.branches) if (b.t <= t) off = b.off; else break; return this.roadBase(t) + off; }
-  roadBase(t) { return (this.seed % 1000003) + JOURNEY_PACE * (t - ROAD_FROM) / 1000; }
+  roadBase(t) { const d = walkDayOf(t), awake = (d - walkDayOf(ROAD_FROM)) * WAKING + Math.min(t, nightOf(d)) - dayStart(d);
+    return (this.seed % 1000003) + JOURNEY_PACE * awake / 1000; }
+  /* Seconds until they wake, or 0 when they are not sleeping. */
+  sleepLeft(t = this.now) { const d = walkDayOf(t); return t >= nightOf(d) ? (dayStart(d + 1) - t) / 1000 : 0; }
   /* The rule between the clock and a player ): the clock decides while it is watched; where a
    * player takes the walk is remembered, and the clock goes on from there. A branch is that moment - the time, the country
    * the player was in, and how far along the road they stood - and the walk is the clock's walk from each branch on: the
@@ -212,14 +218,14 @@ class World {
     const out = this.walkDay(d, endOf(d - 1), true); out.d = d;
     return (this.visitDay = out);
   }
-  /* One day of the walk (five in the morning to five the next: 23 or 25 hours when the clocks change), from the
-   * country the day before ended in: its visits and where it ends. The last visit runs on to five rather than leave
-   * one shorter than the shortest. */
+  /* One day of the walk (waking to waking: 23 or 25 hours when the clocks change), from the country the day before
+   * ended in: its visits and where it ends. The last visit runs on through the night rather than leave one shorter
+   * than the shortest: they wake where they slept. */
   walkDay(d, st, keep) {
     let at = st.at; const seen = Object.assign({}, st.seen);   // (when each country was last left)
     // a branch in the day cuts the visit it falls in, and the walk goes on from the branch's country; a day with
     // none is drawn exactly as it always was
-    const start = dayStart(d), end = dayStart(d + 1), visits = [], brs = this.branches.filter((b) => b.t >= start && b.t < end);
+    const start = dayStart(d), end = dayStart(d + 1), night = nightOf(d), visits = [], brs = this.branches.filter((b) => b.t >= start && b.t < end);
     const cuts = brs.map((b) => b.t).concat([end]);
     let t = start, i = 0;
     for (let s = 0; s < cuts.length; s++) {
@@ -227,7 +233,7 @@ class World {
       for (let first = s > 0; t < stop; i++, first = false) {
         const r = new Rng(s ? [this.seed, d, i, 77, s] : [this.seed, d, i, 77]);
         let n = r.uniform(VISIT_MIN, VISIT_MAX) * 60e3;
-        if (last ? end - (t + n) < VISIT_MIN * 60e3 : t + n > stop) n = stop - t;
+        if (last || stop > night ? night - (t + n) < VISIT_MIN * 60e3 : t + n > stop) n = stop - t;
         at = first ? brs[s - 1].region : r.choice(NEIGHBORS[at], NEIGHBORS[at].map((b, q) => PW.ROAD_ODDS[at][q] * ((t - (seen[b] ?? t - STEER_NEW)) / 3600e3 + 1) ** STEER));
         if (keep) visits.push({ id: d * 1000 + i, region: at, start: t, end: t + n });
         t += n; seen[at] = t;
@@ -236,9 +242,7 @@ class World {
     return { visits, last: at, seen, start, end };
   }
   visitAt(t) {
-    let d = dayOrdinal(t - 5 * 3600e3);
-    if (t < dayStart(d)) d--; else if (t >= dayStart(d + 1)) d++;
-    for (const v of this.dayVisits(d).visits) if (t < v.end) return Object.assign({}, v);
+    for (const v of this.dayVisits(walkDayOf(t)).visits) if (t < v.end) return Object.assign({}, v);
   }
   setVisit(v) {
     this.visit = v.id; this.visitEnd = v.end; this.visitTotal = (v.end - v.start) / 1000;
@@ -251,7 +255,7 @@ class World {
    * cools). In a game, the country is the player's (game.js visit). Asked of the present, it sets when to ask again and
    * the spell's sky (this.skyAt: the wind's); asked of another time (the frost asks of past hours), only answers. */
   weatherAt(t, v = this.game ? this.game.visit : this.visitAt(t)) {
-    const region = this.pins.region || v.region, lean = this.rhythm ? this.weatherLean || (this.weatherLean = (tt) => this.viewWeather(tt) || (this.rhythm.day(tt).theme.drama ? 1 : 0)) : null;
+    const region = this.pins.region || v.region, lean = this.rhythm ? this.weatherLean || (this.weatherLean = (tt) => this.viewWeather(tt) || PW.unsettled(tt, this.seed)) : null;
     const sp = PW.skyAt(region, t, this.seed, lean);
     if (Math.abs(t - this.now) < 5e3) { this.weatherEnd = Math.min(sp.end, t + 10 * 60e3); this.skyAt = sp.sky; }   // (within ten minutes: the air changes within a spell)
     return PW.weatherOf(region, t, this.seed, sp.sky);
@@ -425,7 +429,7 @@ class World {
     this.updatePiece(dtw);
     if (this.game) this.holdLeft = 0;                    // (the player decides when they stop)
     else if (this.holdLeft > 0) { this.holdLeft -= dtw; this.targetSpeed = 0; }
-    else if (!this.piece) this.targetSpeed = this.cruise || WALK_SPEED * this.rhythm.pace(this);   // cruise: the music sets the pace (life.js)
+    else if (!this.piece) this.targetSpeed = this.cruise || WALK_SPEED;   // cruise: the music sets the pace (life.js)
     this.updateEvents(dtw);
     this.saveLeft -= dtReal;
     if (this.saveLeft <= 0) { this.saveLeft = 60; this.save(); }
@@ -460,7 +464,7 @@ class World {
   updateCast(dtw) {
     this.castLeft -= dtw;
     if (this.castLeft <= 0) {
-      this.castTarget = this.rng.choice(CAST_COUNTS, this.rhythm.castOdds(this, CAST_ODDS));   // more company on a road day
+      this.castTarget = this.rng.choice(CAST_COUNTS, this.rhythm.castOdds(this, CAST_ODDS));   // more company on a market day or a holiday
       this.castLeft = this.rng.uniform(8, 25) * 60;
     }
     const party = this.cast.filter((t) => t.state === "party"), waiting = this.cast.filter((t) => t.state === "waiting");
@@ -523,8 +527,9 @@ class World {
     }
     if (this.piece) {
       this.piece.left -= dtw; this.piece.t = (this.piece.t || 0) + dtw;
+      if (PW.PIECES[this.piece.kind]?.sleeps || this.piece.kind === "camp") this.piece.left = Math.max(this.piece.left, this.sleepLeft());   // (already in for the night when midnight comes)
       if (this.piece.left <= 0) { if (standsIn(this.piece.kind) || PW.PIECES[this.piece.kind]?.stays) this.piecesPast.push(this.piece); this.piece = null;
-        this.hideParty = false; this.targetSpeed = WALK_SPEED; this.pieceLeft = this.rng.uniform(4, 9) * 60 / this.rhythm.pieces(this); }
+        this.hideParty = false; this.targetSpeed = WALK_SPEED; this.pieceLeft = this.rng.uniform(4, 9) * 60; }
       return;
     }
     this.pieceLeft -= dtw;
@@ -555,6 +560,7 @@ class World {
       this.piece = { kind: "sunset", left: 900, x: this.anchor + 26, sit: true, dawn, seed: this.rng.integers(1 << 30) };
       this.targetSpeed = 0; return;
     }
+    if (this.sleepLeft() && this.bedDown(wet)) return;
     if (vComing && this.vistaKey !== this.lastVista) return;   // a view is opening ahead: no other stop begins until they have reached it (they sit where the picture is whole)
     if (this.pieceNext || this.standWant || this.pieceLeft > 0 || this.holdLeft > 0 || !this.cast.some((t) => t.state === "party")) return;
     const opts = [["rest", 2.0, [40, 110], true]];
@@ -577,6 +583,20 @@ class World {
     if (standsIn(kind)) { this.standWant = p; return; }       // placed ahead, off the right edge, where it will not be hidden (above)
     this.piece = p;
     this.targetSpeed = 0;
+  }
+
+  /* Midnight: the night's stop, until they wake. A tent and a fire where the ground is dry and theirs to pitch on; in a town,
+   * in the wet or over water, the inn. True while it is seen to (else they walk on a little and look again). Opened in the
+   * middle of the night, the camp has been there since midnight. */
+  bedDown(wet) {
+    if (this.pieceNext || this.standWant) return true;
+    if (this.holdLeft > 0 || !this.cast.some((t) => t.state === "party")) return false;
+    const deck = ((PW.REG || {})[this.region] || {}).path === "boardwalk", inn = wet || deck || !!(PW.inTown && PW.inTown(this));
+    if (!inn && (this.streamAhead != null || (PW.stopHidden && PW.stopHidden(this.anchor + 26 - this.camX)))) return true;
+    const left = this.sleepLeft(), p = { kind: inn ? "inn" : "camp", left, x: this.anchor + 26, sit: !inn, seed: this.rng.integers(1 << 30) };
+    if (inn) { this.standWant = p; return true; }
+    if (this.now - this.opened < 60e3) p.t = 60;
+    this.piece = p; this.targetSpeed = 0; return true;
   }
 
   /* ---------------------------------------------------------------- wonders */

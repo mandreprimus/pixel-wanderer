@@ -90,11 +90,17 @@ function weatherOf(region, t, seed, sky) {
   if (wind < FOG_WIND * 0.5 && T <= Td - DEW_FIRST && of(region).damp >= 0.6 && CAL.sunPos && CAL.sunPos(t)[0] < 6) return "fog";
   return sky;
 }
+/* Whether a low is passing over at t, 1 or 0: they come through every three to eight days and take about a day each, over the whole land. */
+function unsettled(t, seed = 0) {
+  const span = 5.5 * 864e5, k = Math.floor(t / span);
+  for (const i of [k - 1, k]) { const r = new PX.Rng([seed, i, 611]), from = i * span + r.uniform(0, 2.5) * 864e5, len = r.uniform(14, 34) * 3600e3; if (t >= from && t < from + len) return 1; }
+  return 0;
+}
 /* A country's own sky, spell by spell, by the clock: { sky, start, end }. Every country has weather whether or not the
  * travelers are there (what fell on Reedwater yesterday lies there today: snowLying), in spells of 40-120 minutes (a
  * wet spell 25-75, a storm 6-15), each drawn from the country's odds and, half the time, holding on from the one before;
  * a storm never follows a storm. The spells run in blocks of eight hours, each block its own chain (so any moment is
- * worked out from its block alone). lean(t): 1 a day that leans wetter (rhythm.js: the week's day for weather), 2 stormier, 3 fairer. */
+ * worked out from its block alone). lean(t): 1 while a low passes over (unsettled), 2 stormier, 3 fairer. */
 const BLOCK = 8 * 3600e3, SKIES = ["clear", "overcast", "wet", "fog", "storm"], skyMemo = new Map();
 function skyAt(region, t, seed = 0, lean = null) {
   const b = Math.floor(t / BLOCK), key = region + b + ":" + seed + ":" + (lean ? lean(b * BLOCK) : ""); let ch = skyMemo.get(key);
@@ -350,5 +356,5 @@ function airColumn(region, t, seed = 0, lean = null) {
 }
 /* A spell's sky from a weather name (a pinned weather, an old name): what the air then makes of it. */
 const skyOf = (wx) => wx === "rain" || wx === "snow" || wx === "shower" ? "wet" : wx === "gale" ? "storm" : wx || "clear";
-Object.assign(PX, { airState, airColumn, historyAt, phenology, landKey, parseLand, snowLineOf, skyAt, countryWeather, snowLying, groundWet, riverAt, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
+Object.assign(PX, { airState, airColumn, historyAt, phenology, landKey, parseLand, snowLineOf, skyAt, unsettled, countryWeather, snowLying, groundWet, riverAt, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
 })(typeof self !== "undefined" ? self : this);

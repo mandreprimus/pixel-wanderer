@@ -21,12 +21,12 @@ const notes = (E, p, x, y, LS) => {
 };
 
 const lodge = (name, span) => ({                      // the inn (or the castle) at night: in they go, out at dawn
-  layer: "road", stands: true, span,
+  layer: "road", stands: true, sleeps: true, span,
   draw(p, E, LS) {
     const w = E.world, x = sx(E, p, 10);
     const key = `place-${name}|${w.region}`; if (PW.propLater(E, key, "place", name, w.region)) blitProp(E, key, x, Math.floor(H * 0.835), LS);   // (settings.js PLACE)
     w.hideParty = p.t > 6 && p.left > 4;
-    if (w.sun()[0] > -5 && p.t > 10 && p.left > 4) p.left = 4;      // morning: out they come
+    if (!w.sleepLeft() && w.sun()[0] > -5 && p.t > 10 && p.left > 4) p.left = 4;      // morning: out they come
   } });
 
 PW.MOMENTS.push(
@@ -45,7 +45,6 @@ PW.MOMENTS.push(
   { kind: "nap", weight: 0.5, dur: [120, 240], sit: true, when: (w) => midday(w) && warm(20)(w), regions: ["greenmere", "emberwood"] },
   { kind: "flute", weight: 0.4, dur: [40, 80], sit: true, when: dusk },
   { kind: "offering", weight: 1.0, dur: [12, 20], sit: false, when: () => true, regions: ["frostspire", "skyreach"] },
-  { kind: "inn", weight: 1.5, dur: [12 * 3600, 12 * 3600], sit: false, when: (w) => { const h = w.date().getHours(); return h >= 0 && h < 4; } },
   { kind: "castle-night", weight: 50, dur: [12 * 3600, 12 * 3600], sit: false, when: (w) => w.arcs.castleNight === PW.dayOrdinal(w.now) && w.sun()[0] < -2 && w.date().getHours() >= 12 },
 );
 

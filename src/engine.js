@@ -119,7 +119,6 @@ class Engine extends PW.Stage {
       LS.beta = P.beta + (LS.beta - P.beta) * w.fade; LS.hazeK = 1 - Math.exp(-LS.beta);
     }
   }
-  grade(LS) { this.world.rhythm.grade(LS, this.world); }   // the day's mood (rhythm.js)
   lightSet(LS, dtWorld) { PX.motionSteps(dtWorld, dt => this.life.update(dt, LS)); this.life.dt = dtWorld; this.life.surfaced = false; }   // (the ground's surface drawn once this frame: life.surface)
   drawSky(LS) {
     const g = this.g, w = this.world;
@@ -817,7 +816,7 @@ class Engine extends PW.Stage {
     const w = this.world;
     this.critterLeft -= dt;
     if (this.critterLeft <= 0) {
-      this.critterLeft = w.rng.uniform(25, 90) / w.rhythm.critters(w);   // more about on a wild day
+      this.critterLeft = w.rng.uniform(25, 90) / PW.stirring(w);   // more about in spring, fewer in the cold (ecology.js)
       // (one the land is home to, about at this hour and warm enough; none of the fox's prey while a fox is about: ecology.js)
       const foxNear = this.critters.some((c) => c.kind === "fox"), kind = PW.critterNow(w, w.rng, foxNear);
       if (!kind) return this.walkCritters(dt);

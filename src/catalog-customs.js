@@ -8,11 +8,13 @@ const white=[241,230,204],red=[188,52,42],gold=[232,171,68],wood=[133,84,51],
   dark=[56,46,50],iron=[82,77,84],green=[76,127,58],pink=[255,183,183],blue=[62,95,140];
 const fair=w=>day(w)&&!["rain","storm"].includes(w.weather);
 const evening=w=>dusk(w)||night(w);
+const toNoon=w=>(12-PW.DAY_HOUR-(w.hour()+24-PW.DAY_HOUR)%24)/24;   // (days from now to the waking day's noon)
 function date(season,n,test=fair){
-  // (a holiday is one whole waking day, 5 am to 5 am, whatever hour the season itself turned at: counted at that day's noon)
-  const holiday=w=>{const toNoon=(7-(w.hour()+19)%24)/24;return w.season===season && Math.floor(n<0?w.seasonLeft-toNoon:w.seasonSince+toNoon)===(n<0?-n-1:n);};
-  return Object.assign(w=>holiday(w)&&test(w),{holiday});
+  // (a holiday is one whole waking day, whatever hour the season itself turned at: counted at that day's noon. away: how many days until it, below 0 once past)
+  const away=w=>w.season!==season?Infinity:n<0?Math.floor(w.seasonLeft-toNoon(w))+n+1:n-Math.floor(w.seasonSince+toNoon(w));
+  return Object.assign(w=>away(w)===0&&test(w),{away});
 }
+const sunDay=(which,test)=>Object.assign(w=>PW.isAstroDay(w.now,which)&&test(w),{away:w=>PW.isAstroDay(w.now,which)?0:Infinity});   // (a solstice)
 const mirror=w=>PW.seasonReg(w.region,w.scene[1]).mirror;
 const scenes=[];
 function country(region,entries){
@@ -45,7 +47,7 @@ country("applewick",[
 ]);
 country("deepwood",[
   ["tree-lights","The tree-houses lit","common",dusk],
-  ["glade-fire","Fire in the glade","calendar",w=>PW.isAstroDay(w.now,"december")&&evening(w)],
+  ["glade-fire","Fire in the glade","calendar",sunDay("december",evening)],
   ["forest-deer","Deer at the forest edge","common",w=>dusk(w)||dawn(w)]
 ]);
 country("rustfield",[
@@ -80,7 +82,7 @@ country("jadestep",[
   ["river-lights","Lantern night on the river","calendar",date("autumn",4,evening)]
 ]);
 country("bramblemoor",[
-  ["ring-fire","Midsummer on the stone ring","calendar",w=>PW.isAstroDay(w.now,"june")&&dusk(w)],
+  ["ring-fire","Midsummer on the stone ring","calendar",sunDay("june",dusk)],
   ["chapel-bell","The storm chapel's bell in the mist","rare",w=>w.weather==="fog"],
   ["shearing","Shearing","calendar",date("summer",2)],
   ["peat-cutting","Peat cutting","common",fair]
@@ -97,15 +99,20 @@ country("greenmere",[
 PW.CATALOG.push(...scenes);
 // Evening decorations stay out after the daytime procession has passed.
 const holidays=new Map();
-for(const c of scenes)if(c.when.holiday){
+for(const c of scenes)if(c.when.away){
   const [region]=c.regions;
   if(!holidays.has(region))holidays.set(region,[]);
-  holidays.get(region).push(c.when.holiday);
+  holidays.get(region).push(c.when.away);
 }
-// The fen's weekly lantern night has no dated procession.
-PW.festivalEvening=w=>w.region==="glimmerfen"
-  ? w.rhythm.day(w.now).theme.id==="festival"
-  : !!holidays.get(w.region)?.some(today=>today(w));
+// The fen's lantern night has no dated procession: it is kept whenever the Rose is full.
+holidays.set("glimmerfen",[w=>Math.round((0.5-w.sky.rosePhase(w.now+toNoon(w)*PW.DAY))*PW.ROSE_CYCLE)]);
+const EVE=5;                                              // days a holiday is got ready for
+/* How near the people here are to a holiday of theirs: 1 on the day, a little while it is got ready for, else 0. */
+PW.festive=w=>Math.max(0,...(holidays.get(w.region)||[]).map(away=>{const d=away(w);return d===0?1:d>0&&d<=EVE?.4*(1-d/(EVE+1)):0;}));
+PW.festivalEvening=w=>PW.festive(w)===1;
+/* Market days: every so many days, by each people's own count (docs/world/CULTURES.md), and which of them. */
+const MARKETS={greenmere:[7,6],tidewatch:[6,1],jadestep:[5,2],emberwood:[8,5],glimmerfen:[9,4],bramblemoor:[11,9]};
+PW.marketDay=w=>{const m=MARKETS[w.region];return !!m&&w.rhythm.day(w.now).d%m[0]===m[1];};
 PW.customs=scenes;
 
 

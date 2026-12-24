@@ -4,7 +4,7 @@
 "use strict";
 const PW = G.PW;
 const { W, H, HORIZON, G0, HW, HH, Rng, EV, prop, blitProp, person, npcOnto, mul } = PW;
-const { day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, windy, walker, FEET_Y, fade, midday, fixed, ahead, backX, startBack, SET_Y } = EV;
+const { day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, windy, calm, walker, FEET_Y, fade, midday, fixed, ahead, backX, startBack, SET_Y } = EV;
 const any = null;
 const BACK_Y = G0 + 1;                        // standing on the near layer's ground line (feet at +3 sank into the ground layer drawn after)                       // the foot of things standing just behind the road
 const VERGE_Y = Math.floor(H * 0.83);        // the far edge of the path
@@ -268,9 +268,9 @@ PW.CATALOG.push(
       PW.drawn(E, "painting|" + [top, sky, land, fol, e.stage].join("|"), 12, 9, E.snap(x0) + 5, y0 + 7, LS, PW.paintedPicture(R, e.stage, "bars"), { ground: 0 });
       return ok;
     } },
-  // Sunday, a still day: a family out on the verge with a blanket and a basket
-  { id: "picnic", variants: 3, name: "A Sunday picnic", tier: "uncommon", regions: ["greenmere", "reedwater", "bramblemoor", "emberwood", "jadestep", "tidewatch"],
-    when: (w) => w.rhythm.day(w.now).theme.id === "still" && day(w) && is("clear", "overcast")(w) && !PW.seasonReg(w.region, w.scene[1]).snow, dur: 300, layer: "road",
+  // a warm, quiet day: a family out on the verge with a blanket and a basket
+  { id: "picnic", variants: 3, name: "A picnic", tier: "uncommon", regions: ["greenmere", "reedwater", "bramblemoor", "emberwood", "jadestep", "tidewatch"],
+    when: (w) => midday(w) && warm(15)(w) && calm(w) && is("clear", "overcast")(w), dur: 300, layer: "road",
     // the family on the checked blanket, a couple under a parasol, or someone reading with the dog asleep
     init(e, E) { e.x = ahead(E); e.p = ["picnic", "picnic2", "picnic3"][new Rng(e.seed + 5).integers(3)]; }, draw(e, E, LS) { return fixed(E, e, e.p, VERGE_Y - 2, LS); } },
   { id: "cartographer", name: "Cartographer", tier: "rare", regions: any, when: day, dur: 200, layer: "road",

@@ -78,7 +78,7 @@ const TOWNS = [
   placed("night-market", "Night market", "rare", ["emberwood", "mycelium"], night),
   placed("fort", "Abandoned fort", "uncommon", ["emberwood", "glimmerfen", "bramblemoor"], () => true),
   placed("market", "Market day", "uncommon", ["greenmere", "bramblemoor", "tidewatch", "jadestep", "emberwood", "glimmerfen"],
-    (w) => day(w) && w.rhythm.day(w.now).theme.id === "market", { entry: { dur: 1200 } }),
+    (w) => day(w) && PW.marketDay(w), { entry: { dur: 1200 } }),
   placed("watermill", "Watermill", "uncommon", ["reedwater"], () => true, { anim(e, E, LS, x, a) {   // the wheel, six drawings to a paddle's way round
     e.turn = (e.turn || 0) + since(e, E) * 0.35; const [dx, , size] = a.hubs[0], k = Math.floor(e.turn / (Math.PI / 8) * 6) % 6;
     for (let i = 0; i < 6; i++) PW.propLater(E, `mill-wheel-${i}`, "model", "millwheel", size, i, Math.round(5.4 * size), Math.round(5 * size), 0.12);
@@ -102,7 +102,7 @@ const oldTree = { id: "old-tree", name: "The Old Tree", tier: "arc", regions: an
     return x > -95;
   } };
 
-/* Friday night, late: fireworks over the far hills. Shells climb with a spark trail and burst - a peony of sparks, a
+/* A holiday's night, late: fireworks over the far hills. Shells climb with a spark trail and burst - a peony of sparks, a
  * ring, a willow whose gold falls slowly in long streamers - under gravity, slowed by the air and carried by the one
  * wind, cooling in steps (light, not paint: E.emit); each burst lights the land and the water for a moment (a light of
  * the world) and leaves its smoke hanging in the air, drifting off; the last minutes end in a finale. */

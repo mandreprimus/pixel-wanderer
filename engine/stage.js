@@ -23,7 +23,6 @@
  *   lightBegin(dtReal, dtWorld) -> LS the light's state (sky.js lightState with the project's inputs), its wetness, the
  *                                    shadow's direction (sdFrame); the stage then lays on the sun or moon, the ranges'
  *                                    shade, the painter
- *   grade(LS)                        the day's mood on the light (the painter's: Pixel Wanderer's rhythm.js)
  *   lightSet(LS, dtWorld)            the light is known: what changes with it (the air near the ground, wetness)
  *   drawSky(LS, dtWorld)             the sky behind everything (default: the light state's three colours, banded)
  *   drawAir(LS, dtWorld)             what is in the sky (default: the clouds)
@@ -289,7 +288,6 @@ class Stage {
     this.lsLast = LS; this.sdFrame = this.shadowDir(LS); this.profBudget = 3;
     return LS;
   }
-  grade() {}
   lightSet() {}
   /* The sky: by default the light state's colours from the top of the frame to the horizon, in bands of two rows. */
   drawSky(LS) {
@@ -1912,10 +1910,9 @@ class Stage {
       LS.prof = !noSh && el > 0 && el < 24 && slope < H / 8
         ? { slope, side: Math.sign(east), key: Math.round(Math.sign(east)*Math.atan(slope)*180) } : null;
       LS.sunEl = sel; LS.alpen = sel < 0.5 && sel > -7 && LS.afterglow > 0.03 && !offL("src-sky") ? LS.glow.map((v) => PX.srgb2lin(v) * LS.afterglow * 0.3 * Math.max(...E.Hu)) : null; }
-    const mult0 = LS.mult.slice();                     // (what the mood and the failing light do to it, below, as a tint on the sources: LS.tint)
-    const painter = !offL("painter");                  // (pw ledger: the painter's part off - the day's mood, the contrast, the split, the colour script)
-    if (painter) this.grade(LS);                        // the day's mood (the project's)
-    else LS.keys = null;
+    const mult0 = LS.mult.slice();                     // (what the failing light does to it, below, as a tint on the sources: LS.tint)
+    const painter = !offL("painter");                  // (pw ledger: the painter's part off - the contrast, the split, the colour script)
+    if (!painter) LS.keys = null;
     // fog, overcast and rain lower the contrast: folded into every colour drawn (see tint)
     LS.split = painter ? clamp(LS.diffuse * 1.4, 0, 1) * (1 - LS.grey) * 0.9 : 0;
     LS.tint = LS.mult.map((v, i) => mult0[i] > 1e-6 ? v / mult0[i] : 1);
