@@ -38,12 +38,12 @@ class Light {
     // light, its area in square metres (regions.js lampSources). A light in the open sky (a firework's burst) is sized
     // where it hangs, over the far land.
     const dRef = C.dist(E.groundPar(E.feetY));
-    const add = (x, y, z, reach, col, own, sky, set, id = null, far = false, full = reach) => {   // full: its reach once eased in   // far: a great light sized where it stands (a lava flow, a burning town: l.far), not by the road
+    const add = (x, y, z, reach, col, own, sky, set, id = null, far = false, full = reach, cell = null) => {   // full: its reach once eased in   // far: a great light sized where it stands (a lava flow, a burning town: l.far), not by the road
       if (reach < 0.5) return;
       // (R: the reach in metres, 1.8 of the px's size - its light falls to nothing 1.2 R out (gpass FS_PL's window): the
       // leader's lantern spreads its pool as far as it did, ~4.7 m)
       const d = C.dist(z), R = 1.8 * reach * (sky || far ? d : dRef) / C.F, box = boxOf(x, y, z, R);
-      if (box) out.push({ x, y, z, R, R0: R * full / reach, px: reach, col, k: 1, own, box, set: set || null, id, wx: x + cam * z });
+      if (box) out.push({ x: cell ?? x, y, z, R, R0: R * full / reach, px: reach, col, k: 1, own, box, set: set || null, id, wx: x + cam * z });
     };
     for (const [name, list] of batches) for (const l of list) { const [x, y, col, rad, a, beam] = l;
       // a light in the open sky (a firework's burst, a falling star; l.sky: noted while the sky was drawn, engine) hangs over
@@ -70,7 +70,7 @@ class Light {
       const camWas = this.camWas ?? cam, xWas = wx - camWas * z, inside = xWas > 8 && xWas < W - 8 && y > 8 && y < H - 8;
       const re = p == null ? (inside && this.camWas != null ? reach * ea : reach) : p.reach + (reach - p.reach) * ea, key = kx + "," + ky + "," + zk;
       if (!str.has(key)) str.set(key, []); str.get(key).push({ reach: re, wx, y, z, col, sky, set: l.set || null, id: l.id ?? null, far: !!l.far });
-      add(x, y, z, re, col, l.own || null, sky, l.set || null, l.id ?? null, !!l.far, reach);
+      add(x, y, z, re, col, l.own || null, sky, l.set || null, l.id ?? null, !!l.far, reach, l.cell ?? null);   // (cell: where it is on its bearer's own cells - the picture it is part of lies on whole ones and steps a pixel at a time, and a window's light found a cell of its own would leave its window and come back; its glow is drawn where it truly is)
     }
     for (const c of was.values()) for (const p of c) if (!p.used) {   // a light gone out (or passed off the screen): its light eased out too
       const re = p.reach * (1 - ea), x = p.wx - cam * p.z; if (re < 1 || x < -60 || x > W + 60) continue;
@@ -83,16 +83,17 @@ class Light {
     // many there are.
     this.list = out; this.cut = 0;
   }
+  /* A second moon up (sky.js lightSources moon2: the rose moon beside the moon), or null: its own light from its own direction, which is as the
+   * glints take it (across, up, away); its shadows as the first one's (gpass FS_RAY). */
+  moon2Of(LS) {
+    const m = LS && LS.src && LS.src.P && LS.src.P.moon2; if (!m || m.el <= 2 || 0.2126 * m.D[0] + 0.7152 * m.D[1] + 0.0722 * m.D[2] <= 0.002) return null;
+    const ray = PX.sunLight(m.el, m.az, 1); return { v: [ray.x, -ray.y, -ray.z], c: m.D.slice() };
+  }
   /* The light lit into the picture (gpass lamps), and the one bounce. k: how much the lamps show (night). */
   apply(LS, k) {
     const E = this.E, lamps = this.list.length > 0 && k >= 0.12 && !(PX.off && PX.off.has("src-lamps")), sd = E.sdFrame, bounce = sd && sd.alpha > 0.05 && !(PX.off && PX.off.has("bounce"));
     this.kLast = k; this.laid = !!lamps;
-    // a second moon up (sky.js lightSources moon2: the rose moon beside the moon): its own light from its own direction, with
-    // its own shadows (gpass FS_LAMPS moon2At), the direction as the glints take it (across, up, away)
-    const m2 = LS.src && LS.src.P && LS.src.P.moon2, m2L = m2 ? 0.2126 * m2.D[0] + 0.7152 * m2.D[1] + 0.0722 * m2.D[2] : 0;
-    let moon2 = null;
-    if (m2 && m2.el > 2 && m2L > 0.002) { const ray = PX.sunLight(m2.el,m2.az,1);
-      moon2 = { v: [ray.x,-ray.y,-ray.z], c: m2.D.slice() }; }
+    const moon2 = this.moon2Of(LS);
     this.moon2 = moon2;
     if (!lamps && !bounce && !moon2) return;
     const under = LS.under || 0;

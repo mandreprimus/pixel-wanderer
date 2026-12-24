@@ -76,11 +76,6 @@ const GLOW_STYLES = new Map();   // (each with what it is made of, when the draw
 PX.noteGlowStyle = (s, mat = null) => { if (GLOW_STYLES.size > 4000) GLOW_STYLES.clear(); if (mat != null || !GLOW_STYLES.has(s)) GLOW_STYLES.set(s, mat); return s; };
 PX.isGlowStyle = (s) => GLOW_STYLES.has(s);
 PX.glowMatOf = (s) => GLOW_STYLES.get(s) ?? null;
-/* The colours PX.litCss hands out lit by the sun's light alone (no shade asked for): a fill of one on the ground is a
- * matte thing standing in the scene, and takes the shade where it stands (engine.shadeFill). A bounded set, as above. */
-const LIT_STYLES = new Map();
-PX.noteLitStyle = (s, v) => { if (!LIT_STYLES.has(s)) { if (LIT_STYLES.size > 4000) LIT_STYLES.clear(); LIT_STYLES.set(s, v); } return s; };
-PX.litOf = (s) => LIT_STYLES.get(s);
 /* The thin ones (a < 1: a fog's bank, a wet shine, paper the light shows through) - a medium lit by the one light, dark only
  * because the light is (a pale fog at night): the light's own, never a darkening laid over the picture (tests/canvas.js
  * lightAudit asks). A bounded set, as above. */

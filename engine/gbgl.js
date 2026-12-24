@@ -122,8 +122,6 @@ void main() {
       A.rgb += (SNOWC - A.rgb) * sn; }
     C = b2.z > 0.5 ? unpre(at_c(cs, q + ivec2(b4.zw))) : vec4(0.0);
     if (b2.x >= 0.0) sh = floor(at_s(ss, q).r * 255.0 + 0.5);
-  } else if (kind == 0) {
-    if (b2.x < -1.5) sh = -b2.x - 2.0;                     // a fill's shade, given (engine.shadeFill: a thing on the ground in a shadow)
   } else if (kind == 5) {
     C = b2.z > 0.5 ? unpre(at_c(cs, t + ivec2(b4.zw))) : vec4(0.0);
   }
@@ -265,7 +263,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     const V = this.verts, b = this.nq * 4 * FLOATS, f = (o.face ?? this.FACE_OUT) >>> 0, w = (o.word ?? 0) >>> 0;
     V[b] = x0; V[b + 1] = y0; V[b + FLOATS] = x1; V[b + FLOATS + 1] = y0; V[b + 2 * FLOATS] = x1; V[b + 2 * FLOATS + 1] = y1; V[b + 3 * FLOATS] = x0; V[b + 3 * FLOATS + 1] = y1;
     const q = b + 2;   // the rest, the same at the four corners: written once and copied
-    V[q] = o.ox || 0; V[q + 1] = o.oy || 0; V[q + 2] = o.kind; V[q + 3] = o.z || 0; V[q + 4] = o.st || 0; V[q + 5] = o.ft ?? -1; V[q + 6] = cs; V[q + 7] = ns; V[q + 8] = o.s ? ss : o.shK ? -2 - o.shK : -1;   // (a fill's own shade, given: -2 - its level)
+    V[q] = o.ox || 0; V[q + 1] = o.oy || 0; V[q + 2] = o.kind; V[q + 3] = o.z || 0; V[q + 4] = o.st || 0; V[q + 5] = o.ft ?? -1; V[q + 6] = cs; V[q + 7] = ns; V[q + 8] = o.s ? ss : -1;
     V[q + 9] = o.flipW || 0; V[q + 10] = o.col ? 1 : 0; V[q + 11] = o.sc || 1; V[q + 12] = f & 0xffff; V[q + 13] = f >>> 16; V[q + 14] = w & 0xffff;
     V[q + 15] = w >>> 16; V[q + 16] = o.gx || 0; V[q + 17] = o.cw || 1; V[q + 18] = o.cox || 0; V[q + 19] = o.coy || 0; V[q + 20] = o.nox || 0;
     V[q + 21] = o.noy || 0; V[q + 22] = o.a ? as : -1; V[q + 23] = o.m ? ms : o.mid ? -2 - o.mid : -1;   // (its material: the source's ids, or a fill's own)

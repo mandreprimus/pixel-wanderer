@@ -48,7 +48,7 @@ const { FEET_Y } = PX;   // (gen.js: the shared rows)
  *   [REC.POND, piece, x, layerName, clip]                          the water in a piece of the ground, laid before what floats on it and before the ground round it
  *   [REC.IMAGE, src, x0, y0, flip, sy0, sy1, layerName, sx0, sx1, graw, img, par, xs, ys, off]   (par: its own pace when the drawing gave one, E.gbPar; xs, ys: x0, y0 on the screen's grid; off: how far from x0 it truly lies, gbgl.js PX.TRUE)   a lit image (a sprite, a prop): the rows
  *                                                                  sy0..sy1 and columns sx0..sx1 of src drawn at x0, y0
- *   [REC.FILL, glow, x0, y0, x1, y1, layerName, styleWord, face, shade, par, box, material]   (box: [x0, y0, x1, y1] on the screen's grid)   a rectangle filled (glow 255: a light's own fill;
+ *   [REC.FILL, glow, x0, y0, x1, y1, layerName, styleWord, face, par, box, material]   (box: [x0, y0, x1, y1] on the screen's grid)   a rectangle filled (glow 255: a light's own fill;
  *                                                                  shade: the sun kept from it already in its colour, 0..255)
  *   [REC.SURFACE, x0, y0, x1, y1, zRow(gy), material, layerName, d32, canvas]   a surface given whole (the sea): flat, facing the sky, made of material
  * A light is an array too, of two shapes: a piece's own lights (c.lights, made with the land) are
@@ -344,8 +344,6 @@ class Stage {
         E.gbAudit[at] = (E.gbAudit[at] || 0) + 1; }
     };
     g.fillRect = function (x, y, w, h) {
-      const sh = E.gbOn && E.curLayer === "ground" && E.gbFace == null ? E.shadeFill(this, x, y, w, h) : null;   // (a matte thing on the ground, in the shade where it stands)
-      if (sh) { const st0 = this.fillStyle; this.fillStyle = sh; fR.call(this, x, y, w, h); E.gbFill(x, y, w, h); E.gbShK = 0; this.fillStyle = st0; return; }
       fR.call(this, x, y, w, h); if (E.gbOn) E.gbFill(x, y, w, h); };
     // Every fill asks the context's transform and fill colour, and the browser builds a new matrix and a new string for each
     // asking (thousands of fills a frame, 10-20 ms headless). Both kept here, forgotten only when changed.
@@ -378,31 +376,6 @@ class Stage {
     const m = this.gbArt(); if (!m || Math.abs(m.a / this.S - 1) > 1e-6) return;
     this.gb.skyRec.push([img.graw, Math.round((a * m.a + m.e - this.ox) / this.S), Math.round((b * m.d + m.f) / this.S), img.width, img.height, this.g.globalAlpha, img]);
   }
-  /* The shade on a thing drawn live on the ground by fills (a catalog creature, a person, a prop): a fill whose colour is
-   * the sun's light alone (PX.litCss, no shade asked: PX.litOf) takes what of the light reaches the ground under it
-   * (lightLeft at its lowest row), as the sun's ray gives the picture pixel by pixel (gpass.js FS_RAY). Each fill is asked at its own foot: a
-   * figure drawn of many fills is shaded part by part, a thin shadow crossing it as a band. The shade asked once a frame
-   * per two-pixel cell; the shaded colours kept. PX.off "livelight": not shaded. Returns the shaded colour, or null. */
-  shadeFill(g, x, y, w, h) {
-    if (g.globalAlpha < 0.5 || g.globalCompositeOperation !== "source-over" || (PX.off && PX.off.has("livelight"))) return null;
-    const st = g.fillStyle, v = PX.litOf(st); if (!v) return null;
-    const LS = this.lsLast; if (!LS || !this.sdFrame) return null;
-    const m = this.gbArt(); if (!m) return null;
-    const S = this.S, cx = Math.round(((x + w / 2) * m.a + m.e - this.ox) / S), fy = Math.round(((y + h) * m.d + m.f) / S) - 1;
-    if (fy <= G0 + 2 || fy >= H || cx < 0 || cx >= W) return null;
-    // (each two-pixel cell's shade kept a fifth of a second: the shadows move slowly, and a wood full of small things asked
-    // thousands a frame - 1.3 ms in the Deepwood)
-    const C = this.shFill || (this.shFill = { at: new Map(), css: new Map() }); if (C.at.size > 6000) C.at.clear(); if (C.css.size > 6000) C.css.clear();
-    const k = (cx >> 1) * 512 + fy; let e = C.at.get(k);
-    if (!e || this.t - e.t > 0.2) { const sv = Math.round(this.inShade(cx, fy, this.sdFrame, 0) * 32), Q = LS.shadeQ;   // (lightLeft's, in 32 steps)
-      C.at.set(k, e = { t: this.t, q: sv > 0 && Q ? [...Q.map((c) => Math.round(32 - sv * (1 - c))), sv] : null }); }
-    const q = e.q;
-    if (!q) return null;
-    this.gbShK = Math.min(255, q[3] * 8);   // (into the G-buffer with it: the passes that shade what lies on the ground take it as shade already there)
-    const key = st + q[3]; let out = C.css.get(key);
-    if (!out) C.css.set(key, out = "#" + v.map((c, i) => { const n = Math.round(c * q[i] / 32); return (n < 16 ? "0" : "") + n.toString(16); }).join(""));
-    return out;
-  }
   gbFill(x, y, w, h) {
     const g = this.g; if (g.globalAlpha < 0.5 || g.globalCompositeOperation !== "source-over") return;
     const st = g.fillStyle, al = PX.styleAlpha(st); if (al < 0.5) return;
@@ -410,7 +383,7 @@ class Stage {
     const S = this.S, sx0 = Math.round(x * m.a + m.e - this.ox) / S, sx1 = Math.round((x + w) * m.a + m.e - this.ox) / S, sy0 = Math.round(y * m.d + m.f) / S, sy1 = Math.round((y + h) * m.d + m.f) / S;
     const x0 = Math.round(sx0), x1 = Math.round(sx1), y0 = Math.round(sy0), y1 = Math.round(sy1);
     if (sx1 <= sx0 || sy1 <= sy0) return;
-    const glow = PX.isGlowStyle(st); this.gb.rec.push([REC.FILL, glow ? 255 : 0, x0, y0, x1, y1, this.curLayer, PX.styleWord(st), this.gbFace != null ? PX.skyFace(PX.matId(this.gbFace)) : null, this.gbShK, this.gbPar ?? null, [sx0, sy0, sx1, sy1], glow ? PX.glowMatOf(st) : this.gbFace != null ? PX.matId(this.gbFace) : null]);   // gbFace: the material the fills now are, flat to the sky, when the drawing says (a puddle: "water"); gbShK: the shade already in its colour (shadeFill)
+    const glow = PX.isGlowStyle(st); this.gb.rec.push([REC.FILL, glow ? 255 : 0, x0, y0, x1, y1, this.curLayer, PX.styleWord(st), this.gbFace != null ? PX.skyFace(PX.matId(this.gbFace)) : null, this.gbPar ?? null, [sx0, sy0, sx1, sy1], glow ? PX.glowMatOf(st) : this.gbFace != null ? PX.matId(this.gbFace) : null]);   // gbFace: the material the fills now are, flat to the sky, when the drawing says (a puddle: "water")
   }
 
   // part: "leaf" or "still" - the rim on what sways (src.leaf) or on what stands, apart, so each moves as what it lies on
@@ -725,7 +698,7 @@ class Stage {
       if (collectLights) for (const [lx, ly, col, rad, beam, foot, ax, kind, set] of c.lights) {   // (a light on a standing thing goes with it: by its root, at its foot's row)
         const lk = name + "|" + Math.round(lx + k * CW) + "|" + Math.round(ly); if (this.lightSeen.has(lk)) continue; this.lightSeen.add(lk);
         const lxs = !gnd ? x + lx : foot == null ? this.groundX(x + lx, ly) : this.groundX(x + (ax ?? lx), foot) + lx - (ax ?? lx);
-        const L0 = [lxs, ly, col, rad, alpha * (beam ? PX.beamFlash(this.t, beam, lx + k * CW) : 1) * (kind === "lamp" ? this.lampOn : 1)]; if (set) L0.set = set;   // (a lamp's glass: lit by the hour)   // (set: what it is set in, from its own picture - regions.js lampSources)
+        const L0 = [lxs, ly, col, rad, alpha * (beam ? PX.beamFlash(this.t, beam, lx + k * CW) : 1) * (kind === "lamp" ? this.lampOn : 1)]; if (set) L0.set = set; if (!gnd) L0.cell = Math.round(x) + lx;   // (a lamp's glass: lit by the hour)   // (set: what it is set in, from its own picture - regions.js lampSources)
         // who it is (its place in the world: the same lamp every frame, so light.js eases it as one and never takes it for a
         // new one - P2) and how deep it stands (on the ground, the ground's pace at its foot - where it is drawn - not a
         // read-back of last frame's picture, which can be the heather beside it)
@@ -875,7 +848,7 @@ class Stage {
       if (r[0] === REC.IMAGE) {                                  // a lit image: its own runs and facings, mirrored when drawn flipped
         const [, src, x0, y0, flip, sy0, sy1, name, sx0, sx1, graw, img, par] = r, st = SI[name] || 0, col = w32(graw || rawOf(img) || (img.isLit ? null : src.rgba)); if (!src.rgba) continue;   // (its colours as drawn: already turned over; a picture the scene draws itself holds its own)
         const C0 = Math.max(X0, x0 + (flip ? src.w - sx1 : sx0)), C1 = Math.min(X1, x0 + (flip ? src.w - sx0 : sx1));   // the columns of it drawn
-        const { w, h } = src, foot = y0 + (src.gfootOff ?? h - 1), z = par != null ? par : name === "ground" ? this.zOf("ground", foot) + 0.01 : this.zOf(name);
+        const { w, h } = src, foot = y0 + (src.gfootOff ?? h - 1), z = par != null ? par : name === "ground" ? this.standsAt(foot) : this.zOf(name);
         const nrm = src.nrmPacked || PX.normalsPacked(src), s32 = src.n32 || (src.n32 = new Uint32Array(nrm.buffer, nrm.byteOffset, nrm.length >> 2)), rows = this.chunkSpans(src);
         for (let y = Math.max(0, sy0); y < Math.min(h, sy1); y++) { const gy = y0 + y; if (gy < Y0 || gy >= Y1) continue; const rr = rows[y], o = gy * GW;
           for (let q = 0; q < rr.length; q += 2) {
@@ -894,11 +867,11 @@ class Stage {
           if (col) gb.C.set(col.subarray((gy - y0) * W + a0, (gy - y0) * W + a1), o + a0); else gb.C.fill(0, o + a0, o + a1); }
         continue;
       }
-      const [, mat, x0, y0, x1, y1, name, word, given, shK, par] = r, st = SI[name] || 0, face = given != null ? given : mat ? (PX.GB_FACE_OUT & 0x00ffffff) | (mat << 24) : PX.GB_FACE_OUT;   // an opaque fill: facing out, matte or its own light
-      const z = par != null ? par : name === "ground" ? this.zOf("ground", y1 - 1) + 0.01 : this.zOf(name), a0 = Math.max(X0, x0), a1 = Math.min(X1, x1);
+      const [, mat, x0, y0, x1, y1, name, word, given, par] = r, st = SI[name] || 0, face = given != null ? given : mat ? (PX.GB_FACE_OUT & 0x00ffffff) | (mat << 24) : PX.GB_FACE_OUT;   // an opaque fill: facing out, matte or its own light
+      const z = par != null ? par : name === "ground" ? this.standsAt(y1 - 1) : this.zOf(name), a0 = Math.max(X0, x0), a1 = Math.min(X1, x1);
       if (a1 <= a0) continue;
       for (let gy = Math.max(Y0, y0); gy < Math.min(Y1, y1); gy++) { const o = gy * GW; Z.fill(z, o + a0, o + a1); gb.S.fill(st, o + a0, o + a1);
-        N32.fill(face, o + a0, o + a1); MM.fill(r[12] || 0, o + a0, o + a1); gb.C.fill(word, o + a0, o + a1); gb.SH.fill(shK || 0, o + a0, o + a1);
+        N32.fill(face, o + a0, o + a1); MM.fill(r[11] || 0, o + a0, o + a1); gb.C.fill(word, o + a0, o + a1); gb.SH.fill(0, o + a0, o + a1);
         gb.FT.fill(given != null ? -1 : y1 - 1, o + a0, o + a1); }   // (a fill stands on its lowest row; one the drawing calls a surface, on none)
     }
     if (!win) this.depthMade();
@@ -919,7 +892,7 @@ class Stage {
    * and loads it back (made in two parts it costs 10-30 ms a frame). */
   gbChip(from = 0, to = this.gb.rec.length, last = false) {   // from, to: the records this part makes (from 0: a new frame's, cleared first); last: the frame's whole now (packed for gbAsk)
     const C = this.gbGL, gb = this.gb, SI = PX.GB_STAGE_ID, K = PX.GBufGL.K, GW = W, GH = H, o = this.gbQ || (this.gbQ = {});
-    const set = (kind, z, st, ft) => { o.kind = kind; o.z = z; o.st = st; o.ft = ft; o.ox = o.oy = o.cox = o.coy = o.nox = o.noy = o.gx = o.cw = o.sc = o.flipW = o.shK = o.off = 0; o.c = o.n = o.s = o.a = o.m = null; o.col = false; o.face = o.word = o.mid = undefined; return o; };
+    const set = (kind, z, st, ft) => { o.kind = kind; o.z = z; o.st = st; o.ft = ft; o.ox = o.oy = o.cox = o.coy = o.nox = o.noy = o.gx = o.cw = o.sc = o.flipW = o.off = 0; o.c = o.n = o.s = o.a = o.m = null; o.col = false; o.face = o.word = o.mid = undefined; return o; };
     // a source's facings: the chip light's own copy when it has one (in its atlas, at nox, noy), not a second upload of the same bytes
     // (and its own colour, albedo, the chip light's base beside its facings at the same place; none: worked out from its lit colour)
     const nrmOf = (src, w, h) => { const M = src.chipM; if (M && M.owner === this.chip && M.nrm) return [M.nrm, M.sx || 0, M.sy || 0, M.base || null, M.aux || null];
@@ -967,7 +940,7 @@ class Stage {
         const [, src, xa, ya, flip, sy0, sy1, name, sx0, sx1, graw, img, par, xs, ys, off] = r, st = SI[name] || 0; if (!src.rgba) continue;
         const pic = C.picture(img), [cox, coy] = C.picOff; if (!pic) continue;
         const x0 = fx ? onGrid(xs) : xa, y0 = fy ? Math.round(ys * C.GY) / C.GY : ya;
-        const { w, h } = src, foot = ya + (src.gfootOff ?? h - 1), z = par != null ? par : name === "ground" ? this.zOf("ground", foot) + 0.01 : this.zOf(name);
+        const { w, h } = src, foot = ya + (src.gfootOff ?? h - 1), z = par != null ? par : name === "ground" ? this.standsAt(foot) : this.zOf(name);
         set(K.IMAGE, z, st, foot); o.off = xa + off - x0; o.c = pic; o.cox = cox; o.coy = coy; [o.n, o.nox, o.noy, o.a, o.m] = nrmOf(src, w, h); o.col = true; o.flipW = flip ? w : 0; o.ox = x0; o.oy = y0;
         if (src.farB) { o.s = C.array(src.farB, w, h); o.z = PX.CAM.par(src.farR[0]); o.sc = src.farR[0] / src.farR[1]; }   // (a wide place: each pixel as far off as it is)
         C.quad(Math.max(0, x0 + (flip ? w - sx1 : sx0)), Math.max(0, y0 + Math.max(0, sy0)), Math.min(GW, x0 + (flip ? w - sx0 : sx1)), Math.min(GH, y0 + Math.min(h, sy1)), o);
@@ -979,10 +952,10 @@ class Stage {
           o.col = !!pic; o.ox = 0; o.oy = y0; C.quad(Math.max(0, x0), gy, Math.min(GW, x1), gy + 1, o); }
         continue;
       }
-      const [, mat, xa0, ya0, xa1, ya1, name, word, given, shK, par, fb] = r, st = SI[name] || 0;   // an opaque fill
+      const [, mat, xa0, ya0, xa1, ya1, name, word, given, par, fb] = r, st = SI[name] || 0;   // an opaque fill
       const x0 = fx && fb ? onGrid(fb[0]) : xa0, x1 = fx && fb ? onGrid(fb[2]) : xa1, y0 = fy && fb ? Math.round(fb[1] * C.GY) / C.GY : ya0, y1 = fy && fb ? Math.round(fb[3] * C.GY) / C.GY : ya1;
-      set(K.FILL, par != null ? par : name === "ground" ? this.zOf("ground", ya1 - 1) + 0.01 : this.zOf(name), st, given != null ? -1 : ya1 - 1); o.off = fb ? fb[0] - x0 : 0;
-      o.face = given != null ? given : mat ? (PX.GB_FACE_OUT & 0x00ffffff) | (mat << 24) : PX.GB_FACE_OUT; o.word = word; o.shK = shK || 0; o.mid = r[12] || undefined;
+      set(K.FILL, par != null ? par : name === "ground" ? this.standsAt(ya1 - 1) : this.zOf(name), st, given != null ? -1 : ya1 - 1); o.off = fb ? fb[0] - x0 : 0;
+      o.face = given != null ? given : mat ? (PX.GB_FACE_OUT & 0x00ffffff) | (mat << 24) : PX.GB_FACE_OUT; o.word = word; o.mid = r[11] || undefined;
       C.quad(Math.max(0, x0), Math.max(0, y0), Math.min(GW, x1), Math.min(GH, y1), o);
     }
     C.cam = this.world.camXf || 0; C.end(last);   // (the camera it is made under: gbAsk reprojects by the move since)
@@ -1007,7 +980,7 @@ class Stage {
   /* A light held by something standing on the ground (a traveler's lantern, the camp's fire): its depth is its holder's,
    * the depth of the row its feet stand on (as its sprite's, buildDepth), not whatever lies under the light's own pixel
    * (past a lantern held out at arm's length, the land beyond). light.js reads it as l.z. */
-  held(l, foot, own = null) { l.z = this.zOf("ground", foot) + 0.01; if (own) l.own = own; return l; }   // (own: the holder's box, which does not shade its own light: light.js)
+  held(l, foot, own = null) { l.z = this.standsAt(foot); if (own) l.own = own; return l; }   // (own: the holder's box, which does not shade its own light: light.js)
   /* Light falling on what is already drawn (a lamp's pool, a shaft of sun): each pixel's colour times (1 + L), L the
    * mask's alpha at that art pixel (one factor for all channels, so a colour gets brighter, not whiter: matte), plus
    * an optional tint added on top, by the chip's blend (colour x picture + picture). Light is not dimmed by the globalAlpha it finds,
@@ -1049,11 +1022,11 @@ class Stage {
    * fills lying within 2 px of each other one source, as a window's panes. Each at its own depth. Returns where it stopped. */
   emitOf(from) {
     const rec = this.gb.rec, C = PX.CAM, to = rec.length, fills = [];
-    const zAt = (layer, par, foot) => par ?? (layer !== "ground" && PAR[layer] != null ? PAR[layer] : this.groundPar(foot));
+    const zAt = (layer, par, foot) => par ?? (layer !== "ground" && PAR[layer] != null ? PAR[layer] : this.standsAt(foot));
     for (let i = from; i < to; i++) { const r = rec[i];
       if (r[0] === REC.IMAGE) { const src = r[1]; if (!src || !src.emit || src.emitListed) continue;
         const S = PX.emitters(src); if (!S || !S.length) continue;
-        const w = src.w ?? src.W, h = src.h ?? src.H, foot = r[3] + (src.gfootOff != null ? src.gfootOff + (src.y || 0) : h), z = zAt(r[7], r[12], foot), mpp = C.dist(z) / C.F;
+        const w = src.w ?? src.W, h = src.h ?? src.H, foot = r[3] + (src.gfootOff != null ? src.gfootOff + (src.y || 0) : h - 1), z = zAt(r[7], r[12], foot), mpp = C.dist(z) / C.F;
         for (const s of S) { if (s.y < r[5] || s.y > r[6] || s.x < r[8] || s.x > r[9]) continue;
           const rad = PX.emitReach(s.n, mpp); if (rad < 1) continue;
           const L = [r[2] + (r[4] ? w - s.x : s.x), r[3] + s.y, s.col, rad, s.lamp ? this.lampOn * PX.upLate(s.x, s.y, (this.lsLast.asleep || 0) * (src.sleeps || 0), src.pane) : 1]; if (!L[4]) continue; L.z = z; if (s.set) L.set = s.set; this.lights.push(L); } }
@@ -1064,11 +1037,11 @@ class Stage {
         if (p[6] === q[6] && p[2] <= q[4] + 2 && q[2] <= p[4] + 2 && p[3] <= q[5] + 2 && q[3] <= p[5] + 2) up[root(b)] = root(a); }
       const src = new Map();
       for (let k = 0; k < fills.length; k++) { const f = fills[k], key = root(k), wd = f[7], ar = (f[4] - f[2]) * (f[5] - f[3]);
-        const cr = (wd & 255) / 255, cg = ((wd >> 8) & 255) / 255, cb = ((wd >> 16) & 255) / 255, lv = ar * (0.3 * cr + 0.59 * cg + 0.11 * cb) * PX.emitK(f[12]);
+        const cr = (wd & 255) / 255, cg = ((wd >> 8) & 255) / 255, cb = ((wd >> 16) & 255) / 255, lv = ar * (0.3 * cr + 0.59 * cg + 0.11 * cb) * PX.emitK(f[11]);
         let c = src.get(key); if (!c) src.set(key, c = { n: 0, x: 0, y: 0, r: 0, g: 0, b: 0, foot: -1, f });
         c.n += lv; c.x += (f[2] + f[4]) * 0.5 * lv; c.y += (f[3] + f[5]) * 0.5 * lv; c.r += cr * lv; c.g += cg * lv; c.b += cb * lv; c.foot = Math.max(c.foot, f[5]); }
       for (const c of src.values()) { if (c.n <= 0) continue;
-        const z = zAt(c.f[6], c.f[10], c.foot), rad = PX.emitReach(c.n, C.dist(z) / C.F); if (rad < 1) continue;
+        const z = zAt(c.f[6], c.f[9], c.foot - 1), rad = PX.emitReach(c.n, C.dist(z) / C.F); if (rad < 1) continue;
         const m = Math.max(c.r, c.g, c.b) || 1, L = [c.x / c.n, c.y / c.n, [c.r / m, c.g / m, c.b / m], rad, 1]; L.z = z; this.lights.push(L); } }
     return to;
   }
@@ -1178,7 +1151,9 @@ class Stage {
   standAll() { const Q = this.rowQ; this.rowQ = null; if (Q) for (const q of Q.sort((a, b) => a[0] - b[0] || a[1] - b[1])) { this.footNow = 0; q[2](); } this.footNow = 0; }
   /* The pace of what shines at row y while the ground's things are drawn: of the row its bearer's feet are on (footNow: the lowest
    * feet of what is being drawn, noted by what draws it) - a star on a tree is as far off as the tree, not as the field behind it. */
-  paceAt(y) { return this.groundPar(Math.max(G0 + 2, y, this.footNow || 0)); }
+  paceAt(y) { return this.standsAt(Math.max(G0 + 2, y, this.footNow || 0)); }
+  /* The pace of what stands with its foot on row y: the ground's there and a hair nearer, so that it is before the ground it stands on. All that stands, and every light it bears, asks here. */
+  standsAt(foot) { return this.zOf("ground", foot) + 0.01; }
   /* The things standing on the ground (Layer.stand): each moves with the row its foot is on, lit as land is, and goes
    * into the depth map at its foot's depth, as a traveler does. */
   drawStanders(list, LS, h, tk) {
@@ -1496,11 +1471,19 @@ class Stage {
 
   /* A mill's four sails about (x, y), r long, turned by t: each its stock and, on its trailing side from a sixth of the way out, a lattice of bars with cloth between
    * (near, the bars stand apart and the hem shows; a few px long, a stock and a scrap of cloth). lit(colour) -> what it is in this light. */
-  sails(x, y, r, t, lit) { const g = this.g, wide = Math.max(1, Math.round(r * 0.19)), cloth = lit([236, 228, 206]), shade = lit([206, 192, 168]), wood = lit([128, 98, 78]);
-    for (let k = 0; k < 4; k++) { const an = t + k * Math.PI / 2, c = Math.cos(an), s = Math.sin(an), dot = (j, q) => g.fillRect(this.snap(x + c * j - s * q), Math.round(y + s * j + c * q), 1, 1);
-      if (r >= 6) for (let j = Math.round(r * 0.17) * 2; j <= r * 2; j++) for (let q = 1; q <= wide * 2; q++) { const J = j >> 1, bar = r >= 16 && (J % 4 === 0 || q >= wide * 2 - 1); g.fillStyle = bar ? wood : r < 16 ? cloth : q < wide ? cloth : shade; dot(j / 2, q / 2 + 0.5); }
-      g.fillStyle = r >= 6 ? wood : lit([210, 200, 180]); for (let j = 2; j <= r * 2; j++) { dot(j / 2, 0); if (r >= 24) dot(j / 2, -0.6); } }
-    g.fillStyle = lit([112, 92, 78]); const hub = r >= 24 ? 3 : 1; g.fillRect(this.snap(x) - (hub >> 1), Math.round(y) - (hub >> 1), hub, hub); }
+  sails(x, y, r, t, lit) {
+    // (turned, its frame is asked at every half pixel so that no gap shows, and most pixels are asked several times: put together first in cells of the screen's grid, the last asked on
+    // top, then drawn as each row's runs of one colour)
+    const g = this.g, S = this.S, wide = Math.max(1, Math.round(r * 0.19)), R = Math.ceil(r + wide + 3), w = 2 * R * S, h = 2 * R, X0 = Math.round(x * S) - R * S, Y0 = Math.round(y) - R;
+    const n = w * h, C = this.sailCells && this.sailCells.length >= n ? this.sailCells.fill(0, 0, n) : (this.sailCells = new Uint8Array(n)), WOOD = 1, CLOTH = 2, SHADE = 3, SPAR = 4;
+    for (let k = 0; k < 4; k++) { const an = t + k * Math.PI / 2, c = Math.cos(an), s = Math.sin(an);
+      const dot = (j, q, of) => { const o = (Math.round(y + s * j + c * q) - Y0) * w + Math.round((x + c * j - s * q) * S) - X0; for (let i = 0; i < S; i++) C[o + i] = of; };
+      if (r >= 6) for (let j = Math.round(r * 0.17) * 2; j <= r * 2; j++) for (let q = 1; q <= wide * 2; q++) dot(j / 2, q / 2 + 0.5, r >= 16 && ((j >> 1) % 4 === 0 || q >= wide * 2 - 1) ? WOOD : r < 16 || q < wide ? CLOTH : SHADE);
+      for (let j = 2; j <= r * 2; j++) { dot(j / 2, 0, SPAR); if (r >= 24) dot(j / 2, -0.6, SPAR); } }
+    const wood = lit([128, 98, 78]), col = [null, wood, lit([236, 228, 206]), lit([206, 192, 168]), r >= 6 ? wood : lit([210, 200, 180])];
+    for (let b = 0; b < h; b++) for (let a = 0, o = b * w; a < w;) { const v = C[o + a]; let e = a + 1; while (e < w && C[o + e] === v) e++; if (v) { g.fillStyle = col[v]; g.fillRect((X0 + a) / S, Y0 + b, (e - a) / S, 1); } a = e; }
+    g.fillStyle = lit([112, 92, 78]); const hub = r >= 24 ? 3 : 1; g.fillRect(this.snap(x) - (hub >> 1), Math.round(y) - (hub >> 1), hub, hub);
+  }
   /* Smoke from a standing thing's chimneys, into the one air over the road: list [x, y, size] in its picture, which lies at (x0, y0). */
   hearthSmoke(list, x0, y0) {
     if (!this.env || !this.env.air || (PX.off && PX.off.has("smoke")) || ["rain", "storm"].includes(this.world.weather)) return;

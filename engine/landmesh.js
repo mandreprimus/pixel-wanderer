@@ -216,8 +216,8 @@ class LandMesh {
     // (the day's light goes by steps, and each would light a whole wood again in one frame: what has its picture waits its turn, RELIT of them a frame)
     if (t.show && t.tk !== tk && (!t.tk || !t.tinted || this.relit++ < RELIT)) { t.tinted = E.lit(t, LS, h, false, true, true, shade, 0, t.tinted, t.hor ? LS.snowLie : LS.standLie); t.tk = tk; }   // (a landform is ground: what lies on the ground lies on it)
     // its lamps and lit windows, points in the world at its distance (as a piece's own: stage.js drawLayer)
-    if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? PX.lampAt(E.lampOn, t.lampS) * PX.upLate(lx, ly, (LS.asleep || 0) * (t.sleeps || 0), t.pane) : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
     const was = E.gbPar, sn = E.stepped(x, p), gk = PX.glideAt(p), X = sn + (x - sn) * gk;
+    if (t.lit) for (const [lx, ly, col, rad, , , , kind, set] of t.lit) { const on = kind === "lamp" ? PX.lampAt(E.lampOn, t.lampS) * PX.upLate(lx, ly, (LS.asleep || 0) * (t.sleeps || 0), t.pane) : 1; if (on <= 0.02) continue; const L = [x + lx, t.y + ly, col, rad, on]; if (set) L.set = set; L.z = p; L.cell = Math.round(X) + lx; L.id = "land|" + t.key + "|" + lx + "|" + ly; E.lights.push(L); }
     if (t.show) { E.gbPar = p + 0.0005; const go = E.world.camXf * p; E.gbLies = [(E.snap(go) - go) * (1 - gk), 0]; E.g.glide = gk > 0;
       const rects = t.branch && E.env.sway ? E.env.sway(t, x, p, t.y) : null, whole = t.bits && !rects ? t.bits : [[0, 0, t.w, t.h]];   // (bits: only where its things are, when its builder says)
       for (const [x0, y0, x1, y1] of t.show) for (const [bx, by, bw, bh] of whole) { const a = Math.max(bx, x0), u = Math.max(by, y0), b = Math.min(bx + bw, x1), v = Math.min(by + bh, y1);

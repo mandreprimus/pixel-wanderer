@@ -186,18 +186,36 @@ void main() {
     if (texelFetch(LT, ivec2(i.x, row), 0).a == 0.0) i.x = c; if (texelFetch(LT, ivec2(i.y, row), 0).a == 0.0) i.y = c; }
   o = texelFetch(LT, ivec2(i.x, row), 0); if (i.y != i.x) o = mix(o, texelFetch(LT, ivec2(i.y, row), 0), k);
 }`;
-const FS_RAY = `#version 300 es
-precision highp float; precision highp int;
-uniform highp usampler2D THERE; uniform highp sampler2D gN, gZ, gMat; uniform vec4 GP, CAM; out vec4 o;
+// What stands in a light's way: the one rule, for the sun, the moons and every lamp. A ray on its way to its light is at cell k, d metres off, having come t metres; there stands
+// zk (its depth and foot, gZ x and z). How much of the light is kept off there: a standing thing is as thick as it bulges toward us (its relief, gbgl.js) and a body's half
+// metre more, about its own middle, so it throws a body's shadow and not a card's, and what light its stuff lets through goes on; land is solid behind its face, past what a ring
+// of it is deep there (far off its distance is known only so closely). z, c0: what is lit (its cell of gZ, its depth as drawn); c1: how far off what bears the light is: neither
+// is in its own light's way but well under its skin. wide: how much of the land a great source shines round, m
+const STOPS = `
+uniform highp sampler2D gN, gZ, gMat; uniform vec4 GP, CAM;
 float matAt(ivec2 c) { return floor(texelFetch(gMat, c, 0).a * 255.0 + 0.5); }
 ` + MATS + `
 float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
 bool onGround(float y, float z) { return y > GP.x && abs(z - groundPar(y)) <= 0.02; }   // (lying on the road's ground at its row; above its rows are the land's, where a house stands at that very pace)
 float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN, q, 0).b * 255.0 + 0.5) - 128.0) * 0.5 / CAM.x); }   // (a surface's depth as drawn: marchLevel)
-// The sun's ray itself: from the pixel's place in the world toward the sun (SUNR: a shadow's run sideways and toward the eye a metre of its caster's
-// height - stage.js shadowDir; z how much of the light is the sun's, 0 none), a pixel at a time and then in longer steps, asking the depth at each: whatever
-// is drawn there and stands across the ray keeps the sun off. A standing thing is as thick as it bulges toward us (its relief, gbgl.js) and a body's half metre more, about its own middle,
-// so it throws a body's shadow and not a card's - when the sun is square to the side too, when a card has none; land is solid behind its face (past what a ring of it is deep there: far off its distance is known only so closely). What is off
+float stops(ivec2 k, vec2 zk, float d, float t, vec4 z, float c0, float c1, float wide) {
+  if (zk.x < 0.12 || abs(CAM.y / zk.x - d) > 14.0 || onGround(float(k.y) + 0.5, zk.x)) return 0.0;   // (the ground at its own row: the ray is over it)
+  if (zk.y >= 0.0) {
+    vec4 nk = texelFetch(gN, k, 0); if (nk.a > 0.994) return 0.0;                 // (a flame, a lit pane: light, not a body)
+    float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 128.0) * 0.5 * dc / CAM.x;
+    bool own = z.z >= 0.0 && abs(dc - c0) < 0.35 && abs(zk.y - z.z) < 1.5 || abs(dc - c1) < 0.35;   // (its own body: so that a face does not shade itself in stripes; a crown shades its trunk, eaves their wall)
+    if (own ? z.x < 0.3 || t < 0.4 || d < dc - rel + 0.35 || d > dc + rel * 0.85 : abs(d - dc) > rel + 0.45) return 0.0;
+    return 1.0 - 0.55 * matRow(matAt(k), 1).y; }                                  // (each layer of leaves takes its share of what the last let through)
+  if (t <= 0.4) return 0.0;
+  float b = d - CAM.y / zk.x; return b > 0.35 + 0.02 * t + 0.0012 * d * d + wide && b < 9.0 + 0.1 * d ? 1.0 : 0.0;
+}
+`;
+const FS_RAY = `#version 300 es
+precision highp float; precision highp int;
+uniform highp usampler2D THERE; out vec4 o;
+` + STOPS + `
+// The ray of a light in the sky (the sun, the moon; again for a second moon): from the pixel's place in the world toward it (SUNR: a shadow's run sideways and toward the eye a metre of
+// its caster's height - stage.js shadowDir; z how much of the light is its, 0 none), a pixel at a time and then in longer steps, asking at each what stops it (stops). What is off
 // the picture is not known, and throws none. No list of what casts: what is drawn, casts.
 uniform vec4 SUNR, SUNL;
 // and the leaves overhead that are off the picture, from the map of the crowns (shadow.js roof): the ray asks it at each of its heights, and what holds the most of the sun counts. Through a roof
@@ -225,15 +243,7 @@ float rayShade(ivec2 c, vec4 z) {
     vec2 s = vec2(${W / 2}.0 + (X - SUNR.x * t) * F / d, CAM.w + (CAM.z - Y - t) * F / d); if (s.x < 0.0 || s.x >= ${W}.0 || s.y < 0.0) break; if (s.y >= ${H}.0) continue;
     ivec2 k = ivec2(s); uvec4 K = texelFetch(THERE, k, 0); vec2 ab = unpackHalf2x16(K.w), zk; float f = s.x - float(k.x);   // (what truly stands there: FS_THERE)
     if (f < ab.x) { zk = unpackHalf2x16(K.y); k.x--; } else if (f >= ab.y) { zk = unpackHalf2x16(K.z); k.x++; } else zk = unpackHalf2x16(K.x);
-    if (zk.x < 0.12 || abs(CAM.y / zk.x - d) > 14.0) continue;
-    if (onGround(float(k.y) + 0.5, zk.x)) continue;             // (the ground at its own row: the ray is over it)
-    if (zk.y >= 0.0) {
-      vec4 nk = texelFetch(gN, k, 0); if (nk.a > 0.994) continue;               // (a flame, a lit pane: light, not a body)
-float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 128.0) * 0.5 * dc / F;
-      bool own = stands && abs(dc - c0) < 0.35 && abs(zk.y - z.z) < 1.5;        // (its own body: well under the skin of it, so that a face does not shade itself in stripes; a crown shades its trunk, eaves their wall)
-      if (own ? z.x < 0.3 || t < 0.4 || d < dc - rel + 0.35 || d > dc + rel * 0.85 : abs(d - dc) > rel + 0.45) continue;
-      kept = 1.0 - (1.0 - kept) * 0.55 * matRow(matAt(k), 1).y; if (kept > 0.9) break; }   // (each layer of leaves takes its share of what the last let through)
-    else if (t > 0.4) { float b = d - CAM.y / zk.x; if (b > 0.35 + 0.02 * t + 0.0012 * d * d && b < 9.0 + 0.1 * d) { kept = 1.0; break; } }
+    kept = 1.0 - (1.0 - kept) * (1.0 - stops(k, zk, d, t, z, c0, -1e9, 0.0)); if (kept > 0.9) break;
   }
   return kept * face;
 }
@@ -678,11 +688,8 @@ void main() { A = vec4(floor(a.xy) + 0.5, a.zw);   // (at the middle of its cell
   gl_Position = vec4(p.x / DR.x * 2.0 - 1.0, p.y / DR.y * 2.0 - 1.0, 0.0, 1.0); }`;
 const FS_PL = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D gN, gC, gZ;
-uniform vec4 CAM;   // F, D0, HC, HOR
-uniform float THICK; uniform vec4 GP;
-float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
-bool onGround(float y, float z) { return y > GP.x && abs(z - groundPar(y)) <= 0.02; }   // (lying on the road's ground at its row)
+uniform highp sampler2D gC;
+` + STOPS + `
 flat in vec4 A, B, O, E;   // A: the light's x, y (art px), pace, reach (metres); B: its colour by its strength; O: its holder's box (or none); E: what it is set in (VS_PL)
 out vec4 o;
 float bt(float v) { return floor(v * 255.0 + 0.5); }
@@ -708,18 +715,15 @@ void main() {
   // off the ground and walls near it - none on a face turned away. With a floor of 0.39 whatever the facing, the hidden
   // windows of a back row would light the faces of the houses in front of them, turned away from them)
   v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0); if (v < 0.0005) discard;
-  // the shadow: the ray from here to the light, marched on the screen; what the G-buffer holds at each step, nearer than
-  // the ray by more than a hand and less than THICK, stands in its way
-  vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0); int ns = int(clamp(len / 4.0, 0.0, 8.0)); float vis = 1.0;
+  // the shadow: the ray from here to the light, asking on its way what stops it (stops: the sun's own rule). (A great source - a lava flow tens of metres across - is not shut off
+  // by every swell of the slope: what is smaller than a part of it only softens its edge)
+  vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0), far = sqrt(r2), c0 = z.z >= 0.0 ? CAM.y / drawnZ(c, z.x) : P.z; int ns = int(clamp(len / 4.0, 0.0, 8.0)); float vis = 1.0;
   for (int k = 1; k <= 8; k++) { if (k > ns) break;
     float t = float(k) / float(ns + 1); vec3 Q = P + V * t; vec2 q = screenOf(Q);
     if (length(q - s0) < 1.5 || length(q - s1) < 1.5) continue;
     if (O.z > O.x && q.x >= O.x && q.x <= O.z && q.y >= O.y && q.y <= O.w) continue;   // (its holder)
     ivec2 qi = ivec2(floor(q)); if (qi.x < 0 || qi.y < 0 || qi.x >= ${W} || qi.y >= ${H}) continue;
-    vec4 zq = texelFetch(gZ, qi, 0); if (zq.x <= 0.0) continue;
-    float dg = CAM.y / zq.x;   // (its relief in it: gbgl.js)
-    float ahead = Q.z - dg, hand = 0.12 + 0.004 * Q.z + 0.05 * R;   // (a great source - a lava flow tens of metres across - is not shut off by every swell of the slope: what is smaller than a part of it only softens its edge)
-    if (ahead > hand && ahead < THICK) { vis -= 0.5; if (vis <= 0.0) discard; } }
+    vis *= 1.0 - stops(qi, texelFetch(gZ, qi, 0).xz, Q.z, t * far, z, c0, L.z, 0.05 * max(0.0, R - 10.0)); if (vis < 0.1) discard; }
   o = vec4(B.rgb * v * vis, 1.0);
 }`;
 // ---- the air lying low: mist and the low part of a fog, by each pixel's true distance and its height
@@ -777,13 +781,14 @@ void main() {
 // colour the light's own; added to each cell's own colour (albedo) in linear light
 const FS_LAMPS = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D gN, gC, gZ, gA, LUM;   // gA: its own colour, unlit (gbgl target 3); LUM: the lamps' light (ACC)
+uniform highp sampler2D gN, gC, gZ, gA, LUM, RAYT;   // gA: its own colour, unlit (gbgl target 3); LUM: the lamps' light (ACC); RAYT: what stands about keeps of the sun's light and of the second moon's (FS_RAY)
 uniform vec4 GP;
 float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
 vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
 float l2s(float v) { return v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
 vec3 l2s(vec3 v) { return vec3(l2s(v.r), l2s(v.g), l2s(v.b)); }
 uniform int LAMPS, BOUNCE, MOON2;
+` + MATS + `
 uniform float KK, LAMPON, CAMR, K, UNDER, SGROUND, SNEAR, ACCK;
 uniform vec4 CAM; uniform vec3 M2V, M2C;   // the camera (F, D0, HC, HOR); a second moon: toward it (across, up, away), its light (exposed linear, on a facing turned to it)
 layout(location = 0) out vec4 o; layout(location = 1) out vec4 o2; uniform int LIGHT;
@@ -831,10 +836,7 @@ vec4 lampsAt(ivec2 c) {
 }
 // a second moon: the rose moon beside the moon - or the moon while the rose moon is the brighter - a light
 // of its own from where it stands: by each pixel's facing (N.L, in three painted steps, their edges dithered) and kept off
-// by what stands between, the depth marched toward it as the lamps' are (Bend Studio's screen-space shadows are a sun's:
-// a light at infinity, every ray the same direction) - so a tree under two moons throws two shadows, the second faint and rose
-vec3 world2(vec2 q, float par) { float d = CAM.y / max(1e-4, par); return vec3((q.x - ${W / 2}.0) * d / CAM.x, CAM.z - (q.y - CAM.w) * d / CAM.x, d); }
-vec2 screen2(vec3 P) { return vec2(${W / 2}.0 + P.x * CAM.x / P.z, CAM.w + (CAM.z - P.y) * CAM.x / P.z); }
+// by what stands between, its ray sent as the first one's is (FS_RAY) - so a tree under two moons throws two shadows, the second faint and rose
 vec3 moon2At(ivec2 c) {
   if (MOON2 == 0) return vec3(0.0);
   vec4 z = texelFetch(gZ, c, 0); if (z.x <= 0.0) return vec3(0.0);
@@ -842,15 +844,7 @@ vec3 moon2At(ivec2 c) {
   float nx = bt(n.r) / 127.5 - 1.0, ny = bt(n.g) / 127.5 - 1.0, nz = sqrt(max(0.0, 1.0 - nx * nx - ny * ny));
   float ndl = dot(vec3(nx, -ny, -nz), M2V); if (ndl <= 0.0) return vec3(0.0);
   float t = ndl / 0.6 + (bayer(c.y, c.x) - 0.5) * 0.3, step = t > 1.2 ? 1.33 : t > 0.6 ? 1.0 : t > 0.2 ? 0.5 : 0.0; if (step == 0.0) return vec3(0.0);
-  vec3 P = world2(vec2(c) + 0.5, z.x);
-  float far = P.z * 0.06 + 0.5;   // (a step a few pixels long at any depth)
-  for (int k = 1; k <= 10; k++) { vec3 Q = P + M2V * far * float(k); vec2 q = screen2(Q); ivec2 qi = ivec2(floor(q));
-    if (qi.x < 0 || qi.y < 0 || qi.x >= ${W} || qi.y >= ${H}) break;
-    if (qi == c) continue;
-    vec4 zq = texelFetch(gZ, qi, 0); if (zq.x <= 0.0) continue;
-    float dg = CAM.y / zq.x;
-    float ahead = Q.z - dg; if (ahead > 0.12 + 0.004 * Q.z && ahead < 3.0 + 0.05 * Q.z) return vec3(0.0); }
-  return M2C * step;
+  return M2C * step * (1.0 - texelFetch(RAYT, c, 0).g);
 }
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); vec4 r = bounceCell(c), l = lampsAt(c); o2 = vec4(0.0);
@@ -861,7 +855,7 @@ void main() {
   if (r.a <= 0.0) { o = vec4(0.0); return; }
   // light adds: what the cell shows, and its own colour (albedo, gbgl) times the light that
   // arrives, in linear light - so a lamp lights a dark wall as well as a lit one, never multiplying what is there
-  vec4 C = texelFetch(gC, c, 0), A = texelFetch(gA, c, 0); if (C.a <= 0.0) { o = vec4(0.0); return; }
+  vec4 C = texelFetch(gC, c, 0), A = texelFetch(gA, c, 0); if (C.a <= 0.0 || matRow(floor(A.a * 255.0 + 0.5), 6).x > 0.5) { o = vec4(0.0); return; }   // (what flows shows what it mirrors, lamps and moons with it: no light is laid on it as on ground)
   vec3 col = l2s(s2l(C.rgb) + s2l(A.rgb) * r.rgb);
   vec3 nc = clamp(floor(col * 255.0 + 0.5) / 255.0, 0.0, 1.0);
   // (LIGHT, the bounce alone here: how many times brighter each channel comes out - light falls on a surface in proportion
@@ -960,7 +954,7 @@ class GPass {
     this.aTex = this.texture(gl.RGBA8, W, H); this.aBuf = new Uint8Array(W * H * 4);
     this.tCrest = this.texture(gl.R32F, W, 16); this.crestBuf = new Float32Array(W * 16);   // (the land layers' crests by stage: stage.js crestTable)
     // the ground's passes into one picture at the art's size; the mirrors' sky, column table, points landed (colour + the key as depth), the slope's bend
-    this.rayProg = this.program(FS_RAY, true, null, true); this.tRay = this.texture(gl.R8, W, H); this.fbRay = this.fbo(this.tRay);
+    this.rayProg = this.program(FS_RAY, true, null, true); this.tRay = this.texture(gl.RG8, W, H); this.fbRay = this.fbo(this.tRay);
     this.shadeProg = this.program(FS_SHADE, true); this.tShade = this.texture(gl.RGBA8, GW, GH); this.fbShade = this.fbo(this.tShade);
     this.mirrorProg = this.program(FS_MIRROR, true); this.tMirror = this.texture(gl.RGBA8, GW, GH); this.tMet = this.texture(gl.R8, GW, GH); this.fbMirror = this.fbo(this.tMirror, null, this.tMet);
     this.thereProg = this.program(FS_THERE, true, null, true); this.tThere = this.texture(gl.RGBA32UI, W, H); this.fbThere = this.fbo(this.tThere);
@@ -1062,7 +1056,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       bent = this.bends(); if (lap) lap("bends");
     }
     // the sun's ray from each art pixel 
-    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, who = this.E.unseenAt, on = (who || sd && S && sd.alpha >= 0.03) && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray")));
+    { const LS = this.E.lsLast, sd = sh && this.E.sdFrame, S = LS && LS.sunL, C = PX.CAM, who = this.E.unseenAt, moon2 = this.E.lamps.moon2Of(LS), on = (who || moon2 || sd && S && sd.alpha >= 0.03) && !(PX.off && (PX.off.has("envshadows") || PX.off.has("sunray")));
       gl.disable(gl.BLEND); if (on) { this.offscreen(this.fbThere, W, H, this.thereProg); gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); this.bindTex(UNIT.THERE, this.tThere); }   // (what stands across each pixel, for the ray)
       u = this.offscreen(this.fbRay, W, H, this.rayProg);
       if (!on) gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
@@ -1071,7 +1065,11 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
         { const R = this.E.shadow.roof(), Q = PX.ROOF; if (R && R.id !== this.roofId) { this.roofId = R.id; if (!this.tRoof) this.tRoof = this.texture(gl.RGBA8, Q.w, Q.h); this.bindTex(UNIT.ROOF, this.tRoof); gl.activeTexture(gl.TEXTURE0 + UNIT.ROOF); gl.bindTexture(gl.TEXTURE_2D, this.tRoof); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, Q.w, Q.h, gl.RGBA, gl.UNSIGNED_BYTE, R.data); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
           if (R) this.bindTex(UNIT.ROOF, this.tRoof); const w = this.E.world, wd = this.E.env ? this.E.env.U || 0 : 0, s = performance.now() / 1000; const at = w.camXf * PAR.ground + W / 2, round = Q.w * Q.RU * 20; gl.uniform4f(u.ROOFU, at - Math.floor(at / round) * round, R && !(PX.off && PX.off.has("roof")) ? 1 : 0, (0.05 + 0.02 * Math.min(12, Math.abs(wd))) * Math.sin(s * 0.9) * (1 + 0.5 * Math.sin(s * 0.37)), 0); gl.uniform3f(u.LENS, PAR.near, C.lens.dNear, C.lens.g); }
-        gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+        gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.colorMask(false, true, false, false);   // (green: the second moon's ray, the same way)
+        if (moon2) { const [x, y, z] = moon2.v; gl.uniform4f(u.SUNR, -x / y, z / y, 1, 0); gl.uniform4f(u.SUNL, x, -y, -z, 0); gl.uniform4f(u.WHO, 0, 1, 0, 1); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+        else gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+        gl.colorMask(true, true, true, true); }
       this.bindTex(UNIT.RAY, this.tRay); if (lap) lap("sun ray"); }
     // the shade: what the clouds, the land behind, the sun's ray and what stands near keep from each pixel
     const C = PX.CAM, crest = this.E.crestTab, sun = sh && crest && crest.sun, pace = new Float32Array(8);   // (the sun past the land behind: the crests as they lay, by stage, and where the sun stands - stage.js crestTable)
@@ -1149,7 +1147,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (L.length) {
       // every light's quad over what it can reach, its light added into ACC
       const C = PX.CAM; let u = this.offscreen(this.fbAcc, this.GW, this.GH, this.plProg); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-      gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform1f(u.THICK, 3.0); gl.uniform2f(u.DR, W, H); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
+      gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform2f(u.DR, W, H); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
       let v = this.plv; if (v.length < L.length * 108) v = this.plv = new Float32Array(L.length * 108 * 2);
       let k = 0; const ak = 1 / this.accK;
       for (const l of L) { const [x0, y0, x1, y1] = l.box, own = l.own || [0, 0, -1, -1], st = l.set || [0, 0, -1, -1];   // (st: what it is set in, or w -1: found by VS_PL)

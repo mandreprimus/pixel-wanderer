@@ -356,14 +356,13 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
   return d;
 };
 /* ---- Colours for what is drawn straight onto the canvas as fills (catalog creatures, people, effects): lit by the scene
- * as a matte surface facing out, or its own light (the G-buffer knows each kind by its colour: gbuffer.js noteLitStyle). */
+ * as a matte surface facing out, or its own light (the G-buffer knows that by its colour: gbuffer.js noteGlowStyle). */
 /* A colour lit by the scene (0..255 in), as CSS, for things drawn straight onto the canvas. left: the light that reaches
  * it, per channel (engine.lightLeft: 1 in the sun, the sky's light alone in full shade) - a thing in a tree's shadow is
  * lit by what is left there, as the ground under it is (a bee lit as if in the sun would flash in the shade). */
 PX.litCss = (c, LS, a = 1, left = null, air = null) => { let v = c.map((x, i) => Math.round(Math.min(255, x * LS.mult[i] * (left ? left[i] : 1)))); if (air) v = v.map((x, i) => Math.round(x + (air.col[i] - x) * air.k));   // (air: the mist and fog before it, stage.airOver)
   if (a < 1) { const s = `rgba(${v},${Math.max(0, a).toFixed(2)})`; return PX.noteThinStyle ? PX.noteThinStyle(s) : s; }   // (a thin medium, lit: gbuffer.js)
-  const hex = "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join("");   // (the form the canvas hands back)
-  return left || !PX.noteLitStyle ? hex : PX.noteLitStyle(hex, v); };   // (in the sun's light only: a fill of it on the ground takes the shade where it stands, engine.shadeFill)   // a matte colour in the scene's light (a: a thin medium's share - mist, fog)
+  return "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join(""); };   // a matte colour in the scene's light (a: a thin medium's share - mist, fog)
 /* A lamp's glass as the hour has it (on: E.lampOn, the one answer to whether the lamps are lit - night, a grey
  * sky): unlit, the glass lit by the scene; lit, its own light (what it gives off: emit.js), in between both. */
 PX.lampCss = (lit, unlit, LS, on, mat = "lamp glass") => on < 0.02 ? PX.litCss(unlit, LS) : PX.glowCss(lit.map((v, i) => unlit[i] * Math.min(1, LS.mult[i]) * (1 - on) + v * on), LS, 1, mat);

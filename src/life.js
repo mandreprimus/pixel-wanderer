@@ -483,8 +483,7 @@ class Life {
         const dx = b.to[0] - b.x, dy = b.to[1] - b.y, d = Math.hypot(dx, dy);
         if (d > 1) { b.fly += dt; const sp = Math.min(d, 26 * dt); b.x += dx / d * sp + Math.sin(b.fly * 9) * 0.4;
           b.y += dy / d * sp + Math.cos(b.fly * 7) * 0.4 - Math.sin(Math.min(1, b.fly) * Math.PI) * 0.3; b.hov = Math.max(b.hov, 0.01); }
-        const left = E.lightLeft(Math.round(b.x), Math.round(b.y), 1, LS);   // (in a tree's shadow, the shade's light: not a fleck of sun)
-        g.fillStyle = PW.litCss([236, 196, 60], LS, 1, left); g.fillRect(this.E.snap(b.x), Math.round(b.y), 1, 1); g.fillStyle = PW.litCss([50, 40, 30], LS, 1, left);
+        g.fillStyle = PW.litCss([236, 196, 60], LS); g.fillRect(this.E.snap(b.x), Math.round(b.y), 1, 1); g.fillStyle = PW.litCss([50, 40, 30], LS);
         g.fillRect(this.E.snap(b.x) + 1, Math.round(b.y), 1, 1);
       }
     }
