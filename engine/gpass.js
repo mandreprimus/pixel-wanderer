@@ -295,6 +295,11 @@ float sunPast(vec2 q, float pm) {
 float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN, q, 0).b * 255.0 + 0.5) - 128.0) * 0.5 / CAM.x); }   // (a surface's depth as drawn: marchLevel)
 uniform highp sampler2D RAYT;                             // how much of the sun what stands about keeps from each art pixel (FS_RAY)
 `;
+const LINEAR = `float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
+float l2s(float v) { return v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
+vec3 l2s(vec3 v) { return vec3(l2s(v.r), l2s(v.g), l2s(v.b)); }
+`;   // (between the shown colours and the light)
 const FS_SHADE = `#version 300 es
 precision highp float; precision highp int;
 out vec4 o;
@@ -302,11 +307,7 @@ out vec4 o;
 uniform highp sampler2D A;
 uniform int SHAD; uniform vec4 SB; uniform vec3 ADD, SKYU, SKYD, SKYX, SKYZ, SKYB, SUND, AIRL, NIGHT; uniform float NEAR, GK, SCOT, HZ[17];   // the light as the surfaces were lit by it (lighting.js lightParams): SKYU, SKYD: the sky's from above and the ground's from below; SKYX, SKYZ, SKYB: what of the sky's comes from the right, from behind us, and on all that stands upright; SUND: the sun's or
 // the moon's on a surface facing it; NIGHT, SCOT: the eye's colour in the dark, and how much of it; AIRL: the air's own light through the whole of it, HZ: how much air there is before a surface, by its pace
-float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
-vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
-float l2s(float v) { return v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
-vec3 l2s(vec3 v) { return vec3(l2s(v.r), l2s(v.g), l2s(v.b)); }
-// the clouds' shadows: each pixel placed in the world by the camera (CAM, as the lamps' FS_PL), its ray
+` + LINEAR + `// the clouds' shadows: each pixel placed in the world by the camera (CAM, as the lamps' FS_PL), its ray
 // toward the sun followed up to the cloud layer (CLA: its height, the shadow's run sideways and toward the eye a metre of
 // height - life.js shadowDir - and the penumbra the sun's disc gives at that height), and the overhead clouds there
 // (CLD: each a disc on the cloud layer, its middle across and in depth from the camera, its radius, its own seed for a
@@ -364,9 +365,9 @@ vec4 shadowAt(ivec2 c) {
 void main() { o = shadowAt(ivec2(gl_FragCoord.xy)); }`;
 const FS_MIRROR = `#version 300 es
 precision highp float; precision highp int;
-layout(location = 0) out vec4 o; layout(location = 1) out vec4 off;   // (premultiplied, laid over)
+` + LINEAR + `layout(location = 0) out vec4 o; layout(location = 1) out vec4 off;   // (premultiplied, laid over)
 ` + GROUND + MIRROR + `
-uniform highp sampler2D SKY, BEND, SHD;   // SHD: the shade, as FS_SHADE made it
+uniform highp sampler2D SKY, BEND, SHD, LUM; uniform float LAMPK;   // SHD: the sum of the sky and the sun, as FS_SHADE made it; LUM: the lamps' light where it fell a frame ago (FS_PL: the lamps are added last, and their light hardly stirs in a frame), LAMPK how much of it shows, 0 none
 uniform int RAIN, BENT; uniform float BEAT, ROUGH, CALM, SALT, ICY, GROUND;
 // the mirrors, step 2: what lands on a mirror cell, or the sky beyond; how much by its gloss (premultiplied; 0: none)
 uniform highp sampler2D ENVM;                             // the dome (FS_ENV)
@@ -602,7 +603,8 @@ vec4 mirrorCol(ivec2 c) {
     float tilt = water && !ice ? 2.0 * n.z : 0.0;
     float hr; vec3 skyc; vec4 mm = marchLevel(xd, y, zc.x, tilt, hr, skyc);
     if (mm.a <= 0.0) return glc.r + glc.g + glc.b > 0.0 ? vec4(glc, 0.0) : vec4(0.0);
-    if (gotRow >= 0) { vec4 sh = texelFetch(SHD, ivec2(xd, gotRow), 0); if (sh.a > 0.0) mm.rgb = LIGHT == 1 ? mm.rgb * sh.rgb : sh.rgb; }   // (what it mirrors stands in its own shade)
+    if (gotRow >= 0) { vec4 sh = texelFetch(SHD, ivec2(xd, gotRow), 0); if (sh.a > 0.0) mm.rgb = LIGHT == 1 ? mm.rgb * sh.rgb : sh.rgb;
+      if (LAMPK > 0.0 && gotMat < 128.0) mm.rgb = l2s(s2l(mm.rgb) + s2l(texelFetch(gM, ivec2(xd, gotRow), 0).rgb) * texelFetch(LUM, ivec2(xd, gotRow), 0).rgb * LAMPK); }   // (what it mirrors stands in its own light: the sky's and the sun's, and the lamps')
     col = mix(mm.rgb, skyc, 0.24 * wake);
     // Three-point Gaussian quadrature on each slope axis. A transverse
     // normal tilt moves the reflected ray by 2 cos(view) times the tilt.
@@ -765,11 +767,7 @@ const FS_LAMPS = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gC, gZ, gA, LUM, RAYT, SHD;   // SHD: the sum of the sky and the sun, as FS_SHADE made it; gA: its own colour, unlit (gbgl target 3); LUM: the lamps' light (ACC); RAYT: what stands about keeps of the sun's light and of the second moon's (FS_RAY)
 uniform vec4 GP;
-float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
-vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
-float l2s(float v) { return v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
-vec3 l2s(vec3 v) { return vec3(l2s(v.r), l2s(v.g), l2s(v.b)); }
-uniform int LAMPS, BOUNCE, MOON2;
+` + LINEAR + `uniform int LAMPS, BOUNCE, MOON2;
 ` + MATS + `
 uniform float KK, LAMPON, CAMR, K, UNDER, SGROUND, SNEAR, ACCK;
 uniform vec4 CAM; uniform vec3 M2V, M2C;   // the camera (F, D0, HC, HOR); a second moon: toward it (across, up, away), its light (exposed linear, on a facing turned to it)
@@ -1072,7 +1070,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (mi || !this.mirrorMade) { this.mirrorMade = true; pass(this.fbMirror, this.mirrorProg);   // (drawn once at the opening whatever is in view: the chip makes a program ready at its first drawing, seconds for this one, and the first pond is no place to stop)
       this.bindTex(UNIT.SHADE, this.tShade); this.bindTex(UNIT.SKY, this.tSky); this.bindTex(UNIT.ENV, this.tEnv); this.bindTex(UNIT.BEND, this.tBend);
       { const L = C.lens; gl.uniform4f(u.FARL, L ? PAR.near : 0, L ? L.dNear : 1, L ? L.g : 1, PX.GB_STAGE_ID.far ?? -1); }
-      this.bindTex(UNIT.GM, this.gbgl.tA);
+      this.bindTex(UNIT.GM, this.gbgl.tA); this.bindTex(UNIT.LUM, this.tAcc); gl.uniform1f(u.LAMPK, this.lampK || 0); this.lampK = 0;
       if (mi) { gl.uniform1f(u.WG, mi.wg); gl.uniform1i(u.RAIN, mi.rain); gl.uniform1f(u.BEAT, mi.beat); gl.uniform1i(u.BENT, bent ? 1 : 0);
       gl.uniform1f(u.ROUGH, mi.rough); gl.uniform1f(u.CALM, mi.calm); gl.uniform1f(u.SALT, mi.salt);
       gl.uniform1f(u.LAMPON, PX.off && PX.off.has("lamppaths") ? 0 : this.E.lampOn || 0);
@@ -1125,7 +1123,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
    * o: { field (light.js: three groups' { w, h, lum, hue, lit } or null), geo (each group's rows, first row, pace),
    * groupOf (stage -> group), lamps, bounce (whether each is on), kk, lampOn, K, under, camR }. */
   lamps(o) {
-    const gl = this.gl, g = this.g2d, a = G0 + 2, L = o.lamps ? o.lights : [];
+    const gl = this.gl, g = this.g2d, a = G0 + 2, L = o.lamps ? o.lights : []; this.lampK = L.length ? o.kk * this.accK : 0;
     g.flush();
     if (L.length) {
       // every light's quad over what it can reach, its light added into ACC
