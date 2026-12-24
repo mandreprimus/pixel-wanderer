@@ -39,7 +39,7 @@ const PRECISE = "precision highp float; precision highp int;\n", SHOWN = `float 
  * vertex: a vertex shader's (no fragment: its lattice the first cells). */
 function lat(src, [GX, GY], vertex = false) {
   const head = `#define GF(T, Q, L) texelFetch(T, (Q) * GS + PH, L)\n#define APOS(q) ((vec2((q) * GS + PH) + 0.5) / vec2(GS))\nconst ivec2 GS = ivec2(${GX}, ${GY}); ivec2 PH = ivec2(0);\n${src.includes("trueOff(") || src.includes("shadeOf(") || src.includes("shownOff(") ? PRECISE + PX.TRUE.GLSL + SHOWN : ""}`;
-  let t = src.replace(/^(#version 300 es\n)/, "$1" + head).replace(/texelFetch\((gN|gC|gZ|gA|gM|LUM|SHD), /g, "GF($1, ").replace(/vec2\(c\) \+ 0\.5/g, "APOS(c)");
+  let t = src.replace(/^(#version 300 es\n)/, "$1" + head).replace(/texelFetch\((gN|gC|gZ|gA|gM|LUM|SHD|AIRT), /g, "GF($1, ").replace(/vec2\(c\) \+ 0\.5/g, "APOS(c)");
   if (!vertex) t = t.replace(/ivec2\(gl_FragCoord\.xy\)/g, "(ivec2(gl_FragCoord.xy) / GS)").replace(/void main\(\) \{/, "void main() { PH = ivec2(gl_FragCoord.xy) % GS;");
   return t;
 }
@@ -367,7 +367,7 @@ const FS_MIRROR = `#version 300 es
 precision highp float; precision highp int;
 ` + LINEAR + `layout(location = 0) out vec4 o; layout(location = 1) out vec4 off;   // (premultiplied, laid over)
 ` + GROUND + MIRROR + `
-uniform highp sampler2D SKY, BEND, SHD, LUM; uniform float LAMPK;   // SHD: the sum of the sky and the sun, as FS_SHADE made it; LUM: the lamps' light where it fell a frame ago (FS_PL: the lamps are added last, and their light hardly stirs in a frame), LAMPK how much of it shows, 0 none
+uniform highp sampler2D SKY, BEND, SHD, LUM, AIRT; uniform float LAMPK, AIRON, SKYLIT;   // SHD: the sum of the sky and the sun, as FS_SHADE made it; LUM: the lamps' light where it fell a frame ago (FS_PL: the lamps are added last, and their light hardly stirs in a frame), LAMPK how much of it shows, 0 none
 uniform int RAIN, BENT; uniform float BEAT, ROUGH, CALM, SALT, ICY, GROUND;
 // the mirrors, step 2: what lands on a mirror cell, or the sky beyond; how much by its gloss (premultiplied; 0: none)
 uniform highp sampler2D ENVM;                             // the dome (FS_ENV)
@@ -532,6 +532,13 @@ float iceSpread(ivec2 c, float par, float bare) {
   float n = mix(mix(hash2(int(i.x), int(i.y), 953), hash2(int(i.x) + 1, int(i.y), 953), f.x), mix(hash2(int(i.x), int(i.y) + 1, 953), hash2(int(i.x) + 1, int(i.y) + 1, 953), f.x), f.y);
   return mix(bare, matRow(${PX.matId("snow")}.0, 5).w, smoothstep(-0.12, 0.12, ICEC * 1.24 - 0.12 - n));
 }
+// What is mirrored is seen through the air that lies before it: the mist, rain or fog the picture has over it where it stands (AIRT: FS_AIR's a frame ago, as LUM is; AIRON 0: none), less the stretch
+// from the eye to the mirror, which is laid over the mirror with all the rest.
+vec3 airBefore(vec3 col, ivec2 q, ivec2 c) {
+  if (AIRON < 0.5) return col;
+  vec4 a = texelFetch(AIRT, q, 0); if (a.a <= 0.0) return col;
+  float f = clamp(1.0 - (1.0 - a.a) / max(0.02, 1.0 - texelFetch(AIRT, c, 0).a), 0.0, 1.0); return mix(col, a.rgb / a.a, f);
+}
 vec4 mirrorCol(ivec2 c) {
   // (each cell its own, every frame: worked out two columns at a time, a pair sharing one march, what a mirror shows
   // steps in twos and jumps as a thing in front of it moves across a pair)
@@ -589,7 +596,7 @@ vec4 mirrorCol(ivec2 c) {
       for (int k2 = 1; k2 <= 48; k2++) { p += st; ivec2 q = ivec2(floor(p)); if (q.x < 0 || q.y < 0 || q.x >= ${W} || q.y >= ${H}) break;
         vec4 zk = texelFetch(gZ, q, 0);
         if (zk.x == 0.0) { vec4 sk = texelFetch(SKY, q, 0); if (sk.a > 0.0) { col = sk.rgb / sk.a; got = true; } break; }   // the open sky
-        if (reachZ(zk.x) >= zme && drawnZ(q, zk.x) >= zme) { vec4 cc = texelFetch(gC, q, 0); if (cc.a > 0.0) { col = cc.rgb; got = true; metOff = shownOff(zk); } break; } }   // a surface at or before it
+        if (reachZ(zk.x) >= zme && drawnZ(q, zk.x) >= zme) { vec4 cc = texelFetch(gC, q, 0); if (cc.a > 0.0) { col = airBefore(cc.rgb, q, c); got = true; metOff = shownOff(zk); } break; } }   // a surface at or before it
       if (!got) col = dome(rU);                              // (off the screen or past everything: the dome)
     }
   } else {                                                   // a level surface: the world mirrored about its plane
@@ -604,7 +611,8 @@ vec4 mirrorCol(ivec2 c) {
     float hr; vec3 skyc; vec4 mm = marchLevel(xd, y, zc.x, tilt, hr, skyc);
     if (mm.a <= 0.0) return glc.r + glc.g + glc.b > 0.0 ? vec4(glc, 0.0) : vec4(0.0);
     if (gotRow >= 0) { vec4 sh = texelFetch(SHD, ivec2(xd, gotRow), 0); if (sh.a > 0.0) mm.rgb = LIGHT == 1 ? mm.rgb * sh.rgb : sh.rgb;
-      if (LAMPK > 0.0 && gotMat < 128.0) mm.rgb = l2s(s2l(mm.rgb) + s2l(texelFetch(gM, ivec2(xd, gotRow), 0).rgb) * texelFetch(LUM, ivec2(xd, gotRow), 0).rgb * LAMPK); }   // (what it mirrors stands in its own light: the sky's and the sun's, and the lamps')
+      if (LAMPK > 0.0 && gotMat < 128.0) mm.rgb = l2s(s2l(mm.rgb) + s2l(texelFetch(gM, ivec2(xd, gotRow), 0).rgb) * texelFetch(LUM, ivec2(xd, gotRow), 0).rgb * LAMPK);
+      mm.rgb = airBefore(mm.rgb, ivec2(xd, gotRow), ce); }   // (what it mirrors stands in its own light: the sky's and the sun's, and the lamps')
     col = mix(mm.rgb, skyc, 0.24 * wake);
     // Three-point Gaussian quadrature on each slope axis. A transverse
     // normal tilt moves the reflected ray by 2 cos(view) times the tilt.
@@ -635,6 +643,14 @@ vec4 mirrorCol(ivec2 c) {
   // references/photos/lake-reflection--*; Fresnel already takes its share. 35% toward the water's colour and 0.92 on top
   // would leave a mere at the horizon half as bright as the sky over it)
   col = col * mix(vec3(1.0), own / hi, 0.15) * 0.97;
+  // Light adds as light, not as the screen's numbers: over dark water or a soaked road a seventh of the sky's light is a third of its brightness to the eye, over snow next to nothing. So the
+  // share is worked out in light, and laid as the share of the screen's numbers that shows the same.
+  // The sky is drawn no brighter than a picture can hold, and under a deck of cloud far darker than the light it gives (SKYLIT: how bright a white sheet lies under it, which is the sky's own mean brightness); the land
+  // is drawn as lit by the true one. So a level mirror's share is of the true sky, and shows at most the sky as drawn: a puddle on a grey day is paler than the grass, as it is.
+  const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722); if (lvl && gotRow < 0) k = min(0.96, k * max(1.0, SKYLIT / max(1e-4, dot(s2l(min(col, vec3(1.0))), LUMA))));
+  vec4 at = texelFetch(SHD, c, 0); vec3 body = LIGHT == 1 && at.a > 0.0 ? own * at.rgb : own;
+  float la = dot(s2l(min(body, vec3(1.0))), LUMA), lb = dot(s2l(min(col, vec3(1.0))), LUMA), sa = l2s(vec3(la)).x, sb = l2s(vec3(lb)).x;
+  if (abs(sb - sa) > 0.02) k = clamp((l2s(vec3(mix(la, lb, k))).x - sa) / (sb - sa), 0.0, 0.96);
   k = floor(k * 255.0 + 0.5) / 255.0; vec3 o = floor(col * 255.0 + 0.5) / 255.0 * k;
   // Add reflected radiance without erasing the transmitted body colour
   // wherever even a vanishingly faint tail of the distribution is positive.
@@ -961,7 +977,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr); const u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
-    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["RAYT", UNIT.RAY], ["ROOFT", UNIT.ROOF], ["SHD", UNIT.SHADE], ["LZ", UNIT.Z], ["LT", UNIT.A], ["LO", UNIT.SHADE], ["LW", UNIT.SHOWN], ["THERE", UNIT.THERE], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
+    for (const [k, unit] of [["gN", UNIT.N], ["gC", UNIT.C], ["gZ", UNIT.Z], ["A", UNIT.A], ["P", UNIT.A], ["gA", UNIT.A], ["gM", UNIT.GM], ["ENVM", UNIT.ENV], ["SKY", UNIT.SKY], ["BEND", UNIT.BEND], ["LUM", UNIT.LUM], ["AIRT", UNIT.LEAN], ["RAYT", UNIT.RAY], ["ROOFT", UNIT.ROOF], ["SHD", UNIT.SHADE], ["LZ", UNIT.Z], ["LT", UNIT.A], ["LO", UNIT.SHADE], ["LW", UNIT.SHOWN], ["THERE", UNIT.THERE], ["CRT", UNIT.CREST], ["BAND", UNIT.BAND], ["gMat", UNIT.MAT], ["MATT", PX.MAT_UNIT]]) if (u[k]) gl.uniform1i(u[k], unit);
     gl.useProgram(this.g2d.prog);
     return { pr, u };
   }
@@ -1050,8 +1066,9 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       this.bindTex(UNIT.SHADE, this.tShade); this.bindTex(UNIT.SKY, this.tSky); this.bindTex(UNIT.ENV, this.tEnv); this.bindTex(UNIT.BEND, this.tBend);
       { const L = C.lens; gl.uniform4f(u.FARL, L ? PAR.near : 0, L ? L.dNear : 1, L ? L.g : 1, PX.GB_STAGE_ID.far ?? -1); }
       this.bindTex(UNIT.GM, this.gbgl.tA); this.bindTex(UNIT.LUM, this.tAcc); gl.uniform1f(u.LAMPK, this.lampK || 0); this.lampK = 0;
+      this.bindTex(UNIT.LEAN, this.tAir); gl.uniform1f(u.AIRON, this.airOn ? 1 : 0); this.airOn = false;   // (the unit the lean's bytes take after it)
       if (mi) { gl.uniform1f(u.WG, mi.wg); gl.uniform1i(u.RAIN, mi.rain); gl.uniform1f(u.BEAT, mi.beat); gl.uniform1i(u.BENT, bent ? 1 : 0);
-      gl.uniform1f(u.ROUGH, mi.rough); gl.uniform1f(u.CALM, mi.calm); gl.uniform1f(u.SALT, mi.salt);
+      gl.uniform1f(u.ROUGH, mi.rough); gl.uniform1f(u.CALM, mi.calm); gl.uniform1f(u.SALT, mi.salt); gl.uniform1f(u.SKYLIT, mi.sky);
       gl.uniform1f(u.LAMPON, PX.off && PX.off.has("lamppaths") ? 0 : this.E.lampOn || 0);
       gl.uniform1f(u.STREAKS, PX.off && PX.off.has("streaks") ? 0 : 1);
       gl.uniform1f(u.ICY, mi.icy ? 1 : 0); gl.uniform1f(u.ICEC, (this.E.lsLast && this.E.lsLast.iceUnder) || 0); gl.uniform1f(u.CAMM, PX.CAM.alongM(this.E.world.camXf)); gl.uniform1f(u.GROUND, PX.GB_STAGE_ID.ground);
@@ -1135,7 +1152,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
   /* The air lying low (FS_AIR), laid over the picture. o: { M (its density a metre), HM (its scale height, m), drift (m),
    * col (its colour, shown) }. */
   air(o) {
-    const gl = this.gl, g = this.g2d, C = PX.CAM, Ls = C.lens; g.flush();
+    const gl = this.gl, g = this.g2d, C = PX.CAM, Ls = C.lens; g.flush(); this.airOn = true;
     const u = this.offscreen(this.fbAir, this.GW, this.GH, this.airProg); gl.bindVertexArray(this.noVao); gl.disable(gl.BLEND);
     gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.LENS, PAR.near, Ls.dNear, Ls.g, G0 + 1);
     gl.uniform4f(u.MIST, o.M, o.HM, o.drift, o.shade ?? 0.35); gl.uniform3f(u.COL, ...o.col); gl.uniform1f(u.FOG, o.fog || 0);

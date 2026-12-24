@@ -129,7 +129,7 @@ function compose(region, season, seed, kindWanted) {
   const add = (id, w, h, p, sx, draw, o) => { const m = CARD_MAT[kind + "/" + id.replace(/\d+$/, "")], dr = m ? (L) => L.madeOf(m, () => draw(L)) : draw;
     const c = mkCard(id, w, h, p, Math.round(sx), dr, o); cards.push(c);
     for (const [x, y] of c.smokeAt || []) life.smoke.push({ card: c, x, y });
-    for (const pa of c.paths || []) if (pa.pts && pa.pts.length > 1) (life.walk || (life.walk = [])).push(Object.assign({ card: c }, pa)); return c; };
+    return c; };
 
   // No framing cards (a card pasted in front looks the same on every
   // vista): each vista's own land,

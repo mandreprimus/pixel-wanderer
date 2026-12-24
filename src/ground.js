@@ -15,7 +15,7 @@
 (function (G) {
 "use strict";
 const PW = G.PW;
-const { W, H, hash01, fbm1, fbm2 } = PW;
+const { W, H, G0, hash01, fbm1, fbm2 } = PW;
 const { FEET_Y, PATH0, PATH1 } = PW, RH = PATH1 - PATH0;   // (gen.js: the shared rows)
 const N = 2048, MASK = N - 1;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -44,6 +44,15 @@ class Ground {
   }
   /* The hollow depth above which water stands, 0..255 (256: nowhere). */
   shore(env) { const lv = this.level * env.soak; return lv <= 0.01 ? 256 : Math.round((0.9 - 0.27 * Math.min(1, lv)) * 255); }
+  /* How far the streams stand over their ordinary water, 0..255 of a bank's height: by what the hills send down (climate.js riverAt, falls.js state). */
+  rise() { const env = this.envNow; return env && !env.cold ? Math.round(clamp((this.E.falls.state().flow - 0.55) / 0.45, 0, 1) * 255) : 0; }
+  /* The bank cells in view that the risen water covers: [world x, y]. */
+  banks(rise) {
+    const E = this.E, w = E.world, cx = w.camX + W / 2, half = W / (2 * E.groundScale(G0)), CW = PW.STAGE_KIT.CW, out = [];
+    for (let k = Math.floor((cx - half) / CW); k <= Math.floor((cx + half) / CW); k++) { const c = E.chunks.get(E.key(w.scene, "ground", k)); if (!c || !c.bank) continue;
+      for (let j = 0; j < c.bank.length; j += 3) if (c.bank[j + 2] < rise) out.push([k * CW + c.bank[j], c.bank[j + 1]]); }
+    return out;
+  }
   puddleAt(wx, r, shore) { return r >= 0 && r < RH && this.hol[this.column(Math.floor(wx)) + r] > shore; }
   /* What the weather and the place are doing to the ground just now. */
   env(life) {
@@ -59,7 +68,6 @@ class Ground {
     if (this.level == null) this.level = env.rain > 0.5 ? 0.6 : Math.min(0.6, env.wet * 0.7);   // (arriving in the rain, the puddles are already there)
     const drying = (0.6 + 0.9 * env.sun) * (1 + env.wind) / 3600;
     const balance = this.level + dt * (env.rain / 240 + (env.melt || 0) - drying);
-    this.runoff = Math.max(0, balance - 1);
     // A full shallow rut holds 3 kg/m² of water. Exchange sensible
     // heat with the air and sunlight at the melting point. Phase change
     // consumes 334 kJ/kg. Only the liquid share drains away.
@@ -170,15 +178,16 @@ class Ground {
   draw(LS, life) {
     const E = this.E, g = E.g, cx = E.world.camX, env = this.envNow; if (!env) return;
     const X = (wx, y) => E.groundX(wx - cx, y);
-    const shore = this.shore(env), col = (c, a) => `rgba(${c.map((v) => Math.round(clamp(v, 0, 1) * 255))},${a})`;
-    if (shore < 256) {
-      // the sky held in the water: its far edge lightest (it mirrors the brighter sky overhead); frozen, pale and dull
-      const sky = LS.mid.map((v, i) => v * LS.gradeK + LS.gradeAdd[i]), hi = LS.top.map((v, i) => v * LS.gradeK + LS.gradeAdd[i] + 0.15);
-      const frozen=this.ice/this.level;
-      const body=col(sky.map(v=>v+frozen*(.42-.5*v)),.85-.05*frozen);
-      const edge=col(hi.map(v=>v+frozen*(.55-.6*v)),.75+.1*frozen);
+    const shore = this.shore(env);
+    const rise = this.rise(), floods = rise > 0 ? this.banks(rise) : [];
+    if (shore < 256 || floods.length) {
+      // what is under the surface, lit as the ground is: a puddle's soaked road (wetting halves the light earth gives back: 0.72 in the screen's numbers) through a few fingers of water, less at its edge; a risen stream its own water. What they mirror is every mirror's (gpass
+      // mirrorCol). Frozen over, pale and dull.
+      const R = PW.seasonReg(E.world.region, E.world.scene[1]), wet = (R.dirt || [120, 96, 70]).map((v) => v * 0.72), frozen = this.ice / this.level, ice = PW.material("ice").colour;
+      const over = (c) => PW.litCss(c.map((v, i) => v + frozen * (ice[i] - v)), LS), body = over(PW.waterBody("water", [255, 255, 255], 0.2, wet)), edge = over(PW.waterBody("water", [255, 255, 255], 0.03, wet));
       E.gbFace = frozen>=.5 ? null : "water";
-      for (let r = 0; r < RH; r++) {
+      if (floods.length) g.fillStyle = PW.litCss(PW.streamWater(E.world.region)[2], LS); for (const [wx, y] of floods) { const x0 = X(wx, y), x1 = X(wx + 1, y); if (x1 > x0) g.fillRect(x0, y, x1 - x0, 1); }   // the streams over their banks
+      if (shore < 256) for (let r = 0; r < RH; r++) {
         const y = PATH0 + r, k = E.groundScale(y), a = Math.floor(cx + W / 2 - W / (2 * k)) - 1, b = Math.ceil(cx + W / 2 + W / (2 * k)) + 1;
         let run = null, top = false;
         for (let wx = a; wx <= b + 1; wx++) {

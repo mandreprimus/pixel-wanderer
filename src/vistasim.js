@@ -9,14 +9,11 @@
  *   - birds (agents.js Flock): boids over the subject in their range, scattering from what threatens them (the crater
  *     in eruption, the lightning), carried by the wind, gone to roost at night and in a storm;
  *   - what flows (engine flow.js): the subject's own surface (its pixels at their true places, the picture's relief)
- *     with the scene's sources on it - the crater's lava, the lava fall's lip, the falls' lip, the stream at the top of the
- *     terraces - run on to where it would be before it comes into view, then live; drawn from its state each frame (lava
- *     by its heat: the blackbody colour where it is hot, its crust dark, the glow in the cracks, each hot block a light on
- *     the slope; water as falling streaks carried at its own speed, standing water level and mirroring, ice in the frost;
- *     the steam where they meet);
+ *     with the scene's vents on it - the crater's lava, the lava fall's lip - run on to where it would be before it comes into view, then
+ *     live; drawn from its state each frame, by its heat: the blackbody colour where it is hot, its crust dark, the glow in the cracks,
+ *     each hot block a light on the slope; steam where it meets water;
  *   - coupling (step 4): the moments are states of these, not drawings - an eruption raises the crater's supply (the
- *     ash it puts into the air was already the air's: climate.js), a surge the lava fall's; the rain swells the falls and
- *     the terraces' stream (the ground's wetness: life.js), a frost freezes still water, the wind carries the birds.
+ *     ash it puts into the air was already the air's: climate.js), a surge the lava fall's; the wind carries the birds.
  *   PW.vistaSim.start(e, E)            once, when the view is composed (vistas.js vista.init)
  *   PW.vistaSim.frame(e, E, LS, m)     each frame, after the cards; m: { live (the moment's id, or null), k (0..1 through it), d (the camera's offset) } */
 (function (G) {
@@ -84,7 +81,7 @@ PW.vistaSim = {
   },
   frame(e, E, LS, m) {
     const S = e.sim; if (!S) return; const w = E.world, g = E.g, sc = e.scene, dt = (E.dtLast ?? 1 / 30), hour = w.hour ? w.hour() : 12;
-    const Tair = (PW.tempAt ? PW.tempAt(w.region, w.now, w.seed) : 12) + 273.15, wet = E.life ? E.life.wet : 0;
+    const Tair = (PW.tempAt ? PW.tempAt(w.region, w.now, w.seed) : 12) + 273.15;
     const lit = (c, p) => { const P = PW.lightParams(LS, PW.CAM.lens.hazeOf(LS, p), false); return `rgb(${c.map((v, i) => Math.round(clamp(v * P.m[i] + P.z[i], 0, 255)))})`; };
     S.t += dt;
     const flowDeadline = performance.now() + PW.vistaSim.budget;
@@ -94,12 +91,11 @@ PW.vistaSim = {
         fl.wait = (fl.wait || 0) + 1; if (!c.a.nrmV && fl.wait < 90) continue;
         const [u0, v0, u1, v1] = sp.win || [0, 0, c.w, c.h];
         const Sf = PX.surfaceOf(c.a, { x0: c.x, y0: c.y, par: c.p, win: [u0, v0, u1, v1], cell: sp.cell, seed: e.seed, depth: c.a.deep || null }); fl.F = new PX.FlowGrid(Sf); fl.u0 = u0; fl.v0 = v0; fl.cx = Sf.cx; fl.cy = Sf.cy;
-        if (sp.still) fl.F.fillStill();
         fl.srcs = sp.src.map(([u, v]) => fl.F.source(clamp(Math.floor((u - u0) / Sf.cx), 0, Sf.w - 1), clamp(Math.floor((v - v0) / Sf.cy), 0, Sf.h - 1), 0, sp.kind, sp.T));
         fl.steep = new Uint8Array(fl.F.N); for (let i = 0; i < fl.F.N; i++) { const L = fl.F.L[i * 8 + 1], n = fl.F.to[i * 8 + 1]; fl.steep[i] = n === -2 || fl.F.fallP[i * 8 + 1] || (n >= 0 && (Sf.Y[i] - Sf.Y[n]) / L > (sp.kind === "lava" ? 0.9 : 0.6)) ? 1 : 0; } }
       const F = fl.F, env = { Tair };
       // the supply now: the scene's rate, by its moment and the weather
-      const rate = sp.rate({ live: m.live, k: m.k, wet, Tair }); for (const s of fl.srcs) s.rate = rate / fl.srcs.length;
+      const rate = sp.rate({ live: m.live, k: m.k, Tair }); for (const s of fl.srcs) s.rate = rate / fl.srcs.length;
       if (!fl.ready) { fl.ready = F.catchUp(sp.spin ?? 600, Math.max(0, flowDeadline - performance.now()), env); if (!fl.ready) continue; }   // (run on to where it would be by the time it is seen)
       F.step(dt, env); fl.cells = F.visible;
       this.drawFlow(E, g, LS, fl, c, lit);
@@ -171,7 +167,7 @@ PW.vistaSim = {
     const tA = performance.now();
     // (the plates drift under a pixel a frame: their field made every third frame, over the view and a margin, and kept)
     if (!lk.f || (lk.n = (lk.n || 0) + 1) % 3 === 0 || -c.x < lk.f.u0 || W - c.x > lk.f.u1) lk.f = L.field(-c.x - 24, W - c.x + 24);
-    const f = lk.f; lk.fms = 0.9 * (lk.fms || 0) + 0.1 * (performance.now() - tA); const eye = 3.5 + 60 * LS.night * LS.night;
+    const f = lk.f; lk.fms = 0.9 * (lk.fms || 0) + 0.1 * (performance.now() - tA);
     // (the crust's few shades lit once a frame, and the core's colours by every 20 K: not a light's sum for each pixel)
     const shades = [0, 1, 2, 3, 4].map((i) => lit([58, 40, 42].map((y) => y * (0.9 + 0.05 * i)), c.p)), bb = lk.bb || (lk.bb = new Map());
     const col = (T) => { const k = Math.round(T / 20); let b = bb.get(k); if (!b) bb.set(k, b = PX.blackbody(k * 20)); return b; };
@@ -186,56 +182,43 @@ PW.vistaSim = {
       for (let x = 0; x <= f.n; x++) { const q = v * f.n + x, X = X0 + x, on = x < f.n && f.plate[q] >= 0 && X >= 0 && X < W;
         const sh = on ? Math.floor(hash01(f.plate[q], 41) * 5) : -1;   // (each plate its own shade of crust: its skin's age and its glass)
         if (sh !== rs) { flushR(x); if (on) { rs = sh; rx = x; } }
-        let cl = null, lv = 0; if (on) { const T = f.T[q]; if (T >= 820) { lv = Math.min(1.2, Math.exp(24000 / 1400 - 24000 / T) * eye) * (f.crack[q] ? 0.4 + 0.6 * f.crack[q] : 1); lv = Math.round(lv * 20) / 20; if (lv > 0.06) cl = col(T); } }   // (as a flow's: its visible radiance by Wien's law against the eye's setting)
+        let cl = null, lv = 0; if (on) { const T = f.T[q]; if (T >= 820) { lv = PX.heatShine(T, LS.night) * (f.crack[q] ? 0.4 + 0.6 * f.crack[q] : 1); lv = Math.round(lv * 20) / 20; if (lv > 0.06) cl = col(T); } }   // (as a flow's: its visible radiance by Wien's law against the eye's setting)
         if (cl !== es || lv !== el) { flushE(x); if (cl) { es = cl; ex = x; el = lv; } } } }
     E.gbPar = null;
     for (const [u, v, P, T] of L.lights(f, 5)) { const l = [c.x + u, c.y + v - 3, PX.blackbody(T).map((q) => q / 255), Math.max(30, 1.3 * 24 * L.mpp), Math.max(0.2, Math.min(2, P / 2e7)) * (PW.lavaK || 1)]; l.far = true; l.ext = 12; l.z = c.p; l.set = [0, 0, -1, 0]; E.light(l); }
   },
-  /* a flow from its state: lava by its heat and crust, water falling in streaks, standing level and mirroring, ice */
+  /* a lava flow from its state: its heat, and the crust over it */
   drawFlow(E, g, LS, fl, c, lit) {
-    const eye = 3.5 + 60 * LS.night * LS.night;   // (the eye's adaptation: how much a faint glow shows by day and by night)
-    const F = fl.F, { w } = F, x0 = c.x + fl.u0, y0 = c.y + fl.v0, t = F.t, cx = fl.cx, cy = fl.cy, ice = lit([222, 234, 246], c.p), pool = lit([132, 168, 186], c.p), wa = lit([206, 222, 234], c.p), wb = lit([246, 250, 252], c.p), crustK = lit([58, 40, 40], c.p).match(/\d+/g).map(Number);
+    const F = fl.F, { w } = F, x0 = c.x + fl.u0, y0 = c.y + fl.v0, t = F.t, cx = fl.cx, cy = fl.cy, crustK = lit([58, 40, 40], c.p).match(/\d+/g).map(Number);
     // (each pixel samples the cells round it, weighted by where it lies between their middles - a cell's flow shown as a
     // smooth field, so a curtain's edges, its crusted streaks and its gaps follow the flow pixel by pixel, not in the cells'
     // squares; a dry cell counts as no depth, so an edge thins out between a wet cell's middle and a dry one's)
     const { d: D, T: TT, Ts: TS, crust: CR, age: AG, h } = F;
-    // (each pixel into the G-buffer at the depth of the surface it runs on - its card's pace brought nearer by that pixel's
-    // relief, as the card's own pixel is, and a hair in front: at the card's flat pace it lay behind its own rock, and the
-    // chip, keeping the nearest, and the processor, keeping the last, disagreed; at the far layer's it stood a long way back)
-    const NP = c.a.nrmPacked, FC = PX.CAM.F, zAt = (pu, pv) => { const uu = fl.u0 + pu, vv = fl.v0 + pv, rel = NP && uu >= 0 && uu < c.w && vv >= 0 && vv < c.h ? (NP[(vv * c.w + uu) * 4 + 2] - 128) / 2 : 0; return c.p / Math.max(0.25, 1 - (rel + 0.5) / FC); };   // (at its card's depth in the G-buffer: it was the far layer's)
     // (what is molten is one picture of its own, made again a few times a second - it creeps - and laid on the ground it runs over, each pixel as far off as that ground)
-    let pic = null; if (fl.spec.kind === "lava") { const pw = w * cx, ph = h * cy; pic = fl.pic;
+    const pw = w * cx, ph = h * cy; let pic = fl.pic;
       if (!pic) { const cv = document.createElement("canvas"); cv.width = pw; cv.height = ph; const img = cv.getContext("2d").createImageData(pw, ph); pic = fl.pic = { w: pw, h: ph, rgba: img.data, img, cv, one: true, emit: new Uint8Array(pw * ph), mid: new Uint8Array(pw * ph), nrmPacked: new Uint8Array(pw * ph * 4).fill(128), at: -1 }; cv.gsrc = pic;
         if (c.a.deep) { const Z = new Float32Array(pw * ph); for (let v = 0; v < ph; v++) for (let u = 0; u < pw; u++) Z[v * pw + u] = c.a.deep[(fl.v0 + v) * c.w + fl.u0 + u] * 0.999; PX.farBytes(pic, Z); } }
       if (t - pic.at < 0.2 && t >= pic.at) { this.layFlow(E, g, fl, c, x0, y0); return; }
-      pic.at = t; pic.rgba.fill(0); pic.spans = null; }
+      pic.at = t; pic.rgba.fill(0); pic.spans = null;
     for (const i of fl.cells) { if (D[i] < 0.004) continue; const u = i % w, v = (i - u) / w, k = F.k[i], steep = fl.steep[i];
-      for (let py = 0; py < cy; py++) for (let px = 0; px < cx; px++) { const pu = u * cx + px, pv = v * cy + py, X = E.snap(x0 + pu), Y = Math.round(y0 + pv); if (!pic && (X < 0 || X >= W)) continue;
+      for (let py = 0; py < cy; py++) for (let px = 0; px < cx; px++) { const pu = u * cx + px, pv = v * cy + py;
         const fu = (px + 0.5) / cx - 0.5, fv = (py + 0.5) / cy - 0.5, iu = fu < 0 ? -1 : 0, iv = fv < 0 ? -1 : 0, au = fu - iu, av = fv - iv;
         let d = 0, wd = 0, in_ = 0, Tc = 0, Tsk = 0, cr = 0, ag = 0;
         for (let q = 0; q < 4; q++) { const uu = u + iu + (q & 1), vv = v + iv + (q >> 1), wq = ((q & 1) ? au : 1 - au) * ((q >> 1) ? av : 1 - av); if (wq <= 0) continue;
           const j = uu >= 0 && uu < w && vv >= 0 && vv < h ? vv * w + uu : -1; if (j < 0 || F.k[j] !== k || D[j] <= 0) continue;
           in_ += wq; d += wq * D[j]; const m = wq * D[j]; wd += m; Tc += m * TT[j]; Tsk += m * TS[j]; cr += m * CR[j]; ag += m * AG[j]; }
-        if (wd <= 0) continue; Tc /= wd; Tsk /= wd; cr /= wd; ag /= wd; if (!pic) E.gbPar = zAt(pu, pv);
+        if (wd <= 0) continue; Tc /= wd; Tsk /= wd; cr /= wd; ag /= wd;
         if (steep) d *= 0.55 + 0.9 * hash01(pu, 57);   // (a curtain is strands: each pixel's column carries more or less of it - its edges ragged down their length)
-        if (k === 2) { if (d < 0.004 || in_ < 0.5) continue;   // (a corner of a cell with nothing round it is not in the flow: its edge is round)
+        if (k !== 2 || d < 0.004 || in_ < 0.5) continue;   // (a corner of a cell with nothing round it is not in the flow: its edge is round)
             // (its surface's heat is what shows: the skin, dark once crusted; through the cracks, the core's)
-          // (how bright it shows: its visible radiance by Wien's law, exp(-hc / lambda k T) at 600 nm, against the light the eye
-          // is set for - by day only the freshest lava and the cracks into the core outshine the sunlit rock round them; by
-          // night, the eye opened, the whole flow shows red)
           // (falling, it is drawn out into strands, thick and thin by turns down their length, carried down at the flow's own
           // speed: the thin ones lose their heat soonest, and the thinnest tear and let the rock show; on a slope the skin breaks in plates, and the fire shows in the seams between: laid out across the flow and
           // along it by when each parcel left the vent, so they ride down with it, stretched where it runs and crowded where it slows; the thicker the crust, the finer the seams)
           const open = steep ? clamp(1.7 * (0.6 * plates(pu / 1.9, (t - ag) / 9) + 0.4 * plates(pu / 5 + 40, (t - ag) / 17)) - 0.3 - 0.5 * cr, 0, 1) : Math.abs(plates(pu / 4.5, (t - ag) / 32) - 0.5) < 0.30 * (1 - cr) ** 1.4 + 0.035 ? 1 : 0;
           if (steep && open < 0.06) continue; const hotT = Math.max(steep ? 0 : Tsk, Tc - (steep ? 40 : 100)), cold = steep ? Math.min(Tsk, Tc - 380) : Tsk, T = cold + (hotT - cold) * open ** 0.7;
-          // (past what the eye is set for it does not stop at one colour: it burns through from red to orange to yellow, ever more slowly)
-          const lq = Math.exp(24000 / 1400 - 24000 / Math.max(600, T)) * eye, lv = lq < 1 ? lq : Math.min(1.7, 1 + 0.3 * Math.log(lq));
-          const q = (pv * pic.w + pu) * 4, o = q >> 2, hot = PX.blackbody(T), shine = lv > 0.06 ? lv : 0; for (let v = 0; v < 3; v++) pic.rgba[q + v] = Math.min(255, crustK[v] + hot[v] * shine); pic.rgba[q + 3] = 255; pic.nrmPacked[q + 3] = shine > 0.3 ? 255 : 0; pic.mid[o] = shine > 0.3 ? FIRE : CRUST; continue; }
-        if (F.ice[i]) { if (d < 0.004) continue; g.fillStyle = ice; g.fillRect(X, Y, 1, 1); continue; }   // (a paddy as drawn is the water standing in it; frozen, it is ice)
-        if (steep) { if (d < 0.01) continue; const ph = (t - ag) * 1.4 + hash01(pu, 31) * 0.6; g.fillStyle = (ph - Math.floor(ph)) < 0.3 ? wb : wa; g.fillRect(X, Y, 1, 1); continue; }   // (falling: streaks carried down at its own speed - a parcel's phase is when it left the lip)
-        if (d < 0.03 || F.S.still[i]) continue; E.gbFace = "water"; g.fillStyle = pool; g.fillRect(X, Y, 1, 1); E.gbFace = null; } }   // (standing: level, its mirror the G-buffer's)
-    E.gbPar = null;
-    if (pic) { pic.cv.getContext("2d").putImageData(pic.img, 0, 0); pic.nrmV = (pic.nrmV || 0) + 1; this.layFlow(E, g, fl, c, x0, y0); }
+          const lv = PX.heatShine(T, LS.night);
+          const q = (pv * pic.w + pu) * 4, o = q >> 2, hot = PX.blackbody(T), shine = lv > 0.06 ? lv : 0; for (let v = 0; v < 3; v++) pic.rgba[q + v] = Math.min(255, crustK[v] + hot[v] * shine); pic.rgba[q + 3] = 255; pic.nrmPacked[q + 3] = shine > 0.3 ? 255 : 0; pic.mid[o] = shine > 0.3 ? FIRE : CRUST; } }
+    pic.cv.getContext("2d").putImageData(pic.img, 0, 0); pic.nrmV = (pic.nrmV || 0) + 1; this.layFlow(E, g, fl, c, x0, y0);
   },
   layFlow(E, g, fl, c, x0, y0) { E.gbPar = c.p; g.drawImage(fl.pic.cv, E.snap(x0), Math.round(y0)); E.gbPar = null; },
 };

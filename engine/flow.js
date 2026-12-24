@@ -288,8 +288,6 @@ class FlowGrid {
         const skin = this.Ts[c] || T[c], p = 0.95 * SIGMA * A[c] * (skin ** 4 * crust[c] + T[c] ** 4 * (1 - crust[c])); P += p; si += i * p; sj += j * p; sT += (skin * crust[c] + T[c] * (1 - crust[c])) * p; }
       if (P > 0) out.push([si / P, sj / P, P, sT / P]); }
     return out.sort((a, b) => b[2] - a[2]).slice(0, n); }
-  /* standing water filled to its rim (a paddy, a pool as drawn: full when the flow begins) */
-  fillStill(depth = 0.12) { const S = this.S; if (!S.still) return; for (let c = 0; c < this.N; c++) if (S.still[c]) { this.d[c] = depth; this.k[c] = 1; this.visible.add(c); this.act.push(c); } }
   /* forward by sim seconds, within ms of the processor's time (a flow made as a view comes into sight is run on to where it
    * would be, a little each frame); returns true when it has caught up */
   catchUp(until, ms, env) {

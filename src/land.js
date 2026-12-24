@@ -156,13 +156,6 @@ const SECOND = { castle: "oxbow", tree: "hillcity", drowned: "canalcity", shroom
 const PAINTED = new Set(["castle", "tree", "shroom", "mills", "lake", "harbour", "stones", "drowned", "ice", "cloudsea", "mirror", "caldera", "terraces", "pithead",
   "glade", "oxbow", "hillcity", "canalcity", "grotto", "glacier", "skycity", "glasscity", "storm", "lighthouse", "lavafall", "karstcity", "canyon", "orchard", "cataract"]);
 function subjectsOf(rg) { const a = subjectOf(rg); return [a, SECOND[a]].filter((k) => k && PAINTED.has(k)); }
-/* The rows of open water lying behind the land (a marsh's, the salt's film, the flooded terraces), where its glints
- * travel (life.js glints): from the water layer as the land builds it (regions.js; engine.js PLANES). */
-function waterRows(rg, R) { const L = landIn(rg), { H, G0 } = PW;
-  if (L.basin === "marsh") return [H * 0.66, G0 + 2];
-  if (L.basin === "salt") return [H * 0.70, G0 + 2];
-  if (soilOf(rg) === "terrace" && R && R.flooded !== false) return [H * 0.715, G0 + 2];
-  return null; }
 /* The lie of the land along the road: one height field (0 low .. 1 high), the long swells of hill and vale (scaled by the
  * relief) with the small rises and hollows on them. Water runs down it: a stream crosses the road at the bottom of each
  * vale (the field's lowest point for 1300 px either way, where enough ground drains to it: deeper vales in a drier land),
@@ -191,5 +184,5 @@ function streamsAlong(rg, seed, x0, x1) {
 function streamDrop(rg, x, seed) { const L = landIn(rg), h = heightAt(rg, x, seed);
   let rim = h; for (const d of [-500, -300, 300, 500]) rim = Math.max(rim, heightAt(rg, x + d, seed));
   return clamp01((rim - h) * 1.6 * 1.4 * Math.pow(L.relief, 1.3)); }
-Object.assign(PW, { streamDrop, materialsOf, ofLand, heightAt, lowness, streamsAlong, LAND, ROCK, soilOf, standingWater, bareGround, isMeadow, coldLand, hasStreams, streamKind, hasRiver, hotSpring, lakeThreshold, pondBanks, stoneOf, beachOf, roofsOf, subjectOf, subjectsOf, waterRows, VISTA_PAINTED: PAINTED });
+Object.assign(PW, { streamDrop, materialsOf, ofLand, heightAt, lowness, streamsAlong, LAND, ROCK, soilOf, standingWater, bareGround, isMeadow, coldLand, hasStreams, streamKind, hasRiver, hotSpring, lakeThreshold, pondBanks, stoneOf, beachOf, roofsOf, subjectOf, subjectsOf, VISTA_PAINTED: PAINTED });
 })(typeof self !== "undefined" ? self : this);

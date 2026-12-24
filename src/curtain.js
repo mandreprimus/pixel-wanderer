@@ -6,27 +6,6 @@ const { PW, PX } = root;
 const G = 9.81, { hash2, fbm1 } = PX;
 const ramp = [[52,82,98],[66,100,114],[84,120,130],[110,148,152],[152,186,182],
   [186,214,208],[124,158,172],[168,198,208],[208,226,232],[246,248,242]];
-// Reconstruct an upland snowpack and a draining reservoir from the same spells
-// as the valley. Fixed world-time bins keep visits independent of frame history.
-function catchment(w,s) {
-  const step=6*36e5, bin=Math.floor(w.now/step);
-  const key=[w.region,w.seed,bin].join("/");
-  if(s.basin?.key===key) return s.basin;
-  let snow=0, melt=0, rain=0, cold=0;
-  for(let k=95;k>=0;k--) {
-    const time=(bin-k)*step, wx=PX.countryWeather(w.region,time,w.seed);
-    const T=PX.tempAt(w.region,time,w.seed,wx==="clear" ? .1 : 1);
-    const upland=T-6.5, wet=wx==="storm"?2:wx==="rain"||wx==="snow"?1:0;
-    if(upland<=0) snow+=wet;
-    const thaw=Math.min(snow,.16*Math.max(0,upland));
-    snow-=thaw;
-    const retain=Math.exp(-.055-.008*Math.max(0,T));
-    melt=melt*retain+thaw;
-    rain=rain*retain+(upland>0?wet:0);
-    cold=Math.max(0,cold*.85-T);
-  }
-  return s.basin={key,snow,melt,rain,cold};
-}
 const sat=v=>Math.max(0,Math.min(1,v));
 function supply(w,s,state) {
   if(!w.region) { // Fixed-supply reference tools without a calendar.
@@ -38,7 +17,7 @@ function supply(w,s,state) {
     }
     return 0;
   }
-  const b=catchment(w,s);
+  const b=PX.riverAt(w.region,w.now,w.seed);
   const frost=sat((b.cold-2)/14-w.temp*.06);
   const head=.28+.39*state.flow+.46*sat(b.rain/3)+1.14*sat(b.melt/2.6)+.38*frost;
   const cols=s.columns;

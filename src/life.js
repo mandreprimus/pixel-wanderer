@@ -361,35 +361,16 @@ class Life {
   surface(LS) {
     this.surfaced = true; this.grassWaves(LS); this.road(LS); this.dew(LS);
   }
-  /* Rain in the distance: grey curtains hanging from the cloud base to the far hills, slanted by the
-   * wind and carried along with the clouds (on rainy and stormy days, and in showers about to come). */
+  /* Rain in the distance, under a ceiling that holds it: here and there a curtain of it (engine.rainFrom), standing under its own part of the cloud and going with it - so before a storm
+   * they come over the land with its edge, and behind one they are the last seen of it. In a grey spell with showers about, a few. */
   rainShafts(LS) {
     if (PW.off && PW.off.has("shafts")) return;
-    const w = this.E.world, g = this.E.g;
-    const k = w.weather === "storm" ? 1 : w.weather === "rain" ? 0.75 : w.weather === "overcast" && w.nightFlag("showers", 0.35) ? 0.45 : 0;
-    if (!k) return;
-    const c = v3(LS.top, LS.haze, 0.5).map((v) => v * 0.8 * LS.gradeK), top = H * 0.2, bot = HORIZON + 12, slant = this.U * 0.04;
-    const drift = w.camX * 0.1 + this.airDrift(0.1, 800), sp = 230;   // (under their clouds, out over the far land)
-    // each curtain drawn once into its own picture (its streaks, its fall-off down its height, its slant) and laid with its
-    // slow breathing as the alpha: redrawn only when its colour or slant has moved a step (a path of rects
-    // every two rows cost 3-7 ms a frame)
-    const RC = this.rainCv || (this.rainCv = new Map()), sl = Math.round(slant * 40) / 40, ck = c.map((v) => v >> 2).join(",") + "|" + sl;
-    if (RC.size > 24) RC.clear();
-    for (let i = Math.floor(drift / sp) - 1; i < Math.floor(drift / sp) + W / sp + 2; i++) {
-      if (hash01(i, 851) > 0.6) continue;
-      const cx = i * sp + hash01(i, 852) * 120 - drift, wd = 30 + hash01(i, 853) * 50, hh = Math.ceil(bot - top), lean = sl * hh, pad = Math.ceil(Math.abs(lean)) + 2;
-      let e = RC.get(i); if (!e || e.k !== ck) {
-        const cv = (e && e.cv) || mkCanvas(Math.ceil(wd) + 2 * pad + 2, hh + 2), cg = cv.getContext("2d"); cv.gnote = 1;   // (translucent: not a surface)
-        cg.clearRect(0, 0, cv.width, cv.height);
-        for (let y = 0; y < hh; y += 2) { const f = y / (bot - top), a = 0.22 * Math.sin(Math.PI * Math.min(1, f * 1.4)), x0 = pad + wd / 2 - y * sl;
-          cg.fillStyle = rgb(c, a); cg.beginPath();
-          for (let x = 0; x < wd; x += 2) if (hash01(i * 97 + x, 854) > 0.25) cg.rect(Math.round(x0 + x - wd / 2), y, 1, 2);
-          cg.fill(); }
-        RC.set(i, e = { cv, k: ck });
-      }
-      const ga = g.globalAlpha; g.globalAlpha = ga * k * (0.7 + 0.3 * Math.sin(this.t * 0.7 + i));
-      g.drawImage(e.cv, Math.round(cx - wd / 2 - pad), Math.round(top)); g.globalAlpha = ga;
-    }
+    const E = this.E, w = E.world, CF = E.clouds, S = CF.sheets.find((s) => s.kind === "deck"); if (!S) return;
+    const k = { storm: 1, rain: 0.75, snow: 0.6 }[S.dark] || (S.dark === "overcast" && w.nightFlag("showers", 0.35) ? 0.5 : 0); if (!k) return;
+    const Z = 3500, cell = 1100, F = PW.CAM.F, at = S.wind + CF.walk, top = PW.skyRow(S.A, Z), half = (W / 2 + 200) * Z / F;
+    for (let i = Math.floor((at - half) / cell); i <= (at + half) / cell; i++) { if (hash01(i, 851) > 0.6) continue;
+      const X = (i + 0.6 * hash01(i, 852)) * cell; if (S.lead != null && (X - S.lead) * S.dir > -600 || S.trail != null && (S.trail - X) * S.dir > -600) continue;   // (rain falls from behind a storm's edge, not from the edge)
+      const wd = (300 + 500 * hash01(i, 853)) * F / Z; E.rainFrom("deck" + i, (X - at) * F / Z + W / 2 - wd / 2, wd, top, Z, k * S.vis, LS); }
   }
   /* Dew on the meadow after a clear night: points of light in the grass, each catching the low sun
    * for a moment, gone by the time the sun is well up. Fixed in the world, so the camera passes them. */
@@ -696,11 +677,11 @@ class Life {
     return (c.capCv = cv);
   }
   snowOn(c, name, x, alpha) {
-    if (this.snow < 0.03 || !["mid", "near", "fg"].includes(name)) return;
-    const level = Math.min(name === "mid" ? 1 : 4, Math.ceil(this.snow * 4 - 0.2)), cv = this.caps(c, level);   // a pixel deeper as it settles (far off, one pixel at most: detail by distance)
+    if (this.snow < 0.03 || !["near", "fg"].includes(name)) return;
+    const level = Math.min(4, Math.ceil(this.snow * 4 - 0.2)), cv = this.caps(c, level);   // a pixel deeper as it settles (far off, one pixel at most: detail by distance)
     if (!cv) return;
     const g = this.E.g, ga = g.globalAlpha;
-    g.globalAlpha = alpha * (name === "mid" ? 0.85 : 1);
+    g.globalAlpha = alpha;
     if (c.windRects) this.drawBoughs(cv,x,0,c.windRects); else this.E.blitRuns(cv,c.runs,x);   // (on the near trees it sways with them)
     g.globalAlpha = ga;
     const sh = this.shakeAt(x + c.w/2);                       // (a gust, or the ground shaken by a giant's footfall: E.quake)

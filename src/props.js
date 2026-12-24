@@ -185,15 +185,6 @@ function blitProp(E, name, x, y, LS, o = {}) {
   if (o.par == null) E.footNow = Math.max(E.footNow ?? 0, y);   // (the row it stands on: events.js standing)
   const w = E.world, snowy = a.w >= 30 && (PW.seasonReg(w.region, w.scene[1]).snow || (E.life && E.life.snow > 0.5));
   if (snowy) { a = snowed(name, a); name += "|snow"; }
-  // what stands on the near line (G0 + 1: the story's places, the back layer) stands on the land there: a strip of the
-  // country's own verge under its footprint, so it is grounded wherever it falls - in front of a mere or a pond the near
-  // line is their bank (props stood in the water, on posts)
-  if (y === G0 + 1 && o.alpha == null && !PW.recedes(w.region)) {   // (land that recedes has its own ground there)
-    if (a.foot == null) { let f0 = a.w, f1 = -1; for (let yy = Math.max(0, a.h - 2); yy < a.h; yy++) for (let xx = 0; xx < a.w; xx++) if (a.rgba[(yy * a.w + xx) * 4 + 3]) { f0 = Math.min(f0, xx); f1 = Math.max(f1, xx); } a.foot = [f0, f1]; }
-    if (a.foot[1] >= 0) { const gc = PW.seasonReg(w.region, w.scene[1]).grass || [110, 160, 90], fx = Math.round(x - a.w / 2 + (o.flip ? a.w - 1 - a.foot[1] : a.foot[0])) - 3, fw = a.foot[1] - a.foot[0] + 7;
-      E.g.fillStyle = PW.litCss(gc.map((v) => v * 0.9), LS); E.g.fillRect(fx, y - 1, fw, 3);
-      E.g.fillStyle = PW.litCss(gc.map((v) => v * 1.05), LS); E.g.fillRect(fx + 1, y - 2, fw - 2, 1); }
-  }
   // hazed by where it stands (the lens: o.par its pace when it is not on the ground - a far monastery, a castle in the
   // sky; on the ground its row's), in the day's air - not a hand-set amount, the same in fog as in clear air
   const hz = E.hazeOfRow(LS, y, o.par);

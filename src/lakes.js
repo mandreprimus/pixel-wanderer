@@ -338,9 +338,11 @@ class Lakes {
     const env = gr && gr.envNow, shore = gr && env && !env.cold ? gr.shore(env) : 256, R0 = PW.GROUND_Y0 - axis, RH = PW.GROUND_ROWS;
     if (gr) for (let wx = wa; wx <= wb; wx++)            // the puddles: what stands in the road's hollows now (cells that stay wet keep their waves)
       if (shore < 256) F.setKind(wx, 2, (r) => r >= R0 && r < R0 + RH && gr.puddleAt(wx, r - R0, shore)); else F.unmark(wx, 2);
-    F.current = PW.hasRiver(w.region) ? 1 + 2 * E.life.wet : 0;   // (a river runs, more after rain: land.js hasRiver)
+    const flow = E.falls.state().flow;
+    const rise = gr ? gr.rise() : 0; if (rise > 0) for (const [wx, y] of gr.banks(rise)) F.mark(wx, y - axis, y - axis + 1, 1);   // (risen over their banks)
+    F.current = PW.hasRiver(w.region) ? 1 + 2 * flow : 0;   // (a river runs, more after rain: land.js hasRiver)
     this.riverDrift = (this.riverDrift || 0) + F.current * (E.dtLast ?? 0);
-    F.stream = (1 + 4 * PW.streamDrop(w.region,w.camX,w.seed)) * (.5 + E.life.wet);
+    F.stream = (1 + 4 * PW.streamDrop(w.region,w.camX,w.seed)) * (.5 + flow);
     F.advance(E.dtLast ?? 0, wa, wb, tick => {
       // (rain rings the water where each drop lands, at its own distance: fx.js, engine.dropLands) and the current pushes on
       // the stones in a stream, now and then

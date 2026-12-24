@@ -13,7 +13,7 @@
  *     spreading into a veil the air takes;
  *   - where it lands on the land (a far range's fall down its face: { foot: 1 }) it breaks on the rock into a foot of
  *     churn and spray thrown back up, a mist rising off it and leaning with the wind;
- *   - the climate feeds it (climate.js groundWet: full after rain, a thread in a drought) and the cold stops it (a freeze:
+ *   - the climate feeds it (climate.js riverAt: full after rain and in the thaw, a thread in a drought) and the cold stops it (a freeze:
  *     it stands as ice, the streaks still, the spray gone).
  * Drawn after its layer's pieces, lit as the land round it is (the light's colour on a surface, the air's haze by its
  * pace), not noted in the G-buffer (a thin moving veil: no mirror, no lamp lights it).
@@ -86,8 +86,8 @@ class Falls {
   state() {
     const E = this.E, w = E.world;
     if (E.t - this.stateAt > 5 || this.stateAt < 0) { this.stateAt = E.t;
-      const wet = PX.groundWet ? PX.groundWet(w.region, w.now, w.seed,w.weatherLean) : 0.5, temp = w.temp;
-      this.st.flow = Math.max(0.15, Math.min(1, 0.25 + 0.55 * wet + 0.2 * (w.precipitation?.(E.events?.mods?.forceRain).rain || 0)));
+      const temp = w.temp;
+      this.st.flow = Math.min(1, (w.region ? PX.riverAt(w.region, w.now, w.seed).flow : 0.5) + 0.2 * (w.precipitation?.(E.events?.mods?.forceRain).rain || 0) + (E.events?.mods?.flood || 0));   // (what the hills send down, what is falling in it now, a brook in flood)
       this.st.frozen = temp < -3; }
 
     return this.st;

@@ -31,25 +31,14 @@ const seasonal = (kind, w) => { const L = w.land, T = w.temp;
 // The countries with open water lying on a plane (engine.drawSea): in which layer it lies (drawn behind that layer's own
 // pieces), its rows, how fast each row moves with the camera (the sea recedes to its horizon like the ground; a mere lies
 // in its layer, at that layer's pace), its body's colour, how much of the sky it holds far and near, how the wind roughens it.
-/* Open water lying across a country's view, from its land (land.js): the sea alongside a coast, a marsh's pools or a salt
- * flat's film in a basin (its rows: land.js waterRows). What it is made of from the land too - the sea's water, a peat
- * bog's brown water, a fen's milky green, plain water over salt - and its colour that water's over its bed (materials.js PX.waterBody), the
- * wind's hold on it (ruffle) by how deep it is: a wave needs depth to grow (in water shallower than a twentieth of its
- * length it is held back by the bed), so a film a few centimetres deep stays a mirror while the open sea takes all of
- * the wind - 1 - exp(-depth / 0.93 m). */
-const RUFFLE_DEPTH = 0.93;
+/* The sea alongside a coast (land.js): its colour its own water's (materials.js PX.waterBody), the wind's hold on it (ruffle) by its depth: a wave needs depth to grow. Still water
+ * inland - a marsh's pools, a salt flat's film - is the receding land's own: landscape.js, S.mere. */
 function planeOf(rg) {
-  const L = PW.LAND[rg]; if (!L) return null;
-  const ruffle = (d) => 1 - Math.exp(-d / RUFFLE_DEPTH);
-  if (L.coast) return { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, mat: "seawater", body: () => PW.waterBody("seawater", [255, 255, 255]), ruffle: ruffle(Infinity), fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
+  if (!(PW.LANDSCAPE[rg] || {}).sea) return null;
+  return { layer: "far", top: () => Math.round(H * 0.60), bot: () => G0 + 24, mat: "seawater", body: () => PW.waterBody("seawater", [255, 255, 255]), ruffle: 1, fish: true, tidal: true, swell: { length: 32, amplitude: 0.14, angle: 0.28 },
     rate: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y), depth: (E, y, top) => y < G0 + 2 ? PAR.near * (y - top + 0.5) / (G0 + 2 - top) : E.groundPar(y) };
-  if (!L.basin) return null;
-  const salt = L.basin === "salt", rows = PW.waterRows(rg), deep = salt ? 0.03 : 0.4, mat = PW.standingWater(rg);
-  return { layer: "water", when: salt ? (R) => !!R.mirror : (R) => !R.frozen, top: () => (salt ? Math.ceil : Math.floor)(rows[0]), bot: () => Math.round(rows[1]), mat,
-    body: () => PW.waterBody(mat, [255, 255, 255], deep, salt ? PW.material(L.rock).colour : null), ruffle: ruffle(deep), fish: !salt,
-    rate: () => PAR.water, depth: () => PAR.water };
 }
-const PLANES = PW.ENGINE_PLANES = new Proxy({}, { get: (o, rg) => (rg in o ? o[rg] : (o[rg] = typeof rg === "string" && (!PW.recedes(rg) || PW.LANDSCAPE[rg].sea) ? planeOf(rg) : undefined)) });   // (by country; tools/r0lift.js reads it. Land that recedes lays its own still water: landscape.js, S.mere; its sea is this one, S.sea)
+const PLANES = PW.ENGINE_PLANES = new Proxy({}, { get: (o, rg) => (rg in o ? o[rg] : (o[rg] = typeof rg === "string" ? planeOf(rg) : undefined)) });   // (by country)
 
 const TOWN_POWER = 2500;   // the lamps of a city's street in view, their reach squared (m2) and summed: light.js power
 class Engine extends PW.Stage {
@@ -154,7 +143,7 @@ class Engine extends PW.Stage {
       if (sp) { this.vistaDone = sp.key; if (w.vistaOpens(sp)) { this.pendingVista = sp; this.events.force("vista"); } }
     }                 // (a vista's clearing and a beach's bay are in the land's own data: regions.js openingsOf)
   }
-  recedes(scene) { return PW.recedes(scene[0]); }
+  recedes() { return true; }
   drawLayerNow(name, LS, dtWorld) {
     const w = this.world;
     if (name === "ground") this.gather();               // (all that stands by the road, in one order: standAll, in layerAfter)
@@ -223,7 +212,7 @@ class Engine extends PW.Stage {
   // A view seen in the low sun its painting faces (regions.js VISTA.sky: the castle at sunrise, the glass city at sunset):
   // Bierstadt's sky - the masses banked toward the sun and lit from it, the high cloud more likely still (glow).
   /* How high the land's skyline stands under a place across the view, in rows: fair-weather clouds form over the higher ground (stage.js CloudField.rises). */
-  skylineAt(x) { const w = this.world; return PW.recedes(w.region) ? -PW.landRowAt(w.region, w.seed, w.camXf + W / 2 + (x - W / 2) / 0.105, 0.105) : 0; }
+  skylineAt(x) { const w = this.world; return -PW.landRowAt(w.region, w.seed, w.camXf + W / 2 + (x - W / 2) / 0.105, 0.105); }
   /* The air aloft, asked each half minute (climate.js airColumn): none where the weather is pinned, for then nothing is to come. */
   airAloft() { const w = this.world; if (w.pins.weather || w.game) return null; const q = w.region + Math.floor(w.now / 30e3), m = this.colK || (this.colK = {}); if (m.q !== q) { m.q = q; m.c = PW.airColumn(w.region, w.now, w.seed, w.weatherLean || null); m.t = w.now; }
     return Object.assign({}, m.c, { ahead: m.c.ahead - (w.now - m.t) / 1000 }); }
@@ -240,7 +229,7 @@ class Engine extends PW.Stage {
     return c || null;
   }
   layerAlpha(name) { const ex = this.events.mods ? this.events.mods.engine : {};
-    return name === "near" ? ex.nearAlpha : name === "mid" ? ex.midAlpha : null; }   // the glass grove turns the near trees to glass
+    return name === "near" ? ex.nearAlpha : null; }   // the glass grove turns the near trees to glass
   chunkAnims(list,x,y,LS,h,alpha,flip=false,w=0,gnd=false) {
     // Keep the engine atlas on a stable list across frames.
     if (!list.splitMotion) {
@@ -266,7 +255,7 @@ class Engine extends PW.Stage {
       g.drawImage(c.tinted, this.snap(x), 0);
       g.restore(); this.low(); return true;
     }
-    if((name==="mid" || name==="far") && c.branch){
+    if(name==="far" && c.branch){
       const rects=this.life.sway(c,x,PW.PAR[name]);
       if(rects){
         c.tinted.gnote=1;
@@ -314,7 +303,7 @@ class Engine extends PW.Stage {
     PW.stopHidden = (sx) => this.stopHidden(sx);
     PW.standAt = (kind, x) => this.standAt(kind, x);
   }
-  cloudShower(c, LS) { this.showerUnder(c, LS); }
+  cloudShower(c, LS) { this.rainFrom("cloud" + c.seed, c.x + c.m.ox + c.m.w * 0.3, c.m.w * 0.4, c.y + c.m.oy + c.m.h * 0.9, c.Z, 0.75 * (c.vis ?? 1), LS); }
   /* ---------------------------------------------------------------- Pixel Wanderer's own */
   /* The same question for a camera still to come (a signpost or an inn is put up off the right edge, so the
    * depth map cannot see where it will stand). The only things nearer than the path that far up are the foreground
@@ -409,13 +398,13 @@ class Engine extends PW.Stage {
     const none = { list: null, sfx: "" }, w = this.world;
     const band = name.startsWith("land@") ? PW.landBand(+name.slice(5)) : null;
     if (band && this.landSide(scene, +name.slice(5), k) === 0) { const B = this.border, own = scene[0] === B.from ? [B.to, B.at, -1] : [B.from, B.at, 1]; return { list: null, sfx: "~b" + own.join(","), border: own }; }
-    if ((name !== "near" && name !== "mid" && name !== "ground" && !band) || scene[0] !== w.region || !w.vistaPlaces) return none;   // (the ground: what stands on the verge keeps out of the near land's clearing - Deepwood's trunks)
+    if ((name !== "near" && name !== "ground" && !band) || scene[0] !== w.region || !w.vistaPlaces) return none;   // (the ground: what stands on the verge keeps out of the near land's clearing - Deepwood's trunks)
     const C = this.opensC || (this.opensC = new Map()), day = PW.dayOrdinal(w.now), ck = `${w.region}|${name}|${k}|${day}`;
     let o = C.get(ck); if (o) return o;
-    const V = PW.VISTA, Pn = PAR.near, Pm = PAR.mid, len = V.len;
+    const V = PW.VISTA, Pn = PAR.near, len = V.len;
     const toN = (u) => W / 2 + (u - W / 2) * Pn / PAR.ground;   // (a ground position in the near layer's)
-    const [lo, hi] = band ? [toN(k * band.CW) - 240 * Pn / band.p[0], toN((k + 1) * band.CW) + 240 * Pn / band.p[0]] : name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : name === "ground" ? [toN(k * CW - 120), toN((k + 1) * CW + 120)] : [V.sit + (k * CW - V.mid[1] - 80) * Pn / Pm, V.sit + ((k + 1) * CW - V.mid[0] + 80) * Pn / Pm];
-    const list = w.vistaPlaces(lo - len, hi + len).filter((v) => (name !== "mid" ? v.b > lo && v.a < hi : (v.a + v.b) / 2 > lo && (v.a + v.b) / 2 < hi) && w.vistaOpens(v));
+    const [lo, hi] = band ? [toN(k * band.CW) - 240 * Pn / band.p[0], toN((k + 1) * band.CW) + 240 * Pn / band.p[0]] : name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : [toN(k * CW - 120), toN((k + 1) * CW + 120)];
+    const list = w.vistaPlaces(lo - len, hi + len).filter((v) => v.b > lo && v.a < hi && w.vistaOpens(v));
     o = list.length ? { list: list.map((v) => [v.a, v.b]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
     if (C.size > 2000) C.clear(); C.set(ck, o); return o;
   }
@@ -988,7 +977,7 @@ class Engine extends PW.Stage {
           else if (c > 5 && c < 6.4 && ph < 0.5) idleFlip = !t.flip;                   // a look back the way they came
           else if (c > 6 && c < 6.6 && ph >= 0.5) bob = (c - 6) < 0.15 || ((c - 6) > 0.3 && (c - 6) < 0.45) ? -1 : 0; }   // up on the toes, twice
       }
-      let feet = FEET_Y + t.dy + bob; if (PW.recedes(w.region) && !w.prev) feet += Math.round(PW.roadBend(w.region, w.seed, t.x - (t.state === "party" ? w.camXf : w.camX) + w.camX)); const lift = Math.round(t.lift || (t.pose === "walk" && t.flight) || 0);   // (a jump, in game mode: drawn up off the ground, still sorted and placed by its feet's row)
+      let feet = FEET_Y + t.dy + bob; if (!w.prev) feet += Math.round(PW.roadBend(w.region, w.seed, t.x - (t.state === "party" ? w.camXf : w.camX) + w.camX)); const lift = Math.round(t.lift || (t.pose === "walk" && t.flight) || 0);   // (a jump, in game mode: drawn up off the ground, still sorted and placed by its feet's row)
       if (t.state === "waiting" || t.prop === "rock") {
         feet = Math.trunc(H * 0.86);
         items.push([feet - 1, "rock", null, t.x - (t.state === "party" ? w.camXf : w.camX), feet, false]);
@@ -1102,18 +1091,23 @@ class Engine extends PW.Stage {
     for (let j = 0; j < f.length; j += 2) { if (PW.hash01((f[j] >> 1) + c.k * 256, f[j + 1]) > k) continue; const y = f[j + 1];
       g.fillRect(this.groundX(x + f[j], y), y, 1, 1); }   // (both pixels of a head together)
   }
-  /* Rain falling from a towering cloud's base to the far land: grey streaks slanting with the wind, broken, moving
-   * with the cloud; it comes and goes with the cloud itself. Far off: a few pixels wide, faint. */
-  showerUnder(c, LS) {
-    const g = this.g, base = Math.trunc(c.y + c.m.oy + c.m.h * 0.9), bot = Math.round(PW.HORIZON) + 6, x0 = c.x + c.m.ox + c.m.w * 0.3, x1 = c.x + c.m.ox + c.m.w * 0.7;
-    // (drops falling some 7 m/s through the wind under the cloud, over the far land: each carried downwind as it falls, so the
-    // curtain slants by the wind there; its streaks run down at the drops' speed at that depth)
-    const z = PW.PAR.far, pm = PW.CAM.pxPerM(z), v = this.life ? this.life.velocityAt(Math.max(0, Math.min(W, (x0 + x1) / 2)), z, 300) : 4, lean = v * (bot - base) / 7, fall = 7 * pm;
-    const col = LS.mid.map((v, i) => Math.round(Math.min(255, (v * 0.6 + 0.25) * 255 * (0.8 + 0.2 * LS.mult[i]))));
-    g.fillStyle = `rgba(${col},${(0.22 * (c.vis ?? 1)).toFixed(2)})`;
-    for (let x = Math.floor(x0); x < x1; x += 2) { if (PW.hash01(Math.floor(x - c.x), 1901) < 0.35) continue;
-      for (let y = base; y < bot; y += 3) { const f = (y - base) / Math.max(1, bot - base), xx = Math.round(x + lean * f);
-        if (PW.hash01(xx, Math.floor((y - this.t * fall) / 3)) < 0.25 + f * 0.4) continue; g.fillRect(xx, y, 1, 2); } }
+  /* Rain seen from far off: falling from a cloud's base (row top) Z metres away to the land, across wd px from x0. Its drops fall some 7 m/s through the wind under the cloud,
+   * each carried downwind as it falls, so the curtain slants by that wind and its streaks run down it at the drops' own speed at that distance. Its picture is made once (key: whose it is) and
+   * slid along itself; again when its colour, its slant or its size has moved a step. k: how hard it rains. */
+  rainFrom(key, x0, wd, top, Z, k, LS) {
+    const bot = Math.round(PW.HORIZON) + 8, hh = bot - Math.round(top), P = 24; if (hh < 6 || k <= 0.02 || x0 > W + hh || x0 + wd < -hh) return;
+    const v = this.life ? this.life.velocityAt(Math.max(0, Math.min(W, x0 + wd / 2)), PW.PAR.far, 300) : 4, sl = Math.round(v / 7 * 20) / 20, lean = Math.max(-1.5, Math.min(1.5, sl)), w = Math.round(wd / 4) * 4, n = hh + P;
+    const col = [0, 1, 2].map((i) => Math.round((LS.top[i] * 0.35 + LS.haze[i] * 0.55) * LS.gradeK * 64) * 4), ck = col + "|" + lean + "|" + w + "|" + hh, pad = Math.ceil(Math.abs(lean) * n) + 2, M = this.rainCv || (this.rainCv = new Map());
+    let e = M.get(key); if (!e || e.k !== ck) {
+      if (M.size > 24) M.clear(); const cv = mkCanvas(w + 2 * pad, n), cg = cv.getContext("2d"), sd = PW.strHash(String(key)); cv.gnote = 1;   // (translucent: not a surface)
+      // (a grey veil over what lies behind it, thickest in its middle and thinning at its sides in ragged strands, the streaks a little heavier in it)
+      const lay = (a, on) => { cg.fillStyle = `rgba(${col},${a})`; cg.beginPath(); on(); cg.fill(); };
+      const heavy = (x) => Math.min(1, Math.min(x, w - x) / (0.35 * w)) * (0.6 + 0.8 * PW.fbm1((x + sd % 997) / 9, sd % 991, 2));
+      for (const [a, least] of [[0.3, 0.2], [0.3, 0.5], [0.3, 0.75]]) lay(a, () => { for (let x = 0; x < w; x += 2) if (heavy(x) > least) for (let y = 0; y < n; y += 3) cg.rect(Math.round(pad + x + lean * y), y, 2, 3); });
+      lay(0.35, () => { for (let x = 0; x < w; x += 2) if (heavy(x) > 0.3) for (let y = 0; y < n; y += 3) if (PW.hash01(sd + x * 31 + Math.floor((y % P) / 3), 1902) > 0.6) cg.rect(Math.round(pad + x + lean * y), y, 1, 3); });
+      M.set(key, e = { cv, k: ck }); }
+    const g = this.g, dy = P - Math.floor((this.t * 7 * PW.CAM.F / Z) % P), ga = g.globalAlpha; g.globalAlpha = ga * 0.7 * k;
+    g.drawImage(e.cv, 0, dy, e.cv.width, hh, Math.round(x0 - pad - lean * dy), Math.round(top), e.cv.width, hh); g.globalAlpha = ga;
   }
   /* A footfall of something huge (the colossus, the moss turtle): k 0..1, how hard it lands here. The ponds in view ring
    * from their middles (the wave field), snow loosens on the near boughs (life.shake: clumps drop), and a heavy one now

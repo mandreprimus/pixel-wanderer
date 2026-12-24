@@ -103,6 +103,10 @@ PX.waterBody = function (mat, light, depth = Infinity, bed = null) {
 /* The colour of light come through d metres of a clear material (0..255): what its absorb leaves of it, red first - thin
  * ice white, a glacier's spire blue. */
 PX.through = (mat, d, light = [255, 255, 255]) => { const A = PX.material(mat).absorb || [0, 0, 0]; return light.map((v, i) => Math.round(v * Math.exp(-A[i] * d))); };
+/* How bright a thing glowing by its heat shows beside what the scene lights (1: as bright as a white thing in the sun): its visible radiance by Wien's law, exp(-hc / lambda k T) at
+ * 600 nm, against the light the eye is set for (night: LS.night) - by day only the freshest lava outshines the sunlit rock round it; by night, the eye opened, all of it shows red. Past
+ * what the eye is set for it burns on from red to yellow, ever more slowly. */
+PX.heatShine = (T, night) => { const v = Math.exp(24000 / 1400 - 24000 / Math.max(600, T)) * (3.5 + 60 * night * night); return v < 1 ? v : Math.min(1.7, 1 + 0.3 * Math.log(v)); };
 PX.blackbody = function (T) {
   const t = T / 100; let r, g, b;
   r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);

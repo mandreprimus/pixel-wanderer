@@ -24,7 +24,7 @@ class Reflect {
     if (PX.off && PX.off.has("reflect")) return null;
     const E = this.E, calm = E.water ? E.water.calmNow() : 0.5;
     return { wg: Math.round((LS.wet || 0) * PX.GLOSS.wet), rain: ["rain", "storm"].includes(E.world.weather) ? Math.floor(E.t * 3) : -1, beat: (E.t * 1.6) % 2100, rough: 1 - calm, calm,
-      salt: (PX.PLACES[E.world.region] || {}).glint || 1, icy: !!(E.water && E.water.icy), glit: this.glitter(LS, calm) };
+      salt: (PX.PLACES[E.world.region] || {}).glint || 1, icy: !!(E.water && E.water.icy), sky: LS.src ? LS.src.Hu.reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i] * (LS.tint ? LS.tint[i] : 1), 0) : 0, glit: this.glitter(LS, calm) };
   }
   /* The light the water glitters with (gpass glitter): the sun, or by night the moon, as a direction toward it - across
    * where the sky is painted (sky.js skyXY: the glitter lies about the sun's own reflection), across and up,

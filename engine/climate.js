@@ -197,6 +197,22 @@ function historyAt(region, t, seed = 0, lean = null) {
   stores.set(key,state);
   return state;
 }
+/* What the country's running water carries: its uplands' snow, and the melt and the rain still draining out of them, by the same spells as the valley's (24 days of them,
+ * 6.5 degrees colder up there; in bins of world time, so that whoever asks, whenever, hears the same). Every fall, stream and river asks this:
+ * { snow, melt, rain (what is on its way down), cold (how long and hard it has frozen), flow: 0.2 a drought .. 1 in spate }. */
+const rivers = new Map();
+function riverAt(region, t, seed = 0) {
+  const step = 6 * 36e5, bin = Math.floor(t / step), key = climateKey(region, seed) + "/" + bin; if (rivers.has(key)) return rivers.get(key);
+  let snow = 0, melt = 0, rain = 0, cold = 0;
+  for (let k = 95; k >= 0; k--) {
+    const at = (bin - k) * step, wx = countryWeather(region, at, seed), T = tempAt(region, at, seed, wx === "clear" ? .1 : 1), upland = T - 6.5, wet = wx === "storm" ? 2 : wx === "rain" || wx === "snow" ? 1 : 0;
+    if (upland <= 0) snow += wet;
+    const thaw = Math.min(snow, .16 * Math.max(0, upland)), retain = Math.exp(-.055 - .008 * Math.max(0, T));
+    snow -= thaw; melt = melt * retain + thaw; rain = rain * retain + (upland > 0 ? wet : 0); cold = Math.max(0, cold * .85 - T);
+  }
+  const flow = 1 - .8 * Math.exp(-rain - melt), out = { snow, melt, rain, cold, flow };
+  if (rivers.size > 60) rivers.clear(); rivers.set(key, out); return out;
+}
 const snowLying = (...args) => Math.min(1,historyAt(...args).snow);
 const groundWet = (...args) => historyAt(...args).wet;
 /* The plants' year, from the warmth (the country's, not a date): { leaf, bloom, turn, fall } each 0..1 - how far through
@@ -324,5 +340,5 @@ function airColumn(region, t, seed = 0, lean = null) {
 }
 /* A spell's sky from a weather name (a pinned weather, an old name): what the air then makes of it. */
 const skyOf = (wx) => wx === "rain" || wx === "snow" || wx === "shower" ? "wet" : wx === "gale" ? "storm" : wx || "clear";
-Object.assign(PX, { airState, airColumn, historyAt, phenology, landKey, parseLand, snowLineOf, skyAt, countryWeather, snowLying, groundWet, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
+Object.assign(PX, { airState, airColumn, historyAt, phenology, landKey, parseLand, snowLineOf, skyAt, countryWeather, snowLying, groundWet, riverAt, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
 })(typeof self !== "undefined" ? self : this);
