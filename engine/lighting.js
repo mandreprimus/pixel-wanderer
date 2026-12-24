@@ -364,6 +364,8 @@ PX.litRgb = (c, LS, left = null) => c.map((x, i) => Math.round(Math.min(255, x *
 PX.litCss = (c, LS, a = 1, left = null, air = null) => { let v = PX.litRgb(c, LS, left); if (air) v = v.map((x, i) => Math.round(x + (air.col[i] - x) * air.k));   // (air: the mist and fog before it, stage.airOver)
   if (a < 1) { const s = `rgba(${v},${Math.max(0, a).toFixed(2)})`; return PX.noteThinStyle ? PX.noteThinStyle(s) : s; }   // (a thin medium, lit: gbuffer.js)
   return "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join(""); };   // a matte colour in the scene's light (a: a thin medium's share - mist, fog)
+/* The same through the air: what lights a colour that stands where the haze is h (the lens's hazeOf), as a function of the colour, 0..255 in and out; k: how much more or less light its face takes. */
+PX.litAt = (LS, h) => { const P = PX.lightParams(LS, h, false); return (c, k = 1) => c.map((v, i) => Math.round(Math.max(0, Math.min(255, v * P.m[i] * k + P.z[i])))); };
 /* A lamp's glass as the hour has it (on: E.lampOn, the one answer to whether the lamps are lit - night, a grey
  * sky): unlit, the glass lit by the scene; lit, its own light (what it gives off: emit.js), in between both. */
 PX.lampCss = (lit, unlit, LS, on, mat = "lamp glass") => on < 0.02 ? PX.litCss(unlit, LS) : PX.glowCss(lit.map((v, i) => unlit[i] * Math.min(1, LS.mult[i]) * (1 - on) + v * on), LS, 1, mat);

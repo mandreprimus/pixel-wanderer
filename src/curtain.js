@@ -134,7 +134,7 @@ PW.drawCurtain = function(E,LS,s) {
   const {t}=E, state=E.falls.state(), frost=supply(E.world,s,state), flow=s.head;
   const life=3.35-.065*Math.max(-8,Math.min(30,E.world.temp));
   const left=E.snap(c.x), lo=Math.max(0,Math.floor(-left)-48), hi=Math.min(c.w,Math.ceil(PX.W-left)+48);
-  const hz=PX.CAM.lens.hazeOf(LS,c.p);
+  const lit=PX.litAt(LS,PX.CAM.lens.hazeOf(LS,c.p));
   // Accumulate surface travel, so changing the supply cannot reset a wave.
   const dt=s.last==null ? t : t-s.last;
   s.travel=(s.travel||0)+dt*Math.sqrt(G*flow);
@@ -144,12 +144,9 @@ PW.drawCurtain = function(E,LS,s) {
   const sun=LS.sunL, palettes=[];
   for(let face=-3;face<=3;face++) {
     const colors=[];
-    for(let i=0;i<=3;i++) for(const rgb of ramp) {
-      colors.push(rgb.map((v,k)=>{
-        const albedo=v+(ramp[8][k]-v)*(.177*i);
-        const direct=sun ? sun.k*(sun.x*face*.105*(1-i*.25)-.12*(sun.y+.58)) : 0;
-        return Math.min(255,Math.round(albedo*Math.min(1.15,LS.mult[k])*(1+direct)*(1-hz)+LS.haze[k]*255*hz));
-      }));
+    for(let i=0;i<=3;i++) {
+      const direct=sun ? sun.k*(sun.x*face*.105*(1-i*.25)-.12*(sun.y+.58)) : 0;
+      for(const rgb of ramp) colors.push(lit(rgb.map((v,k)=>v+(ramp[8][k]-v)*(.177*i)),1+direct));
     }
     palettes.push(colors);
   }

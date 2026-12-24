@@ -82,7 +82,7 @@ PW.vistaSim = {
   frame(e, E, LS, m) {
     const S = e.sim; if (!S) return; const w = E.world, g = E.g, sc = e.scene, dt = (E.dtLast ?? 1 / 30), hour = w.hour ? w.hour() : 12;
     const Tair = (PW.tempAt ? PW.tempAt(w.region, w.now, w.seed) : 12) + 273.15;
-    const lit = (c, p) => { const P = PW.lightParams(LS, PW.CAM.lens.hazeOf(LS, p), false); return `rgb(${c.map((v, i) => Math.round(clamp(v * P.m[i] + P.z[i], 0, 255)))})`; };
+    const lit = (c, p) => `rgb(${PW.litAt(LS, PW.CAM.lens.hazeOf(LS, p))(c)})`;
     S.t += dt;
     const flowDeadline = performance.now() + PW.vistaSim.budget;
     // ---- what flows

@@ -123,7 +123,7 @@ class Lakes {
     const deep = PW.waterBody(PW.standingWater(w.region), LS.top.map((v) => v * 255), R.mirror ? 0.03 : Infinity, R.mirror ? bedLit(R.grass, so === "salt" ? "salt" : "sand", LS) : null);
     this.deepWord = ((255 << 24) | (deep[2] << 16) | (deep[1] << 8) | deep[0]) >>> 0;   // (the G-buffer's record of the water's own colour: engine.buildDepth, gbChip - what a mirror tints by)
     lo.fillStyle = `rgb(${deep})`; lo.fillRect(0, axis, W, D);   // its depths (the mirror over them: reflect.js)
-    if (hot) { lo.fillStyle = `rgba(${hot.map((v, q) => Math.round(v * Math.min(1, LS.mult[q] + 0.15)))},0.45)`; lo.fillRect(0, axis, W, D); }   // as bright as the light on it
+    if (hot) { lo.fillStyle = PW.litCss(hot, LS, 0.45); lo.fillRect(0, axis, W, D); }   // as bright as the light on it
     if (icy) { const ice = PW.material("ice"); lo.fillStyle = PW.litCss(ice.colour, LS, ice.opacity); lo.fillRect(0, axis, W, D); }   // (the ice as its material is, lit as all else is)
     // (the light on it - the sun's or moon's glitter, the lamps' paths - is the mirrors': gpass mirrorCol, by the facets
     // the wave field gives. Hashed dashes drifting downwind stood in for it here, a second glitter blind to the sun.)
@@ -191,7 +191,7 @@ class Lakes {
     const E = this.E, g = E.g, F = this.field, byWx = new Map(); for (const c of cols) byWx.set(c[3], c);
     const colAt = (wx) => byWx.get(Math.floor(wx)), now = E.t + scene[0], stepped = this.lifeAt === now; this.lifeAt = now;   // (drawn in several spans at a crossing: they live through the frame once)
     const sim = !stepped && F.due(E.dtLast ?? 0) > 0, dtL = stepped ? 0 : E.dtLast ?? 1 / 30;   // (sim: a step of the surface was taken this frame: lakes.surface)
-    const lit = LS.mult, col = (rgb, a = 1) => `rgba(${rgb.map((v, i) => Math.round(v * lit[i]))},${a})`;
+    const col = (rgb, a = 1) => PW.litCss(rgb, LS, a);
     // is the world's column wx open water at row r (the wave field's own mask); and the screen's pixel (px, py): the spot of
     // the world it shows, through the ground's perspective
     const wetAt = (wx, r) => F.wet(Math.round(wx), Math.round(r)) && (F.w[(Math.round(wx) & 2047) * PW.WAVE_ROWS + Math.round(r)] & 1);

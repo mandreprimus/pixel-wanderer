@@ -400,12 +400,12 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     const [a, b] = mid, x0 = Math.max(0, a), x1 = Math.min(W, b), open = x1 > x0, t = E.t;
     // the pace of row y of what lies level: on the road's own plane, or a water's, seen from its height (water.eye, m) as the place across it is
     const below = (y) => Math.max(0.6, y - HORIZON + 0.5), rowPar = (y) => (sc.water ? PW.CAM.par(PW.CAM.F * sc.water.eye / below(y)) : NEAR * below(y) / (A - HORIZON));
-    const P = PW.lightParams(LS, hazeOf(LS, 0.21), false), lit = (c) => `rgb(${c.map((v, i) => Math.round(clamp(v * P.m[i] + P.z[i], 0, 255)))})`;
+    const at = PW.litAt(LS, hazeOf(LS, 0.21)), lit = (c) => `rgb(${at(c)})`;
     const yW = Math.round(HORIZON) + 2;                  // the lake's far edge
     // still water: its own body, lit as the scene is (what it mirrors - the sky nearly whole far off - is the mirror's, by
     // Fresnel: gpass mirrorCol). Each row's colour, for the water itself and for whatever is mixed into it (a sail's)
-    const R = PW.seasonReg(w.region, w.scene[1]), body = sc.water && (sc.water.ice ? [214, 228, 244] : sc.water.tint ? mixc(sc.water.tint, R.far, 0.25) : sc.water.still ? mixc(R.far, [150, 190, 210], 0.6) : R.sea || mixc(R.far, [60, 110, 150], 0.6)).map((v, i) => v * P.m[i] + P.z[i]);
-    const waterAt = () => body.map((v) => Math.round(clamp(v, 0, 255)));
+    const R = PW.seasonReg(w.region, w.scene[1]), body = sc.water && (sc.water.ice ? [214, 228, 244] : sc.water.tint ? mixc(sc.water.tint, R.far, 0.25) : sc.water.still ? mixc(R.far, [150, 190, 210], 0.6) : R.sea || mixc(R.far, [60, 110, 150], 0.6));
+    const waterAt = () => at(body);
     if (open && sc.water && !(PW.off && PW.off.has("vistawater"))) {
       E.gbFace = sc.water.ice ? "ice" : "water";   // (water or ice to the G-buffer: it mirrors what stands in and beyond it by its gloss, reflect.js)
       for (let y = yW; y < LOW; y++) { g.fillStyle = `rgb(${waterAt(y)})`; E.gbPar = rowPar(y); g.fillRect(x0, y, x1 - x0, 1); }   // (each row at its own depth, as the floor's)

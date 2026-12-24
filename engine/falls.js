@@ -101,10 +101,9 @@ class Falls {
     if (!this.list.length) return;
     if (PX.off && PX.off.has("falls")) { this.list.length = 0; return; }
     const E = this.E, g = E.g, S0 = this.state(), on = E.gbOn; E.gbOn = false;
-    const lit = (c, k) => c.map((v, i) => Math.round(Math.min(255, v * Math.min(1.15, LS.mult[i]) * k)));
     for (const [x0, y0, w0, len, par, o] of this.list) {
       const whole = !!(o && (o.still || o.dir < 0)), S = o && o.ice ? Object.assign({}, S0, { frozen: true }) : whole ? { flow: Math.max(0.7, S0.flow), frozen: false } : S0, t = S.frozen || (o && o.still) ? 0 : E.t, dir = (o && o.dir) || 1;
-      const mpp = PX.CAM.lens.size(par), hz = PX.CAM.lens.hazeOf(LS, par), haze = LS.haze.map((v) => v * 255);
+      const mpp = PX.CAM.lens.size(par), tone = PX.litAt(LS, PX.CAM.lens.hazeOf(LS, par));
       // Stable lip identity follows the card or terrain chunk through
       // camera travel. Sample one history for the narrow sheet.
       const id=o?.lip || [par,y0,w0,len,Math.round(x0+(E.world.camX||0)*par)].join("/");
@@ -115,7 +114,6 @@ class Falls {
       }
       history.sample(E.t,S.frozen?0:this.lipWind(x0,par,len*mpp));
       const drift=age=>S.frozen||whole?0:history.displacement(age,TAU)/mpp;
-      const tone = (c) => lit(c, 1).map((v, i) => Math.round(v + (haze[i] - v) * hz));
       const C0 = tone(S.frozen ? [206, 224, 238] : [176, 212, 240]), C1 = tone(S.frozen ? [232, 242, 250] : [222, 240, 255]), C2 = tone([240, 248, 255]);
       const flow = S.flow, wpx = o && o.wide ? w0 : Math.max(1, Math.round(w0 * (0.5 + 0.5 * flow)));   // (o.wide: a river's whole lip - its width the river's, only its water thinner when low)
       // A thinning sheet breaks into spray. Frozen lips grow short icicles.

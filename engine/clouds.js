@@ -37,6 +37,8 @@ function grow(seed, air) {
   return M;
 }
 
+/* Bright light rolls off, as on film: true in the shade, then ever gentler, and white only at the most a cloud can give (1.3), never cut off short of it. */
+const KNEE = 0.25, MOST = 1.3, roll = (x) => 1 - exp(-(x - KNEE) / (1 - KNEE)), shoulder = (x) => x <= KNEE ? x : KNEE + (1 - KNEE) * roll(x) / roll(MOST);
 /* A cloud's picture: a seed and its air (airOf's day), or { puffs: [across, up, radius] } a shape of its own; w: a share's size, px; sun: a unit vector to the light, [right, up, away from us].
  * -> { w, h, ox, oy (its corner from the middle of its base), t: its tone at each pixel (0 none, 1 the darkest .. TONES), g: the land's light there 0..255, a: how much of it is cloud to the eye there 0..255 } */
 function cloudForm(day, seed, w, sun) {
@@ -91,7 +93,11 @@ function cloudForm(day, seed, w, sun) {
   // the creases: a place is the darker the more stands before it close by
   const e = max(2, round(0.022 * w)), ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].map(([a, b]) => [round(a * e), round(b * e)]);
   for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) { const i = y * Wc + x; if (Z[i] < -1e8) continue; let c = 0; for (const [a, b] of ring) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= Wc || Y >= Hc) continue; const d = Z[Y * Wc + X] - Z[i]; if (d > 0) c += min(1, d / (4 * e)); }
-    t[i] = 1 + clamp(floor(clamp(V[i] - 0.040 * c, 0, 0.999) * TONES), 0, TONES - 1); }
+    V[i] = clamp(shoulder(V[i] - 0.040 * c), 0, 1); }
+  // the tones: the brightest is kept for each cloud's own brightest parts, as the eye and a painter do. Where most of it stands full in the light, a place is brought down toward its rank in the cloud, so its
+  // roundness shows there too; nothing is made brighter than its light
+  { const rank = new Float32Array(257); let all = 0; for (let i = 0; i < N; i++) if (Z[i] > -1e8) { rank[1 + floor(V[i] * 255)] += a8[i]; all += a8[i]; } for (let k = 1; k <= 256; k++) rank[k] += rank[k - 1];
+    for (let i = 0; i < N; i++) if (Z[i] > -1e8) t[i] = 1 + min(TONES - 1, floor((V[i] + 0.35 * min(0, rank[floor(V[i] * 255)] / (all || 1) - V[i])) * TONES)); }
   // tones into shapes: each pixel goes with most of those round it (within the cloud: its outline is its own, whatever the light)
   for (let pass = 0; pass < 2; pass++) { const O = t.slice(), n = new Uint8Array(TONES + 1); for (let y = 1; y < Hc - 1; y++) for (let x = 1; x < Wc - 1; x++) { const i = y * Wc + x; if (!t[i]) continue; n.fill(0); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) n[t[i + b * Wc + a]]++; let best = t[i]; for (let k = 1; k <= TONES; k++) if (n[k] > n[best] && n[k] >= 4) best = k; O[i] = best; } t.set(O); }
   // the light behind it shines through its thin edge, where that faces it
