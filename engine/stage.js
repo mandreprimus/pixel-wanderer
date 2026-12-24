@@ -65,7 +65,7 @@ const q = (arr, k) => arr.map((v) => Math.round(v * k)).join(",");
 const w32 = (a) => a ? (a.w32 || (a.w32 = new Uint32Array(a.buffer, a.byteOffset, a.length >> 2))) : null;   // (colours, a word a pixel)
 /* The grade applied to one colour (0..1). */
 const grade = (LS, c) => c.map((v, i) => v * LS.gradeK + LS.gradeAdd[i]);
-const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.asleep ? "z" + Math.round(LS.asleep * 24) + "|" : "") + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? q([LS.sunL.x, LS.sunL.y, LS.sunL.z, LS.sunL.k], 128) + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet ? LS.wet + "," + (LS.rainTilt || 0) + "," + (LS.dry || 0) : 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) : "") + (PX.airLum != null ? "|a" + PX.airLum : "");
+const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.asleep ? "z" + Math.round(LS.asleep * 24) + "|" : "") + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? q([LS.sunL.x, LS.sunL.y, LS.sunL.z, LS.sunL.k], 128) + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet ? LS.wet + "," + (LS.rainTilt || 0) + "," + (LS.dry || 0) : 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) + q(LS.src.Hx, 64) + q(LS.src.Hz, 64) + q(LS.src.Hb, 64) : "") + (PX.airLum != null ? "|a" + PX.airLum : "");
 
 /* The light's direction for the drawing rules (lighting.js ruleDir), as a key: a base made for it serves every light from it. */
 const dirKey = (P) => q(PX.ruleDir(P),128)+"|"+Math.round((P.sun?.z || 0)*64);
@@ -1339,14 +1339,13 @@ class Stage {
       for (let y = Math.max(0, Math.ceil(bl)); y < H; y++) { const i = y * w + x; if (rgba[i * 4 + 3] <= 60) continue; a[i] = Math.round(255 * Math.min(1, (y - bl + 0.5) / 2.5)); } }
     return lacks;
   }
-  /* What the chip's ground pass (gpass.ground) lights the shade in by: the clouds, the wet ground, and the light that is left where the sun is kept off - the sky's
-   * alone, LS.shadeQ. The wet ground's list is let go as it is taken. */
+  /* What the chip's ground pass (gpass.ground) sums the light by: the clouds, the wet ground, the sky's light and the sun's as the surfaces were lit by them, and
+   * the air before them. The wet ground's list is let go as it is taken. */
   shadowLays(LS) {
     const wl = this.wetList || [], wa = this.wetA, clouds = this.cdFrame;   // (always: the ground pass finds the sky shut out from the depth every frame)
-    const Pg = PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR.ground), false), Pn = PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR.near), false);
-    // (the air's own light by stage: the ground's, and each land layer's at its own distance - what a shadow leaves)
-    const zs = new Float32Array(24); for (const n of PX.GB_STAGES) { const i = PX.GB_STAGE_ID[n], z = n === "ground" ? Pg.zl : n === "near" ? Pn.zl : PAR[n] != null ? PX.lightParams(LS, PX.CAM.lens.hazeOf(LS, PAR[n]), false).zl : Pg.zl; zs.set(z.slice(0, 3), i * 3); }
-    const out = { clouds, wl: wl.slice(), wv: wl.map((i) => wa[i]), q: LS.shadeQlin || [1, 1, 1], qg: LS.shadeQlinGround || LS.shadeQlin || [1, 1, 1], qs: LS.skyQlin || [1, 1, 1], z: Pg.zl, zN: Pn.zl, zs, k: Pg.k, add: Pg.add.map((v) => v / 255) };
+    const P = PX.lightParams(LS, 1, false), { paint } = P, sky = (a) => a.map((v, i) => v * paint.cool[i] * paint.fill), dir = LS.shadeQ ? P.D.map((v, i) => v * paint.warm[i]) : [0, 0, 0];   // (P: the light through the whole of the air)
+    const hz = new Float32Array(17); for (let i = 0; i < 17; i++) hz[i] = PX.CAM.lens.hazeOf(LS, Math.pow(2, i / 2.75 - 5.1));
+    const out = { clouds, wl: wl.slice(), wv: wl.map((i) => wa[i]), up: sky(P.Hu), down: sky(P.Hd), across: sky(P.Hx), toward: sky(P.Hz), upright: sky(P.Hb), sun: dir, air: P.zl, hz, night: paint.night, scot: paint.scot, k: P.k, add: P.add.map((v) => v / 255) };
     if (wa) { for (const i of wl) wa[i] = 0; wl.length = 0; }
     return out;
   }
@@ -1915,15 +1914,9 @@ class Stage {
     // what of the light is left where the direct light is kept off (shadow.js), for what is lit again from its shown colour
     // (the moving shadows, a sprite's shaded pixels): the sky's light alone against the whole, on a surface facing out, as
     // shown (lighting.js lightBase is exact; this is its ratio). None when there is no direct light to keep off.
-    { const E = LS.src, href = (i) => (E.Hu[i] + E.Hd[i]) / 2, dl = 0.2126 * E.D[0] + 0.7152 * E.D[1] + 0.0722 * E.D[2];
+    { const E = LS.src, href = (i) => PX.skyOut(E, i), dl = 0.2126 * E.D[0] + 0.7152 * E.D[1] + 0.0722 * E.D[2];
       LS.shadeQ = dl > 0.01 * Math.max(1e-9, 0.2126 * href(0) + 0.7152 * href(1) + 0.0722 * href(2) + dl)
-        ? [0, 1, 2].map((i) => Math.round(clamp(PX.lin2srgb(href(i)) / Math.max(1e-6, PX.lin2srgb(E.D[i] + href(i))), 0, 1) * 64) / 64) : null;
-      LS.shadeQlin = LS.shadeQ ? [0, 1, 2].map((i) => Math.round(clamp(href(i) / Math.max(1e-9, E.D[i] + href(i)), 0, 1) * 64) / 64) : null;
-      // and on the level ground: the sun reaches it at its own height (sin el of its light: a grazing dawn sun lays a tenth of
-      // it there), the sky from above (Hu) - so at dawn a shadow on the ground is faint and cool, as photographs show it; taken
-      // against a surface facing out (the sun head on), a dawn's shadows would lie as deep violet slabs)
-      const se = Math.max(0, Math.sin((LS.sunEl ?? 30) * Math.PI / 180));
-      LS.shadeQlinGround = LS.shadeQ ? [0, 1, 2].map((i) => Math.round(clamp(E.Hu[i] / Math.max(1e-9, E.D[i] * se + E.Hu[i]), 0, 1) * 64) / 64) : null; }
+        ? [0, 1, 2].map((i) => Math.round(clamp(PX.lin2srgb(href(i)) / Math.max(1e-6, PX.lin2srgb(E.D[i] + href(i))), 0, 1) * 64) / 64) : null; }
     return LS;
   }
   /* The light blended toward another (a crossing into a new place): the project's, after the sun is laid on. */

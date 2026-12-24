@@ -82,6 +82,7 @@ class Light {
     // picture, so what they cost is the pixels their pools cover - a glow a few pixels across costs a few pixels - not how
     // many there are.
     this.list = out; this.cut = 0;
+    this.power = out.reduce((a, l) => a + (l.sky ? 0 : l.R * l.R), 0);   // (how much light all of them throw on the land: what the cloud over them has to throw back, sky.js air.town)
   }
   /* A second moon up (sky.js lightSources moon2: the rose moon beside the moon), or null: its own light from its own direction, which is as the
    * glints take it (across, up, away); its shadows as the first one's (gpass FS_RAY). */

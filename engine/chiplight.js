@@ -80,7 +80,7 @@ const FS = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D uBase, uNrm, uAux; uniform ivec2 uSrc;   // uSrc: where the source lies in its textures (a small one shares an atlas page)   // aux: r the pixel's rule (0 none, 1..8 model visibility, 9 calibrated, else its tone x100), g its shade, b the sky shut out
 uniform ivec2 uSize, uOff; uniform bool uFlip; uniform int uAx;   // uOff: where the picture lies in its page
-uniform vec3 uZl, uAdd, uD, uHu, uHd; uniform float uK, uMt, uH, uHFar;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
+uniform vec3 uZl, uAdd, uD, uHu, uHd, uHx, uHz, uHb; uniform float uK, uMt, uH, uHFar;   // the one light (lighting.js lightBase): direct, the dome, the bounce; mt what the air leaves, zl its own light, h how much air
 uniform vec3 uWarm, uCool, uNight, uSkyH; uniform float uFill, uTerm, uFlatS, uFlatD, uScot, uAerial;   // the painter (sky.js painterParams)
 uniform vec3 uAlpen; uniform float uAlpenY;   // the peaks' afterglow after sunset (engine step 7), by the pixel's height above the horizon
 uniform bool uSun, uRelight, uKeys; uniform vec3 uSunV, uSunH, uSunCol; uniform float uSunKK, uSunK;
@@ -199,7 +199,7 @@ void main() {
     if (volume && uSun) { float tv = 1.0 + floor(clamp((gk * V - 0.45) * 0.55, -0.24, 0.16) / STEP + 0.5) * STEP; if (tv != 1.0) { cS = ramp(max(vec3(1.0), trunc(c1)), tv); gk /= pow(tv, 2.2); } }   // (and its colour a step along its ramp by how lit it is: warm where the sun strikes, cool in the crown)
     vec3 su = s2l(cS) * uD * V * gk;
     if (!volume && ML.y > 0.0 && uSun) { vec3 nb = nOf(N); su += s2l(cN) * uD * (min(1.5, max(0.0, -dot(nb, uSunV)) / 0.579) * ML.y * V); }   // light through it from behind, in the same measure as the light on its face (gk: 1 at the drawing's own incidence; lighting.js the same)
-    vec3 sk = s2l(cN) * (uHd + (uHu - uHd) * up) * uFill * vs;
+    vec3 sk = s2l(cN) * max(vec3(0.0), uHd + (uHu - uHd) * up + uHb * (1.0 - n.y * n.y) + uHx * n.x + uHz * n.z) * uFill * vs;
     vec3 L = su * uWarm + sk * uCool;   // warm light, cool shadow, each on its own term
     const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
     if (uTerm > 0.0) { float ls = dot(su, LW), lk = dot(sk, LW), wsh = lk / max(1e-9, ls + lk), tt = uTerm * (1.0 - abs(2.0 * wsh - 1.0)), Y = dot(L, LW); L = Y + (L - Y) * (1.0 + tt); }
@@ -378,7 +378,7 @@ class ChipLight {
     { const pa = P.paint; gl.uniform3fv(u.uWarm, pa.warm); gl.uniform3fv(u.uCool, pa.cool); gl.uniform3fv(u.uNight, pa.night); gl.uniform3fv(u.uSkyH, pa.sky);
       gl.uniform1f(u.uFill, pa.fill); gl.uniform1f(u.uTerm, pa.term); gl.uniform1f(u.uFlatS, pa.flatS); gl.uniform1f(u.uFlatD, pa.flatD); gl.uniform1f(u.uScot, pa.scot); gl.uniform1f(u.uAerial, pa.aerial); }
     gl.uniform3fv(u.uAlpen, P.alpen || [0, 0, 0]); gl.uniform1f(u.uAlpenY, P.alpenY ?? PX.HORIZON - 70);
-    gl.uniform3fv(u.uD, P.D); gl.uniform3fv(u.uHu, P.Hu); gl.uniform3fv(u.uHd, P.Hd); gl.uniform1f(u.uMt, P.mt);
+    gl.uniform3fv(u.uD, P.D); gl.uniform3fv(u.uHu, P.Hu); gl.uniform3fv(u.uHd, P.Hd); gl.uniform3fv(u.uHx, P.Hx); gl.uniform3fv(u.uHz, P.Hz); gl.uniform3fv(u.uHb, P.Hb); gl.uniform1f(u.uMt, P.mt);
     const s = P.sun; gl.uniform1i(u.uSun, s ? 1 : 0);
     if (s) { gl.uniform3f(u.uSunV, s.x, s.y, s.z); gl.uniform3f(u.uSunH, s.hx, s.hy, s.hz); gl.uniform3fv(u.uSunCol, s.col); gl.uniform1f(u.uSunKK, s.kk); gl.uniform1f(u.uSunK, s.k);
       gl.uniform1i(u.uSunLow, s.g ? 1 : 0); if (s.g) { gl.uniform3fv(u.uSunG, s.g); gl.uniform3fv(u.uSunR, s.r); } }

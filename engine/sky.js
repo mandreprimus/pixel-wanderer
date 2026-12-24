@@ -44,8 +44,19 @@ function domeOf(A, el) {
   const whole = Math.max(1e-9, s / w), ev = SHOWN * Math.pow(whole / NOONLIT, 0.11) / whole * 0.72;
   const show = (c) => { const L = lumi(c), k = c.map((v) => Math.max(0, L + (v - L) * GAIN) * ev), t = Math.max(...k); return k.map((v) => 1.12 * v / (1 + 1.12 * t)); }, S = G.map((r) => r.map(show));
   const mean = [0, 1, 2].map((c) => G.reduce((a, r) => a + r[4][c] + r[6][c], 0) / G.length / 2);   // (the dome's light on what hangs in it)
-  d = { whole, show, mean, sunAt: (off, km) => A.sun(key / 10 + off, km), up: A.sun(el, 5), at(v, a) { let j = 0; while (j < VIEW.length - 2 && VIEW[j + 1] < v) j++; let i = 0; while (i < ROUND.length - 2 && ROUND[i + 1] < a) i++; const y = clamp((v - VIEW[j]) / (VIEW[j + 1] - VIEW[j]), 0, 1), x = clamp((a - ROUND[i]) / (ROUND[i + 1] - ROUND[i]), 0, 1); return v3(v3(S[j][i], S[j][i + 1], x), v3(S[j + 1][i], S[j + 1][i + 1], x), y); } };
+  d = { whole, show, mean, form: (e) => formOf(A, m, e), sunAt: (off, km) => A.sun(key / 10 + off, km), up: A.sun(el, 5), at(v, a) { let j = 0; while (j < VIEW.length - 2 && VIEW[j + 1] < v) j++; let i = 0; while (i < ROUND.length - 2 && ROUND[i + 1] < a) i++; const y = clamp((v - VIEW[j]) / (VIEW[j + 1] - VIEW[j]), 0, 1), x = clamp((a - ROUND[i]) / (ROUND[i + 1] - ROUND[i]), 0, 1); return v3(v3(S[j][i], S[j][i + 1], x), v3(S[j + 1][i], S[j + 1][i + 1], x), y); } };
   m.set(key, d); return d;
+}
+/* Where in a clear sky its light comes from, the sun (or the moon) e degrees up: the whole dome's light added up for a level surface, and against that, channel by
+ * channel, how much more a surface standing upright gets than half of it (belt: a sky brighter low down than overhead lights walls), and how much more again one turned to
+ * the bright side (side; one turned from it loses as much) - the first two terms of the dome's sum over a facing's half of the sky, which is nearly all of it. */
+function formOf(A, kept, e) {
+  const k = "f" + Math.round(e * 4); let r = kept.get(k); if (r) return r;
+  const h = [0, 0, 0], v = [0, 0, 0], f = [0, 0, 0];
+  for (const [up, d] of [[4, 8], [13, 10], [25, 14], [40, 16], [56, 16], [77, 26]]) for (let az = 15; az < 180; az += 30) { const L = A.sky(Math.round(e * 4) / 4, up, az), c = Math.cos(up * Math.PI / 180), w = c * d;
+    for (let i = 0; i < 3; i++) { h[i] += L[i] * w * Math.sin(up * Math.PI / 180); v[i] += L[i] * w * c / Math.PI; f[i] += L[i] * w * c * Math.cos(az * Math.PI / 180) / 2; } }
+  r = { belt: h.map((q, i) => q > 1e-12 ? clamp(v[i] / q - 0.5, -0.25, 0.5) : 0), side: h.map((q, i) => q > 1e-12 ? clamp(f[i] / q, 0, 0.9 * (0.5 + clamp(v[i] / q - 0.5, -0.25, 0.5))) : 0) };
+  kept.set(k, r); return r;
 }
 /* A cloud's own light: the sun as it stands from up there, km high and off degrees nearer the sunset (or farther from it) than we are, thrown back by
  * its lit side; the dome's on its shaded side, with a little of the sun's come through. So one evening the low clouds go grey while the high still
@@ -90,15 +101,20 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   if (night > 0.5) contrast *= 0.94;
   const off = PX.off, has = (t) => !!(off && off.has(t));
   const cover = clamp(air.cover || 0, 0, 1) * 0.28 * (1 - smooth(5, 14, el)) * smooth(-7, -3, el), under = v3(v3(top, mid, 0.4), cloudsBy(D, el, tint(12), dfac, [ntop, nbot], dark)(5, 0).lit, cover);   // (a sky of lit cloud lights the land in its own colour)
-  const S = PX.lightSources(el, moonEl, moonIllum, dfac, afac, under, sc3(v3(top, mid, 0.5), 1), air);
+  const S = PX.lightSources(el, moonEl, moonIllum, dfac, afac, under, sc3(v3(top, mid, 0.5), 1), air, D.form);
   // the light's books (pw ledger: PX.off src-sun, src-moon, src-sky): a source switched off gives nothing; the exposure is
   // the whole scene's whatever is off, so the sources' pictures add up to the whole
   const on = { sun: !has("src-sun"), moon: !has("src-moon"), sky: !has("src-sky") };
   const E = PX.exposeSources(S, on);
-  const cloudLight = cloudsBy(D, el, tint(12), dfac, [ntop, nbot], dark);
+  // a cover by night is as bright as what lights it from over it and under it - the stars hardly, a moon well - against a clear sky's own stars (as the eye takes it: a fifth of the light looks half as bright)
+  let nightCloud = nbot;
+  if (dark > 0 && dfac < 1) { const k = 1 + (clamp(Math.pow(lumOf(S.sky.Hu) * 1e5 / STARS_LUX, 0.4), 0.4, 1.1) - 1) * dark * (1 - dfac); top = sc3(top, k); mid = sc3(mid, k); bot = sc3(bot, k); nightCloud = sc3(nbot, k); }
+  // a town's lamps on the sky over it (air.town), as they light the land from there (lightSources): warm on the cloud, lowest brightest, a haze of it on a clear night
+  if (air.town && dark > 0) { const k = air.town * dark * (0.08 + 0.92 * (1 - dfac)), lit = (c, q) => c.map((v, i) => PX.lin2srgb(PX.srgb2lin(v) + [0.032, 0.020, 0.0105][i] * k * q)); top = lit(top, 0.55); mid = lit(mid, 1); bot = lit(bot, 1.35); nightCloud = lit(nightCloud, 1); }
+  const cloudLight = cloudsBy(D, el, tint(12), dfac, [ntop, nightCloud], dark);
   if (!on.sky) { top = mid = bot = [0, 0, 0]; }   // (the sky's own light off: the dome and the haze it scatters are dark)
   if (!on.sky && !on.sun) bot = [0, 0, 0];
-  const lin2s = PX.lin2srgb, mult = [0, 1, 2].map((i) => lin2s(E.D[i] + (E.Hu[i] + E.Hd[i]) / 2));   // the light on a surface facing out, in the sun (what every flat colour is lit by)
+  const lin2s = PX.lin2srgb, mult = [0, 1, 2].map((i) => lin2s(E.D[i] + PX.skyOut(E, i)));   // the light on a surface facing out, in the sun (what every flat colour is lit by)
   const lightcol = (() => { const c = E.Dc, m = Math.max(c[0], c[1], c[2]) || 1; return c.map((v) => lin2s(v / m)); })();   // the sun's (or moon's) colour as it looks
   const out = { top: clip3(top), mid: clip3(mid), bot: clip3(bot), mult, haze: clip3(bot), hazeK, beta, air, gold, night, parts: E.parts, src: E, raw: S,
     horizon: hz, contrast, grey, light: lightcol, diffuse: E.sunShare,
@@ -124,6 +140,9 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
  *  - the moon: 0.27 lux full at the zenith (Jensen et al., "A Physically-Based Night Sky Model"), by its phase
  *    (Allen's phase law), through the air as the sun is; its sky about a fifth of it;
  *  - starlight, airglow and zodiacal light: 0.002 lux, about a hundredth of the full moon;
+ *  - where in the dome the sky's light comes from (formOf): the clear part's from round its sun or its moon and from low down, the clouded part's from
+ *    overhead and from no side (the CIE overcast sky, three times as bright overhead as at the horizon: an upright surface gets 0.40 of a level one's);
+ *  - a town's or a city's lamps thrown back by the cloud over it (air.town): up to some 0.1 lux, warm; a clear sky throws back a twelfth of that;
  *  - weather: cloud takes the direct light and gives part of it back as the sky's (WEATHER_DIM: what is left direct, how
  *    much of the clear sky and of the cloud-scattered sun the dome gives);
  *  - the bounce: the ground's light back up, its albedo 0.18 (earth, grass), up to 0.8 as snow covers it (air.snow, 0..1:
@@ -135,11 +154,11 @@ const lerpLog = (keys, x) => { if (x <= keys[0][0]) return keys[0][1]; for (let 
 const LAMBDA = [0.68, 0.55, 0.45], RAYLEIGH = [0.042, 0.098, 0.22];   // red, green, blue (um), and the clean air's optical depth at the zenith
 const airMass = (el) => { const e = Math.max(-1.5, el); return 1 / (Math.sin(e * Math.PI / 180) + 0.50572 * (e + 6.07995) ** -1.6364); };
 const lumOf = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-const NREF = 0.6, ALBEDO = 0.18, SNOW_ALBEDO = 0.8, STARS_LUX = 0.002, AURORA_LUX = 0.02, VENT_LUX = 0.03;
+const NREF = 0.6, ALBEDO = 0.18, SNOW_ALBEDO = 0.8, STARS_LUX = 0.002, AURORA_LUX = 0.02, VENT_LUX = 0.03, TOWN_LUX = 0.1, OVERCAST_BELT = 7 / 9 - 0.5 - 0.3817;
 /* The sources before exposure: D (direct, on the reference facing), Hu (the dome, on flat ground), Hd (the bounce), each by
  * where it comes from, linear RGB in units of 100 klux. skyHue, nightHue: the drawn sky's colours (display), whose hue
  * the dome's light takes (each country's own sky). */
-PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue, air = null) {
+PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue, air = null, form = null) {
   const s2l = PX.srgb2lin, hueOf = (c) => { const l = c.map(s2l), y = lumOf(l) || 1; return l.map((v) => v / y); };
   const up = (e) => smooth(-0.6, 0.6, e);                                   // the disc above the horizon
   // the air's specks (air.tauA, Angstrom's exponent 1.3) on top of the clean air's Rayleigh depth: thick air a weaker, redder sun
@@ -154,7 +173,8 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
   // thick air takes direct sun and gives part of it to the sky (its specks scatter mostly forward and down): the split
   // between the two moves toward the sky, so shadows grow weaker in haze (Gurney)
   const lost = Math.max(0, lumOf(T0(el)) - lumOf(T(el))) * 1.27 * up(el) * Math.max(0, Math.sin(el * Math.PI / 180));
-  const skyAmt = skyClear * afac + lumOf(sunH) * (1 - dfac) * 0.3 * afac + lost * 0.55 * afac;
+  const thick = 1 - 0.75 * (1 - dfac) * (1 - smooth(-2, 20, el));             // (a low sun's light goes the long way through a cover: at sunset an overcast land has about a tenth of a clear one's light, at noon a fifth)
+  const skyAmt = skyClear * afac * thick + lumOf(sunH) * (1 - dfac) * 0.3 * afac + lost * 0.55 * afac;
   const tw = smooth(-8, 2, el);                                             // twilight's dome by day's hue, the night's below
   const skyHueNow = dayHue.map((v, i) => v * tw + nHue[i] * (1 - tw));
   const sun = { D: sunN.map((v) => v * NREF * dfac), Hu: skyHueNow.map((v) => v * skyAmt), H: sunH.map((v) => v * dfac) };
@@ -173,23 +193,29 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
   const mAmt = mH * 0.2 * afac + mH * (1 - dfac) * 0.3 * afac;
   const moon = { D: moonN.map((v) => v * NREF * dfac), Hu: nHue.map((v) => v * mAmt), H: moonH.map((v) => v * dfac) };
   const moon2 = m2 ? { D: m2.N.map((v) => v * NREF * dfac), H: m2.H.map((v) => v * dfac), r: m2.o.r, el: m2.o.el, az: m2.o.az, id: m2.o.id } : null;
-  const sky = { D: [0, 0, 0], Hu: nHue.map((v) => v * STARS_LUX / 1e5 * afac), H: [0, 0, 0] };   // starlight and airglow
+  const sky = { D: [0, 0, 0], Hu: nHue.map((v) => v * STARS_LUX / 1e5 * (0.2 + 0.8 * dfac)), H: [0, 0, 0] };   // starlight and airglow (a whole cover lets a fifth of it by: it comes from above the cloud, and there is no beam of it to scatter)
   // an aurora's curtains (air.aurora, engine: while one shows) light the land from the dome, green, about as a quarter moon
   // does - snow under one goes green (it coloured only the sky before)
   const aur = air && air.aurora || 0; if (aur > 0) { const ah = hueOf([0.35, 1.0, 0.62]); sky.Hu = sky.Hu.map((v, i) => v + ah[i] * AURORA_LUX / 1e5 * aur * afac); }
   // a volcano's vent in view (air.glow, engine): its glow on the ash and the air over it lights the land from the dome, red
   // (Wright's Vesuvius: the near land lit warm by the eruption, the moonlit sea cool beside it) - about as a quarter moon
   const vg = air && air.glow || 0; if (vg > 0) { const vh = hueOf([1.0, 0.42, 0.18]); sky.Hu = sky.Hu.map((v, i) => v + vh[i] * VENT_LUX / 1e5 * vg); }
+  const town = air && air.town || 0; if (town > 0) { const th = hueOf([1.0, 0.74, 0.46]); sky.Hu = sky.Hu.map((v, i) => v + th[i] * TOWN_LUX / 1e5 * town * (0.08 + 0.92 * (1 - dfac))); }
+  // where it comes from (formOf): across the picture (Hx: + from its right, the west), toward us (Hz) and on all that stands upright (Hb)
+  sky.Hx = [0, 0, 0]; sky.Hz = [0, 0, 0]; sky.Hb = [0, 0, 0];
+  if (form) { const from = (Hu, e, az) => { const f = form(e), x = -Math.sin(az * Math.PI / 180), z = Math.cos(az * Math.PI / 180); for (let i = 0; i < 3; i++) { const c = Hu[i] * dfac; sky.Hx[i] += c * f.side[i] * x; sky.Hz[i] += c * f.side[i] * z; sky.Hb[i] += c * f.belt[i]; } };
+    from(sun.Hu, el, air && air.sunAz != null ? air.sunAz : 180); for (const m of ms) if (mH > 0 && lumOf(m.H) > 0) from(moon.Hu.map((v) => v * lumOf(m.H) / mH), m.o.el, m.o.az);
+    for (let i = 0; i < 3; i++) sky.Hb[i] += (sky.Hu[i] + sun.Hu[i] + moon.Hu[i]) * (1 - dfac) * OVERCAST_BELT; }
   // the day's dome belongs to the sky (what the sky gives), the direct beams to the sun and the moon
   sky.Hu = sky.Hu.map((v, i) => v + sun.Hu[i] + moon.Hu[i]); sun.Hu = [0, 0, 0]; moon.Hu = [0, 0, 0];
   // under a roof of leaves most of the dome is shut out, and what comes down has come through them, greener; the sun strikes the floor in flecks, so little of it is thrown back up; and the eye opens to the shade it stands in (seen)
-  const roof = air && air.roof || 0, through = [0.30, 0.42, 0.24].map((v) => 1 + (v - 1) * roof); sky.Hu = sky.Hu.map((v, i) => v * through[i]); for (const q of [sun, moon]) q.H = q.H.map((v) => v * (1 - 0.7 * roof));
+  const roof = air && air.roof || 0, through = [0.30, 0.42, 0.24].map((v) => 1 + (v - 1) * roof); sky.Hu = sky.Hu.map((v, i) => v * through[i]); for (const k of ["Hx", "Hz", "Hb"]) sky[k] = sky[k].map((v, i) => v * through[i] * (1 - roof)); for (const q of [sun, moon]) q.H = q.H.map((v) => v * (1 - 0.7 * roof));
   return { sun, moon, sky, moon2, albedo: ALBEDO + (SNOW_ALBEDO - ALBEDO) * ((air && air.snow) || 0), seen: 1 - 0.5 * roof, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN) };
 };
 /* The bounce and the sum, the sources switched as asked (on: { sun, moon, sky }), and the exposure from the whole scene
  * (so a source's picture alone and the whole add up). The exposure: the eye adapting to the scene's key (the light on a
  * surface facing out, in the sun), by a curve set by hand (feedback_hand_weights) - a clear noon's key shown at 1.08, an
- * overcast noon's at 0.8, a sunset's at about 0.45, a full moon's at 0.36, a moonless night's at 0.28 (never black, never
+ * overcast noon's at 0.8, a sunset's at about 0.45, a full moon's at 0.27 (the lit land well clear of its shadows: Randall's moonlit landscapes), an overcast one's at 0.11, a moonless night's at 0.06, less again under cloud (never black, never
  * bright: Whistler's nocturnes) - and half of the key light's colour taken out (partial white balance: von Kries), so a
  * low sun stays warm and the moon a little cool. */
 // (night is not lifted: a moonless land falls to a silhouette against its sky, a full moon shows it dim and
@@ -200,7 +226,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
 // painters of a low sun (references: Claude's Sea Port at Sunset, Turner's Temeraire, Monet's Impression) keep the land
 // well under the bright sky - darker and warmer, toward a silhouette at the sun's going - so the curve falls faster below
 // about 20,000 lux: golden hour (5-10 klux) about 0.65, the sun at the horizon about 0.45, civil twilight's end 0.2: the blue hour, when windows are lit and the land can still be made out)
-const KEY_SHOW = [[-3.5, 0.06], [-2.5, 0.07], [-0.8, 0.155], [0.5, 0.205], [1.3, 0.28], [2.3, 0.38], [3.0, 0.46], [3.5, 0.54], [4.0, 0.67], [4.3, 0.8], [4.9, 1.08], [5.3, 1.1]];
+const KEY_SHOW = [[-3.6, 0.036], [-2.9, 0.064], [-2.5, 0.07], [-1.5, 0.105], [-0.8, 0.27], [0.5, 0.275], [1.3, 0.30], [2.3, 0.38], [3.0, 0.46], [3.5, 0.54], [4.0, 0.67], [4.3, 0.8], [4.9, 1.08], [5.3, 1.1]];
 PX.exposeSources = function (S, on) {
   const sum = (f) => [0, 1, 2].map((i) => f("sun", i) + f("moon", i) + f("sky", i));
   const back = (s, i, a) => a * (S[s].H[i] + S[s].Hu[i]), bounce = (s, i) => back(s, i, S.albedo);               // the ground's light back up: its own light from the sun's beam and the dome
@@ -214,18 +240,21 @@ PX.exposeSources = function (S, on) {
   // switch in the light's books)
   P.moon2 = m2 && on.moon ? { D: m2.D.map((v, i) => v * X * wb[i]), r: m2.r, el: m2.el, az: m2.az, id: m2.id } : null;
   const tot = (f) => [0, 1, 2].map((i) => P.sun[f][i] + P.moon[f][i] + P.sky[f][i]);
-  const D = tot("D"), Hu = tot("Hu"), Hd = tot("Hd");
+  const D = tot("D"), Hu = tot("Hu"), Hd = tot("Hd"), [Hx, Hz, Hb] = ["Hx", "Hz", "Hb"].map((f) => S.sky[f].map((v, i) => on.sky ? v * X * wb[i] : 0));
   const Dd = S.moonSun ? S.moon.D : S.sun.D, Dc = lumOf(Dd) > 1e-12 ? Dd : S.sky.Hu, ref = (p) => p.D.map((v, i) => v + (p.Hu[i] + p.Hd[i]) / 2);   // (the light's colour: the direct source's, or with none the sky's)
   const sunL = lumOf(ref(P.sun)), allL = lumOf(ref({ D, Hu, Hd })) || 1;
   // (the ledger's "sky.js mult parts": each source's light on the reference facing, as it is shown)
   const parts = { sky: ref(P.sky).map(PX.lin2srgb), moon: ref(P.moon).map(PX.lin2srgb), sun: ref(P.sun).map(PX.lin2srgb) };
-  return { D, Hu, Hd, X, wb, key: kl, Dc: Dc.map((v, i) => v * wb[i]), parts, P, sunShare: Math.min(0.84, 1.1 * lumOf(P.sun.D) / allL), dirShare: lumOf(D) / allL };
+  return { D, Hu, Hd, Hx, Hz, Hb, X, wb, key: kl, Dc: Dc.map((v, i) => v * wb[i]), parts, P, sunShare: Math.min(0.84, 1.1 * lumOf(P.sun.D) / allL), dirShare: lumOf(D) / allL };
 };
+/* The sky's light on a surface facing out of the picture, one channel of it. */
+PX.skyOut = (E, i) => Math.max(0, (E.Hu[i] + E.Hd[i]) / 2 + (E.Hb ? E.Hb[i] + E.Hz[i] : 0));
 /* ---- The painter: what painters do that light does not, in one place, after the
  * physical sum, set by hand (feedback_hand_weights) - Gurney (Color and Light), Carlson's Guide to Landscape Painting,
  * Chevreul and the Impressionists, Kazuo Oga's warm light and cool shadow, Whistler's nocturnes. LS.paint, for lightBase:
  *  - fill: the shadow family kept within about two stops of the light (Gurney's lighting ratio: the sky's term raised where
- *    it falls below a fifth of the whole - under a canopy, at a low sun; physics sets the order, this the range);
+ *    it falls below a fifth of the whole - under a canopy, at a low sun; physics sets the order, this the range; by moonlight a tenth, for the eye
+ *    sees little into a night's shadows: they are deep and of one piece, and the lit land beside them is kept near the middle of the range);
  *  - warm, cool: the direct light's colour pushed a little further toward its own hue, the sky's light toward the light's
  *    complement and the sky (yellow sun, violet shadow), each on its own term, so the two families stay apart;
  *  - term: the most saturated band where the two meet (the terminator);
@@ -239,19 +268,19 @@ PX.painterParams = function (LS, on) {
   const none = { fill: 1, warm: [1, 1, 1], cool: [1, 1, 1], term: 0, flatS: 0, flatD: 0, scot: 0, night: NIGHT_HUE, aerial: 0, sky: [1, 1, 1] };
   if (!on || !LS.src) return none;
   const E = LS.src, href = [0, 1, 2].map((i) => (E.Hu[i] + E.Hd[i]) / 2), Dl = lumOf(E.D), Hl = Math.max(1e-9, lumOf(href));
-  const FR = 0.22 + 0.15 * (LS.grey || 0), fill = Math.min(4, Math.max(1, FR * (Dl + Hl) / Hl));
+  const lk = Math.log10(Math.max(1e-12, E.key) * 1e5), FR = 0.22 - 0.12 * (1 - smooth(-1, 1.2, lk)) + 0.15 * (LS.grey || 0), fill = Math.min(4, Math.max(1, FR * (Dl + Hl) / Hl));
   const nrm = (c) => { const y = lumOf(c) || 1; return c.map((v) => v / y); };
   const Lh = nrm(E.Dc.map((v) => Math.max(1e-6, v))), sh = nrm(E.Hu.map((v) => Math.max(1e-6, v))), sp = LS.split || 0;
   const comp = nrm(Lh.map((v, i) => Math.max(0.25, 2 - v) * 0.5 + sh[i] * 0.5));
   const warm = nrm(Lh.map((v) => 1 + (v - 1) * 0.18 * sp)), cool = nrm(comp.map((v) => 1 + (v - 1) * 0.35 * sp));
-  const lk = Math.log10(Math.max(1e-12, E.key) * 1e5), scot = 0.85 * (1 - smooth(-1, 1.2, lk));
+  const scot = 0.85 * (1 - smooth(-1, 1.2, lk));
   const sky = nrm(LS.haze.map((v) => Math.max(0.02, PX.srgb2lin(v))));
   return { fill, warm, cool, term: 0.3 * sp, flatS: 0.45, flatD: 0.3, scot, night: NIGHT_HUE, aerial: 0.2, sky };
 };
 /* The painter on a surface facing out in the direct light (what flat colours are lit by: LS.mult), shown. */
 PX.paintedRef = function (LS) {
   const E = LS.src, pa = LS.paint || PX.painterParams(LS, false);
-  let L = [0, 1, 2].map((i) => E.D[i] * pa.warm[i] + (E.Hu[i] + E.Hd[i]) / 2 * pa.fill * pa.cool[i]);
+  let L = [0, 1, 2].map((i) => E.D[i] * pa.warm[i] + PX.skyOut(E, i) * pa.fill * pa.cool[i]);
   if (pa.scot) { const Ys = 0.05 * L[0] + 0.62 * L[1] + 0.33 * L[2]; L = L.map((v, c) => v + (Ys * pa.night[c] - v) * pa.scot); }
   return L.map((v) => PX.lin2srgb(Math.max(0, v)));
 };
@@ -512,16 +541,16 @@ const skyDist = (A, y) => { const e = (PX.CAM.HOR - y) / PX.CAM.F; if (e <= 1e-4
 const skyHaze = (LS, A, Z) => { const s = Math.hypot(Z, A), k = AIR_HS / Math.max(1, A) * (1 - Math.exp(-A / AIR_HS));
   return PX.hazeAt(LS, PX.CAM.lens.air(s * Math.min(1, k))); };
 
-/* A periodic value noise: lattice P cells round (wraps), so a sheet's field tiles with no seam. */
-function vnoiseP(x, y, P, seed) {
+/* A periodic value noise: its lattice P cells round across and Q down (wraps), so a sheet's field tiles with no seam. */
+function vnoiseP(x, y, P, Q, seed) {
   const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, tx = xf * xf * (3 - 2 * xf), ty = yf * yf * (3 - 2 * yf);
-  const w = (i) => ((i % P) + P) % P, x0 = w(xi), x1 = w(xi + 1), y0 = w(yi), y1 = w(yi + 1);
+  const w = (i, n) => ((i % n) + n) % n, x0 = w(xi, P), x1 = w(xi + 1, P), y0 = w(yi, Q), y1 = w(yi + 1, Q);
   return (hash2(x0, y0, seed) * (1 - tx) + hash2(x1, y0, seed) * tx) * (1 - ty) + (hash2(x0, y1, seed) * (1 - tx) + hash2(x1, y1, seed) * tx) * ty;
 }
 /* fbm over the N x N field, bx x by lattice cells across it at the first octave (integers: the field wraps). */
 function fbmP(u, v, N, bx, by, seed, oct) {
   let s = 0, a = 1, n = 0;
-  for (let k = 0; k < oct; k++) { const fx = bx << k, fy = by << k; s += a * vnoiseP(u * fx / N, v * fy / N, Math.max(fx, fy), seed + k * 31) ; n += a; a *= 0.5; }
+  for (let k = 0; k < oct; k++) { const fx = bx << k, fy = by << k; s += a * vnoiseP(u * fx / N, v * fy / N, fx, fy, seed + k * 31) ; n += a; a *= 0.5; }
   return s / n;
 }
 /* A sheet's field: N x N cells of SHEET_CELL metres, wrapping (0..1, its density). The deck: rolls and lumps of stratus,

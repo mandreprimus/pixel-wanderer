@@ -43,7 +43,7 @@ PX.lightParams = function (LS, h, lit = true, relight = false) {
   const lumS = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], sunOn = LS.sunL && E ? lumS(E.D) * LS.sunL.k * Math.max(0, LS.sunL.z) : 0, skyOn = E ? lumS(E.Hu) : 1;
   const AL = Math.max(0.25, Math.min(1, skyOn / Math.max(1e-4, skyOn + sunOn))) * PX.airLum;
   return { m: LS.mult.map((v) => v * (1 - h) * k), z: LS.haze.map((v, i) => v * h * 255 * k * AL + add[i]), add, k, sun, paint: LS.paint || PX.painterParams(LS, false), h, keys: LS.keys || null, relight, lampOn, wet: LS.wet || 0, tilt: LS.rainTilt || 0, dry: LS.dry || 0,
-    D: E.D.map((v, i) => v * tint[i]), Hu: E.Hu.map((v, i) => v * tint[i]), Hd: E.Hd.map((v, i) => v * tint[i]), mt: 1 - h, zl: LS.haze.map((v) => PX.srgb2lin(v) * h * AL) };
+    D: E.D.map((v, i) => v * tint[i]), Hu: E.Hu.map((v, i) => v * tint[i]), Hd: E.Hd.map((v, i) => v * tint[i]), Hx: E.Hx.map((v, i) => v * tint[i]), Hz: E.Hz.map((v, i) => v * tint[i]), Hb: E.Hb.map((v, i) => v * tint[i]), mt: 1 - h, zl: LS.haze.map((v) => PX.srgb2lin(v) * h * AL) };
 };
 /* The sky shut out of a picture, as the chip keeps it (chiplight aux b): what its drawing marked and its contact, the most. */
 PX.skyOcc = (occ, ao) => { if (!occ && !ao) return null; const n = (occ || ao).length, o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.max(occ ? occ[i] : 0, ao ? ao[i] : 0); return o; };
@@ -56,7 +56,7 @@ PX.upLate = (x, y, asleep, pane = 4) => { if (!(asleep > 0)) return 1; const a =
  * checks hold the drawing rules to (o: anything else in the params, sun among them). */
 const dimOf = (LS) => { if (!LS.src || !(LS.src.key > 0)) return 0; const t = Math.min(1, Math.max(0, (2.9 - Math.log10(LS.src.key * 1e5)) / 2)); return t * t * (3 - 2 * t); };   // (0 in some 800 lux, 1 under 8)
 PX.unitLight = (o = {}) => Object.assign({ m: [1, 1, 1], z: [0, 0, 0], add: [0, 0, 0], k: 1, sun: null, keys: null, relight: false, lampOn: 0, wet: 0,
-  D: [1, 1, 1], Hu: [0, 0, 0], Hd: [0, 0, 0], mt: 1, zl: [0, 0, 0], h: 0, paint: PX.painterParams(null, false) }, o);
+  D: [1, 1, 1], Hu: [0, 0, 0], Hd: [0, 0, 0], Hx: [0, 0, 0], Hz: [0, 0, 0], Hb: [0, 0, 0], mt: 1, zl: [0, 0, 0], h: 0, paint: PX.painterParams(null, false) }, o);
 /* The colour script (each scene in two or three colour families): every hue pulled part of
  * the way toward the nearest of the scene's keys (the light, the land, the shadow), the darks toward the shadow
  * key. Only hue moves, so the pixel clusters stay as drawn. */
@@ -213,7 +213,7 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     const sb = SNL && MT ? Math.min(1, SNB + (MT[(7 * 256 + midAt(j, mj)) * 4] > 0 ? 0 : SNL * MT[(256 + midAt(j, mj)) * 4 + 1])) : SNB;
     return P.snow * SNT[midAt(j, mj)] * v * Math.max(0, Math.min(1, sb - (1 - sb) * ny)) * (yy >= SNR[0] && yy < SNR[1] ? SNR[2] : 1) * (1 - Math.min(1, th)); };
   const snowBy = (x, y) => (x < 0 || y < 0 || x >= w || y >= ht || rgba[(y * w + x) * 4 + 3] === 0 ? 0 : snowAt(y * w + x, y));   // (what a neighbour takes: rime bridges a gap a pixel wide, a tile's joint)
-  const d = new Uint8ClampedArray(w * ht * 4), { mt, zl, add, k, sun, keys, relight, D, Hu, Hd } = P, pa = P.paint || PX.painterParams(null, false), rcache = new Map(), tone = rgba.tone || null;
+  const d = new Uint8ClampedArray(w * ht * 4), { mt, zl, add, k, sun, keys, relight, D, Hu, Hd, Hx, Hz, Hb } = P, pa = P.paint || PX.painterParams(null, false), rcache = new Map(), tone = rgba.tone || null;
   const rampC = (r0, g0, b0, t) => { const key = (r0 << 16 | g0 << 8 | b0) + "|" + t; let c = rcache.get(key); if (!c) rcache.set(key, (c = PX.ramp([r0, g0, b0], t))); return c; };
   // the tone a pixel's facing gives it (below), for asking a neighbour whether it falls on the same step; null where the
   // neighbour is not lit by its facing (a ruled pixel, a light source)
@@ -323,7 +323,8 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
     if (!volume && tr > 0 && sun && nrm) {                          // light through it: a facing turned from the sun takes its share from behind (a leaf, paper, ice)
       const fx = (nrm[o] / 127.5 - 1) * (flip ? -1 : 1), bk = Math.min(1.5, Math.max(0, -(fx * sun.x + ny * sun.y + PX.nzOf(fx, ny) * sun.z)) / 0.579) * tr * V;   // (in the measure of the light on its face: gk is 1 at the drawing's own incidence, 0.579)
       if (bk > 0) { su[0] += s2l(nr) * D[0] * bk; su[1] += s2l(ng) * D[1] * bk; su[2] += s2l(nb) * D[2] * bk; } }
-    const sk = [s2l(nr) * (Hd[0] + (Hu[0] - Hd[0]) * up) * fl * vs, s2l(ng) * (Hd[1] + (Hu[1] - Hd[1]) * up) * fl * vs, s2l(nb) * (Hd[2] + (Hu[2] - Hd[2]) * up) * fl * vs];
+    const hx = nrm ? (nrm[o] / 127.5 - 1) * (flip ? -1 : 1) : 0, hz = PX.nzOf(hx, ny), dome = (c) => Math.max(0, Hd[c] + (Hu[c] - Hd[c]) * up + Hb[c] * (1 - ny * ny) + Hx[c] * hx + Hz[c] * hz) * fl * vs;
+    const sk = [s2l(nr) * dome(0), s2l(ng) * dome(1), s2l(nb) * dome(2)];
     let L = [0, 1, 2].map((c) => su[c] * pa.warm[c] + sk[c] * pa.cool[c]);
     if (pa.term) {                                       // the terminator's band, most saturated
       const ls = lum3(su), lk = lum3(sk), wsh = lk / Math.max(1e-9, ls + lk), t = pa.term * (1 - Math.abs(2 * wsh - 1)), Y = lum3(L);

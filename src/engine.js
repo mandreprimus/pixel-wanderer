@@ -51,6 +51,7 @@ function planeOf(rg) {
 }
 const PLANES = PW.ENGINE_PLANES = new Proxy({}, { get: (o, rg) => (rg in o ? o[rg] : (o[rg] = typeof rg === "string" && (!PW.recedes(rg) || PW.LANDSCAPE[rg].sea) ? planeOf(rg) : undefined)) });   // (by country; tools/r0lift.js reads it. Land that recedes lays its own still water: landscape.js, S.mere; its sea is this one, S.sea)
 
+const TOWN_POWER = 2500;   // the lamps of a city's street in view, their reach squared (m2) and summed: light.js power
 class Engine extends PW.Stage {
   constructor(canvas, world, opts = {}) {
     super(canvas, world, opts);
@@ -93,7 +94,9 @@ class Engine extends PW.Stage {
     // a vent in view last frame (drawLayer): its glow in the air over it lights the land from the dome (eased: a vent coming
     // into view brightens the night over a few seconds, as the eye finds it)
     this.ventGlow = (this.ventGlow || 0) + (Math.min(1, this.ventNow || 0) - (this.ventGlow || 0)) * Math.min(1, dtReal * 0.5); this.ventNow = 0;
-    const white = PW.seasonReg(w.region, w.scene[1]).snow ? 1 : this.life.snow, air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {}, white > 0.05 ? { snow: Math.round(white * 8) / 8 } : {});   // (snow: how much of the ground it covers, which sends the light back up)
+    // the lamps about us, thrown back by the cloud over them: as many as a city's street has, all of it (over some twenty seconds: a town's light is seen on the cloud before the town is come to)
+    this.townGlow = (this.townGlow || 0) + (Math.min(1, (this.lamps.power || 0) / TOWN_POWER) - (this.townGlow || 0)) * Math.min(1, dtReal * 0.05);
+    const white = PW.seasonReg(w.region, w.scene[1]).snow ? 1 : this.life.snow, air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {}, this.townGlow > 0.03 ? { town: Math.round(this.townGlow * 16) / 16 } : {}, white > 0.05 ? { snow: Math.round(white * 8) / 8 } : {});   // (snow: how much of the ground it covers, which sends the light back up)
     const LS = PW.lightState(w.region, sel, w.weather, dayp, morning, moons, 0, w.weatherMix(), airX);
     this.fx.stormStep(dtWorld,w.weather === "storm");
     if (this.fx.flash) {
@@ -124,7 +127,7 @@ class Engine extends PW.Stage {
     if (w.prev && w.fade < 1) {                         // blend toward the new region's palette
       const P = PW.lightState(w.prev[0], sel, w.weather, this.dayp, this.morning, this.moonsNow, 0, w.weatherMix(), PW.airState(w.prev[0], null, sel, w.weather, PW.REG[w.prev[0]] && PW.REG[w.prev[0]].canopy ? 1 : 0));
       for (const k of ["top", "mid", "bot", "mult", "haze", "horizon"]) LS[k] = v3(P[k], LS[k], w.fade);
-      for (const k of ["D", "Hu", "Hd"]) LS.src[k] = v3(P.src[k], LS.src[k], w.fade);
+      for (const k of ["D", "Hu", "Hd", "Hx", "Hz", "Hb"]) LS.src[k] = v3(P.src[k], LS.src[k], w.fade);
       LS.beta = P.beta + (LS.beta - P.beta) * w.fade; LS.hazeK = 1 - Math.exp(-LS.beta);
     }
   }

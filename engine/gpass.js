@@ -300,7 +300,8 @@ precision highp float; precision highp int;
 out vec4 o;
 ` + GROUND + `
 uniform highp sampler2D A;
-uniform int SHAD; uniform vec4 SB; uniform vec3 Q, QG, ADD, ZS[8];   /* QG: Q on the level ground (the sun at its own height there) */ uniform float NEAR, GK; uniform vec3 SUNAT;   // SUNAT: toward the sun (z -9: none); Q: what of the light is left without the direct light, linear; ZS: the air's own light (linear) by stage, the ground's and each land layer's; GK, ADD: the grade
+uniform int SHAD; uniform vec4 SB; uniform vec3 ADD, SKYU, SKYD, SKYX, SKYZ, SKYB, SUND, AIRL, NIGHT; uniform float NEAR, GK, SCOT, HZ[17];   // the light as the surfaces were lit by it (lighting.js lightParams): SKYU, SKYD: the sky's from above and the ground's from below; SKYX, SKYZ, SKYB: what of the sky's comes from the right, from behind us, and on all that stands upright; SUND: the sun's or
+// the moon's on a surface facing it; NIGHT, SCOT: the eye's colour in the dark, and how much of it; AIRL: the air's own light through the whole of it, HZ: how much air there is before a surface, by its pace
 float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
 vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
 float l2s(float v) { return v <= 0.0031308 ? 12.92 * max(0.0, v) : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
@@ -334,49 +335,30 @@ float ssao(ivec2 c, float zp) {
     float dq = CAM.y / zq.x; if (dq > dp - 2.0 && dq < dp + 0.6) occ += w; }
   return clamp(occ / tot * 1.6, 0.0, 1.0) * AOK;
 }
-// the moving shadows: A.r the moving shadows on the ground, A.b the wet; and the clouds', and the sky shut out (ssao)
+float hazeOf(float p) { float i = clamp((log2(max(p, 0.001)) + 5.1) * 2.75, 0.0, 15.99); int k = int(i); return mix(HZ[k], HZ[k + 1], i - float(k)); }
+// The light on a surface is a sum: the sky's, as much of the sky as it sees, and the sun's or the moon's, as much of it as reaches it past the clouds, the land behind and all that stands
+// about (the ray). The picture comes here with every surface lit as if all of it did: the sky's part is known (its own colour by the sky's light on its facing), the rest is the
+// sun's, and it is summed again with each by what arrives. In linear light: the grade and the air before it taken off first, and put back.
 vec4 shadowAt(ivec2 c) {
-  bool inB = SHAD != 0 && float(c.x) >= SB.x && float(c.x) <= SB.z && float(c.y) >= SB.y && float(c.y) <= SB.w;
-  vec4 a = inB ? texelFetch(A, c, 0) * 255.0 : vec4(0.0);
-  vec4 col = texelFetch(gC, c, 0); if (col.a <= 0.0) return vec4(0.0);   // (its colour not known)
-  if (flows(matAt(c))) return vec4(0.0);   // (open water, anything that flows: what it shows is its mirror or its own light, laid after)
-  vec4 z = texelFetch(gZ, c, 0);
+  vec4 col = texelFetch(gC, c, 0), z = texelFetch(gZ, c, 0), own = texelFetch(gMat, c, 0), n4 = texelFetch(gN, c, 0); float m = floor(own.a * 255.0 + 0.5), mat = floor(n4.a * 255.0 + 0.5);
+  if (col.a <= 0.0 || flows(m) || mat == 255.0) return vec4(0.0);   // (its colour not known; what flows shows its mirror or its own light, laid after; what is its own light)
   bool lies = onGround(float(c.y) + 0.5, z.x);    // lying on the ground at its row
   int st = int(z.y + 0.5); bool land = !lies && st >= 0 && st < 8 && (PACE[st] > 0.0 || abs(z.y - NEAR) < 0.5);   // a land layer's own pixel (the near layer's always: the clouds')
-  // a thing standing on the ground (a sheep, a bush, a house: its foot's row known) stands in the land's shade where its foot
-  // does - else a hill's shadow at a low sun takes the ground and leaves the sheep in it sunlit)
   bool stands = !lies && !land && abs(z.y - GSTAGE) < 0.5 && z.z >= 0.0;
-  if (!land && !lies && !stands) return vec4(0.0);
-  if (stands) { float fy = z.z + 0.5; vec2 at = vec2(APOS(c).x, fy); float cl2 = NCL > 0 ? cloudAt(at, groundPar(fy)) * CLOUDK : 0.0, hz2 = 1.0 - sunPast(at, groundPar(fy)) * (1.0 - cl2) * (1.0 - texelFetch(RAYT, c, 0).r); if (hz2 <= 0.0) return vec4(0.0);
-    float was2 = shadeOf(z), t2 = max(was2, hz2); if (t2 <= was2) return vec4(0.0);
-    vec3 k0s = 1.0 - was2 * (1.0 - Q), k1s = (1.0 - t2) * (1.0 - Q) + Q, zzs = ZS[clamp(st, 0, 7)], cvs = floor(col.rgb * 255.0 + 0.5);
-    vec3 Ls = s2l(clamp((cvs - ADD * 255.0) / (GK * 255.0), 0.0, 1.0)), sfs = max(Ls - zzs, 0.0), nvs = (l2s(sfs * k1s / k0s + zzs) * GK + ADD) * 255.0;
-    vec3 ncs = clamp(min(cvs, floor(nvs + 0.5)), 0.0, 255.0);
-    return LIGHT == 1 ? vec4(ncs / max(cvs, vec3(1.0)), 1.0) : vec4(ncs / 255.0, 1.0); }
-  float cl = NCL > 0 && z.x > 0.0 && (lies || abs(z.y - NEAR) < 0.5) ? cloudAt(APOS(c), z.x) : 0.0;   // (the clouds' shadows on the ground and the near layer)
-  float hz = z.x > 0.0 ? 1.0 - sunPast(APOS(c), z.x) : 0.0;      // the land behind (in the same steps)
-  // (smoothly: its edge fades, no steps and no dither - shadow.js shadeLevel)
-  float kept = 1.0 - (1.0 - cl * CLOUDK) * (1.0 - hz) * (1.0 - texelFetch(RAYT, c, 0).r);
-  cl = kept * 255.0;
-  bool up = land;
-  if (up && cl <= 0.0) return vec4(0.0);
-  float v = cl, dk = up ? 0.0 : a.b / 255.0;
-  float was = shadeOf(z), t = max(was, v / 255.0), ao = up ? 0.0 : ssao(c, z.x);   // (smoothly, as the shadows)
-  if (t <= was && dk <= 0.0 && ao <= 0.0) return vec4(0.0);
-  // in linear light, as lighting.js lightBase: the shown colour back to the surface's light (the grade and the air's own light
-  // taken off), the direct light's share that the shadow keeps off taken out of it, and shown again
-  // (k: the light that arrives against the whole - the direct share by what of it arrives, the sky's by what of the sky is
-  // seen: a moving thing's contact shuts some out, ao)
-  // (the sun's share of the light on it: on the level ground by the sun's own height, on the land lying beyond it by how squarely its slope meets the sun, on what stands, whole)
-  vec3 Qc = lies ? QG : Q; if (land && z.z < 0.0 && SUNAT.z > -2.0) { vec2 nn = texelFetch(gN, c, 0).xy * 2.0 - 1.0; float co = max(0.0, dot(vec3(nn, sqrt(max(0.0, 1.0 - dot(nn, nn)))), SUNAT)); Qc = Q / max(vec3(1e-4), Q + (1.0 - Q) * co); }
-  vec3 k0 = 1.0 - was * (1.0 - Qc), k1 = (1.0 - t) * (1.0 - Qc) + Qc * (1.0 - ao), zz = ZS[clamp(st, 0, 7)], cv = floor(col.rgb * 255.0 + 0.5);
-  vec3 L = s2l(clamp((cv - ADD * 255.0) / (GK * 255.0), 0.0, 1.0)), surf = max(L - zz, 0.0);
-  vec3 nv = (l2s(surf * k1 / k0 * (up ? 1.0 : 1.0 - dk) + zz) * GK + ADD) * 255.0;
-  // (never lighter than it was: a colour below the air's light came out brighter in "shade" - a cloud's shadow on
-  // Tidewatch's dark sand cliff was a pale panel)
-  vec3 nc = clamp(min(cv, floor(nv + 0.5)), 0.0, 255.0);
-  // (LIGHT: what the shade does to the light - the share kept, channel by channel - laid on the picture by multiplying, so
-  // the picture's own pixels, at the screen's grid, stay as drawn; else the shaded colour itself, laid over)
+  if (!land && !lies && !stands || z.x <= 0.0) return vec4(0.0);
+  // (what stands on the ground, its foot's row known, is under the clouds and behind the hills where its foot is: else a hill's shadow at a low sun takes the ground and leaves the sheep in it sunlit)
+  float fy = z.z + 0.5, pm = stands ? groundPar(fy) : z.x; vec2 at = stands ? vec2(APOS(c).x, fy) : APOS(c);
+  float cl = NCL > 0 && (!land || abs(z.y - NEAR) < 0.5) ? cloudAt(at, pm) * CLOUDK : 0.0, sun = (1.0 - cl) * sunPast(at, pm) * (1.0 - texelFetch(RAYT, c, 0).r);
+  bool inB = lies && SHAD != 0 && float(c.x) >= SB.x && float(c.x) <= SB.z && float(c.y) >= SB.y && float(c.y) <= SB.w;
+  float dk = inB ? texelFetch(A, c, 0).b : 0.0, sky = lies ? 1.0 - ssao(c, z.x) : 1.0, was = 1.0 - shadeOf(z);   // dk: the wet; was: how much of the sun its picture already has it lit by (its own shade)
+  sun = min(1.0, sun / max(0.004, was));                          // (kept off by both, it is kept off once)
+  if (sun >= 1.0 && sky >= 1.0 && dk <= 0.0) return vec4(0.0);
+  float h = hazeOf(z.x); vec3 cv = floor(col.rgb * 255.0 + 0.5), air = AIRL * h, L = max(s2l(clamp((cv - ADD * 255.0) / (GK * 255.0), 0.0, 1.0)) - air, 0.0);
+  vec2 nn = n4.xy * 2.0 - 1.0; vec3 H = lies ? SKYU : max(vec3(0.0), mix(SKYD, SKYU, (1.0 - nn.y) * 0.5) + SKYB * (1.0 - nn.y * nn.y) + SKYX * nn.x + SKYZ * sqrt(max(0.0, 1.0 - dot(nn, nn)))), S = s2l(own.rgb) * H; S = mix(S, dot(S, vec3(0.05, 0.62, 0.33)) * NIGHT, SCOT) * (1.0 - h);
+  vec3 least = H / max(vec3(1e-6), H + SUND * 1.6);               // (no surface has more of the sun than one turned full to it: what its drawing made darker or brighter than its own colour is not taken for sunlight)
+  S = own.r + own.g + own.b <= 0.0 || mat >= 128.0 ? L * (H / max(vec3(1e-6), H + SUND)) : clamp(S, L * least, L);   // (a fill, its own colour not known; a pane, part its own light: by a surface facing out)
+  vec3 nc = clamp(min(cv, floor((l2s((S * sky + (L - S) * sun) * (1.0 - dk) + air) * GK + ADD) * 255.0 + 0.5)), 0.0, 255.0);
+  // (LIGHT: the share of each channel kept, laid on the picture by multiplying, so the picture's own pixels, at the screen's grid, stay as drawn; else the colour itself, laid over)
   return LIGHT == 1 ? vec4(cv.r > 0.5 ? nc.r / cv.r : 1.0, cv.g > 0.5 ? nc.g / cv.g : 1.0, cv.b > 0.5 ? nc.b / cv.b : 1.0, 1.0) : vec4(nc / 255.0, 1.0);
 }
 void main() { o = shadowAt(ivec2(gl_FragCoord.xy)); }`;
@@ -709,7 +691,7 @@ void main() {
   v *= mix(1.0, 2.0 * max(0.0, dot(E.xyz, -V * inversesqrt(max(1e-6, r2)))), E.w);   // (out through what it is set in: VS_PL)
   if (v < 0.001) discard;
   float nx = bt(n.r) / 127.5 - 1.0, ny = bt(n.g) / 127.5 - 1.0, nz = sqrt(max(0.0, 1.0 - nx * nx - ny * ny));
-  // (the road's ground lies level, as the sun finds it - FS_SHADE's QG - though its picture is drawn tipped toward the eye: a lamp's pool lies all round its foot)
+  // (the road's ground lies level, as the sun finds it, though its picture is drawn tipped toward the eye: a lamp's pool lies all round its foot)
   vec3 N = z.z < 0.0 && onGround(float(c.y) + 0.5, z.x) ? vec3(nx, sqrt(max(0.0, 1.0 - nx * nx)), 0.0) : vec3(nx, -ny, -nz); float ndl = dot(N, V * inversesqrt(max(1e-6, r2)));
   // (what a surface takes of it by its facing: Lambert, N.L, and a little wrapped past the terminator for what comes back
   // off the ground and walls near it - none on a face turned away. With a floor of 0.39 whatever the facing, the hidden
@@ -781,7 +763,7 @@ void main() {
 // colour the light's own; added to each cell's own colour (albedo) in linear light
 const FS_LAMPS = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D gN, gC, gZ, gA, LUM, RAYT;   // gA: its own colour, unlit (gbgl target 3); LUM: the lamps' light (ACC); RAYT: what stands about keeps of the sun's light and of the second moon's (FS_RAY)
+uniform highp sampler2D gN, gC, gZ, gA, LUM, RAYT, SHD;   // SHD: the sum of the sky and the sun, as FS_SHADE made it; gA: its own colour, unlit (gbgl target 3); LUM: the lamps' light (ACC); RAYT: what stands about keeps of the sun's light and of the second moon's (FS_RAY)
 uniform vec4 GP;
 float s2l(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
 vec3 s2l(vec3 c) { return vec3(s2l(c.r), s2l(c.g), s2l(c.b)); }
@@ -856,6 +838,7 @@ void main() {
   // light adds: what the cell shows, and its own colour (albedo, gbgl) times the light that
   // arrives, in linear light - so a lamp lights a dark wall as well as a lit one, never multiplying what is there
   vec4 C = texelFetch(gC, c, 0), A = texelFetch(gA, c, 0); if (C.a <= 0.0 || matRow(floor(A.a * 255.0 + 0.5), 6).x > 0.5) { o = vec4(0.0); return; }   // (what flows shows what it mirrors, lamps and moons with it: no light is laid on it as on ground)
+  { vec4 S = texelFetch(SHD, c, 0); if (S.a > 0.0) C.rgb = LIGHT == 1 ? C.rgb * S.rgb : S.rgb; }   // (added to what the sky and the sun give it: a lantern does not light up the moon's shadows round it)
   vec3 col = l2s(s2l(C.rgb) + s2l(A.rgb) * r.rgb);
   vec3 nc = clamp(floor(col * 255.0 + 0.5) / 255.0, 0.0, 1.0);
   // (LIGHT, the bounce alone here: how many times brighter each channel comes out - light falls on a surface in proportion
@@ -1084,7 +1067,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     { const cd = (sh && sh.clouds) || null, n = cd ? Math.min(6, cd.discs.length) : 0; gl.uniform1i(u.NCL, n);
       if (n) { gl.uniform4f(u.CLA, cd.A, cd.ax, cd.ay, cd.pen); gl.uniform1f(u.CLOUDK, cd.k);
         const f = new Float32Array(24); cd.discs.slice(0, 6).forEach((d, i) => f.set(d, i * 4)); gl.uniform4fv(u["CLD[0]"], f); } }
-    if (sh) { gl.uniform4f(u.SB, ...(sb || [0, 0, -1, -1])); gl.uniform3f(u.Q, ...sh.q); { const v = this.E.lsLast && this.E.lsLast.sunL; gl.uniform3f(u.SUNAT, v ? v.x : 0, v ? v.y : 0, v ? v.z : -9); } gl.uniform3f(u.QG, ...(sh.qg || sh.q)); gl.uniform3fv(u["ZS[0]"], sh.zs); gl.uniform3f(u.ADD, ...sh.add); gl.uniform1f(u.GK, sh.k); gl.uniform1f(u.NEAR, PX.GB_STAGE_ID.near); }
+    if (sh) { gl.uniform4f(u.SB, ...(sb || [0, 0, -1, -1])); gl.uniform3f(u.SKYU, ...sh.up); gl.uniform3f(u.SKYD, ...sh.down); gl.uniform3f(u.SKYX, ...sh.across); gl.uniform3f(u.SKYZ, ...sh.toward); gl.uniform3f(u.SKYB, ...sh.upright); gl.uniform3f(u.SUND, ...sh.sun); gl.uniform3f(u.AIRL, ...sh.air); gl.uniform3f(u.NIGHT, ...sh.night); gl.uniform1f(u.SCOT, sh.scot); gl.uniform1fv(u["HZ[0]"], sh.hz); gl.uniform3f(u.ADD, ...sh.add); gl.uniform1f(u.GK, sh.k); gl.uniform1f(u.NEAR, PX.GB_STAGE_ID.near); }
     gl.drawArrays(gl.TRIANGLES, 0, 3); if (lap) lap("shade pass");
     if (mi || !this.mirrorMade) { this.mirrorMade = true; pass(this.fbMirror, this.mirrorProg);   // (drawn once at the opening whatever is in view: the chip makes a program ready at its first drawing, seconds for this one, and the first pond is no place to stop)
       this.bindTex(UNIT.SHADE, this.tShade); this.bindTex(UNIT.SKY, this.tSky); this.bindTex(UNIT.ENV, this.tEnv); this.bindTex(UNIT.BEND, this.tBend);
@@ -1161,7 +1144,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     }
     const u = this.offscreen(this.fbL, this.GW, this.GH, this.lampsProg); gl.bindVertexArray(this.noVao); gl.disable(gl.BLEND);
     this.bindTex(UNIT.LUM, this.tAcc);
-    this.bindTex(UNIT.A, this.gbgl.tA);   // (its own colours: gbgl target 3, read as gA)
+    this.bindTex(UNIT.A, this.gbgl.tA); this.bindTex(UNIT.SHADE, this.tShade);   // (its own colours: gbgl target 3, read as gA; the sky's and the sun's light, summed)
     gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
     gl.uniform1i(u.LAMPS, L.length ? 1 : 0); gl.uniform1i(u.BOUNCE, o.bounce ? 1 : 0); gl.uniform1f(u.ACCK, this.accK);
     { const C = PX.CAM, m = o.moon2; gl.uniform1i(u.MOON2, m ? 1 : 0); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR);
