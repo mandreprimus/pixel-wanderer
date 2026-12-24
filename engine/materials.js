@@ -267,6 +267,8 @@ for (const [n, po, ro] of [["matte", 0.1, 0.6], ["stone", 0.06, 0], ["brick", 0.
 L("white water", { colour: [236, 242, 246], gloss: 6 / 127, opacity: 0.9, wrap: 0.6, transmit: 0.4, porosity: 0, rough: 1 }, "water");
 // the sand a sea wets twice a day: salt in it, never dry - snow does not lie on it (a beach's, down to the water)
 L("wet sand", { colour: [190, 172, 132], gloss: 105 / 127, porosity: 0.35, rough: 0.5, snowHold: 0, film: true }, "sand");   // (a film of water over it: shining as water does)
+// stone set in the ground, setts and flags: each its own tilt, worn, gritty at the joints, so rain lies on it in a broken sheen (what stands in its hollows is water, and mirrors)
+L("paving", {rough:.42,porosity:.08}, "stone");
 L("shell", {colour:[236,210,196],gloss:.32,density:2700,hardness:3}, "stone");
 L("bone", {colour:[226,214,188],density:1900,wrap:.18,hardness:4}, "stone");
 // Optical thickness per intercepted relief sample in a porous crown.
@@ -312,7 +314,7 @@ L("crystal", { of: "gem" }, "crystal");   // (the world's glowing quartz: older 
 L("foxfire", { colour: [150, 200, 140], glow: 0.85, glowVary: 0.47, glowColour: [160, 255, 170] }, "glowcap");
 L("glowing water", { glow: 0.4, glowVary: 0.5, glowColour: [90, 220, 255] }, "water");
 L("marsh water", { colour: [28, 62, 68], absorb: [0.57, 0.17, 0.14], scatter: [0.16, 0.16, 0.16] }, "water");   // (a fen's: its algae and the plants' brown take the red and the blue, its silt scatters a milky green)
-L("peat water", { colour: [90, 60, 36], absorb: [0.8, 1.6, 3.2], scatter: [0.25, 0.2, 0.12] }, "water");   // (its peat in suspension scatters a dark brown)
+L("peat water", { colour: [34, 24, 18], absorb: [0.8, 1.6, 3.2], scatter: [0.05, 0.035, 0.02] }, "water");   // (stained by peat like tea, not clouded by it: it takes nearly all the light that goes in, and lies black, a mirror of the sky)
 L("pond water", { colour: [40, 54, 46], absorb: [0.7, 0.42, 0.62], scatter: [0.3, 0.3, 0.28] }, "water");   // (still water over earth: its silt and weed take the red and the blue, and give back a dark olive)
 L("trodden snow", { colour: [166, 182, 216], density: 500, snowHold: 0.6 }, "snow");   // (packed on a road: what falls on it is trodden in)
 })(typeof self !== "undefined" ? self : this);

@@ -160,7 +160,7 @@ const lerpLog = (keys, x) => { if (x <= keys[0][0]) return keys[0][1]; for (let 
 const LAMBDA = [0.68, 0.55, 0.45], RAYLEIGH = [0.042, 0.098, 0.22];   // red, green, blue (um), and the clean air's optical depth at the zenith
 const airMass = (el) => { const e = Math.max(-1.5, el); return 1 / (Math.sin(e * Math.PI / 180) + 0.50572 * (e + 6.07995) ** -1.6364); };
 const lumOf = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-const NREF = 0.6, ALBEDO = 0.18, SNOW_ALBEDO = 0.8, STARS_LUX = 0.002, AURORA_LUX = 0.02, VENT_LUX = 0.03, TOWN_LUX = 0.1, OVERCAST_BELT = 7 / 9 - 0.5 - 0.3817;
+const NREF = 0.6, ALBEDO = 0.18, SNOW_ALBEDO = 0.8, STARS_LUX = 0.002, VENT_LUX = 0.03, TOWN_LUX = 0.1, OVERCAST_BELT = 7 / 9 - 0.5 - 0.3817;
 /* The sources before exposure: D (direct, on the reference facing), Hu (the dome, on flat ground), Hd (the bounce), each by
  * where it comes from, linear RGB in units of 100 klux. skyHue, nightHue: the drawn sky's colours (display), whose hue
  * the dome's light takes (each country's own sky). */
@@ -200,9 +200,8 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
   const moon = { D: moonN.map((v) => v * NREF * dfac), Hu: nHue.map((v) => v * mAmt), H: moonH.map((v) => v * dfac) };
   const moon2 = m2 ? { D: m2.N.map((v) => v * NREF * dfac), H: m2.H.map((v) => v * dfac), r: m2.o.r, el: m2.o.el, az: m2.o.az, id: m2.o.id } : null;
   const sky = { D: [0, 0, 0], Hu: nHue.map((v) => v * STARS_LUX / 1e5 * (0.2 + 0.8 * dfac)), H: [0, 0, 0] };   // starlight and airglow (a whole cover lets a fifth of it by: it comes from above the cloud, and there is no beam of it to scatter)
-  // an aurora's curtains (air.aurora, engine: while one shows) light the land from the dome, green, about as a quarter moon
-  // does - snow under one goes green (it coloured only the sky before)
-  const aur = air && air.aurora || 0; if (aur > 0) { const ah = hueOf([0.35, 1.0, 0.62]); sky.Hu = sky.Hu.map((v, i) => v + ah[i] * AURORA_LUX / 1e5 * aur * afac); }
+  // an aurora's curtains (air.aurora: the lux they cast, climate.js auroraAt) light the land from the dome, green
+  const aur = air && air.aurora || 0; if (aur > 0) { const ah = hueOf([0.35, 1.0, 0.62]); sky.Hu = sky.Hu.map((v, i) => v + ah[i] * aur / 1e5 * afac); }
   // a volcano's vent in view (air.glow, engine): its glow on the ash and the air over it lights the land from the dome, red
   // (Wright's Vesuvius: the near land lit warm by the eruption, the moonlit sea cool beside it) - about as a quarter moon
   const vg = air && air.glow || 0; if (vg > 0) { const vh = hueOf([1.0, 0.42, 0.18]); sky.Hu = sky.Hu.map((v, i) => v + vh[i] * VENT_LUX / 1e5 * vg); }
@@ -265,7 +264,8 @@ PX.skyOut = (E, i) => Math.max(0, (E.Hu[i] + E.Hd[i]) / 2 + (E.Hb ? E.Hb[i] + E.
  *    complement and the sky (yellow sun, violet shadow), each on its own term, so the two families stay apart;
  *  - term: the most saturated band where the two meet (the terminator);
  *  - flatS, flatD: texture eased inside shadows and with distance (each pixel pulled toward its neighbours: Albala's masses);
- *  - scot, night: by night the rods' sight (Purkinje: bluer, greyer; Thompson, Shirley and Ferwerda) toward a nocturne's blue;
+ *  - scot, night: by night the rods' sight (Purkinje: bluer, greyer; Thompson, Shirley and Ferwerda) toward a nocturne's blue, and that as far toward the light's
+ *    own hue as the light is coloured: green under the northern lights, rose under a rose moon, red by a volcano;
  *  - aerial: the distance pushed a little further toward the sky's hue than the air alone gives (Leonardo's perspective of
  *    colour; the Hudson River painters), warm near and cool far.
  * Off (pw ledger: painter), every one of these is nothing. */
@@ -281,7 +281,8 @@ PX.painterParams = function (LS, on) {
   const warm = nrm(Lh.map((v) => 1 + (v - 1) * 0.18 * sp)), cool = nrm(comp.map((v) => 1 + (v - 1) * 0.35 * sp));
   const scot = 0.85 * (1 - smooth(-1, 1.2, lk));
   const sky = nrm(LS.haze.map((v) => Math.max(0.02, PX.srgb2lin(v))));
-  return { fill, warm, cool, term: 0.3 * sp, flatS: 0.45, flatD: 0.3, scot, night: NIGHT_HUE, aerial: 0.2, sky };
+  const own = nrm([0, 1, 2].map((i) => Math.max(1e-9, (E.D[i] + href[i]) / E.wb[i]))), hue = 0.7 * (1 - Math.min(...own) / Math.max(...own)), night = nrm(NIGHT_HUE.map((v, i) => v + (own[i] - v) * hue));
+  return { fill, warm, cool, term: 0.3 * sp, flatS: 0.45, flatD: 0.3, scot, night, aerial: 0.2, sky };
 };
 /* The painter on a surface facing out in the direct light (what flat colours are lit by: LS.mult), shown. */
 PX.paintedRef = function (LS) {
@@ -342,18 +343,52 @@ function projectStars(hour, latitude = 40, visit) {
     if (x >= 0 && x < W && y >= 0 && y < HORIZON) visit(i, Math.floor(x), Math.floor(y));
   }
 }
-// Cache one seamless turn at panorama pixel pitch, then shift by sidereal time.
+// Cache one seamless turn at panorama pixel pitch, then shift by sidereal time (a whole pixel at a time: its grains are stars).
 const bandWidth = Math.round(W * 360 / 200);
 let band, STARS;
+/* The Milky Way at a place on its panorama, light added in red, green and blue (into MILKY): a river of stars too small to tell apart, broad and warm toward its heart and thin and blue away from it, in bright
+ * clouds, split along its length by dark lanes of dust, with here and there the rose of glowing gas; and grains of single stars, the closer the brighter it is. */
+const MILKY = [0, 0, 0];
+const roundFbm = (x, y, d, seed) => { const k = clamp((x - bandWidth + 90) / 90, 0, 1), a = fbm2(x / d, y / d, seed); return k > 0 ? lerp(a, fbm2((x - bandWidth) / d, y / d, seed), k * k * (3 - 2 * k)) : a; };   // (a field that joins itself once round)
 function galaxy(x, y) {
-  band ||= new Float32Array(bandWidth * H).fill(-1);
-  const i = y * bandWidth + x;
+  band ||= new Float32Array(bandWidth * H * 3).fill(-1);
+  const i = (y * bandWidth + x) * 3;
   if (band[i] < 0) {
-    const a = x * 2 * Math.PI / bandWidth;
-    const v = (y / H - .45 - .36 * Math.sin(a)) / .13;
-    band[i] = Math.abs(v) < 2.6 ? Math.exp(-v*v) * fbm2(8*Math.cos(a), y/18 + 8*Math.sin(a), 9093) * .12 : 0;
+    const a = x * 2 * Math.PI / bandWidth, sa = Math.sin(a), heart = Math.exp(-(((a - 3.4) / 0.75) ** 2)), v = (y / H - .42 - .36 * sa) / (.1 + .06 * heart);
+    let l = 0, rose = 0;
+    if (Math.abs(v) < 2.8) {
+      const cloud = roundFbm(x, y, 26, 9093), fine = roundFbm(x, y, 8, 9098), lane = v - 1.4 * (roundFbm(x, y, 70, 9099) - .5) - .7 * (fine - .5);
+      const dust = Math.exp(-((lane / .3) ** 2)) * clamp((roundFbm(x, y, 17, 9100) - .3) / .22, 0, 1);
+      l = Math.exp(-v * v) * (.25 + 1.5 * clamp((cloud - .25) / .5, 0, 1) * (.55 + .9 * fine)) * (.5 + .8 * heart) * (1 - .82 * dust);
+      rose = Math.exp(-v * v * 1.6) * clamp((roundFbm(x, y, 13, 9101) - .62) / .12, 0, 1) * (1 - dust);
+      l = Math.max(0, l); if (hash2(x, y, 9102) < l * .1) l += .9 + 1.4 * hash2(x, y, 9103);
+    }
+    band[i] = l * (.72 + .3 * heart) + rose * .6; band[i + 1] = l * (.8 + .08 * heart) + rose * .15; band[i + 2] = l * (1.05 - .25 * heart) + rose * .38;
   }
-  return band[i];
+  MILKY[0] = band[i]; MILKY[1] = band[i + 1]; MILKY[2] = band[i + 2]; return MILKY;
+}
+/* The northern lights (A: climate.js auroraAt, and t, seconds, by which they move): curtains hanging along wandering lines far off, their feet some 100 km up, seen through the camera: where a line runs
+ * toward the eye the look runs along the sheet and it is bright (its folds); its foot follows its distance, the far parts lower. Quiet, one still even bow; stirred, it folds and breaks into rays that
+ * run along it, and a second hangs behind. Green, from the air's oxygen; its foot edged rose where it is hardest driven; its tops violet, and in a great storm deep red, all that is seen of one far away.
+ * Into out (W x H RGBA, added). */
+let STROKE;
+const strokeAt = (x, y) => { const sl = 3 + (hash01(y, 7701) * 7 | 0), so = hash01(y, 7702) * 9 | 0; return 0.5 + (hash2(Math.floor((x + so) / sl), y, 7703) - 0.5) * 0.6 + (fbm1(x / 37 + y * 0.13, 7710, 2) - 0.5) * 0.45; };
+function curtain(A, out = new Uint8ClampedArray(W * H * 4)) {
+  if (!STROKE) { STROKE = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) STROKE[y * W + x] = strokeAt(x, y); }
+  const F = PX.CAM.F, { k, act, storm = 0, far, t = 0 } = A, top = Math.ceil(HORIZON), run = t * (0.004 + 0.012 * act), sums = new Float32Array(3);
+  const sheets = act > 0.4 ? [[1, 1, 0], [1.45, 0.75 * clamp((act - 0.4) / 0.2, 0, 1), 311]] : [[1, 1, 0]], cols = sheets.map(([d, w, o]) => Array.from({ length: W }, (_, x) => {
+    const wander = 0.15 + 0.6 * act, Zof = (xx) => far * d * (1 + wander * (fbm1((xx + o) / 140 + run, 7071 + o, 3) - 0.5)), Z = Zof(x), s = (Zof(x + 1) - Zof(x - 1)) / 2 * F / Z;
+    const fold = clamp(fbm1((x + o) / 60 - run * 1.7, 7072 + o, 3) * 2.2 - 0.6, 0, 1), ray = fbm1((x + o) / 3 + run * 9, 7073 + o, 2), long = fbm1((x + o) / 9 - run * 6, 7075 + o, 2);
+    return { Z, foot: 100000 + 9000 * (fbm1((x + o) / 5 + run * 3, 7074 + o, 2) - 0.5), tall: (24000 + 50000 * act * long + 60000 * storm) * (0.7 + 0.6 * long),
+      k: w * (0.5 + 0.5 * Math.min(3, Math.sqrt(1 + s * s))) * (1 - act * 0.75 + act * 0.9 * fold) * (1 - 0.65 * act + 1.1 * act * ray) * (0.45 + 0.65 * act) }; }));
+  for (let y = 0; y < top; y++) for (let x = 0; x < W; x++) {
+    const bay = STROKE[y * W + x]; sums[0] = sums[1] = sums[2] = 0;
+    for (const C of cols) { const a = C[x], h = (HORIZON - y - 0.5) * a.Z / F + a.Z * a.Z / (2 * EARTH_R), dh = h - a.foot; if (dh < -14000 || dh > 4 * a.tall) continue;
+      let g = (dh < 0 ? Math.exp(dh / 3500) : Math.exp(-dh / a.tall)) * a.k; g = Math.floor(g * 8 + bay) / 8 * k; if (!(g > 0)) continue;
+      const up = clamp(dh / 90000, 0, 1), edge = act > 0.55 ? clamp(1 - Math.abs(dh + 1500) / 5000, 0, 1) * (act - 0.55) * 2 : 0;   // (green to violet with height; red above it all in a storm)
+      sums[0] += g * (0.2 + 0.32 * up + 0.75 * storm * up + 0.8 * edge); sums[1] += g * (1 - 0.75 * up) * (1 - 0.6 * edge); sums[2] += g * (0.6 + 0.4 * up - 0.45 * storm * up + 0.1 * edge); }
+    const o = (y * W + x) * 4, hz = clamp((HORIZON - y) / 26, 0.25, 1) * 0.62 * 255; out[o] = sums[0] * hz; out[o + 1] = sums[1] * hz; out[o + 2] = sums[2] * hz; out[o + 3] = 255; }
+  return out;
 }
 function stars(hour, latitude) {
   const n = W*H;
@@ -374,9 +409,9 @@ function stars(hour, latitude) {
  * pair seen together: a ring of the air's ice round the two when they stand close), pass ({ of: id, t: 0..1 }: passing
  * behind that moon, left to right) }. The sky draws them and the light takes them (lightSources). */
 const PLAIN = () => [1, 1, 1];
-/* The whole sky as RGBA bytes: pixel-art bands, dithered, then glow, stars, aurora, sun, moons. */
+/* The whole sky as RGBA bytes: pixel-art bands, dithered, then glow, stars, sun, moons; and the northern lights where they are given (curtain's; the game lays them itself, moving). */
 /* moonList: the project's moons (above). */
-function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [0, 0, 0]]) {
+function renderSky(LS, sun, moonList, hour, aurora = null, clear = 1, grade = [1, [0, 0, 0]]) {
   const [gk, ga] = grade;
   const out = new Uint8ClampedArray(W * H * 4), sky = new Float32Array(3);
   const [sel, saz] = sun, [sx, sy] = skyXY(sel, saz);
@@ -388,7 +423,7 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
   for (const o of moonList || []) {
     if (o.el < -2 || (LS.night < 0.15 && o.el < 10)) continue;
     const [mx, my] = skyXY(o.el, o.az);
-    moons.push({ id: o.id, face: o.face, mx, my, r: o.r, p: o.p, ill: o.illum, c2: Math.cos(2 * Math.PI * o.p), twin: !!o.twin,
+    moons.push({ id: o.id, face: o.face, mx, my, r: o.r, p: o.p, ill: o.illum, k: o.k ?? 1, c2: Math.cos(2 * Math.PI * o.p), twin: !!o.twin,
       c: C(o.col), vis: Math.max(0.25, Math.min(1.0, LS.night + 0.3)) * clear, low: o.el, halo: o.halo || 3.5, pass: o.pass || null, face_: PX.MOON_FACES[o.face] || PLAIN });
   }
   // a moon passing behind another (pass.t 0..1, left to right): drawn beside it at the other's place, hidden by its disc
@@ -405,22 +440,16 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
   const span = Math.max(...[0, 1, 2].map((c) => { let v = 0; for (let j = 1; j < VIEW.length; j++) v += Math.abs(cell(j, 5, c) - cell(j - 1, 5, c)); return v; })), NB = Math.round(clamp(span * 255 / 6, 16, 44));
   // (the stars shine down to the horizon - a forest with stars between its trunks is a wood that does not
   // reach far enough, not a sky that should fade; the stars kept no fade by the air mass, the aurora none either)
-  const F_SKY = PX.CAM.F;
-  // the aurora: a curtain hanging along a wandering line about 400 km off (its foot ~100 km up), seen through the camera:
-  // where the line runs toward the eye the ray runs along the sheet and it is bright (its folds); its foot follows its
-  // distance (the far parts lower), not a row of bars cut at one height
-  const AU = aurora > 0 ? Array.from({ length: W }, (_, x) => {
-    const Zof = (xx) => 400000 * (1 + 0.6 * (fbm1(xx / 140 + hour * 0.05, 7071, 3) - 0.5)), Z = Zof(x), s = (Zof(x + 1) - Zof(x - 1)) / 2 * F_SKY / Z;
-    const fold = clamp(fbm1(x / 60 + hour * 0.3, 7072, 3) * 2.2 - 0.6, 0, 1), rays = 0.75 + 0.25 * fbm1(x / 3 + hour * 2, 7073, 2);
-    return { Z, hb: 100000 + 9000 * (fbm1(x / 5 + hour * 0.9, 7074, 2) - 0.5), k: (0.5 + 0.5 * Math.min(3, Math.sqrt(1 + s * s))) * (0.3 + 0.7 * fold) * rays }; }) : null;
+  // (moonlight in the air drowns the Milky Way, and the faintest stars with it: only a moonless night has them all)
+  const wash = moons.reduce((a, m) => a + m.ill * (m.k) * Math.max(0, Math.sin(m.low * Math.PI / 180) + 0.15), 0), dark = 1 / (1 + 5 * wash);
+  const AU = aurora ? curtain(aurora) : null;
   for (let y = 0; y < H; y++) {
     const t = clamp(y / (H * 0.70), 0, 1);
     for (let x = 0; x < W; x++) {
       // each step's edge in brush strokes: horizontal dabs of their own lengths (3-9 px), each row's set off from the next,
       // the edge itself wandering a little across the sky - a gradient painted, textured,
       // painterly (an even checker there makes perfect bands)
-      const sl = 3 + (hash01(y, 7701) * 7 | 0), so = hash01(y, 7702) * 9 | 0;
-      const bay = 0.5 + (hash2(Math.floor((x + so) / sl), y, 7703) - 0.5) * 0.6 + (fbm1(x / 37 + y * 0.13, 7710, 2) - 0.5) * 0.45;
+      const bay = strokeAt(x, y);
       const tq = clamp(Math.floor(t * NB + bay) / NB, 0, 1), view = Math.max(0.3, Math.atan((HORIZON - tq * H * 0.70) / PX.CAM.F) * 180 / Math.PI);   // (as high as the land's own camera sees it)
       const near = Math.min(180, Math.hypot(rnd(180 + (x - W / 2) * 200 / W), sel > -8 ? (y - Math.min(sy, HORIZON)) * 0.42 * clamp(1.4 - Math.abs(x - sx) / (W * 0.35), 0, 1) : 0)), rs = near < 40 ? 4 : 9, round = clamp((Math.floor(near / rs + bay)) * rs, 0, 180);   // (the same strokes round from the sun, finer near it; its glow is as round as its disc)
       let j0 = 0; while (j0 < VIEW.length - 2 && VIEW[j0 + 1] < view) j0++; let i0 = 0; while (i0 < NR - 2 && ROUND[i0 + 1] < round) i0++;
@@ -430,28 +459,16 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
       if (st) {
         const i = y * W + x;
         const u = (x + Math.floor(offset)) % bandWidth;
-        const bd = lerp(galaxy(u,y), galaxy((u+1)%bandWidth,y), offset % 1) * kStar;
-        sky[0] += bd * 0.8; sky[1] += bd * 0.8; sky[2] += bd;
+        const mw = galaxy(u, y), bd = 0.2 * kStar * dark; for (let j = 0; j < 3; j++) sky[j] += mw[j] * bd;
         if (st.s[i] && y < HORIZON) {
-          const bb = (st.s[i] === 2 ? 1.2 : st.b[i]) * kStar;
+          const bb = (st.s[i] === 2 ? 1.2 : st.b[i] * (0.55 + 0.45 * dark)) * kStar;
           sky[0] = Math.min(1, sky[0] + bb * 0.85); sky[1] = Math.min(1, sky[1] + bb * 0.88); sky[2] = Math.min(1, sky[2] + bb);
         } else if (y < HORIZON && (st.s[i - 1] === 2 || st.s[i + 1] === 2 || st.s[i - W] === 2 || st.s[i + W] === 2)) {
           const bb = 0.38 * kStar;                       // its rays
           sky[0] = Math.min(1, sky[0] + bb * 0.85); sky[1] = Math.min(1, sky[1] + bb * 0.9); sky[2] = Math.min(1, sky[2] + bb);
         }
       }
-      if (aurora > 0 && y < HORIZON && AU[x].k > 0) {
-        // the curtain at this column (AU, made once a sky, below): the height its ray meets it at; the light's own
-        // profile in height - a soft foot a few kilometres deep (the green line's, about 100 km up), thinning slowly above
-        // - times how much curtain the ray runs along (its folds) and its rays
-        const a = AU[x], h = (HORIZON - y - 0.5) * a.Z / F_SKY + a.Z * a.Z / (2 * EARTH_R), dh = h - a.hb;
-        let cur = (dh < 0 ? Math.exp(dh / 3500) : Math.exp(-dh / 45000)) * a.k;
-        cur = Math.floor(cur * 5 + bay) / 5 * aurora;
-        if (cur > 0) {
-          const col = v3(C([70, 255, 170]), C([150, 90, 255]), clamp(dh / 110000, 0, 1));
-          for (let j = 0; j < 3; j++) sky[j] += col[j] * cur * 0.7;
-        }
-      }
+      if (AU) for (let j = 0; j < 3; j++) sky[j] += AU[(y * W + x) * 4 + j] / 255 * clear;
       if (sel > -2 && clear > 0.15) {
         const d = Math.hypot(x - sx, y - sy);
         const halo = Math.floor(clamp(1 - d / (sunR * 4), 0, 1) * 4 + bay) / 4;
@@ -601,10 +618,15 @@ function flock(kind, A, cov, walk, wind, theta, ou, ov, P, MG) {
       for (let y = Math.max(0, Math.ceil(y0 - ry - 0.5)), ye = Math.min(HR - 1, Math.floor(y0 + ry - 0.5)); y <= ye; y++) for (let x = Math.max(0, Math.ceil(x0 - r - 0.5)), xe = Math.min(WR - 1, Math.floor(x0 + r - 0.5)); x <= xe; x++) {
         const nx = (x + 0.5 - x0) / r, ny = (y0 - y - 0.5) / ry, q = 1 - nx * nx - ny * ny; if (q < 0) continue; const nz = -Math.sqrt(q);
         const o = y * WR + x, a = 1 - Math.exp(-q * (0.5 + 2 * PX.vnoise2(x0 * 0.31 + nx * 3.1, y0 * 0.31 + ny * 2.6, 57)) * (deck ? 4.5 - 3.4 * thin : 2.6 - 1.7 * thin)), under = 1 - clear[o]; clear[o] *= 1 - a;   // (each is thin toward its edge and in places all through; the sheet the thinner where its field is)
-        if (deck) { V[o] = own + 0.24 * (0.30 * nx * Math.sign(sx) + 0.62 * ny - 0.75 * nz - 0.42) + (n ? 0.10 * (h2 - 0.5) : 0); air[o] = hz; continue; }
+        if (deck) { const v1 = own + 0.24 * (0.30 * nx * Math.sign(sx) + 0.62 * ny - 0.75 * nz - 0.42) + (n ? 0.10 * (h2 - 0.5) : 0); V[o] = V[o] > -1 ? V[o] + (v1 - V[o]) * smooth(0, 0.45, q) : v1; air[o] = hz; continue; }   // (one lump swells out of the next: no edge between them but toward the light)
         const t = clamp(Math.floor((0.62 - own + clamp(r / 11, 0.3, 1) * (0.42 * (nx * sx + ny * sy + nz * (sz * 0.45 - 0.2)) + 0.12 * ny) + 0.16 * (h2 - 0.5)) * TN), 0, TN - 1), c = T[t], k = a / Math.max(1e-6, a + under * (1 - a)); for (let i = 0; i < 3; i++) out[o * 4 + i] += (c[i] - out[o * 4 + i]) * k; out[o * 4 + 3] = veil(clear[o]); }
     }
   }
+  // the air stirs it, as it does every cloud (clouds.js cloudForm): no lump keeps its round outline, each is drawn out and curled by the eddies about it, large and small, that go with the sheet (as deep on the screen as they are wide: v)
+  if (deck) { const v0 = V.slice(), c0 = clear.slice(), a0 = air.slice(), n2 = PX.vnoise2;
+    for (let y = 0; y < HR; y++) { const Zr = Math.max(skyDist(A, y + 0.5), 1), px = C * F / Zr, near = smooth(12, 75, px), big = Math.min(26, 0.32 * px) * near, fine = Math.min(4, 0.06 * px) * near; if (big < 0.5) continue;   // (near: far off the lumps are small and seen from the side, and stand as they are)
+      for (let x = 0; x < WR; x++) { const u = (base + (x - W / 2 - MG) * Zr / F) / C, v = A / C * Math.log(Zr), X = Math.round(x + big * (2 * n2(u * 1.1, v * 1.1, 611) - 1) + fine * (2 * n2(u * 5, v * 5, 612) - 1)), Y = Math.round(y + 0.7 * big * (2 * n2(u * 1.1, v * 1.1, 613) - 1) + 0.8 * fine * (2 * n2(u * 5, v * 5, 614) - 1));
+        const o = y * WR + x, k = clamp(Y, 0, HR - 1) * WR + clamp(X, 0, WR - 1); V[o] = v0[k]; clear[o] = c0[k]; air[o] = v0[k] > -1 ? a0[k] : air[o]; } } }
   // a deck is one body: its billows, lit from all about, melt into each other, the more the nearer (and the larger) they are
   if (deck) { const B = calm(V, WR, HR, (y) => clamp(Math.round(9 * Math.pow(1 - y / HR, 1.3)), 0, 9)); for (let o = 0; o < WR * HR; o++) if (V[o] > -1) { const t = clamp(Math.floor((B[o] + 0.42 * (V[o] - B[o])) * TN), 0, TN - 1), hz = air[o]; for (let i = 0; i < 3; i++) out[o * 4 + i] = (greys[t][i] + (P.hz[i] - greys[t][i]) * hz) * 255; out[o * 4 + 3] = veil(clear[o]); } }
   return out;
@@ -658,7 +680,7 @@ const WEATHER_CLOUDS = { clear: [["cumulus"], [3, 10]],
 const WEATHER_SHEETS = { clear: [["cirrus", 0.30, 0.3, 0.66], ["mackerel", 0.28, 0.3, 0.68]],
   overcast: [["deck", 1, 0.74, 0.86]], rain: [["deck", 1, 0.95, 0.98]], storm: [["deck", 1, 0.93, 0.97]], snow: [["deck", 1, 0.9, 0.96]], fog: [] };
 
-Object.assign(PX, { smooth, lightState, skyXY, skyAngles, projectStars, renderSky, renderSheet, sheetField, SHEET_N, SHEET_CELL, skyRow, skyDist, skyHaze, skyWalk,
+Object.assign(PX, { smooth, lightState, skyXY, skyAngles, projectStars, renderSky, curtain, renderSheet, sheetField, SHEET_N, SHEET_CELL, skyRow, skyDist, skyHaze, skyWalk,
   CLOUD_ALT, CLOUD_UNIT, SHEET_ALT, WEATHER_CLOUDS, WEATHER_SHEETS, v3, sc3, add3, clip3 });
 PX.antisolar = (el,az)=>{
   const [cx,cy]=PX.skyXY(-el,(az+180)%360);

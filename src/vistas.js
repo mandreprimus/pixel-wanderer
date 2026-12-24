@@ -38,6 +38,7 @@ const footOf = (p) => Math.round(HORIZON + (A - HORIZON) * p / NEAR);
 const afloat = (sc, p) => Math.round(HORIZON + ((sc.water && sc.water.eye) || PW.OVERLOOK) * PW.CAM.F / PW.CAM.dist(p));
 const hazeOf = (LS, p) => PW.CAM.lens.hazeOf(LS, p);   // (the lens: the air from where a thing at pace p truly stands)
 const SIT_X = PW.VISTA.sit;                             // where the clearing's middle is on screen when they sit (world.js)
+const OPENS = 0.25;                                     // and the pace the opening goes by at
 const MID = PW.VISTA.mid;                               // the valley in the middle land at the sit (the land's own: regions.js openingsOf)
 
 /* ------------------------------------------------------------------ what the cards are painted with */
@@ -197,6 +198,7 @@ function compose(region, season, seed, kindWanted) {
   return { kind, water, cards, life, side, within: PW.VISTA.within(kind) };   // (within: the view is the land itself, no card before it)
 }
 /* The same with nothing left to the builders: every card drawn before it returns (the sheets and the checks). */
+PW.vistaCards = compose;   // (its cards as they are set, what is slow to draw left to the builders)
 PW.vistaWhole = (...a) => { const sc = compose(...a); for (const c of sc.cards) if (c.later) { const [maker, ...args] = c.later; c.a = PW.MAKERS[maker](c.id, ...args); c.later = null; } return sc; };
 
 /* ------------------------------------------------------------------ the moments */
@@ -383,19 +385,20 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     E.pendingVista = null; e.key = sp.key; e.region = w.region; e.a = sp.a; e.b = sp.b; e.seed = sp.seed >>> 0; e.camSit = ((sp.a + sp.b) / 2 - SIT_X) / NEAR;
     e.scene = compose(w.region, w.scene[1], e.seed, PW.vistaKind || sp.kind || null); w.vistaKey = e.key; w.vistaKind = e.scene.kind;
     // what is slow to draw is asked of the builders, long before it comes into view; its smoke with it
-    for (const c of e.scene.cards) if (c.later) { const [maker, ...args] = c.later; E.pool.run("make", [maker, c.id, ...args], (a) => { if (!a) return; c.a = a; c.later = null; for (const [x, y] of a.smoke || []) e.scene.life.smoke.push({ card: c, x, y }); }); }
+    for (const c of e.scene.cards) if (c.later) { const [maker, ...args] = c.later; E.pool.run("make", [maker, c.id, ...args], (a) => { c.later = null; if (!a) { e.scene.cards.splice(e.scene.cards.indexOf(c), 1); return; } c.a = a; for (const [x, y] of a.smoke || []) e.scene.life.smoke.push({ card: c, x, y }); }); }
     const d0 = e.camSit - w.camXf;
     // nothing appears: a card that would already be in view at its own pace comes at the pace that brings it in from the right
     // (how it moves; how far off it stands - its haze, its mirror in the water, the light on it - stays its own: c.far)
     for (const c of e.scene.cards) c.far = c.p;
-    for (const c of e.scene.cards) if (d0 > 0 && c.sx + d0 * c.p < W + 4) { c.p = Math.min(0.5, (W + 4 - c.sx) / d0); }
-    e.trail = Math.max(...e.scene.cards.map((c) => (c.sx + c.w + 20) / c.p), (MID[1] + 20) / 0.25);
+    // (only where the opening it stands in comes from the right too, OPENS its pace: nearer than that the scene itself has begun here, and all of it is in its place - brought in faster than the land opens, its bare end came by)
+    if (OPENS * d0 >= W + 4 - MID[0]) for (const c of e.scene.cards) c.p = Math.max(c.p, (W + 4 - c.sx) / d0);
+    e.trail = Math.max(...e.scene.cards.map((c) => (c.sx + c.w + 20) / c.p), (MID[1] + 20) / OPENS);
     e.moment = pickMoment(e.scene.kind, e.seed);   // (what will happen while they sit, if anything)
     if (PW.vistaSim) PW.vistaSim.start(e, E);       // its townsfolk, birds and flows (vistasim.js)
   },
   draw(e, E, LS) {
     const w = E.world, g = E.g, d = w.camXf - e.camSit, un = w.camXf * NEAR, sc = e.scene;
-    const near = [e.a - un, e.b - un], mid = [MID[0] - d * 0.25, MID[1] - d * 0.25];
+    const near = [e.a - un, e.b - un], mid = [MID[0] - d * OPENS, MID[1] - d * OPENS];
     if (d > e.trail || w.region !== e.region) { w.vistaMid = null; w.vistaKey = null; w.vistaKind = null; return false; }      // gone by
     w.vistaMid = (near[0] + near[1]) / 2;                // where the clearing's middle is on screen (world.js stops them there)
     const [a, b] = mid, x0 = Math.max(0, a), x1 = Math.min(W, b), open = x1 > x0, t = E.t;
@@ -435,7 +438,7 @@ const vista = { id: "vista", name: "A view opens", tier: "arc", regions: null, d
     // the cards, far to near, each at its own pace; on a lake each one mirrored below its foot, the image broken by
     // the water's slow movement (row by row, a pixel either way)
     for (const c of sc.cards) {
-      const x = c.sx - d * c.p; c.x = x; if (c.later || x > W || x + c.w < 0) continue;
+      const x = c.sx - d * c.p, seen = x <= W && x + c.w >= 0; c.x = c.later ? null : x; if (c.later && seen) E.missing++; if (c.later || !seen) continue;   // (not drawn yet: it is nowhere, for all that goes on in it, and the scene is not whole)
       const hz = hazeOf(LS, c.far), s = E.sprite("vista|" + e.key + "|" + c.id, c.a, LS, hz, false, c.land), xs = E.snap(x), foot = c.y + c.h;
       // (on the water each card is mirrored about its foot as every mirror shows what stands on it: reflect.js)
       // (into the G-buffer at its own pace, not the far layer's: the lamps, the mist and the fog, the mirrors, the lava's own

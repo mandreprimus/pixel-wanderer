@@ -85,7 +85,7 @@ class Engine extends PW.Stage {
     this.ventGlow = (this.ventGlow || 0) + (Math.min(1, this.ventNow || 0) - (this.ventGlow || 0)) * Math.min(1, dtReal * 0.5); this.ventNow = 0;
     // the lamps about us, thrown back by the cloud over them: as many as a city's street has, all of it (over some twenty seconds: a town's light is seen on the cloud before the town is come to)
     this.townGlow = (this.townGlow || 0) + (Math.min(1, (this.lamps.power || 0) / TOWN_POWER) - (this.townGlow || 0)) * Math.min(1, dtReal * 0.05);
-    const land = PW.seasonReg(w.region, w.scene[1]), white = land.snow ? 1 : this.life.snow, air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, ground: land.grass, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {}, this.townGlow > 0.03 ? { town: Math.round(this.townGlow * 16) / 16 } : {}, white > 0.05 ? { snow: Math.round(white * 8) / 8 } : {});   // (snow: how much of the ground it covers, which sends the light back up)
+    const land = PW.seasonReg(w.region, w.scene[1]), white = land.snow ? 1 : this.life.snow, air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, ground: land.grass, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 10 ** (Math.round(16 * Math.log10(w.auroraNow().lux)) / 16) } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {}, this.townGlow > 0.03 ? { town: Math.round(this.townGlow * 16) / 16 } : {}, white > 0.05 ? { snow: Math.round(white * 8) / 8 } : {});   // (snow: how much of the ground it covers, which sends the light back up)
     const LS = PW.lightState(w.region, sel, w.weather, dayp, morning, moons, 0, w.weatherMix(), airX);
     this.fx.stormStep(dtWorld,w.weather === "storm");
     if (this.fx.flash) {
@@ -379,16 +379,16 @@ class Engine extends PW.Stage {
   /* The country whose ground lies at x along the road (from the camera, the ground's own) on row y, as a scene: near a border whatever stands, floats or is planted there asks that one. */
   landUnder(x, y = FEET_Y) {
     const w = this.world, B = this.borderNow(); if (!B) return w.scene;
-    return x < W / 2 + B.at - w.camXf + PW.BORDER_LINE / this.groundScale(y) ? w.prev || [B.from, w.scene[1]] : w.scene;
+    return x < W / 2 + B.at - w.camXf + PW.borderLine(B.at, this.groundScale(y)) / this.groundScale(y) ? w.prev || [B.from, w.scene[1]] : w.scene;
   }
   /* The country left behind, as a scene, while any of its land may still be in view (landmesh.js draws it beside this one's). */
   landBeside() { const B = this.borderNow(); return B && this.world.scene[0] === B.to ? this.world.prev || B.scene : null; }
-  borderX(p) { return W / 2 + (this.border.at - this.world.camXf) * p + PW.BORDER_LINE; }
+  borderX(p) { return W / 2 + (this.border.at - this.world.camXf) * p + PW.borderLine(this.border.at, p); }
   /* How a piece of the land lies to that border: 1 clear of it, 0 it runs through or near by, -1 all of the piece beyond it, in the other country. */
   landSide(scene, b, k) {
     const B = this.borderNow(); if (!B || (scene[0] !== B.from && scene[0] !== B.to)) return 1;
     const { p, CW: long } = PW.landBand(b), side = scene[0] === B.from ? -1 : 1, reach = PW.landReach(scene[0], b); let lo = Infinity, hi = -Infinity;   // (as far as what stands by the line may reach over it)
-    for (const q of [p[0], p[p.length - 1]]) for (const U of [k * long, (k + 1) * long]) { const s = side * ((U - B.at) * q - PW.BORDER_LINE), near = 300 + reach * q; lo = Math.min(lo, s - near); hi = Math.max(hi, s + near); }
+    for (const q of [p[0], p[p.length - 1]]) for (const U of [k * long, (k + 1) * long]) { const s = side * ((U - B.at) * q - PW.borderLine(B.at, q)), near = 300 + reach * q; lo = Math.min(lo, s - near); hi = Math.max(hi, s + near); }
     return hi < 0 ? -1 : lo > 0 ? 1 : 0;
   }
   landBefore(scene, lname, k) { const c = this.border && scene[0] === this.border.from && this.chunks.get(`${scene[0]}|${scene[1]}|${lname}|${k}`); return c && !c.empty ? c : null; }
@@ -407,9 +407,12 @@ class Engine extends PW.Stage {
     const C = this.opensC || (this.opensC = new Map()), day = PW.dayOrdinal(w.now), ck = `${w.region}|${name}|${k}|${day}`;
     let o = C.get(ck); if (o) return o;
     const V = PW.VISTA, Pn = PAR.near, len = V.len;
-    const reach = band ? PW.landReach(scene[0], +name.slice(5)) : 0, toN = (u) => W / 2 + (u - W / 2) * Pn / PAR.ground;   // (a ground position in the near layer's)
-    const [lo, hi] = band ? [toN(k * band.CW - reach) - 240 * Pn / band.p[0], toN((k + 1) * band.CW + reach) + 240 * Pn / band.p[0]] : name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : [toN(k * CW - 120), toN((k + 1) * CW + 120)];
-    const list = w.vistaPlaces(lo - len, hi + len).filter((v) => v.b > lo && v.a < hi && w.vistaOpens(v));
+    const toN = (u) => W / 2 + (u - W / 2) * Pn / PAR.ground;   // (a ground position in the near layer's)
+    let lo, hi, meets = (v) => v.b > lo && v.a < hi;
+    if (band) { const n = +name.slice(5), reach = PW.landReach(scene[0], n), u0 = k * band.CW - reach, u1 = (k + 1) * band.CW + reach, [w0, w1] = PW.viewReach(0, len, n);   // (a view at the road's start: how far it opens this band to either side)
+      lo = toN(u0 - w1); hi = toN(u1 - w0); meets = (v) => { const [a, b] = PW.viewReach(v.a, v.b, n); return b > u0 && a < u1; }; }
+    else [lo, hi] = name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : [toN(k * CW - 120), toN((k + 1) * CW + 120)];
+    const list = w.vistaPlaces(lo - len, hi + len).filter((v) => meets(v) && w.vistaOpens(v));
     o = list.length ? { list: list.map((v) => [v.a, v.b, V.within(PW.vistaKind || v.kind)]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
     if (C.size > 2000) C.clear(); C.set(ck, o); return o;
   }
@@ -534,29 +537,28 @@ class Engine extends PW.Stage {
   }
   seamLine(L, LS) {
     const w = this.world; if (!w.prev) return;
-    const from = w.prev[0], to = w.scene[0], WET = ["reedwater", "glimmerfen", "tidewatch"], ROCK = ["frostspire", "skyreach", "cinderveil", "saltglass"],
-      FARM = ["greenmere", "applewick", "bramblemoor", "emberwood", "jadestep"], either = (S) => S.includes(from) || S.includes(to), both = (S) => S.includes(from) && S.includes(to);
-    const kind = either(WET) ? "brook" : either(ROCK) ? "drystone" : both(FARM) ? "hedge" : "wall";
+    const from = w.prev[0], to = w.scene[0], kind = PW.borderKind(from, to);
     const A = PW.seasonReg(from, w.season), B = PW.seasonReg(to, w.season), snowy = !!(A.snow || B.snow), mix = (a, b) => a.map((v, i) => Math.round((v + b[i]) / 2));
     const fol = mix((A.fol && A.fol[0]) || A.mid, (B.fol && B.fol[0]) || B.mid), stone = snowy ? [176, 180, 192] : [150, 144, 132];
+    const bank = mix(A.dirt, B.dirt), brook = B.sky[1].map((v, i) => Math.round(v * 0.25 + B.sky[0][i] * 0.75));
     const cache = this.seamCss || (this.seamCss = new Map()), lk = lightKey(LS, 0); if (cache.size > 64) cache.clear();
     const css = (c, k = 1) => { const key = c.join(",") + k + "|" + lk; let v = cache.get(key); if (!v) cache.set(key, v = PW.litCss(PW.ramp(c, k), LS)); return v; };
     const g = this.g, sunE = w.sun()[1] < 180, { PATH0, PATH1 } = PW;
     this.forkLane(L, LS, from, to, css, PATH0, snowy);
     for (let y = G0 + 2; y < H; y++) {
-      const s = this.groundScale(y), x = L[y]; if (x < -8 || x > W + 8) continue;
+      const s = this.groundScale(y), on = y + 1 < H ? L[y + 1] : L[y], x = Math.min(L[y], on), run = Math.abs(on - L[y]); if (x + run < -8 || x > W + 8) continue;   // (run: how far along it goes before the next row takes it up: seen at a slant, a hedge is as unbroken as from before it)
       const tk = Math.max(1, Math.round(2 * s)), litSide = (x > W / 2) === sunE;   // the side we see is the one facing the middle; lit when the sun is on that side
       const road = y >= PATH0 && y < PATH1;
-      if (kind === "brook") {                          // flat water across the land, its banks a pixel either side; planks where the road crosses
-        const ww = Math.max(2, Math.round(4 * s));
-        if (road) { g.fillStyle = css([150, 112, 76], (y & 1) ? 0.92 : 1.05); g.fillRect(x - ww, y, ww * 2 + 1, 1); continue; }
-        g.fillStyle = css([110, 96, 70], 0.8); g.fillRect(x - ww - 1, y, 1, 1); g.fillRect(x + ww, y, 1, 1);
-        this.gbFace = "water"; g.fillStyle = css(snowy ? [200, 214, 228] : [80, 128, 156], 1 + 0.06 * ((y >> 1) & 1)); g.fillRect(x - ww, y, ww * 2, 1); this.gbFace = null;
+      if (kind === "brook") {                          // water across the land, as the land beyond has it (landscape.js borderBrook), its banks of earth; planks where the road crosses
+        const ww = Math.max(1, Math.round(PW.borderBreadth(this.border.at, road ? this.groundScale(PATH0) : s))), rough = PW.hash01(y, 979);
+        if (road) { g.fillStyle = css([150, 112, 76], (y & 1) ? 0.92 : 1.05); g.fillRect(x - ww - 3, y, ww * 2 + 7 + run, 1); continue; }   // (a step wider than the water)
+        g.fillStyle = css(bank, 0.72); g.fillRect(x - ww - 1 - (rough > 0.6), y, 1 + (rough > 0.6), 1); g.fillRect(x + ww + run, y, 1 + (rough < 0.4), 1);
+        this.gbFace = "water"; g.fillStyle = css(snowy ? [200, 214, 228] : brook, (snowy ? 1 : 0.62) + 0.05 * ((y >> 1) & 1)); g.fillRect(x - ww, y, ww * 2 + run, 1); this.gbFace = null;
         continue;
       }
       const post = (y === PATH0 - 1 || y === PATH1), hh = Math.max(1, Math.round((kind === "hedge" ? 8 : kind === "drystone" ? 5 : 6) * s * (post ? 1.6 : 1)));
       if (road) continue;
-      const base = post ? stone : kind === "hedge" ? fol : stone, ptk = post ? tk + 1 : tk;
+      const base = post ? stone : kind === "hedge" ? fol : stone, ptk = (post ? tk + 1 : tk) + run;
       g.fillStyle = css(base, 0.82); g.fillRect(x, y - hh + 1, ptk, hh);                    // its body
       g.fillStyle = css(base, litSide ? 1.12 : 0.9); g.fillRect(litSide ? x + ptk - 1 : x, y - hh + 1, 1, hh);   // the side toward the sun
       g.fillStyle = css(snowy ? [236, 240, 248] : base, snowy ? 1 : 1.18); g.fillRect(x, y - hh + 1, ptk, 1);   // its top catching the light (snow on it)
@@ -792,9 +794,9 @@ class Engine extends PW.Stage {
   /* ---------------------------------------------------------------- sky */
   updateSky(LS, sun, moon, rose) {
     const w = this.world, hour = PW.starHour(w.now);
-    LS.latitude = PW.LAT;
+    LS.latitude = PW.LAT; this.layAurora();
     const key = [w.region, w.weather, w.fade.toFixed(1), w.weatherT.toFixed(1), Math.round(sun[0] * 2) / 2, Math.round(sun[1]),
-      ...this.moonsNow.flatMap(m => [Math.round(m.el*4), Math.round(m.az*4), Math.round(m.k*100)]), Math.floor(hour * 36), LS.air ? Math.round(LS.air.beta * 5) : 0, "aurora" in w.events, "twin" in w.events, LS.contrast.toFixed(2), JSON.stringify(this.events.sky),
+      ...this.moonsNow.flatMap(m => [Math.round(m.el*4), Math.round(m.az*4), Math.round(m.k*100)]), Math.floor(hour * 36), LS.air ? Math.round(LS.air.beta * 5) : 0, "twin" in w.events, LS.contrast.toFixed(2), JSON.stringify(this.events.sky),
       PW.off ? [...PW.off].filter((t) => t.startsWith("src-") || t === "painter").join(",") : ""].join("|");   // (pw ledger: a source switched off is a new sky)
     if ((key === this.skyKey && this.skyAge < 120) || this.skyBusy) return;
     // the stars through what lies over them: the clouds by the weather, and the air itself by how much thicker than a clear
@@ -802,11 +804,11 @@ class Engine extends PW.Stage {
     // fog hides them, a mist dims them, a clear night keeps every one (the stars shine down to the horizon).
       const beta = LS.air ? LS.air.beta : 0.2, clear = { clear: 1.0, fog: 1.0, overcast: 0.15, rain: 0.05, snow: 0.1, storm: 0.02 }[w.weather] * Math.exp(-1.5 * Math.max(0, beta - 0.6));
     this.skyKey = key; this.skyAge = 0; this.skyBusy = true;
-    this.pool.run("sky", [LS, sun, this.moonsNow, hour, "aurora" in w.events ? 1 : 0, clear, [LS.gradeK, LS.gradeAdd]], (px) => {   // (the moons as the light has them: clock.js moonList)
+    this.pool.run("sky", [LS, sun, this.moonsNow, hour, null, clear, [LS.gradeK, LS.gradeAdd]], (px) => {   // (the moons as the light has them: clock.js moonList)
       this.skyBusy = false;
       if (!px) return;
       this.starEpoch = hour;
-      this.sky.getContext("2d").putImageData(new ImageData(px, W, H), 0, 0); this.sky.graw = px;   // (its colours kept: what mirrors show of it)
+      this.skyBare = px; this.skyDim = clear * LS.gradeK; this.showSky();
       // (the sky's own colour row by row, each channel's median along the row - the sun and moons left out: what a thing deep in
       // a fog or a mist fades to at that height on the screen, so a fogged ridge goes into the sky behind it: gpass FS_AIR)
       { const N = 48, R = new Float32Array(N * 3); for (let k = 0; k < N; k++) { const y = Math.round(k * (H - 1) / (N - 1)), row = [[], [], []];
@@ -815,6 +817,18 @@ class Engine extends PW.Stage {
         this.skyRows = R; }
       this.skyReady = true;
     });
+  }
+
+  /* The sky laid on its canvas, and the northern lights over it: its colours kept for what mirrors it (graw). The lights move, a step in each quarter of a second, made off the page. */
+  showSky() {
+    const px = this.skyBare, au = this.auroraPx; let out = px;
+    if (au) { out = new Uint8ClampedArray(px); const n = W * Math.ceil(HORIZON) * 4, k = this.skyDim; for (let i = 0; i < n; i += 4) { out[i] += au[i] * k; out[i + 1] += au[i + 1] * k; out[i + 2] += au[i + 2] * k; } }
+    this.sky.getContext("2d").putImageData(new ImageData(out, W, H), 0, 0); this.sky.graw = out;
+  }
+  layAurora() {
+    const A = this.world.auroraNow(); if (!A) { if (this.auroraPx) { this.auroraPx = null; if (this.skyBare) this.showSky(); } return; }
+    const t = this.world.now / 1000 % 1e6; if (this.auroraBusy || !this.skyBare || Math.abs(t - (this.auroraT ?? -9)) < 0.25) return;
+    this.auroraBusy = true; this.auroraT = t; this.pool.run("curtain", [{ ...A, t }], (px) => { this.auroraBusy = false; if (px) { this.auroraPx = px; this.showSky(); } });
   }
 
   /* ---------------------------------------------------------------- actors */

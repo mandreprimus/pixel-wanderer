@@ -115,7 +115,10 @@ PW.townPlan = (region, seed, U) => {
   P = PW.planOf(region, t.c); P.U = W / 2 + ((t.a + t.b) / 2 - W / 2) / k; P.R = (t.b - t.a) / 2 / k / 15; P.t = t; plans.set(id, P); return P;
 };
 const LIP = 222;   // (the lowest row a view opens on: a far place's own ground runs down to it, but where water lies before it)
-PW.planOf = (region, cell) => { const P = drawing(region, cell); (PLAN[region] || AFAR[region])(P, cell); if (PLAN[region]) P.settle(); else P.near = P.sea ? P.front : Math.min(P.front, P.eye * PW.CAM.F / (LIP - PW.HORIZON)); P.lots.sort((a, b) => b.z - a.z); return P; };
+/* A far place's ground falls away at its two ends, as the land it lies in does before a view (landscape.js openIn): in banks BANK pixels long, SINK rows down and more, so it never stops at a straight edge. half: how far to either side it is drawn, px. */
+const BANK = 170, SINK = 60;
+const banked = (hill, half, cell) => (x, z) => { const h = hill(x, z), k = PW.CAM.F / z, e = (half - abs(x) * k + 36 * (PW.fbm1(x * k / 40, cell + 77, 2) - 0.5) - 16) / BANK; if (e >= 1) return h; const t = 1 - max(0, e); return h - t * t * (3 - 2 * t) * (max(0, h) + SINK / k); };
+PW.planOf = (region, cell) => { const P = drawing(region, cell); (PLAN[region] || AFAR[region])(P, cell); if (PLAN[region]) P.settle(); else { P.near = P.sea ? P.front : Math.min(P.front, P.eye * PW.CAM.F / (LIP - PW.HORIZON)); if (P.wide && !P.sea) P.hill = banked(P.hill, P.wide / 2, cell); } P.lots.sort((a, b) => b.z - a.z); return P; };
 /* What the ground is at a place in a town: "street", "lane", "canal", "quay", "stair", "boards", "green", "yard" - or null, its own grass. */
 PW.townGroundAt = (P, x, z) => { let on = null; for (const o of P.open) if (((x - o.x) / o.rx) ** 2 + ((z - o.z) / o.rz) ** 2 < 1) on = o.of; for (const w of P.ways) { const dx = w.x1 - w.x0, dz = w.z1 - w.z0, t = max(0, min(1, ((x - w.x0) * dx + (z - w.z0) * dz) / (dx * dx + dz * dz))); if (hypot(x - w.x0 - dx * t, z - w.z0 - dz * t) < w.w / 2) { on = w.of; if (on === "canal") break; } } return on; };
 PW.townFoot = FOOT; PW.townZero = ZERO; PW.townRegions = Object.keys(PLAN);

@@ -69,7 +69,9 @@ const VISIT_MIN = 45, VISIT_MAX = 90;    // minutes in each region
 /* The one world: the same land, weather and walk wherever and whenever it is opened - a picture taken here is of the place someone else is watching. SEED what it all grows
  * from; ROAD_FROM the moment its road is measured from. (What a player or a story leaves is each screen's own: load, save.) */
 const SEED = 7, ROAD_FROM = Date.UTC(2026, 11, 1);
+const sunKey = (t, dawn) => "s" + PW.dayOrdinal(t) + (dawn ? "d" : "e");   // (a sunrise's or a sunset's view place)
 const WALK_EPOCH = 20758;                // the first day of the unbroken walk (a day number)
+const falls = (w) => w === "rain" || w === "storm" || w === "snow";
 const STEER = 3, STEER_NEW = 72 * 3600e3;   // the walk's lean toward the country left longest ago (dayVisits); one not yet seen counts as three days away
 /* The travelers sleep where midnight finds them and wake at DAY_HOUR (rhythm.js), when the world's day begins: the road and the visits wait for them. */
 const hourOf = (d, h) => { const u = new Date(d * DAY); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), h).getTime(); };   // hour h of day number d, by the clock on the wall
@@ -187,7 +189,7 @@ class World {
     this.branches = this.branches.filter((b) => b.t < t);
     this.branches.push({ t, region: this.region, off: this.camXf - this.roadBase(t) });
     if (this.branches.length > 5000) this.branches.shift();
-    this.visitDay = null; this.dayEnds = null;                   // the walk is worked out again from the branches
+    this.visitDay = null; this.dayEnds = null; this.viewPlan = null;   // the walk is worked out again from the branches
     const v = this.visitAt(t); this.setVisit(v);
     this.weatherAt(t);                                   // (the sky goes on as it is until its spell ends, then eases into the clock's: nothing switched)
     this.save();
@@ -208,27 +210,27 @@ class World {
    * can happen once per visit (a vista). */
   dayVisits(d) {
     if (this.visitDay && this.visitDay.d === d) return this.visitDay;
-    const ends = this.dayEnds || (this.dayEnds = new Map());
-    const endOf = (k) => {                                       // where day k ends - the country, and when each was last seen: walked on from the last day known, back to the walk's first
-      if (k < WALK_EPOCH) return { at: new Rng([this.seed, 78, k]).choice(ORDER), seen: {} };          // (a day before the first is its own beginning)
-      let j = k; while (j >= WALK_EPOCH && !ends.has(j)) j--;
-      let st = j < WALK_EPOCH ? endOf(j) : ends.get(j);
-      for (j++; j <= k; j++) { const o = this.walkDay(j, st); st = { at: o.last, seen: o.seen }; ends.set(j, st); }
-      return st;
-    };
-    const out = this.walkDay(d, endOf(d - 1), true); out.d = d;
+    const out = this.walkDay(d, this.dayEnd(d - 1), true); out.d = d;
     return (this.visitDay = out);
+  }
+  dayEnd(k) {                                                    // where day k ends - the country, and when each was last seen: walked on from the last day known, back to the walk's first
+    const ends = this.dayEnds || (this.dayEnds = new Map());
+    if (k < WALK_EPOCH) return { at: new Rng([this.seed, 78, k]).choice(ORDER), seen: {} };          // (a day before the first is its own beginning)
+    let j = k; while (j >= WALK_EPOCH && !ends.has(j)) j--;
+    let st = j < WALK_EPOCH ? this.dayEnd(j) : ends.get(j);
+    for (j++; j <= k; j++) { const o = this.walkDay(j, st); st = { at: o.last, seen: o.seen }; ends.set(j, st); }
+    return st;
   }
   /* One day of the walk (waking to waking: 23 or 25 hours when the clocks change), from the country the day before
    * ended in: its visits and where it ends. The last visit runs on through the night rather than leave one shorter
    * than the shortest: they wake where they slept. */
   walkDay(d, st, keep) {
-    let at = st.at; const seen = Object.assign({}, st.seen);   // (when each country was last left)
+    let at = st.at; const seen = Object.assign({}, st.seen);   // (when each country was last left, and each of its views last passed: "country/view")
     // a branch in the day cuts the visit it falls in, and the walk goes on from the branch's country; a day with
     // none is drawn exactly as it always was
     const start = dayStart(d), end = dayStart(d + 1), night = nightOf(d), visits = [], brs = this.branches.filter((b) => b.t >= start && b.t < end);
     const cuts = brs.map((b) => b.t).concat([end]);
-    let t = start, i = 0;
+    let t = start, i = 0; const suns = this.sunTimes(start);
     for (let s = 0; s < cuts.length; s++) {
       const stop = cuts[s], last = s === cuts.length - 1;
       for (let first = s > 0; t < stop; i++, first = false) {
@@ -236,12 +238,25 @@ class World {
         let n = r.uniform(VISIT_MIN, VISIT_MAX) * 60e3;
         if (last || stop > night ? night - (t + n) < VISIT_MIN * 60e3 : t + n > stop) n = stop - t;
         at = first ? brs[s - 1].region : r.choice(NEIGHBORS[at], NEIGHBORS[at].map((b, q) => PW.ROAD_ODDS[at][q] * ((t - (seen[b] ?? t - STEER_NEW)) / 3600e3 + 1) ** STEER));
-        if (keep) visits.push({ id: d * 1000 + i, region: at, start: t, end: t + n });
+        const v = { id: d * 1000 + i, region: at, start: t, end: t + n }; if (keep) visits.push(v); this.planViews(v, suns, seen);
         t += n; seen[at] = t;
       }
     }
     return { visits, last: at, seen, start, end };
   }
+  /* What each view place of a visit opens on: of its country's views - at a sunrise or a sunset, those that face it - the one passed longest ago, so that they
+   * come by turns however the road runs, and no view is met twice while another waits. */
+  planViews(v, suns, seen) {
+    const PN = PW.PAR.near, plan = this.viewPlan || (this.viewPlan = new Map()), rg = v.region, len = PW.VISTA.len, at = (t) => this.roadAt(t) * PN + W * 0.42;
+    const u0 = at(v.start), u1 = at(v.end - 1), places = [];
+    for (let c = Math.floor(u0 / PW.VISTA.cell); c <= Math.floor(u1 / PW.VISTA.cell); c++) { const p = PW.vistaIn(rg, c, this.seed); if (p && p.b > u0 && p.a < u1) places.push([p.a, p.key, PW.subjectsOf(rg)]); }
+    if (!PW.VISTA.none.includes(rg)) for (const [t, dawn] of suns) if (t >= v.start && t < v.end) places.push([at(t) + 26 * PN - len / 2, sunKey(t, dawn), PW.VISTA.sunKinds(rg, dawn)]);
+    for (const [u, key, kinds] of places.sort((a, b) => a[0] - b[0])) { let kind = null; const last = (k) => seen[rg + "/" + k] ?? 0;
+      for (const k of kinds) if (kind == null || last(k) < last(kind)) kind = k;
+      if (kind != null) { seen[rg + "/" + kind] = v.start + (u - u0) / Math.max(1, u1 - u0) * (v.end - v.start); plan.set(rg + "|" + key, kind); } }
+  }
+  /* The view a place on the walk opens on, or null off it. (What is coming near may be tomorrow's.) */
+  viewAt(rg, key, t = this.now) { const id = rg + "|" + key, d = walkDayOf(t); this.dayVisits(d); if (!(this.viewPlan && this.viewPlan.has(id))) this.dayEnd(d + 1); return this.viewPlan.get(id) ?? null; }
   visitAt(t) {
     for (const v of this.dayVisits(walkDayOf(t)).visits) if (t < v.end) return Object.assign({}, v);
   }
@@ -256,9 +271,9 @@ class World {
    * cools). In a game, the country is the player's (game.js visit). Asked of the present, it sets when to ask again and
    * the spell's sky (this.skyAt: the wind's); asked of another time (the frost asks of past hours), only answers. */
   weatherAt(t, v = this.game ? this.game.visit : this.visitAt(t)) {
-    const region = this.pins.region || v.region, lean = this.rhythm ? this.weatherLean || (this.weatherLean = (tt) => this.viewWeather(tt) || PW.unsettled(tt, this.seed)) : null;
+    const region = this.pins.region || v.region, lean = this.rhythm ? this.weatherLean || (this.weatherLean = (tt) => { const v = this.viewWeather(tt), low = PW.unsettled(tt, this.seed); return v === 3 ? 3 + low : v || low; }) : null;
     const sp = PW.skyAt(region, t, this.seed, lean);
-    if (Math.abs(t - this.now) < 5e3) { this.weatherEnd = Math.min(sp.end, t + 10 * 60e3); this.skyAt = sp.sky; }   // (within ten minutes: the air changes within a spell)
+    if (Math.abs(t - this.now) < 5e3) { this.weatherEnd = Math.min(sp.end, t + 10 * 60e3); this.skyAt = sp.sky; this.spell = sp; }   // (within ten minutes: the air changes within a spell)
     return PW.weatherOf(region, t, this.seed, sp.sky);
   }
   /* The weather the views passed in the eight hours from t lean the sky toward (climate.js skyAt lean): 2 stormy where a
@@ -268,10 +283,10 @@ class World {
   viewWeather(t0) { const m = this.viewMemo || (this.viewMemo = new Map()); if (m.has(t0)) return m.get(t0); let lv = 0;
     try { const t1 = t0 + 8 * 3600e3, VS = PW.VISTA.sky;
       for (let t = t0; t < t1 && lv < 2; t += 4 * 60e3) { const v = this.visitAt(t); if (!v || PW.VISTA.none.includes(v.region)) continue;
-        const sp = PW.vistaSpan(v.region, this.roadAt(t) * PW.PAR.near + W * 0.42, this.seed); if (sp && (VS[sp.kind] || {}).wx === "storm") lv = 2; }
+        const sp = PW.vistaSpan(v.region, this.roadAt(t) * PW.PAR.near + W * 0.42, this.seed); if (sp && (VS[this.viewAt(v.region, sp.key, t) || sp.kind] || {}).wx === "storm") lv = 2; }
       for (let d = t0 - 86400e3; d < t1 && lv < 2; d += 86400e3) for (const [t, dawn] of this.sunTimes(d)) { if (t < t0 || t >= t1 || lv === 2) continue;
         const v = this.visitAt(t); if (!v || PW.VISTA.none.includes(v.region)) continue;
-        const k = PW.VISTA.sunKind(v.region, PW.dayOrdinal(t), dawn), o = VS[k] || {};
+        const o = VS[this.viewAt(v.region, sunKey(t, dawn), t)] || {};
         if (o.wx === "storm") lv = 2; else if (o.faces === (dawn ? "dawn" : "dusk")) lv = 3; }
     } catch (e) { lv = 0; }
     if (m.size > 64) m.clear(); m.set(t0, lv); return lv; }
@@ -336,21 +351,22 @@ class World {
    * horizon (the road is a function of the clock: roadAt), if the region there opens to views. */
   vistaPlaces(u0, u1) {
     const out = [], len = PW.VISTA.len;
-    for (let u = u0; u < u1; u += 120) { const t = PW.vistaSpan(this.region, u, this.seed); if (t && !out.some((o) => o.key === t.key)) out.push(t); }
+    for (let u = u0; u < u1; u += 120) { const t = PW.vistaSpan(this.region, u, this.seed); if (t && !out.some((o) => o.key === t.key)) out.push({ ...t, kind: this.viewAt(this.region, t.key) || t.kind }); }
     const day = PW.dayOrdinal(this.now), sv = this.sunVistaCache && this.sunVistaCache.day === day ? this.sunVistaCache : (this.sunVistaCache = { day, list: this.sunTimes() });
     for (const [t, dawn] of sv.list) {
       const un = this.roadAt(t) * PW.PAR.near + W * 0.42 + 26 * PW.PAR.near, v = this.visitAt(t);
       if (!v || v.region !== this.region || PW.VISTA.none.includes(v.region)) continue;
-      const kind = PW.VISTA.sunKind(v.region, day, dawn); if (!kind) continue;
-      if (un + len / 2 > u0 && un - len / 2 < u1) out.push({ a: un - len / 2, b: un + len / 2, key: "s" + day + (dawn ? "d" : "e"), seed: (day * 31 + (dawn ? 1 : 2)) >>> 0, sun: true, kind });
+      const key = sunKey(t, dawn), kind = this.viewAt(v.region, key, t) || PW.VISTA.sunKinds(v.region, dawn)[0]; if (!kind) continue;
+      if (un + len / 2 > u0 && un - len / 2 < u1) out.push({ a: un - len / 2, b: un + len / 2, key, seed: (day * 31 + (dawn ? 1 : 2)) >>> 0, sun: true, kind });
     }
     return out;
   }
   /* Whether a vista's place opens (decided once for each place, so the land built for it and the view drawn agree): not
-   * where the region ends before it has gone by, nor across the border just passed. */
+   * where the region ends before it has gone by, nor so near past a border
+   * that it could not be begun its whole lead ahead (engine.js beforeLayers). */
   vistaOpens(sp) {
     const m = this.vistaYes || (this.vistaYes = new Map()), id = this.region + "|" + sp.key; if (m.has(id)) return m.get(id);
-    const u0 = this.camX * PW.PAR.near, past = !this.prev || (sp.a - W / 2) / PW.PAR.near > this.transCam + PW.BORDER_LINE / PW.PAR.near,
+    const u0 = this.camX * PW.PAR.near, past = !this.prev || sp.a - this.transCam * PW.PAR.near >= W + 60 + PW.VISTA.lead,
       ok = past && (this.regionLeft == null || this.regionLeft > (sp.a - u0) / PW.PAR.near / 11 + 1500);
     if (m.size > 500) m.clear(); m.set(id, ok); return ok;
   }
@@ -424,7 +440,10 @@ class World {
     }
     if (this.weatherT < 1) this.weatherT = Math.min(1, this.weatherT + dtw / 90);
     if (this.weather === "storm" || this.weather === "gale") this.arcs.stormAt = this.now;   // what a storm leaves behind (catalog-story.js)
-    this.wind = this.pins.wind != null ? this.pins.wind : PW.windAt(this.region, this.now, this.seed, this.pins.weather ? PW.skyOf(this.pins.weather) : this.skyAt || "clear");   // (climate.js: the one wind)
+    // how hard it comes down (climate.js fallIn), eased from spell to spell; as it stops, as hard as it last was
+    const hard = this.pins.weather || !this.spell ? (this.weather === "storm" ? 2 : 1) : PW.fallIn(this.spell, this.weather, this.now);
+    if (hard > 0) this.fall = this.fall == null || this.sunshower() < 0.05 && this.weather === "clear" || !falls(this.weatherPrev) && this.weatherT < 0.05 ? hard : this.fall + (hard - this.fall) * Math.min(1, dtw / 40);
+    this.wind = this.pins.wind != null ? this.pins.wind : this.pins.weather || !this.spell ? PW.windAt(this.region, this.now, this.seed, PW.skyOf(this.pins.weather || "clear")) : PW.windIn(this.spell, this.region, this.now, this.seed);   // (climate.js: the one wind)
     this.night = this.sun()[0] < -10;
     this.updateCast(dtw);
     this.updatePiece(dtw);
@@ -435,30 +454,25 @@ class World {
     this.saveLeft -= dtReal;
     if (this.saveLeft <= 0) { this.saveLeft = 60; this.save(); }
   }
+  /* The northern lights as they show now (climate.js auroraAt), or null: the sun's own doing, or as a scene or a view asks for them. */
+  auroraNow() { if (!("aurora" in this.events)) return null; return PW.auroraAt(this.region, this.now, this.seed, true); }
   weatherMix() { return this.weatherPrev && this.weatherT < 1 ? [this.weatherPrev, 1 - this.weatherT] : null; }
   /* What is falling and how hard, [kind, 0..1]: rain, a storm or snow builds through a change of weather and eases
    * off through the change after it, never switching on or off at once. */
   precipitation(forced = 0) {
     const t = this.weatherT, k = t * t * (3 - 2 * t), prev = this.weatherPrev || this.weather;
-    const rate = w => w === "rain" ? 1 : w === "storm" ? 2 : 0;
+    const fall = this.fall ?? 1, rate = (w) => w === "rain" || w === "storm" ? fall : 0, flakes = Math.min(1, fall);
     const shower = this.weather === "clear" ? this.sunshower() * k : 0;
-    const rain = Math.max(forced, rate(prev) * (1 - k) + rate(this.weather) * k + shower * 0.25);
-    const snow = (prev === "snow" ? 1 - k : 0) + (this.weather === "snow" ? k : 0);
+    const rain = Math.max(forced, rate(prev) * (1 - k) + rate(this.weather) * k + shower * (this.pinShower ? 0.25 : fall));
+    const snow = ((prev === "snow" ? 1 - k : 0) + (this.weather === "snow" ? k : 0)) * flakes;
     const pass = PW.REG[this.region]?.canopy ? 0.3 : 1;   // (the leaves of a closed wood hold the rest)
     return { rain: rain * pass, snow: snow * pass, shower, intercepted: (rain + snow) * (1 - pass) };
   }
-  /* A sunshower (cute and delicate): now and then in fair weather with the sun well up, a few
-   * minutes of fine bright drops falling through the sunlight. By the clock, like the weather: in each half hour
-   * one chance in nine of a shower of 4-9 minutes, easing in and out over a minute. 0..1 */
+  /* Rain with the sun out: a spell whose cloud is broken (climate.js skyAt shower), fine bright drops falling through the sunlight, easing in and out over a minute. 0..1 */
   sunshower() {
     if (this.pinShower) return 1;                        // preview: &weather=shower
-    if (this.sun()[0] < 10) return 0;
-    const slot = Math.floor(this.now / 1.8e6), r = new Rng([this.seed, slot, 77]);
-    if (r.random() > 0.11) return 0;
-    const len = r.uniform(4, 9) * 60e3, at = slot * 1.8e6 + r.uniform(0, 1.8e6 - len), u = this.now - at;
-    if (u < 0 || u > len) return 0;
-    const e = Math.min(1, u / 60e3, (len - u) / 60e3);
-    return e * e * (3 - 2 * e);
+    const sp = this.spell; if (this.pins.weather || !sp || !sp.shower || this.weather !== "clear") return 0;
+    const e = clamp(Math.min(this.now - sp.start, sp.end - this.now) / 60e3, 0, 1); return e * e * (3 - 2 * e);
   }
 
   /* ---------------------------------------------------------------- the cast */
@@ -619,7 +633,7 @@ class World {
       if (rate > 0 && !(name in this.events && e.dur > 5) && this.rng.random() < rate / 3600 * dtw) this.trigger(name, e.dur);
     }
     const clear = this.weather === "clear";
-    if (PW.auroraNight && PW.auroraNight(this) && this.nightFlag("aurora", 0.5)) this.events.aurora = 5;   // (a clear dark cold northern night: wonders.js PHYS.aurora)
+    if (PW.auroraNight && PW.auroraNight(this)) this.events.aurora = 5;   // (wonders.js PHYS.aurora)
     if (this.region === "emberwood" && this.night && (clear || this.weather === "overcast") && this.nightFlag("lanterns", 0.15)) this.events.lanterns = 5;
     const mp = this.sky.moon(this.now)[2], rp = this.sky.rosePhase(this.now);
     if (Math.abs(mp - 14) < 1 && Math.abs(rp - 0.5) < 0.06) this.events.twin = 5;

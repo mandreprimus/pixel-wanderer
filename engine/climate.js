@@ -98,29 +98,60 @@ function unsettled(t, seed = 0) {
 }
 /* A country's own sky, spell by spell, by the clock: { sky, start, end }. Every country has weather whether or not the
  * travelers are there (what fell on Reedwater yesterday lies there today: snowLying), in spells of 40-120 minutes (a
- * wet spell 25-75, a storm 6-15), each drawn from the country's odds and, half the time, holding on from the one before;
- * a storm never follows a storm. The spells run in blocks of eight hours, each block its own chain (so any moment is
- * worked out from its block alone). lean(t): 1 while a low passes over (unsettled), 2 stormier, 3 fairer. */
+ * grey one 20-60, a wet one 12-35 and shorter the harder it falls, or 25-75 of snow, a storm 6-15), each drawn from the country's odds and, half the time, holding on from the one before;
+ * but rain is always followed by a break in it (snow may go on). The spells run in blocks of eight hours, each block its own chain (so any moment is
+ * worked out from its block alone). lean(t): 1 while a low passes over (unsettled), 2 stormier, 3 fairer while the sun is low - and no longer, or every day, having its
+ * sunrise and its sunset, would be fair all through - 4 that and a low passing over. power: how hard a wet spell comes down, from a drizzle to a downpour (1 the usual). */
 const BLOCK = 8 * 3600e3, SKIES = ["clear", "overcast", "wet", "fog", "storm"], skyMemo = new Map();
 function skyAt(region, t, seed = 0, lean = null) {
   const b = Math.floor(t / BLOCK), key = region + b + ":" + seed + ":" + (lean ? lean(b * BLOCK) : ""); let ch = skyMemo.get(key);
   if (!ch) {
-    const o = CL.odds[region] || CL.oddsFallback, base = [o[0], o[1], o[2] + o[4], o[3], o[5]];
+    const o = CL.odds[region] || CL.oddsFallback, base = [o[0], o[1], 2.5 * (o[2] + o[4]), o[3], 2.5 * o[5]];   // (the odds are of hours: what is over sooner comes oftener)
     const lv = lean ? lean(b * BLOCK) : 0;   // (1: a wetter day; 2: a stormy one - a place whose view is a storm passed in this block: Pixel Wanderer's chapel;
     // 3: a fair one - a sunrise or sunset view passed: its sky mostly clear, the low sun seen)
+    const LOW = { clear: 0.8, overcast: 0.7, wet: 3, fog: 1, storm: 6 };   // (a low going over: showers, and the sun out between them, rather than a grey day)
     const FAIR = { clear: 2.5, overcast: 0.5, wet: 0.4, fog: 0.4, storm: 0.3 };
-    const odds = lv === 3 ? base.map((v, i) => v * FAIR[SKIES[i]]) : lv ? base.map((v, i) => v * (SKIES[i] === "clear" ? (lv === 2 ? 0.5 : 0.6) : SKIES[i] === "wet" || SKIES[i] === "fog" ? 1.6 : SKIES[i] === "storm" && lv === 2 ? 3 : 1)) : base;
-    const r = new PX.Rng([seed, PX.strHash ? PX.strHash(region) : region.length, b, 93]); ch = []; let at = b * BLOCK, w = null;
+    const low = (a) => !CAL.sunPos || [0, 40, 80].some((m) => { const el = CAL.sunPos(a + m * 60e3)[0]; return el > -8 && el < 10; });
+    const fair = base.map((v, i) => v * FAIR[SKIES[i]]), lw = lv >= 3 ? lv - 3 : lv, plain = lw ? base.map((v, i) => v * LOW[SKIES[i]] * (lw === 2 && SKIES[i] === "storm" ? 2 : 1)) : base;
+    const r = new PX.Rng([seed, PX.strHash ? PX.strHash(region) : region.length, b, 93]); ch = []; let at = b * BLOCK, w = null, cold = false;
     while (at < (b + 1) * BLOCK) {
-      const keep = w === "storm" ? "wet" : w;
+      const keep = w === "storm" ? "wet" : w, all = lv >= 3 && low(at) ? fair : plain, odds = keep === "wet" && !cold ? all.map((v, i) => SKIES[i] === "wet" || SKIES[i] === "storm" ? 0 : v) : all;   // (after rain, a break)
       w = keep && r.random() < 0.5 && odds[SKIES.indexOf(keep)] > 0 ? keep : r.choice(SKIES, odds);
-      const len = (w === "storm" ? r.uniform(6, 15) : w === "wet" ? r.uniform(25, 75) : r.uniform(40, 120)) * 60e3;
-      ch.push({ sky: w, start: at, end: Math.min(at + len, (b + 1) * BLOCK) }); at += len;
+      // (each spell's own make: how hard it comes down, how hard it blows, and whether its cloud is broken, the sun shining through the rain. A grey drizzle in still air, a driving
+      // downpour, bright drops out of a blue sky: all of them these three)
+      cold = w === "wet" && tempAt(region, at, seed, 1) <= COLD_SNOW;
+      const own = new PX.Rng([seed, PX.strHash ? PX.strHash(region) : region.length, b, ch.length, 94]), power = Math.exp(own.uniform(-1.25, 0.85)), blow = Math.exp(own.uniform(-1.3, 0.8)), shower = w === "wet" && !cold && own.random() < 0.5 && !!CAL.sunPos && CAL.sunPos(at)[0] > 4;
+      const len = (w === "storm" ? r.uniform(6, 15) : w === "wet" ? (cold ? r.uniform(25, 75) : r.uniform(12, 35) / Math.max(1, power)) : w === "overcast" ? r.uniform(20, 60) : r.uniform(40, 120)) * 60e3;   // (rain is showers: the harder it comes down, the sooner it is over; the cold brings long quiet snow)
+      ch.push({ sky: shower ? "clear" : w, shower, power, blow: w === "wet" || w === "storm" ? blow : 1, start: at, end: Math.min(at + len, (b + 1) * BLOCK) }); at += len;
     }
     if (skyMemo.size > 400) skyMemo.clear(); skyMemo.set(key, ch);
   }
   for (const c of ch) if (t < c.end) return c;
   return ch[ch.length - 1];
+}
+/* How hard it comes down in a spell of weather wx (1 a steady rain, 2 a cloudburst; snow 0..1): the spell's own power, and its gusts - heavier and lighter by the minute, as the cells of a cloud go over. */
+const RAIN_TOP = 2;
+function fallIn(sp, wx, t) {
+  const sunny = wx === "clear" && sp.shower; if (wx !== "rain" && wx !== "storm" && wx !== "snow" && !sunny) return 0;
+  const q = t / 420e3, i = Math.floor(q), f = q - i, k = f * f * (3 - 2 * f), h = (n) => PX.hash01(n % 1e6, 9401), p = (sp.power ?? 1) * (0.7 + 0.6 * (h(i) * (1 - k) + h(i + 1) * k));
+  return sunny ? clamp(0.4 * p, 0.12, 0.6) : wx === "snow" ? Math.min(1, 0.2 + 0.6 * p) : wx === "storm" ? clamp(2 * p, 1.4, RAIN_TOP) : clamp(p, 0.12, RAIN_TOP);
+}
+/* The wind in a spell: the country's own, as hard or as still as the spell blows (a storm never less than its gale; none past a gale's 17 m/s but where the country's own is). */
+function windIn(sp, region, t, seed) { const v = windAt(region, t, seed, sp.sky), k = sp.sky === "storm" ? Math.max(1, sp.blow) : sp.blow ?? 1; return k > 1 ? Math.min(v * k, Math.max(v, 17)) : v * k; }
+/* How stirred the sun's wind is at t (0 still .. 1 a storm on it, and past): fast streams that come round with the sun's own turn of 27 days, and now and then a burst, a day or two long, swelling fast and
+ * dying slowly. And the northern lights a country sees of it: they stand over the far north, and reach the further from it the harder the sun blows - k how strongly they show, act how stirred they are just
+ * now (they lie quiet and break out, over and over in a night), far how far off their curtains hang, m, lux what they cast on the land: ten times more at each class of brightness, from a
+ * quiet bow's few thousandths to a great storm's, by which one reads as under a full moon. Cold is taken for north. */
+function solarWind(t, seed = 0) {
+  const d = t / DAY, span = 7 * DAY, i = Math.floor(t / span); let a = 0.36 + 0.2 * Math.sin(2 * Math.PI * d / 27 + seed) + 0.12 * Math.sin(2 * Math.PI * d / 9 + 2 * seed);
+  for (const k of [i - 1, i]) { const r = new PX.Rng([seed, k, 633]), from = k * span + r.uniform(0, 5) * DAY, size = r.uniform(0.1, 0.75), u = (t - from) / DAY; if (u > 0) a += size * Math.min(1, u / 0.25) * Math.exp(-Math.max(0, u - 0.6) / 0.7); }
+  return Math.max(0, a);
+}
+function auroraAt(region, t, seed = 0, asked = false) {   // asked: a scene or a view wants them, whatever the sun does
+  const north = clamp((of(region).warm + 14) / 14, 0, 2), wind = solarWind(t, seed), own = clamp((wind - 0.24 - 0.5 * north) / 0.14, 0, 1), k = asked && own <= 0.05 ? 1 : own;
+  const q = t / 1.1e6, i = Math.floor(q), f = q - i, e = f * f * (3 - 2 * f), h = (n) => PX.hash01(n % 1e6, 6331 + seed), sub = h(i) * (1 - e) + h(i + 1) * e;
+  const act = clamp(0.15 + 0.75 * sub * (0.5 + wind), 0, 1), storm = clamp((wind - 0.7) / 0.4, 0, 1);
+  return { k, act, storm, far: k === own ? 380000 + 330000 * Math.min(1, north) : 420000, lux: k * 0.0015 * 10 ** (2 * act + 0.5 * storm) };
 }
 /* The weather in a country at a moment, by its own sky and its air (world.weatherAt asks this). */
 const countryWeather = (region, t, seed = 0, lean = null) => weatherOf(region, t, seed, skyAt(region, t, seed, lean).sky);
@@ -161,11 +192,11 @@ function historyAt(region, t, seed = 0, lean = null) {
         const mid = (a+z)/2, wx = weatherOf(region,mid,seed,sp.sky);
         const T = tempAt(region,mid,seed,skyCloud(sp.sky));
         const sun = wx === "clear" && CAL.sunPos ? Math.max(0,Math.sin(CAL.sunPos(mid)[0]*Math.PI/180)) : 0;
-        const rain = wx === "rain" ? 1 : wx === "storm" ? 2 : 0;
+        const fall = fallIn(sp, wx, mid), rain = wx === "snow" ? 0 : fall;
         const thaw = Math.max(0,T + 3*sun) * (1 + 2*rain) / 96;
-        const wind = windAt(region,mid,seed,sp.sky);
+        const wind = windIn(sp,region,mid,seed);
         const dry = (.15 + Math.max(0,T)/25 + sun*.6 + wind/40) * (wx === "fog" ? .2 : 1);
-        steps.push({a,z,rain:rain*.6, snow:wx==="snow"?.5:0, thaw, dry, wind});
+        steps.push({a,z,rain:rain*.6, snow:wx==="snow"?.65*fall:0, thaw, dry, wind});
         a = z;
       }
       if (forcing.size > 500) forcing.clear();
@@ -356,5 +387,5 @@ function airColumn(region, t, seed = 0, lean = null) {
 }
 /* A spell's sky from a weather name (a pinned weather, an old name): what the air then makes of it. */
 const skyOf = (wx) => wx === "rain" || wx === "snow" || wx === "shower" ? "wet" : wx === "gale" ? "storm" : wx || "clear";
-Object.assign(PX, { airState, airColumn, historyAt, phenology, landKey, parseLand, snowLineOf, skyAt, unsettled, countryWeather, snowLying, groundWet, riverAt, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
+Object.assign(PX, { airState, airColumn, historyAt, phenology, landKey, parseLand, snowLineOf, skyAt, solarWind, auroraAt, fallIn, windIn, unsettled, countryWeather, snowLying, groundWet, riverAt, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
 })(typeof self !== "undefined" ? self : this);

@@ -67,7 +67,7 @@ const grade = (LS, c) => c.map((v, i) => v * LS.gradeK + LS.gradeAdd[i]);
 const lightKey = (LS, h) => Math.round(LS.night * 10) + "|" + (LS.asleep ? "z" + Math.round(LS.asleep * 24) + "|" : "") + (LS.keys ? LS.keys.hues.join(",") + "|" : "") + (LS.sunL ? q([LS.sunL.x, LS.sunL.y, LS.sunL.z, LS.sunL.k], 128) + "|" : "") + q(LS.mult, 48) + "|" + q(LS.haze, 48) + "|" + Math.round(h * 48) + "|" + Math.round(LS.gradeK * 64) + q(LS.gradeAdd, 255) + "|" + Math.round((LS.split || 0) * 16) + "|" + (LS.wet ? LS.wet + "," + (LS.rainTilt || 0) + "," + (LS.dry || 0) : 0) + "|" + (LS.shadeQ ? LS.shadeQ.join(",") : "-") + "|" + (LS.src ? q(LS.src.D, 64) + q(LS.src.Hu, 64) + q(LS.src.Hd, 64) + q(LS.src.Hx, 64) + q(LS.src.Hz, 64) + q(LS.src.Hb, 64) : "") + (PX.airLum != null ? "|a" + PX.airLum : "");
 
 /* The light's direction for the drawing rules (lighting.js ruleDir), as a key: a base made for it serves every light from it. */
-const dirKey = (P) => q(PX.ruleDir(P),128)+"|"+Math.round((P.sun?.z || 0)*64);
+const dirKey = (P) => q(PX.ruleDir(P), 64) + "|" + Math.round(8 * Math.log2(0.1 + PX.ruleRise(P)));   // (in steps no eye tells: a wood is not made anew each minute the moon rises)
 
 /* The workers: least-busy dispatch, a callback per job; what is on the screen first (now). What takes seconds and nothing waits on ("make": a prop of many parts) goes one at a time, once no other work is asked for, and its worker
  * counts as full meanwhile: the land and the sky never stand in line behind it. */
@@ -665,8 +665,8 @@ class Stage {
       if (LS.alpen && (name === "far" || name === "skyfar" || name === "mid")) { const dip = Math.max(0, -LS.sunEl - 0.57) * Math.PI / 180, hN = 6.371e6 * dip * dip / 2;
         P.alpen = LS.alpen; P.alpenY = PX.HORIZON - (hN - PX.CAM.HC) / PX.CAM.lens.size(PAR[name]); }
       // (where the land recedes from the verge on, the verge stands in the same air as it does: each row at its own distance)
-      if (gnd && this.recedes(scene)) { const L = PX.CAM.lens, h0 = L.hazeOf(LS, PAR.near), h1 = L.hazeOf(LS, PAR.ground), s = (h1 - h0) / (FEET_Y - G0 - 2), e = Math.max(0.01, h1 + s * (H - 1 - FEET_Y));
-        const Q = PX.lightParams(LS, e, true, true); P.h = e; P.zl = Q.zl; P.mt = Q.mt; P.hFar = Math.min(1, h0 - s * (G0 + 2)); }
+      if (gnd && this.recedes(scene)) { const L = PX.CAM.lens, h0 = L.hazeOf(LS, PAR.near), h1 = L.hazeOf(LS, PAR.ground), y0 = G0 + 2, e = Math.max(0.01, h1 + (h1 - h0) / (FEET_Y - y0) * (H - 1 - FEET_Y));   // (h0 at its first row, whatever the last comes to: there it meets the land behind)
+        const Q = PX.lightParams(LS, e, true, true); P.h = e; P.zl = Q.zl; P.mt = Q.mt; P.hFar = Math.min(1, e + (h0 - e) * (H - 1) / (H - 1 - y0)); }
       CP = CL[name + "|P"] = { tk, P }; }
     const dk = dirKey(CP.P); let D = CL[name]; if (!D || D.dk !== dk) D = CL[name] = { dk, done: false };
     const svOf = (c) => lOk(c) ? c.lShade.v : -1;
@@ -1955,6 +1955,7 @@ class Stage {
     this.sheds = this.shedding; this.shedding = [];   // (the crowns letting go, as the last picture had them)
     this.lights = []; this.lightSeen = new Set(); this.missing = 0; this.litDone = false; this.late = this.lateLights || []; this.lateLights = [];
     const LS = this.lightNow(dtReal, dtWorld);
+    if (this.landMesh && this.recedes(w.scene)) this.landMesh.ready(w.scene, LS);   // (all that is lit anew, before anything is drawn)
     this.mark("setup");
     this.drawSky(LS, dtWorld);
     this.mark("sky");

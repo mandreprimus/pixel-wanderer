@@ -18,6 +18,7 @@ const mkCanvas = (w, h) => { const c = document.createElement("canvas"); c.width
 const rgb = (c, a = 1) => `rgba(${c.map((v) => Math.round(clamp(v, 0, 1) * 255))},${a})`;
 
 // catalog entries the travelers stop and look at
+const FLASH = ["255,196,170", "255,252,240", "190,255,214", "255,252,240", "176,206,255"];   // (what the air makes of a bright star low down)
 const WATCH = new Set(["vista", "fireworks", "comet", "double-rainbow", "fallen-star", "leviathan", "balloons", "paper-birds", "sky-ferry", "constellation",
   "light-bridge", "moon-occult", "moonbow", "floating-castle", "antlered-giant", "new-year", "aurora-eels", "cloud-grazers"]);
 
@@ -590,9 +591,10 @@ class Life {
         for (let q = 0; q < nsub; q++) { v += h * (om * om * (F - d) - 2 * ze * om * v); d += h * v; }
         D[j] = d; V[j] = v;
       }
+      const seen = 128 * sm(Math.min(1, (y - G0 - 1) / 15));         // (how much of a blade's lean is seen from here: far off they are too small to tell, so the waves grow out of the still land beyond with no line)
       for (let x = 0, o = y * W; x < W; x++, o++) {
         const fi = (cam + W / 2 + (x + 0.5 - W / 2) / sc) / CW3 - 0.5, i = Math.floor(fi), a0 = D[i & M];
-        buf[o] = Math.max(0, Math.min(255, (a0 + (D[(i + 1) & M] - a0) * (fi - i)) * 128));          // the lean here, between its two springs (which blade it is, and how stiff: gpass lean)
+        buf[o] = Math.max(0, Math.min(255, (a0 + (D[(i + 1) & M] - a0) * (fi - i)) * seen));          // the lean here, between its two springs (which blade it is, and how stiff: gpass lean)
       }
     }
     E.leanField = { buf, lv: Float32Array.from(LV) };   // (laid by the engine once the ground is drawn: stage.js, gpass lean)
@@ -719,28 +721,27 @@ class Life {
   }
 
   /* ---------------------------------------------------------------- the effects pass (960-space) */
-  /* Stars twinkling gently: one in four, each in its own slow time, now and then brightening for a
-   * moment and settling again; never all at once. With music playing, the treble makes the glints a little
-   * brighter and more frequent. The stars are the sky's (sky.js stars(): same hash, drifting with the hour). */
+  /* Stars twinkling: the air they are seen through shakes their light - the more of it the lower they stand, and the faster and harder the more wind there is. So those overhead burn almost steady and
+   * those over the hills glitter, and a bright one low down flashes red and green and blue, each colour bent its own way. With music playing, the treble makes the glints a little brighter
+   * and more frequent. The stars are the sky's (sky.js stars(): same hash, drifting with the hour). */
   twinkle(LS) {
     const w = this.E.world, A = this.listen;
     if (LS.night < 0.3 || w.weather !== "clear") return;
     const epoch = this.E.starEpoch;
     if (epoch == null) return;
     if (this.starEpoch !== epoch) {
-      this.starEpoch = epoch;
-      this.stars = [];
-      PW.projectStars(epoch, PW.LAT, (i,x,y) => {
-        if (hash2(i,0,9094) <= .93 && hash2(i,0,9095) < .25)
-          this.stars.push([x, y, 2.5 + 5 * hash2(i,0,9096), 6.28 * hash2(i,0,9097)]);
-      });
+      this.starEpoch = epoch; this.stars = [];
+      PW.projectStars(epoch, PW.LAT, (i, x, y) => { const big = hash2(i, 0, 9094) > .93, air = clamp(1 - (HORIZON - y) / 170, 0, 1);   // (how much air: 1 at the skyline)
+        if (big || hash2(i, 0, 9095) < .25 + .4 * air) this.stars.push([x, y, (big ? 1.6 : 2.2) + 4 * hash2(i, 0, 9096), 6.28 * hash2(i, 0, 9097), big, air]); });
     }
-    const g = this.E.g, k = (LS.night - 0.3) / 0.7, tr = A.active ? Math.min(1, A.treble * 4) : 0;
-    for (const [x, y, per, ph] of this.stars) {
-      const v = Math.sin(this.t * 6.283 / per + ph), a = Math.pow(Math.max(0, v), 8 - 4 * tr) * k * (0.5 + 0.3 * tr);
-      if (a < 0.04) continue;
-      g.fillStyle = `rgba(255,252,240,${a.toFixed(2)})`; g.fillRect(x, y, 1, 1);
-      if (a > 0.35) { g.fillStyle = `rgba(255,252,240,${(a * 0.3).toFixed(2)})`; g.fillRect(x - 1, y, 3, 1); g.fillRect(x, y - 1, 1, 3); }   // a moment's tiny cross
+    const g = this.E.g, k = (LS.night - 0.3) / 0.7, tr = A.active ? Math.min(1, A.treble * 4) : 0, gust = clamp(w.wind / 9, 0.4, 1.6);
+    this.starT = (this.starT || 0) + clamp(this.t - (this.starAt ?? this.t), 0, 0.2) * (0.7 + 0.5 * gust); this.starAt = this.t;
+    for (const [x, y, per, ph, big, air] of this.stars) {
+      const T = this.starT * 6.283 / per + ph, v = 0.6 * Math.sin(T) + 0.4 * Math.sin(T * 2.7 + ph * 3), a = Math.pow(Math.max(0, v), 5 - 2 * tr) * k * (0.45 + 0.45 * air + 0.3 * tr);
+      if (a < 0.05) continue;
+      const hue = big && air > 0.35 ? FLASH[Math.floor(T * 0.9 + ph * 5) % FLASH.length | 0] : "255,252,240";
+      g.fillStyle = `rgba(${hue},${a.toFixed(2)})`; g.fillRect(x, y, 1, 1);
+      if (a > (big ? 0.12 : 0.35)) { const r = big && a > 0.5 ? 2 : 1; g.fillStyle = `rgba(${hue},${(a * (big ? 0.55 : 0.3)).toFixed(2)})`; g.fillRect(x - r, y, 2 * r + 1, 1); g.fillRect(x, y - r, 1, 2 * r + 1); }   // a moment's tiny cross
     }
   }
   fx(LS) {

@@ -85,12 +85,22 @@ const LANDSCAPE = PW.LANDSCAPE = {
 for (const k in LANDSCAPE) LANDSCAPE[k].region = k;
 
 /* The land's height above the plane it lies on (camera.js: the plane itself rises gently away), true metres. */
-function heightAt(S, seed, U, p) { const h = ownHeight(S, seed, U, p); if (!S.border) return h; const k = sm(-SLOPE, SLOPE, pastBorder(S.border, U, p)); return k === 1 ? h : h * k + ownHeight(S.border.S, seed, U, p) * (1 - k); }
-/* Where two countries meet: one straight line across the land, a sight line from where the travelers were when it came near, so it enters at the right at every
- * distance together. border [the other country, the place along the road it starts from, 1 its land lies left of the line or -1 right]. Within SLOPE pixels of
+function heightAt(S, seed, U, p) { const h = ownHeight(S, seed, U, p); if (!S.border) return h; const k = sm(-SLOPE, SLOPE, pastBorder(S.border, U, p)), w = borderBrook(S, U, p); return (k === 1 ? h : h * k + ownHeight(S.border.S, seed, U, p) * (1 - k)) * (w < 14 ? sm(0.6, 14, w) : 1); }
+/* Where two countries meet: one line across the land, about a sight line from where the travelers were when it came near, so it enters at the right at every
+ * distance together, wandering to either side of it as a brook or an old hedge does (borderLine: where it lies, px, at pace p). border [the other country, the place along the road it starts from, 1 its land lies left of the line or -1 right]. Within SLOPE pixels of
  * it the two lands' heights become one, a sea comes to its shore, and each country's ground and all that stands on it keep to their own side. */
-const SLOPE = 90, LINE = PW.BORDER_LINE = PW.W / 2 + 124, OVER = 8;   // (the line's start, pixels right of the middle of the view; how far the left country's ground runs on under the right's)
-const pastBorder = (B, U, p) => B.side * ((U - B.at) * p - LINE);
+const SLOPE = 90, LINE = PW.W / 2 + 124, OVER = 8;   // (the line's start, pixels right of the middle of the view; how far the left country's ground runs on under the right's)
+const borderLine = (at, p) => LINE + p * (90 * (fbm1(Math.log(p) / 0.34 + 60, 977 + Math.abs(Math.round(at)) % 997, 2) - 0.5) + 50 * (fbm1(Math.log(p) / 0.12 + 60, 976 + Math.abs(Math.round(at)) % 997, 1) - 0.5));
+const pastBorder = (B, U, p) => B.side * ((U - B.at) * p - borderLine(B.at, p));
+/* What marks a border: a brook in wet country, a drystone wall in rock, a hedge between farmlands, else a wall. */
+const WET = ["reedwater", "glimmerfen", "tidewatch"], ROCK = ["frostspire", "skyreach", "cinderveil", "saltglass"], FARM = ["greenmere", "applewick", "bramblemoor", "emberwood", "jadestep"];
+const borderKind = (a, b) => WET.includes(a) || WET.includes(b) ? "brook" : ROCK.includes(a) || ROCK.includes(b) ? "drystone" : FARM.includes(a) && FARM.includes(b) ? "hedge" : "wall";
+/* A border's brook: half its breadth, px, at pace p (a stream's: streamAt); and how far a place lies from its middle in those (as streamAt), 99 where there is none: it comes down out of the middle distance. */
+const borderBreadth = (at, p) => Math.max(1, 8.6 * p * (0.75 + 0.8 * fbm1(Math.log(p) / 0.11 + 90, 978 + Math.abs(Math.round(at)) % 997, 2)));
+function borderBrook(S, U, p) {
+  const B = S.border; if (!B || borderKind(S.region, B.S.region) !== "brook") return 99; const q = Math.log(CAM.lens.dOf(p) / NEAR), end = sm(1.9, 1.3, q);
+  return end > 0 ? Math.abs(pastBorder(B, U, p)) / borderBreadth(B.at, p) / end : 99;
+}
 function ownHeight(S, seed, U, p) {
   const qj = p < 0.32 ? 9 : Math.log(joinAt(S.region, seed, U) / p); if (qj <= 0) return 0;   // (level by the road)
   const X = U / 15, d = CAM.lens.dOf(p), q = Math.log(d / NEAR);
@@ -155,9 +165,9 @@ function laneAt(S, seed, U, p) {
  * as they go: how far a place lies from the nearest, in half breadths of it (under 1: in it), or 99. */
 const brooks = new Map();
 function streamAt(S, seed, U, p) {
-  if (p > 0.60 || !PW.streamsAlong) return 99; const k = Math.floor(U / 512), id = S.region + seed + "|" + k; let L = brooks.get(id);
+  if (p > 0.60 || !PW.streamsAlong) return 99; let best = borderBrook(S, U, p); const k = Math.floor(U / 512), id = S.region + seed + "|" + k; let L = brooks.get(id);
   if (!L) { if (brooks.size > 400) brooks.clear(); brooks.set(id, L = PW.streamsIn(S.region, seed, k * 512 - 900, k * 512 + 1412).map((x) => { const sw = Math.round(x), hv = (n) => hash01(sw * 7 + n * 131, seed + 700 + n); return { x: sw + PW.inflowOf(S.region, seed, sw), a: 7 + hv(2) * 9, k1: 5 + hv(3) * 5, b: 2 + hv(1) * 3, k2: 13 + hv(10) * 8, drift: (hv(11) - 0.5) * 14, ph: hv(12) * 6.3, ws: 1.05 + hv(4) * 0.75, end: 1.5 + 1.3 * hv(13), side: hv(14) - 0.5 }; })); }
-  let best = 99; const u = 1 / p, u0 = 1 / BOT, far = Math.max(0, u - u0), q = Math.log(CAM.lens.dOf(p) / NEAR);
+  const u = 1 / p, u0 = 1 / BOT, far = Math.max(0, u - u0), q = Math.log(CAM.lens.dOf(p) / NEAR);
   for (const s of L) { if (q > s.end) continue; const c = s.x + (s.a * Math.sin(u * s.k1 + s.ph) + s.b * Math.sin(u * s.k2 + s.ph * 2)) + s.drift * (u0 - u) + far * (260 * s.side + 95 * Math.sin(far * 2.1 + s.ph)), hw = 8.6 * s.ws * (1 - 0.55 * sm(s.end - 0.7, s.end, q)); best = Math.min(best, Math.abs(U - c) / hw); }
   return best;
 }
@@ -318,7 +328,7 @@ function crown(L, x, gy, h, kind, seed, fol, o = {}) {
     let nx = 0.52 * mx + 0.40 * bx + j1 * 0.26 + ku * 0.34, ny = 0.52 * my + 0.40 * by + j2 * 0.26 + kv * 0.52 - 0.08; const nl = Math.hypot(nx, ny); if (nl > 0.96) { nx *= 0.96 / nl; ny *= 0.96 / nl; }
     // the leaf clump it lies in: irregular, each its own slant, lit on its top and dark beneath (a grid of cells reads as bricks)
     const lob = hash01(bk, seed + 8), k0 = tone * (0.90 + 0.14 * cn + 0.12 * lob), c0 = flower && hash2(cell, row, seed + 13) < (own.candles || 0.84) ? flower : base;   // (in flower: clump by clump, the young leaf between)
-    put(X, Y, bz * 0.6, nx, ny, fruit && hash2(X, Y, seed + 41) > 0.945 ? fruit : ramp(c0, k0), bk); if (over && L.occluded) markOcc(L, X, Y, Math.min(0.78, 0.26 * over));
+    put(X, Y, bz * 0.6, nx, ny, fruit && hash2(X, Y, seed + 41) > 0.945 ? fruit : ramp(c0, k0), bk); if (L.occluded) { const shut = 0.26 * over + clamp(0.55 * kv + 0.06, 0, 0.36); if (shut > 0.03) markOcc(L, X, Y, Math.min(0.78, shut)); }   // (shut from the sky by the crown over it, and by its own clump: open on top, under it dim - what shapes a tree out of the sun)
   } });
   // what is green holds; a turned leaf or a petal is let go (stage.js shedding): from where in the crown, and of what colour
   if (h > 8 && !own.tiers && (flower || base[0] > base[1] || base[2] > base[1])) (L.sheds || (L.sheds = [])).push([Math.round(x), Math.round(cy), flower || base, ex, ey]);
@@ -488,11 +498,17 @@ PW.landPiece = function (region, season, name, k, seed, vistas = null, border = 
 /* Where a vista opens the land (0 shut .. 1 open): what is seen between the clearing's two sides from the place the
  * travelers stop, at every distance - the land falls away there, its ends banks going down into the view: by the road a bank a few metres
  * long, the hills behind it coming down to the valley by long shoulders. */
+const shoulder = (p) => 46 + 420 * Math.max(0, 1 - p / PW.PAR.near), WAVER = 10;   // (how long its banks are on the screen at that pace; how far their line wavers)
 function openIn(vistas, seed, U, p) {
   let o = 0; const SW = PW.W, PN = PW.PAR.near, V = PW.VISTA;
-  for (const [a, b] of vistas) { const un = (a + b) / 2 - V.sit, x = SW / 2 + (U - un / PN - SW / 2) * p, w = (fbm1(U * p / 37, seed + 2181, 2) - 0.5) * 20, slope = 46 + 420 * Math.max(0, 1 - p / PN); o = Math.max(o, sm(-slope, 40, Math.min(x - (a - un), b - un - x) + w)); }
+  for (const [a, b] of vistas) { const un = (a + b) / 2 - V.sit, x = SW / 2 + (U - un / PN - SW / 2) * p, w = (fbm1(U * p / 37, seed + 2181, 2) - 0.5) * 2 * WAVER, slope = shoulder(p); o = Math.max(o, sm(-slope, 40, Math.min(x - (a - un), b - un - x) + w)); }
   return o;
 }
+PW.viewOpens = openIn;
+/* All the land of a band a view from a to b opens, banks and all: [from, to], the road's own pixels. As far as that a piece of the land must be told of it, or one falls away and the next does not. */
+PW.viewReach = (a, b, band) => { const SW = PW.W, PN = PW.PAR.near, un = (a + b) / 2 - PW.VISTA.sit; let lo = Infinity, hi = -Infinity;
+  for (const p of PW.landBand(band).p) { const far = shoulder(p) + WAVER, U = (x) => un / PN + SW / 2 + (x - SW / 2) / p; lo = Math.min(lo, U(a - un - far)); hi = Math.max(hi, U(b - un + far)); }
+  return [lo, hi]; };
 /* Is this place kept clear of what stands on the land, for a view? Where the view is a glade in an old wood, the nearest trees stand back and the ranks behind close it; to one that lies beyond, the wood opens all the way. */
 const through = (S, vistas) => S.wooded ? vistas.filter((v) => !v[2]) : vistas;
 const cleared = (S, vistas, seed, U, p) => { const vs = p < (S.wooded || 0) + 0.02 ? through(S, vistas) : vistas; return vs.length > 0 && openIn(vs, seed, U, p) > 0.12; };
@@ -522,7 +538,7 @@ function piece(region, season, key, b, k, seed, vistas, border) {
     const mX = stepU * p / px;                          // (true metres a texel spans across)
     for (let i = 0; i < n; i++) {
       const U = U0 + (i + 0.5) * stepU; if (S.border && pastBorder(S.border, U, p) < (S.border.side < 0 ? -OVER : 0)) continue;
-      if (p >= BOT && p >= joinAt(region, seed, U)) { const g = cover(Math.floor(U), Math.floor(CAM.GV + (PW.FEET_Y - CAM.GV) * p), p); L.faced([0, -0.85], () => L.set(j * W + i, ...g.c)); continue; }   // (the level by the road: what lies on it - the road, water, flowers - is laid over it, regions.js ground)
+      if (p >= BOT && p >= joinAt(region, seed, U)) { const g = cover(Math.floor(U), Math.floor(CAM.GV + (PW.FEET_Y - CAM.GV) * p), p); L.faced(g.up, () => L.set(j * W + i, ...g.c)); continue; }   // (the level by the road: what lies on it - the road, water, flowers - is laid over it, regions.js ground)
       const wx = Math.round(U / stepU), hz = heightAt(S, seed, U, pz), sx = (H1[i + 2] - H1[i]) / (2 * mX), sz = (hz - H1[i + 1]) / dz;
       const l = Math.hypot(sx, 1, sz) / 0.85, nx = -sx / l, ny = -1 / l;   // (level ground faces up as the road's does: GROUND_UP)
       const f = fieldAt(S, seed, U, p), town = inTown(S, seed, U, p), lane = town ? 9 : laneAt(S, seed, U, p), X = U / 15, patch = fbm2(X / 8 + q * 3, q * 26, seed + 2151, 3), cl = hash2(wx >> 1, j, seed + 2152);
@@ -546,7 +562,7 @@ function piece(region, season, key, b, k, seed, vistas, border) {
       if (town && town.k > 0.4 && Math.hypot(sx, sz) > 0.9) { const bed = hash2(wx >> 2, Math.floor(H1[i + 1] / 0.7), seed + 2241), K0 = S.cliff || (S.rock && S.rock.rock) || [150, 142, 134]; L.material("stone", () => L.faced([nx, -0.12], () => L.px(i, j, ramp(K0, 0.72 + 0.34 * bed)))); continue; }   // (too steep for turf or paving: the rock it is cut in)
       if (town) { const on = PW.townGroundAt(town.P, town.x + (cl - 0.5) * 0.5, town.z); if (on && on !== "green" && town.k > 0.4) { const seam = hash2(Math.floor(town.x * 1.4 + Math.floor(town.z * 0.8) * 0.5), Math.floor(town.z * 0.8), seed + 2240), set = on === "lane" ? dirt : on === "boards" ? [150, 112, 76] : R.snow ? [186, 190, 202] : S.paving || [146, 138, 130];
           if (on === "canal") { const st = fbm2(X / 9, q * 60, seed + 2202, 2); L.material(snowy ? "ice" : "water", () => L.faced([0, -0.85], () => L.px(i, j, ramp(mix(R.sky[1], R.sky[0], 0.5), st > 0.56 ? 0.86 : 0.70)))); continue; }
-          L.material(on === "lane" ? "earth" : on === "boards" ? "wood" : "stone", () => L.faced([nx, ny], () => L.px(i, j, ramp(set, on === "stair" ? (Math.floor(town.z / 0.9) % 2 ? 1.08 : 0.84) : 0.90 + 0.22 * seam)))); continue; } }
+          L.material(on === "lane" ? "earth" : on === "boards" ? "wood" : "paving", () => L.faced([nx, ny], () => L.px(i, j, ramp(set, on === "stair" ? (Math.floor(town.z / 0.9) % 2 ? 1.08 : 0.84) : 0.90 + 0.22 * seam)))); continue; } }
       if (lane < 1.05 + (cl - 0.5) * 0.4) { const mid = lane < 0.2 && cl > 0.3; if (!mid) { c = snowy ? [206, 212, 226] : lane > 0.42 && lane < 0.72 ? ramp(dirt, 0.84) : dirt; mat = snowy ? "trodden snow" : "earth"; } }
       L.material(mat, () => L.faced([nx, ny], () => L.px(i, j, c)));
     }
@@ -588,5 +604,5 @@ function piece(region, season, key, b, k, seed, vistas, border) {
   out.empty = false; out.guessed = 0;
   return out;
 }
-Object.assign(PW, { landForm: (kind) => FORM[kind], landBare: bareNow, cottage, landSights: (region, seed, U0, U1) => sightsIn(LANDSCAPE[region], seed, U0, U1), landSites: (region, seed, U0, U1, kind) => LANDSCAPE[region] ? standing(LANDSCAPE[region], seed, U0, U1, 0.3, 0.84).filter((o) => o[3] === kind) : [], landKinds: Object.keys(FORM).filter((k) => k !== "farm" && k !== "cottage"), landscapeTrees: (region) => { const S = LANDSCAPE[region]; return S ? [...new Set([...S.trees, ...(S.high || []), ...(S.wet || [])])] : []; }, joinAt, roadBend, landHeight: heightAt, landRowAt: (region, seed, U, p) => rowAt(LANDSCAPE[region], seed, U, p), laneAt: (region, seed, U, p) => LANDSCAPE[region] ? laneAt(LANDSCAPE[region], seed, U, p) : 9, crown });
+Object.assign(PW, { borderLine, borderKind, borderBreadth, landForm: (kind) => FORM[kind], landBare: bareNow, cottage, landSights: (region, seed, U0, U1) => sightsIn(LANDSCAPE[region], seed, U0, U1), landSites: (region, seed, U0, U1, kind) => LANDSCAPE[region] ? standing(LANDSCAPE[region], seed, U0, U1, 0.3, 0.84).filter((o) => o[3] === kind) : [], landKinds: Object.keys(FORM).filter((k) => k !== "farm" && k !== "cottage"), landscapeTrees: (region) => { const S = LANDSCAPE[region]; return S ? [...new Set([...S.trees, ...(S.high || []), ...(S.wet || [])])] : []; }, joinAt, roadBend, landHeight: heightAt, landRowAt: (region, seed, U, p) => rowAt(LANDSCAPE[region], seed, U, p), laneAt: (region, seed, U, p) => LANDSCAPE[region] ? laneAt(LANDSCAPE[region], seed, U, p) : 9, crown });
 })(typeof self !== "undefined" ? self : this);

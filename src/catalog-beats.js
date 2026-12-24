@@ -8,6 +8,14 @@
 const PW = G.PW;
 const { W, H, G0, HW, Rng, EV, prop, blitProp, mul, npcOnto } = PW;
 const { SET_Y, day, night, dusk, dawn, is, season, warm, cold, snowLies, blooming, inLeaf, turning, insects, breeding, migrating, all, fade, ahead, fixed, FEET_Y, calm, midday } = EV;
+/* A stream's course near its crossing at sx, from its own cells: row -> [the sum of their places, how many]. Null where the land there is not drawn yet. */
+function streamRows(E, sx) { const rows = new Map(), CW = PW.CHUNK_W || 256, w = E.world;
+  for (let k = Math.floor((sx - 120) / CW); k <= Math.floor((sx + 120) / CW); k++) { const c = E.chunks.get(E.key(w.scene, "ground", k)); if (!c) return null; if (!c.water) continue;
+    for (let j = 0; j < c.water.length; j += 2) { const wx = k * CW + c.water[j]; if (Math.abs(wx - sx) > 120) continue;
+      const r = c.water[j + 1], q = rows.get(r) || [0, 0]; q[0] += wx; q[1]++; rows.set(r, q); } }
+  return rows; }
+/* the next stream the road comes to that has banks there (no pond lies in its way), out of sight ahead (or past from): where it crosses, or null */
+const nextStream = (w, from = w.camX + W * 1.5) => { const deep = PW.lakeThreshold(w.region); return PW.streamsIn(w.region, w.seed, from, Math.max(from, w.camX) + W * 6).find((x) => deep == null || [-60, 0, 60].every((d) => PW.lowness(w.region, x + d, w.seed) <= deep)) ?? null; };
 const any = null;
 const BACK_Y = G0 + 1, VERGE_Y = Math.floor(H * 0.83), HORIZON_Y = Math.round(PW.HORIZON), RAIL_Y = Math.round(H * (0.835 + 0.09 * 0.26)) + 1;   // (the old line's far rail: regions.js rails)
 const ramp = PW.ramp;
@@ -288,11 +296,8 @@ PW.CATALOG.push(
   { id: "paper-boat", gapH: 3, name: "Paper boat down a stream", tier: "common", regions: any, when: (w) => w.streamAhead != null && warm(3)(w) && w.hour() > 8 && w.hour() < 19, dur: 90, layer: "road",
     init(e, E) { e.sx = E.world.streamAhead; const a = E.world.arcs, pc = E.world.piece; e.player = !!(pc && pc.kind === "boat" && pc.player); if (!a.paperBoat) a.paperBoat = { at: E.world.now, region: E.world.region }; },
     draw(e, E, LS) {
-      if (!e.path) {   // the stream's cells near its crossing, row by row: its middle at each row, far to near
-        const rows = new Map(), CW = PW.CHUNK_W || 256, w = E.world;
-        for (let k = Math.floor((e.sx - 120) / CW); k <= Math.floor((e.sx + 120) / CW); k++) { const c = E.chunks.get(E.key(w.scene, "ground", k)); if (!c || !c.water) continue;
-          for (let j = 0; j < c.water.length; j += 2) { const wx = k * CW + c.water[j]; if (Math.abs(wx - e.sx) > 120) continue;
-            const r = c.water[j + 1], q = rows.get(r) || [0, 0]; q[0] += wx; q[1]++; rows.set(r, q); } }
+      if (!e.path) {
+        const rows = streamRows(E, e.sx); if (!rows) return false;   // (its middle at each row, far to near)
         e.path = [...rows.entries()].sort((p, q) => p[0] - q[0]).map(([r, [s, n]]) => [s / n, r]);
         // (one the travelers set going themselves: put in where they stand at the road's edge and carried on toward the eye -
         // from the stream's far end it was a speck a long way off)
@@ -318,13 +323,17 @@ PW.CATALOG.push(
     init(e, E) { const w = E.world, yr = new Date(w.now).getFullYear(), a = w.arcs; if (!a.nest || a.nest.year !== yr) a.nest = { year: yr, stage: -1, at: 0 };
       a.nest.stage++; a.nest.at = w.now; e.stage = a.nest.stage; e.x = ahead(E, 40, SET_Y); },
     draw(e, E, LS) { return fixed(E, e, "story-nest" + e.stage, SET_Y, LS); } },
-  /* A bridge built over a week: met about once a day, the footbridge over a beck goes up - timber stacked, beams across,
+  /* A bridge built over a week: met about once a day, over the next stream the road comes to, back from the road, a footbridge goes up - timber stacked, beams across,
    * the deck laid, the rail on, ribbons on the day it opens; then it stands (the last stage stays in the world). */
   { id: "bridge-build", name: "A bridge built over a week", tier: "arc", regions: ["greenmere", "applewick", "bramblemoor", "reedwater", "emberwood", "glimmerfen"], dur: 400, layer: "road",
-    when: (w) => { const b = w.arcs.bridge; if (!day(w) || w.piece) return false; if (!b) return !w.arcs.bridgeDone; return b.stage < 4 && w.now - b.at > 20 * 3600e3 && w.region === b.region; },
-    init(e, E) { const a = E.world.arcs; if (!a.bridge) a.bridge = { stage: -1, at: 0, region: E.world.region }; a.bridge.stage++; a.bridge.at = E.world.now;
-      e.stage = a.bridge.stage; if (e.stage >= 4) { a.bridgeDone = E.world.now; delete a.bridge; } e.x = ahead(E, 50, SET_Y); },
-    draw(e, E, LS) { return fixed(E, e, "story-bridge" + e.stage, SET_Y, LS); } },
+    when: (w) => { const b = w.arcs.bridge; if (!day(w) || w.piece || nextStream(w) == null) return false; if (!b) return !w.arcs.bridgeDone; return b.stage < 4 && w.now - b.at > 20 * 3600e3 && w.region === b.region; },
+    init(e, E) { e.sx = nextStream(E.world); },
+    // (it stands where the stream is no wider than its span, a foot on either bank, once that land is drawn; else the next stream)
+    draw(e, E, LS) { if (e.x == null) { if (e.sx == null) return false; const R = streamRows(E, e.sx); if (!R) return true;
+        for (const d of [0, 1, -1, 2, -2, 3, -3, 4, -4]) { const q = R.get(SET_Y + d); if (q && q[1] >= 9 && q[1] <= 22) { e.x = q[0] / q[1]; e.y = SET_Y + d; break; } }
+        if (e.x != null) { const a = E.world.arcs, b = a.bridge || (a.bridge = { stage: -1, region: E.world.region }); e.stage = ++b.stage; b.at = E.world.now; if (b.stage >= 4) { a.bridgeDone = b.at; delete a.bridge; } }   // (a day's work counts once it stands somewhere)
+        else { e.sx = nextStream(E.world, e.sx + 30); return e.sx != null; } }
+      const x = E.groundX(e.x - E.world.camX, e.y); blitProp(E, "story-bridge" + e.stage, x, e.y, LS); return x > -80; } },
   /* A field through the year: the same field, met about once a week in farm country, in its month's state. */
   { id: "year-field", name: "A field through the year", tier: "arc", regions: FARMS, dur: 400, layer: "back",
     when: (w) => { const f = w.arcs.field; return day(w) && !w.piece && !(PW.inTown && PW.inTown(w)) && (!f || w.now - f.at > 5 * 86400e3); },

@@ -103,33 +103,35 @@ class Light {
       camR: PX.camDither(E.world.camX) });
   }
 }
-/* Lights that stand closer together than any eye could tell by what they light are one: each is as bright all over its middle quarter (FS_PL's window), so those of one colour and about one size within a
- * third of their reach of each other are summed - its light theirs together, its place the middle of them. The cells they are gathered in are the world's own, and only what says who it is (a piece
+/* Lights that stand closer together than any eye could tell by what they light are one: each is as bright all over its middle quarter (FS_PL's window), so those of one colour, about one size and set in one face within
+ * some two thirds of their reach of each other are summed - its light theirs together, its place the middle of them. The cells they are gathered in are the world's own, and only what says who it is (a piece
  * of the land's: it stays where it is) is gathered, so none changes its company as the road goes by. A seam of lava is a few lights, not one every few pixels. */
+const FREE = [0, 0, -1, 0, 0];   // (set in nothing: it shines every way)
 function asOne(L) {
   if (L.length < 2) return L; const C = PX.CAM, cells = new Map(), out = [];
-  for (const l of L) { if (l.id == null || l.sky || l.own || l.set && l.set[3] > 0) { out.push(l); continue; }
-    const size = Math.floor(Math.log2(l.R0)), c = Math.pow(2, size) / 2.5, d = C.dist(l.z), Y = C.worldOf(l.x, l.y, l.z)[1];
-    const key = size + "|" + Math.floor((l.wx - W / 2) * d / C.F / c) + "|" + Math.floor(Y / c) + "|" + Math.floor(d / c) + "|" + l.col.map((v) => Math.round(v * 5)), g = cells.get(key); if (g) g.push(l); else cells.set(key, [l]); }
+  for (const l of L) { if (l.id == null || l.sky || l.own) { out.push(l); continue; }
+    const size = Math.floor(Math.log2(l.R0)), c = Math.pow(2, size) / 1.4, d = C.dist(l.z), Y = C.worldOf(l.x, l.y, l.z)[1];
+    const key = size + "|" + Math.floor((l.wx - W / 2) * d / C.F / c) + "|" + Math.floor(Y / c) + "|" + Math.floor(d / c) + "|" + l.col.map((v) => Math.round(v * 5)) + (l.set && l.set[3] > 0 ? "|" + l.set.slice(0, 4).map((v) => Math.round(v * 2)) : ""), g = cells.get(key); if (g) g.push(l); else cells.set(key, [l]); }
   for (const g of cells.values()) { if (g.length < 2) { out.push(g[0]); continue; }
-    const R = Math.max(...g.map((l) => l.R)); let k = 0, x = 0, y = 0, z = 0, b = [W, H, 0, 0]; const col = [0, 0, 0];
-    for (const l of g) { const w = (l.R / R) ** 2; k += w; x += l.x * w; y += l.y * w; z += l.z * w; for (let i = 0; i < 3; i++) col[i] += l.col[i] * w; b = [Math.min(b[0], l.box[0]), Math.min(b[1], l.box[1]), Math.max(b[2], l.box[2]), Math.max(b[3], l.box[3])]; }
-    out.push(Object.assign({}, g[0], { x: x / k, y: y / k, z: z / k, R, col: col.map((v) => v / k), k, box: b })); }
+    const R = Math.max(...g.map((l) => l.R)); let k = 0, x = 0, y = 0, z = 0, b = [W, H, 0, 0, 1e9, -1e9, 1e9, -1e9]; const col = [0, 0, 0], set = g.some((l) => l.set) ? [0, 0, 0, 0, 0] : null;
+    for (const l of g) { const w = (l.R / R) ** 2; k += w; x += l.x * w; y += l.y * w; z += l.z * w; for (let i = 0; i < 3; i++) col[i] += l.col[i] * w; if (set) (l.set || FREE).forEach((v, i) => { set[i] += v * w; }); b = [Math.min(b[0], l.box[0]), Math.min(b[1], l.box[1]), Math.max(b[2], l.box[2]), Math.max(b[3], l.box[3]), Math.min(b[4], l.box[4]), Math.max(b[5], l.box[5]), Math.min(b[6], l.box[6]), Math.max(b[7], l.box[7])]; }
+    out.push(Object.assign({}, g[0], { x: x / k, y: y / k, z: z / k, R, col: col.map((v) => v / k), k, box: b, set: set && set.map((v) => v / k) })); }
   return out;
 }
 /* The screen a light at (x, y) of pace z, R metres, can reach: its pool's box (its light falls to nothing 1.2 R out: gpass
  * FS_PL's window), clipped to the screen; null when none of it is on it. */
 function boxOf(x, y, z, R) {
   const C = PX.CAM, d = C.dist(z), [X, Y] = C.worldOf(x, y, z), e = 1.2 * R, near = Math.max(d - e, C.dist(nearestZ())), far = d + e, N = 8;
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; if (near >= far) return null;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, s0 = 1e9, s1 = -1e9, d0 = 1e9, d1 = -1e9; if (near >= far) return null;   // (s, d: the least and most of x + y and of x - y in it, which cut its corners: gpass lamps)
   for (let k = 0; k <= N; k++) { const Z = near + (far - near) * k / N, half = (far - near) / N, off = Math.max(0, Math.abs(Z - d) - half), r = Math.sqrt(Math.max(0, e * e - off * off)), a = C.screenOf(X - r, Y - r, Z), b = C.screenOf(X + r, Y + r, Z);   // (the ball it fills, a slice at a time from the nearest thing there is; each as wide as its slice is anywhere)
-    x0 = Math.min(x0, a[0]); x1 = Math.max(x1, b[0]); y0 = Math.min(y0, b[1]); y1 = Math.max(y1, a[1]); }
+    x0 = Math.min(x0, a[0]); x1 = Math.max(x1, b[0]); y0 = Math.min(y0, b[1]); y1 = Math.max(y1, a[1]);
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, q = Math.max(b[0] - a[0], a[1] - b[1]) * 0.7072 + 2; s0 = Math.min(s0, mx + my - q); s1 = Math.max(s1, mx + my + q); d0 = Math.min(d0, mx - my - q); d1 = Math.max(d1, mx - my + q); }
   x0 = Math.max(0, Math.floor(x0) - 1); y0 = Math.max(0, Math.floor(y0) - 1); x1 = Math.min(W, Math.ceil(x1) + 1); y1 = Math.min(H, Math.ceil(y1) + 1);
-  return x1 <= x0 || y1 <= y0 ? null : [x0, y0, x1, y1];
+  return x1 <= x0 || y1 <= y0 ? null : [x0, y0, x1, y1, s0, s1, d0, d1];
 }
 /* The camera's place as the lamps' dither reads it (the dither keeps to the land it lies on): taken modulo a long way
  * (98304 px, 2.4 hours of the walk), so the chip's 32-bit floats hold it to a hundredth of a pixel. */
 const LAMP_L = 1.1;   // a lamp's light at its fullest (exposed linear: a night's sky light is about 0.1 of it)
 PX.camDither = (camX) => ((camX % 98304) + 98304) % 98304;
-PX.Light = Light; PX.lightsAsOne = asOne;
+PX.Light = Light; PX.lightsAsOne = asOne; PX.lightBox = boxOf;
 })(typeof self !== "undefined" ? self : this);

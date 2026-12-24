@@ -33,6 +33,8 @@ onmessage = (e) => {
     } else if (job === "sky") {
       out = PX.renderSky(...args);
       transfer = [out.buffer];
+    } else if (job === "curtain") {                     // the northern lights as they hang now (sky.js curtain)
+      out = PX.curtain(...args); transfer = [out.buffer];
     } else if (job === "cloud") {
       out = PX.cloudForm(...args);
       transfer = [out.t.buffer, out.g.buffer, out.a.buffer];

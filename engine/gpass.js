@@ -200,8 +200,9 @@ float drawnZ(ivec2 q, float z) { return z * max(0.25, 1.0 - (floor(texelFetch(gN
 float stops(ivec2 k, vec2 zk, float d, float t, vec4 z, float c0, float c1, float wide) {
   if (zk.x < 0.12 || abs(CAM.y / zk.x - d) > 14.0 || onGround(float(k.y) + 0.5, zk.x)) return 0.0;   // (the ground at its own row: the ray is over it)
   if (zk.y >= 0.0) {
+    float df = CAM.y / zk.x; if (abs(df - d) > 0.5 + 0.34 * df) return 0.0;          // (past the most any relief can bulge: nothing more is asked of it)
     vec4 nk = texelFetch(gN, k, 0); if (nk.a > 0.994) return 0.0;                 // (a flame, a lit pane: light, not a body)
-    float dc = CAM.y / drawnZ(k, zk.x), rel = max(0.0, floor(nk.b * 255.0 + 0.5) - 128.0) * 0.5 * dc / CAM.x;
+    float up = (floor(nk.b * 255.0 + 0.5) - 128.0) * 0.5, dc = df / max(0.25, 1.0 - up / CAM.x), rel = max(0.0, up) * dc / CAM.x;   // (dc: as drawnZ has it)
     bool own = z.z >= 0.0 && abs(dc - c0) < 0.35 && abs(zk.y - z.z) < 1.5 || abs(dc - c1) < 0.35;   // (its own body: so that a face does not shade itself in stripes; a crown shades its trunk, eaves their wall)
     if (own ? z.x < 0.3 || t < 0.4 || d < dc - rel + 0.35 || d > dc + rel * 0.85 : abs(d - dc) > rel + 0.45) return 0.0;
     return 1.0 - 0.55 * matRow(matAt(k), 1).y; }                                  // (each layer of leaves takes its share of what the last let through)
@@ -235,9 +236,8 @@ float rayShade(ivec2 c, vec4 z) {
   vec4 n0 = texelFetch(gN, c, 0); float face = 1.0; bool stands = z.z >= 0.0;
   if (stands) { vec2 nn = n0.xy * 2.0 - 1.0; float nz = sqrt(max(0.0, 1.0 - dot(nn, nn))); face = clamp(dot(vec3(nn, nz), SUNL.xyz) * 3.0 + 0.5, 0.0, 1.0); if (face <= 0.0) return 0.0; }   // (what is turned from the sun has none of it to lose)
   float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = roofAt(X, d0, Y); if (kept > 0.9) return kept * face;
-  for (int i = 0; i < 30; i++) {
-    t += px * u / lens; px = min(px * 1.25, i < 18 ? 6.0 : 12.0);   // (never a stride a chimney could stand between; far out, where a shadow is soft, a trunk)
-   
+  for (int i = 0; i < 24; i++) {
+    t += px * u / lens; px = min(px * 1.35, max(6.0, (i < 14 ? 0.7 : 1.6) / u));   // (never a stride a chimney could stand between; far out, where a shadow is soft, a trunk)
     float d = d0 + SUNR.y * t; if (d < 4.0 || t > 16.0) break;
     vec2 s = vec2(${W / 2}.0 + (X - SUNR.x * t) * F / d, CAM.w + (CAM.z - Y - t) * F / d); if (s.x < 0.0 || s.x >= ${W}.0 || s.y < 0.0) break; if (s.y >= ${H}.0) continue;
     ivec2 k = ivec2(s); uvec4 K = texelFetch(THERE, k, 0); vec2 ab = unpackHalf2x16(K.w), zk; float f = s.x - float(k.x);   // (what truly stands there: FS_THERE)
@@ -354,7 +354,7 @@ vec4 shadowAt(ivec2 c) {
   sun = min(1.0, sun / max(0.004, was));                          // (kept off by both, it is kept off once)
   if (sun >= 1.0 && sky >= 1.0 && dk <= 0.0) return vec4(0.0);
   float h = hazeOf(z.x); vec3 cv = floor(col.rgb * 255.0 + 0.5), air = AIRL * h, L = max(s2l(clamp((cv - ADD * 255.0) / (GK * 255.0), 0.0, 1.0)) - air, 0.0);
-  vec2 nn = n4.xy * 2.0 - 1.0; vec3 H = lies ? SKYU : max(vec3(0.0), mix(SKYD, SKYU, (1.0 - nn.y) * 0.5) + SKYB * (1.0 - nn.y * nn.y) + SKYX * nn.x + SKYZ * sqrt(max(0.0, 1.0 - dot(nn, nn)))), S = s2l(own.rgb) * H; S = mix(S, dot(S, vec3(0.05, 0.62, 0.33)) * NIGHT, SCOT) * (1.0 - h);
+  vec2 nn = n4.xy * 2.0 - 1.0; vec3 H = max(vec3(0.0), mix(SKYD, SKYU, (1.0 - nn.y) * 0.5) + SKYB * (1.0 - nn.y * nn.y) + SKYX * nn.x + SKYZ * sqrt(max(0.0, 1.0 - dot(nn, nn)))), S = s2l(own.rgb) * H; S = mix(S, dot(S, vec3(0.05, 0.62, 0.33)) * NIGHT, SCOT) * (1.0 - h);
   vec3 least = H / max(vec3(1e-6), H + SUND * 1.6);               // (no surface has more of the sun than one turned full to it: what its drawing made darker or brighter than its own colour is not taken for sunlight)
   S = own.r + own.g + own.b <= 0.0 || mat >= 128.0 ? L * (H / max(vec3(1e-6), H + SUND)) : clamp(S, L * least, L);   // (a fill, its own colour not known; a pane, part its own light: by a surface facing out)
   vec3 nc = clamp(min(cv, floor((l2s((S * sky + (L - S) * sun) * (1.0 - dk) + air) * GK + ADD) * 255.0 + 0.5)), 0.0, 255.0);
@@ -685,6 +685,7 @@ flat out vec4 A, B, O, E;
 void main() { A = vec4(floor(a.xy) + 0.5, a.zw);   // (at the middle of its cell, as all it lights and all that stands in its way is: between two cells, half the frames, its shadows would jump as the land goes by)
   B = b; O = c; E = d.w >= 0.0 ? d : vec4(0.0, 0.0, -1.0, 0.0);
   gl_Position = vec4(p.x / DR.x * 2.0 - 1.0, p.y / DR.y * 2.0 - 1.0, 0.0, 1.0); }`;
+const OCT = [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7];   // (an eight-sided shape's six triangles)
 const FS_PL = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gC;
@@ -720,7 +721,7 @@ void main() {
   v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0); float give = max(B.r, max(B.g, B.b)) * v; if (give < 0.002) { o = vec4(0.0); return; }
   // the shadow: the ray from here to the light, asking on its way what stops it (stops: the sun's own rule). (A great source - a lava flow tens of metres across - is not shut off
   // by every swell of the slope: what is smaller than a part of it only softens its edge)
-  vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0), far = sqrt(r2), c0 = z.z >= 0.0 ? CAM.y / drawnZ(c, z.x) : P.z; int ns = give < 0.008 ? 0 : int(clamp(len / 4.0, 0.0, R > 7.0 ? 4.0 : 8.0));   // (what is too faint to tell from its own shadow asks nothing; a great light's shadow is soft, and asks half as often)
+  vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0), far = sqrt(r2), c0 = z.z >= 0.0 ? CAM.y / drawnZ(c, z.x) : P.z; int ns = give < 0.02 ? 0 : int(clamp(len / 4.0, 0.0, R > 7.0 ? 4.0 : 8.0));   // (what is too faint to tell from its own shadow asks nothing; a great light's shadow is soft, and asks half as often)
   float vis = 1.0;
   for (int k = 1; k <= 8; k++) { if (k > ns) break;
     float t = float(k) / float(ns + 1); vec3 Q = P + V * t; vec2 q = screenOf(Q);
@@ -1129,10 +1130,13 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       // every light's quad over what it can reach, its light added into ACC
       const C = PX.CAM; let u = this.offscreen(this.fbAcc, W, H, this.plProg); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
       gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform2f(u.DR, W, H); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
-      let v = this.plv; if (v.length < L.length * 108) v = this.plv = new Float32Array(L.length * 108 * 2);
+      let v = this.plv; if (v.length < L.length * 324) v = this.plv = new Float32Array(L.length * 324 * 2);
       let k = 0; const ak = 1 / this.accK;
       for (const l of L) { const [x0, y0, x1, y1] = l.box, own = l.own || [0, 0, -1, -1], st = l.set || [0, 0, -1, -1];   // (st: what it is set in, or w -1: found by VS_PL)
-        for (const [X, Y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y0], [x1, y1], [x0, y1]]) {
+        // (its box with the corners its ball does not reach cut off: light.js boxOf's sums and differences of x and y)
+        const [, , , , s0, s1, d0, d1] = l.box, most = Math.min(x1 - x0, y1 - y0) / 2, cut = (c) => Math.max(0, Math.min(most, c)), a0 = cut(s0 - x0 - y0), a1 = cut(x1 - y0 - d1), a2 = cut(x1 + y1 - s1), a3 = cut(d0 - x0 + y1);
+        const P8 = [[x0 + a0, y0], [x1 - a1, y0], [x1, y0 + a1], [x1, y1 - a2], [x1 - a2, y1], [x0 + a3, y1], [x0, y1 - a3], [x0, y0 + a0]];
+        for (const n of OCT) { const [X, Y] = P8[n];
           v[k++] = X; v[k++] = Y; v[k++] = l.x; v[k++] = l.y; v[k++] = l.z; v[k++] = l.R;
           v[k++] = l.col[0] * l.k * ak; v[k++] = l.col[1] * l.k * ak; v[k++] = l.col[2] * l.k * ak; v[k++] = l.front || 1;
           v[k++] = own[0]; v[k++] = own[1]; v[k++] = own[2]; v[k++] = own[3]; v[k++] = st[0]; v[k++] = st[1]; v[k++] = st[2]; v[k++] = st[3]; } }

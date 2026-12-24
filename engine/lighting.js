@@ -130,8 +130,10 @@ PX.lightPixels = function (w, ht, rgba, nrm, P, flip, rule = null, post = null, 
 };
 /* The light's direction in the picture for the rules: the sun's (or moon's) x and y, made a unit vector ([0, 0] none). */
 PX.ruleDir = function (P) { const sun = P.sun, lh = sun ? Math.hypot(sun.x, sun.y) : 0; return lh > 0.05 ? [sun.x / lh, sun.y / lh] : [0, 0]; };
+/* How steeply it comes over a thing from beyond it: its rise toward us for each step along the picture (never less than a grazing one). */
+PX.ruleRise = function (P) { const sun = P.sun, lh = sun ? Math.hypot(sun.x, sun.y) : 0; return lh > 0.05 ? Math.max(0.1, sun.z) / lh : 0; };
 /* The tones the shading rules give (and the layer's form and clean-up passes, post, on those tones): rgba as it is
- * where there are no rules (the same array, not a copy). Depends on the light only through ruleDir(P). */
+ * where there are no rules (the same array, not a copy). Depends on the light only through ruleDir(P) and ruleRise(P). */
 PX.ruleBase = function (w, ht, rgba, nrm, P, rule = null, post = null, form = null, formQ = null, formQ2 = null) {
   if (!rule || !nrm) return rgba;
   const [rlx, rly] = PX.ruleDir(P), rcache = new Map();
@@ -156,11 +158,11 @@ PX.ruleBase = function (w, ht, rgba, nrm, P, rule = null, post = null, form = nu
   // March from a measured surface toward the key light. Several
   // obstructed samples mean a thicker screen (a spray behind a spray).
   // Rule 8 has no painted tone, so its slot carries seven optical steps.
-  const sl=P.sun, span=sl && Math.hypot(sl.x,sl.y);
-  if(span>.05 && rule.includes(8)){
+  const rise=PX.ruleRise(P);
+  if(rise && rule.includes(8)){
     const steps=[2,4,6,8,11,14,18,23,29,36];
     const dx=steps.map(t=>Math.round(rlx*t)), dy=steps.map(t=>Math.round(rly*t));
-    const dz=steps.map(t=>2*t*Math.max(.1,sl.z)/span+1.5);   // (the sun beyond the thing: its light comes over the top, grazing the face we see)
+    const dz=steps.map(t=>2*t*rise+1.5);   // (the sun beyond the thing: its light comes over the top, grazing the face we see)
     for(let i=0;i<w*ht;i++){
       if(rule[i]!==8 || !rgba[4*i+3]) continue;
       const x=i%w,y=(i/w)|0,z=nrm[4*i+2];

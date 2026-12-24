@@ -29,8 +29,8 @@ const PHYS = {
   noctilucent: (w) => { const m = w.date().getMonth(); return m >= 4 && m <= 7 && el(w) < -5 && el(w) > -14 && w.weather === "clear"; },
   // a low moon reddened by the long path through the air
   lowMoon: (w) => { const m = w.sky.moon(w.now); return el(w) < -10 && m[0] > 0 && m[0] < 12 && w.weather === "clear"; },
-  // the aurora: a clear, dark, cold (northern) sky
-  aurora: (w) => el(w) < -12 && w.weather === "clear" && CL(w).warm <= -8,
+  // the aurora: a clear, dark sky, as near the pole as the sun's wind now carries it (climate.js auroraAt)
+  aurora: (w) => el(w) < -12 && w.weather === "clear" && PW.auroraAt(w.region, w.now, w.seed).k > 0.05,
   // far storms flickering on a warm humid night
   heatLightning: (w) => el(w) < -8 && w.temp >= 15 && hum(w) >= 0.6 && !wet(w),
   // hot flat ground under a high sun: the air above it bends the sky

@@ -68,7 +68,7 @@ const REG = {
     lantern: [240, 140, 220] },
   frostspire: { name: "Frostspire Peaks", sky: [[118, 168, 222], [228, 240, 250]], night: [[4, 12, 34], [20, 40, 80]],
     far: [196, 212, 238], mid: [120, 168, 214], fol: [[56, 92, 100]],
-    grass: [214, 226, 244], dirt: [164, 178, 204], fg: [92, 116, 156], path: "snow",
+    grass: [226, 232, 242], dirt: [164, 178, 204], fg: [92, 116, 156], path: "snow",
     dress: [[236, 242, 252], [190, 230, 250]], particles: "glitter",
     lantern: [255, 220, 150] },
   skyreach: { name: "Skyreach Ruins", wildAir: 0.95, sky: [[50, 106, 218], [252, 228, 172]], night: [[8, 12, 40], [44, 36, 80]],
@@ -188,7 +188,7 @@ const SEASONS = {
     winter: { grass: [236, 232, 226], mid: [214, 210, 206], far: [188, 194, 206], snow: true, dirt: [178, 164, 146], fg: [164, 146, 98], fruit: null } },   // (each winter its own: Applewick a low gold sun on cream snow, the orchard grass and the gravel showing)
   reedwater: { spring: { fol: [[130, 190, 100], [160, 204, 110]], grass: [124, 180, 96], blossom: [250, 236, 210] },
     autumn: { fol: [[200, 160, 70], [214, 120, 60], [170, 150, 70]], grass: [150, 150, 90], mid: [140, 146, 96] },
-    winter: { grass: [214, 226, 236], mid: [180, 198, 210], far: [168, 188, 206], snow: true, dirt: [140, 138, 146], fg: [176, 148, 96] } },   // (Reedwater: a cold damp blue, the reed beds tawny, the track frozen mud)
+    winter: { grass: [224, 230, 236], mid: [180, 198, 210], far: [168, 188, 206], snow: true, dirt: [140, 138, 146], fg: [176, 148, 96] } },   // (Reedwater: a cold damp blue, the reed beds tawny, the track frozen mud)
   greenmere: { spring: { fol: [[136, 180, 80], [166, 196, 96], [112, 162, 74]], grass: [136, 180, 82], blossom: [248, 206, 222] },
     autumn: { fol: [[214, 140, 52], [232, 190, 70], [190, 96, 46]], grass: [168, 160, 82], mid: [150, 150, 84] },
     winter: { grass: [228, 234, 240], mid: [200, 212, 216], far: [178, 196, 212], snow: true, dirt: [150, 132, 112], fg: [176, 160, 112] } },   // (Greenmere: fields under snow, last year's straw standing through it, the cart track churned to mud)
@@ -197,7 +197,7 @@ const SEASONS = {
     winter: { grass: [214, 206, 214], mid: [120, 92, 104], snow: true, dirt: [170, 160, 170], fg: [90, 70, 80] } },
   glimmerfen: { spring: { fol: [[80, 150, 92], [102, 172, 102]], grass: [70, 130, 86] },
     autumn: { fol: [[180, 160, 64], [150, 128, 52]], grass: [150, 144, 74], reed: [140, 110, 60] },
-    winter: { fol: [[150, 160, 166], [130, 140, 146]], grass: [208, 218, 228], mid: [190, 202, 210], snow: true, frozen: true, reed: [150, 140, 120], fg: [90, 110, 120] } },   // (mid: the fen's meadows under snow - left out, they stayed summer green)
+    winter: { fol: [[150, 160, 166], [130, 140, 146]], grass: [216, 222, 228], mid: [190, 202, 210], snow: true, frozen: true, reed: [150, 140, 120], fg: [90, 110, 120] } },   // (mid: the fen's meadows under snow - left out, they stayed summer green)
   mycelium: { spring: { fol: [[240, 156, 206], [156, 224, 232], [250, 204, 146], [204, 174, 242]] },
     autumn: { fol: [[204, 112, 52], [164, 82, 44], [224, 162, 72], [142, 92, 122]], grass: [104, 122, 88] },
     winter: { grass: [214, 224, 234], snow: true, frost: true, dirt: [198, 194, 204] } },
@@ -348,24 +348,6 @@ function seasonReg(region, season) {
 /* ======================================================================== layer builders */
 
 /* One chunk -> { w, h, rgba, emit, lights: [[x, y, [r,g,b] 0..1, radius]], empty } */
-/* Detail falls off with depth, by rule (pixel-art skill 7c): the far layers keep two or three tones, cool
- * and low in saturation; the middle five or six, moderate; only the near layers carry the full ramps and
- * the saturated colours. Each pixel keeps its own hue, pulled toward the layer's base colour; its value is
- * snapped to a few levels across the range the layer actually uses (fixed across chunks, so no seams). */
-const DEPTH_TONES = { far: [5, 0.3, 0.6] };   // the far layer holds several planes, a few tones each   // levels, saturation cap, pull toward the base hue
-function depthTones(L, R, levels, satCap, pull) {
-  const base = PW.rgb2hsv(...(R.far || R.mid).map((v) => v / 255)), lo = 0.12, hi = 1.0;
-  for (let i = 0; i < L.W * L.H; i++) {
-    if (L.a[i] < 0.5 || L.emit[i]) continue;
-    let [h, sat, v] = PW.rgb2hsv(L.rgb[i * 3], L.rgb[i * 3 + 1], L.rgb[i * 3 + 2]);
-    const dh = ((base[0] - h + 540) % 360) - 180;
-    h = (h + dh * pull + 360) % 360; sat = Math.min(satCap, sat * (1 - pull * 0.5) + base[1] * pull * 0.5);
-    const q = Math.round((v - lo) / (hi - lo) * (levels - 1)); v = lo + (hi - lo) * Math.max(0, Math.min(levels - 1, q)) / (levels - 1);
-    if (v > 0.9) sat = Math.max(sat, 0.035 * (v - 0.9) / 0.1);   // (matte: the top level keeps a tint, never white - as ramp does)
-    const c = PW.hsv2rgb(h, sat, v); L.rgb[i * 3] = c[0]; L.rgb[i * 3 + 1] = c[1]; L.rgb[i * 3 + 2] = c[2];
-  }
-}
-
 const regionSalt = (rg) => { let h = 0; for (const ch of rg) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % 9973; };
 
 /* Detail by distance: left alone the near trees are the busiest layer by far (91% of pixels unlike their
@@ -465,8 +447,8 @@ function saltPillar0(L, x, gy, h, hw, seed, x0, snowy) {
 const landLeavesDown = (ctx) => PW.curLand ? PW.curLand.turn > 0.5 && PW.curLand.fall > 0.1 : ctx.season === "autumn";
 const landHighSummer = (ctx) => PW.curLand ? PW.curLand.leaf >= 0.99 && PW.curLand.turn < 0.25 && !PW.curLand.snow : ctx.season === "summer";
 // what each country's road is laid with (REG path), as a material
-const PATH_MAT = { dirt: "earth", leaves: "earth", boardwalk: "wood", moss: "moss", snow: "snow", flag: "stone", salt: "salt", peat: "earth",
-  sand: "sand", ash: "ash", steps: "stone", rails: "earth" };
+const PATH_MAT = { dirt: "earth", leaves: "earth", boardwalk: "wood", moss: "moss", snow: "snow", flag: "paving", salt: "salt", peat: "earth",
+  sand: "sand", ash: "ash", steps: "paving", rails: "earth" };
 function buildLayer(region, season, layer, k, cw, seed = 7, stones = 0, vistas = null, border = null) {
   // season: a season's name, or a land key (climate.js landKey: the season and what the climate has done to it - the
   // trees in leaf, in blossom, turned and bare, the snow lying): ctx.season the season's name; PW.curLand the state, for
@@ -515,15 +497,11 @@ function buildLayerOf(region, season, key, layer, k, cw, seed, stones, vistas) {
   // where the tones are chosen by rules at lighting time (the near trees), the form and clean-up passes run
   // there, after the rules, on the real tones (lighting.js) - so the same rules give exactly the old picture
   for (let j = 0; j < L.rgb.length; j++) L.rgb[j] = Math.round(L.rgb[j] * 255) / 255;   // colours as stored (whole numbers), so the passes see the same input built now or at lighting time
-  // (the far land's strip at 2.4 km, skyfar, toned as the far layer - one land in one air, at two
-  // paces; Skyreach's islands in that layer are not the land and keep their own)
-  const dt = DEPTH_TONES[lname] || (lname === "skyfar" && L.grownHills ? DEPTH_TONES.far : null);
-  const defer = PW.NEUTRAL && !!L.rule && !!(FORM[lname] || dt || CLEAN[lname] || L.stroke);   // (the form pass's sunny side follows the light: it runs at lighting time)
+  const defer = PW.NEUTRAL && !!L.rule && !!(FORM[lname] || CLEAN[lname] || L.stroke);   // (the form pass's sunny side follows the light: it runs at lighting time)
   if (!defer && FORM[lname] && !(PW.off && PW.off.has("forms"))) PW.shadeForms(L, seed, FORM[lname], lname === "near");   // texture only up close: the middle distance is plain blocks (7c)
-  if (!defer && dt) depthTones(L, R, ...dt);
   if (!defer && CLEAN[lname] && !(PW.off && PW.off.has("clusterclean"))) clusterClean(L, CLEAN[lname]);
   const out = L.arrays();
-  if (defer) out.post = { mid: out.mid, form: PW.off && PW.off.has("forms") ? 0 : FORM[lname] || 0, near: lname === "near", depth: dt, region, season,
+  if (defer) out.post = { mid: out.mid, form: PW.off && PW.off.has("forms") ? 0 : FORM[lname] || 0, near: lname === "near",
     clean: PW.off && PW.off.has("clusterclean") ? 0 : CLEAN[lname] || 0, seed, x0: L.x0, cyc: L.cyc || null, leaf: L.leaf || null, stroke: L.stroke || null };   // (water and foliage, which the passes treat differently)
   out.lights = lights;
   if (L.standers) out.standers = L.standers; if (L.living) out.living = L.living;
@@ -811,12 +789,12 @@ const VISTA = { cell: 8800, odds: 0.55, len: 430, lead: 1600, none: [], sit: 290
 /* The views that are the land itself, seen within it: every other lies beyond it, and the land opens all the way to them. */
 const OWN_LAND = new Set(["glade"]);
 VISTA.within = (kind) => OWN_LAND.has(kind);
-/* What a place shows: one of its country's subjects by its cell, so they come by turns (land.js subjectsOf). */
+/* What a place off the walk shows (a tool's, a player's): one of its country's subjects by its cell (land.js subjectsOf). On the walk: world.js viewAt. */
 VISTA.kindAt = (rg, c) => { const ks = PW.subjectsOf ? PW.subjectsOf(rg) : []; return ks.length ? ks[((c % ks.length) + ks.length) % ks.length] : null; };
 /* Each view's sky: the weather of its painting. faces: the low sun it is seen in - "dawn" (the castle
  * as morning comes up the valley, the cloud sea at sunrise) or "dusk" (the glass city burning at sunset, the chapel's low
  * sun against the storm). A country's sunrise view is its subject that faces the dawn, its sunset view the one that faces
- * dusk (sunKind); the day it is passed leans fair so it is seen (world.viewWeather), and its sky is a painter's - great
+ * dusk (sunKinds); the day it is passed leans fair so it is seen (world.viewWeather), and its sky is a painter's - great
  * masses lit from the low sun (engine.js skyLean). wx "storm": the day leans stormy (the chapel). */
 VISTA.sky = { castle: { faces: "dawn" }, oxbow: { faces: "dusk" }, glade: { faces: "dawn" }, tree: { faces: "dusk" },
   hillcity: { faces: "dawn" }, drowned: { faces: "dusk" }, canalcity: { faces: "dawn" }, shroom: {}, grotto: {}, ice: { faces: "dusk" },
@@ -824,16 +802,16 @@ VISTA.sky = { castle: { faces: "dawn" }, oxbow: { faces: "dusk" }, glade: { face
   stones: { faces: "dawn" }, storm: { faces: "dusk", wx: "storm" }, harbour: { faces: "dawn" }, lighthouse: { faces: "dusk" },
   caldera: { faces: "dusk" }, lavafall: { faces: "dawn" }, terraces: { faces: "dawn" }, karstcity: { faces: "dusk" }, pithead: { faces: "dawn" },
   canyon: { faces: "dusk" }, mills: { faces: "dawn" }, orchard: { faces: "dusk" }, lake: { faces: "dusk" }, cataract: { faces: "dawn" } };
-/* The view a country shows at the day's sunrise (dawn) or sunset: its subject facing that sun; else one facing neither;
- * else its subjects by turns. */
-VISTA.sunKind = (rg, day, dawn) => { const ks = PW.subjectsOf ? PW.subjectsOf(rg) : [], f = dawn ? "dawn" : "dusk", fc = (k) => (VISTA.sky[k] || {}).faces;
-  const pick = ks.filter((k) => fc(k) === f), free = ks.filter((k) => !fc(k)), L = pick.length ? pick : free;
-  return L.length ? L[((day % L.length) + L.length) % L.length] : VISTA.kindAt(rg, day * 2 + (dawn ? 0 : 1)); };
-function vistaSpan(rg, un, seed) {
+/* The views a country may show at the day's sunrise (dawn) or sunset: its subjects facing that sun; else those facing neither;
+ * else any. */
+VISTA.sunKinds = (rg, dawn) => { const ks = PW.subjectsOf ? PW.subjectsOf(rg) : [], f = dawn ? "dawn" : "dusk", fc = (k) => (VISTA.sky[k] || {}).faces;
+  const pick = ks.filter((k) => fc(k) === f), free = ks.filter((k) => !fc(k)); return pick.length ? pick : free.length ? free : ks; };
+function vistaSpan(rg, un, seed) { const v = vistaIn(rg, Math.floor(un / VISTA.cell), seed); return v && un >= v.a && un < v.b ? v : null; }
+/* The view place in a cell of the road, or null: where it is; the view it opens on is the walk's to say (world.js viewAt), and its kind here only what a place off the walk shows. */
+function vistaIn(rg, c, seed) {
   if (VISTA.none.includes(rg)) return null;
-  const c = Math.floor(un / VISTA.cell); if (hash01(c, seed + 1600) > VISTA.odds) return null;
+  if (hash01(c, seed + 1600) > VISTA.odds) return null;
   const a = c * VISTA.cell + 1800 + hash01(c, seed + 1601) * (VISTA.cell - VISTA.len - 3600);
-  if (!(un >= a && un < a + VISTA.len)) return null;
   // never where the road already opens on a beach (Tidewatch: its harbour is met between the beaches): the clearing and
   // the lead the view is begun over both clear of one
   for (let u = a - 600; u <= a + VISTA.len + 600; u += 100) if (beachSpan(rg, u, seed)) return null;
@@ -842,17 +820,18 @@ function vistaSpan(rg, un, seed) {
   const kind = VISTA.kindAt(rg, c); if (!kind) return null;   // (a country with nothing painted yet opens on no view)
   return { a, b: a + VISTA.len, key: "v" + c, seed: (c * 7919 + seed) >>> 0, kind };
 }
-/* Whether ground position wx lies before a region vista whose subject is open water (its clearing, at the near layer's
+/* Whether ground position wx lies before a view place in a country that has views over open water (its clearing, at the near layer's
  * pace, and a little either side). */
 // (every vista that holds water of its own - a lake, a river, a fall's pool, a lava lake, paddies standing full: a road pond
 // beside it would join it - the oxbow's river, the lava lake and the terraces among them)
 const WATER_VISTAS = new Set(["lake", "caldera", "canalcity", "glacier", "tarn", "clove", "glasscity", "karstcity", "cataract", "drowned", "ice", "mirror", "harbour", "lighthouse", "oxbow", "lavafall", "terraces"]);
+const waterViews = (rg) => PW.subjectsOf(rg).some((k) => WATER_VISTAS.has(k));
 function nearWaterVista(rg, wx, seed) {
   const un = PW.W / 2 + (wx - PW.W / 2) * PAR.near / PAR.ground;
-  for (const d of [-500, 0, 500]) { const t = vistaSpan(rg, un + d, seed); if (t && WATER_VISTAS.has(t.kind)) return true; }
+  for (const d of [-500, 0, 500]) { const t = vistaSpan(rg, un + d, seed); if (t && waterViews(rg)) return true; }
   return false;
 }
-PW.vistaSpan = vistaSpan; PW.VISTA = VISTA;
+PW.vistaSpan = vistaSpan; PW.vistaIn = vistaIn; PW.VISTA = VISTA;
 /* The waterline's row at ground position wx (the ground layer's world x), or null off the beach: nearer in the middle of
  * the beach, wandering; one place for the sand (beachGround) and the surf (engine.drawSurf). */
 const beachShore = (rg, wx, seed) => { const SW = PW.W, q = beachSpan(rg, SW / 2 + (wx - SW / 2) * PAR.near / PAR.ground, seed);
@@ -934,7 +913,7 @@ function townGround(L, ctx, R, lights) {
   if (L.anim) L.anim = L.anim.filter((a) => !inT(a[1]));
   if (L.lake) for (let x = 0; x < L.W; x++) if (inT(x)) { L.lake[x * 2] = 0; L.lake[x * 2 + 1] = 0; }
   const p0 = Math.round(H * 0.835), p1 = Math.round(H * 0.925), stone = R.snow ? [196, 200, 212] : [150, 142, 132], road = R.snow ? [180, 184, 196] : [126, 118, 110];
-  L.material("stone", () => L.faced([0, -0.97], () => { for (let x = 0; x < L.W; x++) {   // the paving, facing the sky: setts on the pavements, flagstones on the street, taking
+  L.material("paving", () => L.faced([0, -0.97], () => { for (let x = 0; x < L.W; x++) {   // the paving, facing the sky: setts on the pavements, flagstones on the street, taking
     const q = inT(x); if (!q) continue;                 // over from the country raggedly at the town's ends (the street first)
     const wx = x + ctx.x0;
     for (let y = G0; y < H; y++) {
@@ -1745,13 +1724,13 @@ function coverOf(rg, R, seed) {
   const snowy = !!R.snow, soil = PW.soilOf(rg), fam = (c) => ({ g: C(c), hi: C(ramp(c, 1.12)), lo: C(ramp(c, 0.84)), deep: C(ramp(c, 0.7)) });
   const fam0 = fam(R.grass), fams = snowy && !R.thin ? [] : (R.patch || []).map(fam);   // R.patch: other growth in broad patches among the main one (heather, bracken, moor grass)
   return (wx, y, p) => {
-    let F = fam0, c, emit, cycle = 0;
+    let F = fam0, c, emit, cycle = 0, up = GROUND_UP;
     if (fams.length) { const pv = fbm2(wx / 58.0, y / 9.0, seed + 81, 3); F = pv > 0.6 ? fams[0] : pv < 0.38 && fams[1] ? fams[1] : fam0; }
-    if (snowy) {                                          // snow: soft drifts, blue in their hollows, a few dry stalks
-      // (broad drifts the wind laid, a few metres across, in three tones - lit crest, the snow, its blue hollow; four tones
-      // from a finer field broke into a salt-and-pepper speckle across the whole ground)
-      const dr = fbm2(wx / 72.0, y / 10.0, seed + 77, 1) * 0.8 + fbm2(wx / 26.0, y / 5.0, seed + 177, 1) * 0.2;
-      c = dr > 0.6 ? C([240, 244, 250]) : dr < 0.34 ? C([186, 200, 226]) : fam0.g;   // snow (an off-white, never white: matte): warm light, blue shadow in the hollows (never flat white)
+    if (snowy) {                                          // snow: soft drifts, a few dry stalks
+      // (broad drifts the wind laid, a few metres across, each lying to one side or the other in a few planes, so that the sun warms the one
+      // and the sky's blue fills the other: snow has no colour of its own to speak of; tones from a finer field broke into a salt-and-pepper speckle across the whole ground)
+      const drift = (x) => fbm2(x / 72.0, y / 10.0, seed + 77, 1) * 0.8 + fbm2(x / 26.0, y / 5.0, seed + 177, 1) * 0.2, dr = drift(wx), lie = Math.round(clamp((drift(wx - 3) - drift(wx + 3)) * 3, -0.45, 0.45) / 0.15) * 0.15; up = [lie, -0.85 * Math.sqrt(1 - lie * lie)];
+      c = dr > 0.6 ? C([240, 243, 248]) : dr < 0.34 ? C(ramp(R.grass, 0.95)) : fam0.g;   // (an off-white, never white: matte)
       if (hash2(wx, Math.floor(y / 3), seed + 78) > 0.985 && fbm2(wx / 9.0, 1, seed + 79, 1) > 0.5) c = C([150, 130, 100]);
       if (R.thin && F !== fam0 && dr < 0.55) c = hash2(wx >> 1, y, seed + 82) > 0.8 ? F.lo : F.g;   // thin snow on a windswept moor: the heather and peat through it, where it did not drift
     } else c = PW.turf(F, wx, y, p, seed);
@@ -1776,7 +1755,7 @@ function coverOf(rg, R, seed) {
           else if (vein > 0.7) { emit = "crystal"; c = C(vein > 0.75 ? [150, 110, 230] : [110, 84, 176]); } }                       // veins of crystal filling the others
       } else if (e.edge < 1.9 && e.above) c = fam0.hi;   // the raised lip of each plate catches the light
     }
-    return { c: c.map((v) => Math.min(1, v)), emit, cycle };
+    return { c: c.map((v) => Math.min(1, v)), emit, cycle, up };
   };
 }
 PW.coverOf = coverOf;
@@ -1833,11 +1812,11 @@ function ground(L, ctx, R) {
           // the far edge to the road, the same breadth for miles: a canal). Its
           // middle meanders 40-54 m out (bends some 100 m apart), its breadth 6-12 m, narrower over a ford; each shore's
           // row is where the land's plane is at that distance (rows linear in pace: a far reach thin, a near one broad).
-          // Where the land opens on its broad (a lake vista, the same decision: land.js subjectOf) the far bank opens
+          // Where the land opens on its broad (a view over water) the far bank opens
           // and the river runs into it: one water.
           const rowAt = CAM.rowAt, SW = PW.W;
           const [dc, broad] = riverAt(ctx.seed, wx), half = broad * (0.6 + 0.4 * fk);
-          const un = SW / 2 + (wx - SW / 2) * PAR.near / PAR.ground, vsp = vistaSpan(rg, un, ctx.seed), vs = vsp && vsp.kind === "lake" ? vsp : null;
+          const un = SW / 2 + (wx - SW / 2) * PAR.near / PAR.ground, vsp = vistaSpan(rg, un, ctx.seed), vs = vsp && waterViews(rg) ? vsp : null;
           const open = vs ? clamp(Math.min(un - vs.a, vs.b - un) / 60, 0, 1) : 0;
           const far = rowAt(dc + half), nearRow = rowAt(dc - half);
           lt = Math.round(Math.max(top - 3, far - open * (far - edge)) + (fbm1(wx / 19.0, ctx.seed + 510, 3) - 0.5) * 2);
@@ -1863,13 +1842,13 @@ function ground(L, ctx, R) {
       if (y < p0) { const pc = PAR.near + (PAR.ground - PAR.near) * (y - G0 - 2) / (PW.FEET_Y - G0 - 2), ln = PW.laneAt(rg, ctx.seed, wx + 0.5, pc) + (hash2(wx >> 1, y, ctx.seed + 87) - 0.5) * 0.3;
         if (ln < 1 && !(ln < 0.2 && hash2(wx >> 1, y, ctx.seed + 88) > 0.35)) { inPath[i] = 1; const v = snowy ? PACKED : dirtAt(ln > 0.42 && ln < 0.72 ? 0.86 : 1); L.madeOf(snowy ? "trodden snow" : "earth", () => L.set(i, ...v)); continue; } }
       const g = cover(wx, y, (y + 0.5 - CAM.GV) / (PW.FEET_Y - CAM.GV));
-      L.material(g.emit || null, () => L.set(i, ...g.c, g.emit ? true : undefined)); if (g.cycle) L.cycle(x, y, g.cycle);
+      L.material(g.emit || null, () => L.faced(g.up, () => L.set(i, ...g.c, g.emit ? true : undefined))); if (g.cycle) L.cycle(x, y, g.cycle);
     }
     // the path
     for (let y = Math.max(0, Math.ceil(p0)); y < p1 && y < H; y++) {
       const i = y * Wd + x;
       inPath[i] = 1;
-      let pk = 1, pc = null, pg = path === "flag" || path === "steps" ? "stone" : path === "boardwalk" ? "wood" : null;   // (what its top is: stone and boards shine when wet)
+      let pk = 1, pc = null, pg = path === "flag" || path === "steps" ? "paving" : path === "boardwalk" ? "wood" : null;   // (what its top is: stone and boards shine when wet)
       if (path === "boardwalk") {                    // boards across the way, each its own shade and grain, nailed at both ends,
         const bi = Math.floor(wx / 5), bx = posmod(wx, 5), yy = y - Math.ceil(p0), depth = Math.ceil(p1) - Math.ceil(p0);   // the far edge lit, the near one in shade
         pk = 0.9 + hash01(bi, ctx.seed + 95) * 0.18;
@@ -2627,7 +2606,6 @@ PW.setup({ places: REG, build: (...a) => buildLayer(...a),
   posts: [["stroke", (L, post) => { for (let i = 0; i < L.W * L.H; i++) if (post.stroke[i]) {
       PW.landStroke(L.rgb, i * 3, post.stroke[i]); for (let q = i * 3; q < i * 3 + 3; q++) L.rgb[q] = Math.round(L.rgb[q] * 255) / 255; } }],   // stored as whole numbers, as buildLayer stores them
     ["form", PW.formPost],
-    ["depth", (L, post) => depthTones(L, seasonReg(post.region, post.season), ...post.depth)],
     ["clean", (L, post) => clusterClean(L, post.clean)]] });
 // every tree, crystal and pillar its facings from its own drawn shading once drawn (engine PX.shadeFacings: check 72) - the
 // part of the layer it drew, tracked as Layer.stand tracks a stander's (and handed on to a stand around it)
@@ -2636,5 +2614,5 @@ for (const T of Object.values(TREES)) { const d = T.draw; if (!d || d.shaded) co
     if (prev && b[2] >= 0) { prev[0] = Math.min(prev[0], b[0]); prev[1] = Math.min(prev[1], b[1]); prev[2] = Math.max(prev[2], b[2]); prev[3] = Math.max(prev[3], b[3]); }
     if (b[2] >= 0 && PX.shadeFacings) PX.shadeFacings(L, b); } return r; };
   T.draw.shaded = true; }
-Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, clusterClean, depthTones, streamsIn, streamCross, fordsIn, pondAt, inflowOf, dryVerge, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, organPipes });
+Object.assign(PW, { deckBoards, farMill, sails, craneSkeleton, saltPillar, basaltColumn, narrowboat, arcade, TREE, TREES, clusterClean, streamsIn, streamCross, fordsIn, pondAt, inflowOf, dryVerge, REG, ORDER, CLIMATE_IN, SEASONS, CLIMATE, WEATHERS, WEATHER_ODDS, NEIGHBORS, MAP, seasonReg, buildLayer, overgrow, storkNest: nest, GEM, gemCluster, geode, organPipes });
 })(typeof self !== "undefined" ? self : this);

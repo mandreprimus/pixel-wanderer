@@ -50,7 +50,7 @@ PW.MAKERS.fartown = (name, plan, cell, eye, w, h, region, land, seed) => PW.onLa
   planCard(L, PW.planOf(plan, cell), eye, { R, seed, region, season }); const a = L.arrays(), homes = PW.planOf(plan, cell).lots.filter((o) => !o.tree).length; a.sleeps = 1 - Math.min(0.7, homes / 450);   // (a village goes to bed; the more live in a place, the more are up at any hour)
   if (L.smoke) a.smoke = L.smoke; if (L.anim) a.anim = L.anim; if (L.sheds) a.sheds = L.sheds; PW.farBytes(a, L.deep); if (PW.planOf(plan, cell).vents) a.deep = L.deep;
   { const Z = a.modelZ || (a.modelZ = new Uint8Array(w * h)); for (let i = 0; i < Z.length; i++) if (!Z[i]) Z[i] = 128; }   // (the ground's shape is in its distances: no relief guessed on top)
-  return a; });
+  return a; }, region);
 
 /* The places themselves, in metres: x along from the subject's middle, z out from the eye; front: the nearest metre drawn, where the ground is level with the valley's floor; eye: how high the road runs over that floor and its water, the walker's own height with it, m. wide: the picture's breadth, px; birds: how high they wheel, m. */
 /* Cloud lying in the valleys, seen from over it: its top as ground is, m - round heaps on broader heaps, each standing where its neighbours leave it, with
