@@ -2023,169 +2023,6 @@ function genFire(L, x, gy, seed, t = 0.0, s = 1.0, o = {}) {   // o.base: only t
   return { kind, layout, col: C(pal[1]) };
 }
 
-/* ------------------------------------------------------------------ clouds */
-
-/* A puff's tone step (0 its shaded foot .. 3 the lit crown) at a pixel of its sphere (dx, dy: from its middle, in radii; alt: how high
- * in the cloud, 0 its base .. 1 its top) lit from side s (-1 the left .. 1 the right, 0 overhead) and
- * from before or behind (front: 1 the light at our backs .. -1 the cloud between us and it): how it faces the light, and how much
- * cloud stands over it - the heap lets less through the lower one looks, and its base lies in its own shadow. */
-function cloudTone(dx, dy, alt, s, front = 0) {
-  const lx = 0.55 * s, ly = -0.83, ln = Math.hypot(lx, ly), d2 = dx * dx + dy * dy, z = Math.sqrt(Math.max(0, 1 - d2));
-  const face = (dx * lx + dy * ly) / ln * 0.86 + z * (0.12 + 0.30 * front);      // (a little of the light always comes from our side: the sky's)
-  const v = 0.45 + 0.16 * Math.min(0, front) + 0.64 * face + 0.34 * (Math.min(1, alt * 1.15) - 0.5) - 0.3 * Math.max(0, 0.14 - alt) / 0.14;
-  return v > 0.82 ? 3 : v > 0.58 ? 2 : v > 0.33 ? 1 : 0;
-}
-PX.cloudTone = cloudTone; PX.CLOUD_T = [0.05, 0.38, 0.72, 1.0];   // (few flat tones, each a shape of its own)
-/* One cloud into L, shaded lit/mid/shade. Cumulus and towers are stacked puffs painted
- * back to front; stratus a ragged band; cirrus strokes; lenticular stacked lenses; mackerel
- * a patch of cloudlets in loose diagonal rows. */
-function genCloud(L, x, y, seed, lit, shade, size = 1.0, kind, side = 1) {   // side: the sun's side, 1 right, -1 left
-  const rng = new Rng(Math.abs(trunc(seed)));
-  kind = kind || rng.choice(["cumulus", "tower", "stratus", "cirrus", "lenticular", "mackerel"], [0.42, 0.14, 0.13, 0.14, 0.05, 0.12]);
-  const Wd = L.W, Hd = L.H;
-  const mid = [(lit[0] + shade[0]) / 2, (lit[1] + shade[1]) / 2, (lit[2] + shade[2]) / 2];
-  const cols = [C(lit), C(mid), C(shade)];
-  const paintPx = (i, tone) => L.set(i, cols[tone][0], cols[tone][1], cols[tone][2]);
-  // stepped shading for the puffy kinds: a cool body barely off the sky, up through the lit side to a warm highlight rim
-  // (lit and shade are white and black when masking)
-  const T4 = PX.CLOUD_T.map((t) => [shade[0] + (lit[0] - shade[0]) * t, shade[1] + (lit[1] - shade[1]) * t, shade[2] + (lit[2] - shade[2]) * t].map((v) => v / 255));
-  const paint4 = (i, k) => L.set(i, T4[k][0], T4[k][1], T4[k][2]);
-  // (congestus: the fair-weather afternoon's towering heap - a tower's body with no anvil; the anvil is the storm's. Drawn
-  // with one, a clear summer sky held a mushroom cloud)
-  const towerish = kind === "tower" || kind === "congestus";
-  const form = kind.puffs;                              // (a cloud of a given shape: its puffs, [across, up, radius] in shares of its span - size, px)
-  if (kind === "cumulus" || towerish || form) {
-    // a cauliflower of round puffs painted from the top down: the heap is broadest at its foot, so the lower billows stand
-    // nearer and each shows its lit crown against the shaded flank of the one above it. The base is flat and in shadow.
-    const w = rng.uniform(30, 56) * size, base = form ? Hd : y, puffs = form ? form.map(([u, v, r]) => [x + u * size, y - v * size, r * size]) : [];
-    const n = form ? 0 : !towerish ? rng.integers(14, 20) : rng.integers(32, 42);
-    const height = !towerish ? rng.uniform(10, 18) * size : rng.uniform(34, 52) * size;
-    for (let k = 0; k < n; k++) {
-      let u, hfrac, r;
-      if (towerish) {                                   // a heavy broad base, a column nearly as broad climbing from it
-        // (it narrowed to under half its width and held few puffs up high, so under its anvil it read as a stem under a
-        // cap)
-        hfrac = rng.uniform(0, 1) ** 1.1;
-        u = rng.uniform(-1, 1) * (1.0 - 0.62 * hfrac);
-        r = rng.uniform(7, 11) * size * (1.15 - 0.25 * hfrac);
-      } else {
-        u = rng.uniform(-1, 1);
-        hfrac = (1 - Math.abs(u) ** 1.6) * rng.uniform(0.35, 1.0);
-        r = rng.uniform(5, 10) * size * (1.3 - 0.6 * Math.abs(u));
-      }
-      puffs.push([x + u * w / 2, base - r * 0.6 - hfrac * height, r]);
-    }
-    if (kind === "tower") {                             // the anvil, sheared downwind (to the left) by the winds aloft
-      const ty = base - height - 4 * size;
-      // (a broad flat cap over the whole head, spreading a little upwind and far downwind, thinning to its tip, and joined to
-      // the tower under it: it was a string of small puffs off one shoulder - a spout, not an anvil)
-      // (its reach downwind a little more than the tower's own width: much wider, over a column, it was a cap on a stem)
-      for (let k = 0; k < 20; k++) { const f = k / 19; puffs.push([x + w * 0.42 - f * w * 1.2, ty + f * 1.5 + rng.uniform(-1.5, 1.5), rng.uniform(4.5, 6.5) * size * (1 - 0.45 * f)]); }
-      for (let k = 0; k < 6; k++) puffs.push([x + rng.uniform(-0.3, 0.3) * w, ty + rng.uniform(3, 9) * size, rng.uniform(6.5, 9) * size]);
-    }
-    if (!form) for (let k = 0, m = Math.round(rng.uniform(5, 8)); k < m; k++) { const u = (k + rng.uniform(0.2, 0.8)) / m * 2 - 1; const r = rng.uniform(4.5, 7) * size * (1 - 0.62 * u * u); puffs.push([x + u * w * 0.72, base - r * rng.uniform(0.55, 0.8), r]); }   // (its foot, broader than anything over it, dwindling to small puffs at its ends)
-    // each billow with smaller ones budding from it, and those again while they are large enough to see
-    const bud = ([cx, cy, r], out, deep, on) => { out.push([cx, cy, r, on]); if (r < 4 || deep > 1) return out;
-      const n = deep ? 2 : 3 + Math.min(3, Math.round(r / 8)); for (let k = 0; k < n; k++) { const a = rng.uniform(Math.PI * 0.04, Math.PI * 0.96), d = r * (k % 3 ? 0.82 : rng.uniform(0.3, 0.7)); bud([cx + Math.cos(a) * d, cy - Math.sin(a) * d * 0.95, r * rng.uniform(0.4, 0.62)], out, deep + 1, on); }
-      return out; };
-    const heads = puffs.splice(0).sort((p, q) => (p[1] + p[2] * 0.4) - (q[1] + q[2] * 0.4)); for (const p of heads) puffs.push(...bud(p, [], 0, p));
-    if (L.rec) L.rec.cloud = { puffs: puffs.map((p) => [p[0], p[1], p[2]]), base, x, kind };   // (a kit record listening: the puffs, the cloud's own shape)
-    let ytop = Infinity, low = form ? 0 : base;           // (low: its underside, in its own shadow)
-    for (const p of puffs) { ytop = Math.min(ytop, p[1] - p[2]); if (form) low = Math.max(low, p[1] + p[2]); }
-    for (const [cx, cy, r, on = [cx, cy, r]] of puffs) {   // (on: the billow it buds from, whose roundness it shares: a swelling of it, not a ball stuck on; and the whole heap is round, with a side of its own to the light)
-      const xa = Math.max(0, Math.floor(cx - r - 1)), xb = Math.min(Wd - 1, Math.ceil(cx + r + 1));
-      const ya = Math.max(0, Math.floor(cy - r - 1)), yb = Math.min(Hd - 1, Math.ceil(cy + r + 1));
-      for (let yy = ya; yy <= yb; yy++) {
-        if (yy > base) continue;
-        for (let xx = xa; xx <= xb; xx++) {
-          const dx = (xx - cx) / r, dy = (yy - cy) / r, d2 = dx * dx + dy * dy;
-          if (d2 >= 1 + (vnoise2(xx / 4.0, yy / 4.0, seed) - 0.5) * 0.14) continue;
-          if (!form && base - yy < 3.5 * size * (vnoise2(xx / (9 * size), 3.7, seed + 5) - 0.35)) continue;   // (a flat base, never ruled)
-          let nx = 0.30 * (xx - on[0]) / on[2] + 0.50 * dx + 0.42 * clamp((xx - x) / (w * 0.6), -1, 1), ny = 0.30 * (yy - on[1]) / on[2] + 0.58 * dy; const nl = Math.hypot(nx, ny); if (nl > 1) { nx /= nl; ny /= nl; }
-          const alt = clamp((low - yy) / Math.max(1, low - ytop), 0, 1);
-          if (L.cloudGeo) { const G = L.cloudGeo, j = yy * Wd + xx; G.dx[j] = nx; G.dy[j] = ny; G.alt[j] = alt; G.on[j] = 1; }   // (its puff's shape here: lit by the light's true side when drawn - cloudTone)
-          paint4(yy * Wd + xx, cloudTone(nx, ny, alt, side));
-        }
-      }
-    }
-  } else if (kind === "stratus") {
-    // a long low bank: a lumpy lit crown of small puffs over a flat shaded base (Slynyrd's stamped
-    // circles, flattened), rather than three ruled stripes
-    const w = rng.uniform(40, 85) * size, th = rng.uniform(4, 8) * size;   // (shorter: a long bank read as a ruled bar)
-    for (let xx = Math.max(0, trunc(x - w / 2)); xx < Math.min(Wd, x + w / 2); xx++) {
-      const u = (xx - x) / (w / 2), env = Math.max(0, 1 - u * u) ** 0.75;   // (its ends taper)
-      const crown = th * env * (0.55 + 0.45 * vnoise2(xx / 6.0, 0.5, seed)) + 1.5 * vnoise2(xx / 2.5, 1.5, seed + 1);
-      // its underside sags and lifts in lumps and frays a pixel here and there: a smooth curve under a long bank read as
-      // a ruled grey bar (the)
-      const bot = y + th * env * (0.2 + 0.45 * vnoise2(xx / 7.0, 2.5, seed + 2)) + (vnoise2(xx / 2.0, 3.5, seed + 3) > 0.72 ? 1 : 0);
-      for (let yy = Math.max(0, Math.round(y - crown)); yy <= Math.min(Hd - 1, Math.round(bot)); yy++) {
-        // (modelled in four tones as the cumulus are - lit crown, light body, shaded belly, its base - not one flat tone: the)
-        const depth = yy - (y - crown), span = Math.max(1, bot - (y - crown)), f = depth / span;
-        paint4(yy * Wd + xx, depth < 1.5 ? 3 : f < 0.45 ? 2 : yy >= Math.round(bot) - 0.5 ? 0 : 1);
-      }
-    }
-  } else if (kind === "cirrus") {
-    // a veil, not strokes: one feathered band bending along the wind, its thickness swelling and thinning, combed into
-    // fibres along its length (a noise stretched along the band), lit where thickest and fading through a broken mid tone
-    // into the blue at its edges (combs of parallel ruler-straight streaks read as cartoon speed lines)
-    // (two to four veils, overlapping, each its own length, lean and bend - one read as a lens)
-    const nv = rng.integers(2, 5);
-    for (let q = 0; q < nv; q++) {
-    const len = rng.uniform(40, 110) * size * (q ? 0.75 : 1), th0 = rng.uniform(3.5, 8) * size * (q ? 0.7 : 1), bend = rng.uniform(-0.014, 0.014), tilt = rng.uniform(-0.16, 0.1), ph = rng.uniform(0, 6.3);
-    const ox = x + (q ? rng.uniform(-30, 30) * size : 0), oy = y + (q ? rng.uniform(-9, 9) * size : 0), sd = seed + q * 17;
-    for (let xx = Math.max(0, trunc(ox - len / 2)); xx < Math.min(Wd, ox + len / 2); xx++) {
-      const u = xx - ox, t = u / (len / 2), prof = Math.max(0, 1 - t * t) ** 0.7 * (0.6 + 0.4 * fbm1(xx / 17, seed + 3, 2));
-      const hk = (q % 2 ? -1 : 1) * Math.max(0, t - 0.55) ** 2 * 18 * size;   // (one end curls up into a hook, as mares' tails do)
-      const cy = oy + tilt * u + bend * u * u + Math.sin(u / 23 + ph) * 2 * size - hk, th = th0 * prof * 1.25; if (th < 0.6) continue;
-      for (let yy = Math.max(0, trunc(cy - th - 1)); yy <= Math.min(Hd - 1, cy + th + 1); yy++) {
-        const v = (yy - cy) / th, env = 1 - v * v; if (env <= 0) continue;
-        // (the fibres run along the band but are a few pixels thick, not one a row: rows of single-pixel fibres read as combs)
-        const fib = vnoise2(xx / 14, yy * 0.32, sd + 5) * 0.7 + vnoise2(xx / 6, yy * 0.55, sd + 6) * 0.3, d = env * prof * (0.45 + 0.9 * fib);
-        if (d > 0.66) paintPx(yy * Wd + xx, 0); else if (d > 0.42 || (d > 0.3 && bayer(xx, yy) < (d - 0.3) / 0.12)) paintPx(yy * Wd + xx, 1);
-      }
-    }
-    }
-  } else if (kind === "lenticular") {
-    // stacked lenses with roughened, tapered rims: lit tops, a shaded underside, a gap of sky between
-    const n = rng.integers(1, 3);
-    for (let k = 0; k < n; k++) {
-      const rx = rng.uniform(26, 44) * size * (1 - k * 0.25), ry = rng.uniform(3.5, 5.5) * size, cy = y - k * (ry * 1.7), cx = x + rng.uniform(-4, 4);
-      for (let yy = Math.max(0, trunc(cy - ry - 2)); yy < Math.min(Hd, cy + ry + 2); yy++) for (let xx = Math.max(0, trunc(cx - rx - 2)); xx < Math.min(Wd, cx + rx + 2); xx++) {
-        const u = (xx - cx) / rx, v = (yy - cy) / (ry * (1 - 0.5 * u * u));
-        if (u * u + v * v >= 1 + (vnoise2(xx / 3.0, yy / 2.0, seed + k) - 0.5) * 0.5) continue;
-        paintPx(yy * Wd + xx, v < -0.3 ? 0 : v < 0.45 ? 1 : 2);
-      }
-    }
-  } else {                                              // mackerel sky
-    // rows of small rounded cloudlets, each a little puff lit along its top, shrinking toward the
-    // edges of the patch (whole shapes, no torn fragments)
-    // (one rippled sheet: the cloudlets close enough to touch, a thin veil of the same cloud under them that the rows ride
-    // on, thinning out at the patch's edge - cloudlets standing apart read as confetti)
-    const pw = Math.min(90.0, rng.uniform(55, 95) * size), ph = Math.min(22.0, rng.uniform(12, 22) * size);
-    const ang = rng.uniform(-0.2, 0.2), ca = Math.cos(ang), sa = Math.sin(ang), row = rng.uniform(4, 5.5);
-    for (let yy = Math.max(0, trunc(y - ph - 4)); yy <= Math.min(Hd - 1, y + ph + 4); yy++) for (let xx = Math.max(0, trunc(x - pw - 4)); xx <= Math.min(Wd - 1, x + pw + 4); xx++) {
-      const u = (xx - x) * ca + (yy - y) * sa, v = -(xx - x) * sa + (yy - y) * ca, env = 1 - (u / pw) ** 2 - (v / ph) ** 2 + (vnoise2(xx / 9, yy / 4, seed + 9) - 0.5) * 0.5;
-      if (env > 0.55 || (env > 0.42 && bayer(xx, yy) < (env - 0.42) / 0.13)) paint4(yy * Wd + xx, 0); }   // (the veil only at the patch's heart: spread under it all it read as a flat slab)
-    for (let v = -ph; v <= ph; v += row) {
-      const off = rng.uniform(0, 4);
-      for (let u = -pw + off; u <= pw; u += rng.uniform(3.5, 6.5)) {
-        const env = 1 - (u / pw) ** 2 - (v / ph) ** 2;
-        if (env <= 0.12 || rng.random() < 0.06) continue;
-        const rx = (1.8 + 3.2 * env) * rng.uniform(0.75, 1.25), ry = Math.max(1.5, rx * rng.uniform(0.5, 0.75));
-        const cx = x + u * ca - v * sa + rng.uniform(-1.5, 1.5), cy = y + u * sa + v * ca + rng.uniform(-1.5, 1.5);
-        for (let yy = Math.max(0, Math.floor(cy - ry - 1)); yy <= Math.min(Hd - 1, cy + ry + 1); yy++)
-          for (let xx = Math.max(0, Math.floor(cx - rx - 1)); xx <= Math.min(Wd - 1, cx + rx + 1); xx++) {
-            const dx = (xx - cx) / rx, dy = (yy - cy) / ry;
-            if (dx * dx + dy * dy >= 1) continue;
-            paint4(yy * Wd + xx, dy < -0.35 ? 3 : dy < 0.25 ? 2 : 1);
-          }
-      }
-    }
-  }
-  return kind;
-}
-
-
 /* Polygon and thick-line rasterising (gen.py drew with PIL): inside a polygon, distance to a segment. */
 function inPoly(px, py, pts) {
   let inside = false;
@@ -2280,7 +2117,7 @@ fillRidge = kitRec("fillRidge", fillRidge); rollingHills = kitRec("rollingHills"
 farTree = kitRec("farTree", farTree); mushroom = kitRec("mushroom", mushroom); crystal = kitRec("crystal", crystal); willow = kitRec("willow", willow); 
 vein = kitRec("vein", vein); mineral = kitRec("mineral", mineral); canopy = kitRec("canopy", canopy); genTree = kitRec("genTree", genTree); growTree = kitRec("growTree", growTree); quiltLand = kitRec("quiltLand", quiltLand); genMushroom = kitRec("genMushroom", genMushroom); oneMushroom = kitRec("oneMushroom", oneMushroom);
 const buildRelic=genRelic;
-genRelic=kitRec("genRelic",(L,...args)=>L.panel("stone",1,()=>buildRelic(L,...args))); genFire = kitRec("genFire", genFire); genCloud = kitRec("genCloud", genCloud); shadeForms = kitRec("shadeForms", shadeForms);
+genRelic=kitRec("genRelic",(L,...args)=>L.panel("stone",1,()=>buildRelic(L,...args))); genFire = kitRec("genFire", genFire); shadeForms = kitRec("shadeForms", shadeForms);
 PX.KitRecord = KitRecord;
 // what each of the kit's shapes is made of, the least said about its pixels (Layer.madeOf: its leaves, its gloss and any
 // material the caller names say more): a tree's wood is bark, a mushroom's flesh fungus, a crystal crystal, a cloud cloud,
@@ -2288,14 +2125,14 @@ PX.KitRecord = KitRecord;
 const madeOfK = (name, f) => function (L, ...a) { return L && L.madeOf ? L.madeOf(name, () => f.call(this, L, ...a)) : f.call(this, L, ...a); };
 genTree = madeOfK("bark", genTree); leafyTree = madeOfK("bark", leafyTree); willow = madeOfK("bark", willow); farTree = madeOfK("bark", farTree);   // (not limb: it draws ferns and reeds too - its caller says)
 genMushroom = madeOfK("fungus", genMushroom); oneMushroom = madeOfK("fungus", oneMushroom); mushroom = madeOfK("fungus", mushroom);
-crystal = madeOfK("crystal", crystal); genCloud = madeOfK("cloud", genCloud); genRelic = madeOfK("stone", genRelic); 
+crystal = madeOfK("crystal", crystal); genRelic = madeOfK("stone", genRelic); 
 
 /* The engine's own pass on a piece's toned base (px.js setup posts; lighting.js ruleBase): flat shapes given form. */
 PX.formPost = (L, post, side) => shadeForms(L, post.seed, post.form, post.near, side);
 Object.assign(PX, { specimen, lathe, fungus, shelfFungus, recordGenerator: kitRec, treeBare, treeBloom, GLOSS, glossOf: GLOSS_OF_ID, WET, WET_MATS, untint, moundAt, cylAt, capAt, segFacing, ramp, beamFlash, limb, rgb2hsv, hsv2rgb,
   posmod, clamp, hash01, hash2, zoneAt, shadeForms, leafBundle, vnoise1, fbm1, vnoise2, fbm2, bayer, smooth1d, lerp, C, mul,
   Rng, strHash, Layer, Ctx, scatter, ridgeTops, fillRidge, leafyTree, farTree, mushroom, crystal, mineral, vein, mineralHabits, willow,
-  boulder, jitter, stampLine, blob, canopy, treeHabits:Object.keys(habits), genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire, genCloud,
+  boulder, jitter, stampLine, blob, canopy, treeHabits:Object.keys(habits), genTree, growTree, quiltLand, quiltPlan, genMushroom, genRelic, genFire,
   inPoly, segDist,
 });
 })(typeof self !== "undefined" ? self : this);

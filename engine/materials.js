@@ -207,7 +207,7 @@ L("ember", { colour: [80, 40, 30], temperature: 1000, density: 400, hardness: 1,
 L("flame", { colour: [255, 170, 60], temperature: 1300, state: "gas", density: 0.3, hardness: 0, friction: 0, bounce: 0, opacity: 0.8, conductivity: 0.05, heatCapacity: 1000 });
 L("lava", { colour: [90, 40, 30], temperature: 1400, state: "liquid", density: 2600, hardness: 0, friction: 0.3, bounce: 0, conductivity: 2, heatCapacity: 1200 }, "stone");
 L("lantern", { luminance: 1200 }, "lamp glass");   // (a flame behind glass: the leader's lantern's ~100 lm from its pane as drawn)
-L("cloud", { colour: [244, 246, 250], wrap: 0.6, transmit: 0.35, bands: 3, bandBias: 0.05, bandSpread: 1.1, state: "gas", density: 1.2, hardness: 0, friction: 0, bounce: 0, temperature: 278, conductivity: 0.03 });   // (gen.js genCloud's four tones toward the sun)
+L("cloud", { colour: [244, 246, 250], wrap: 0.6, transmit: 0.35, bands: 3, bandBias: 0.05, bandSpread: 1.1, state: "gas", density: 1.2, hardness: 0, friction: 0, bounce: 0, temperature: 278, conductivity: 0.03 });   // (clouds.js cloudForm's flat tones toward the sun)
 L("cirrus", { opacity: 0.3, wrap: 2, transmit: 0.8, bands: 0, temperature: 230 }, "cloud");   // (thin ice high up: the light through it, the sky through it - sky.js renderSheet's veil)
 L("rubber", { colour: [60, 60, 64], density: 1100, hardness: 1, friction: 0.9, bounce: 0.8, melts: 450, ignites: 590, conductivity: 0.15, heatCapacity: 2000 });
 

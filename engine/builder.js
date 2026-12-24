@@ -1,6 +1,6 @@
 /* The engine's builder (a worker): the jobs a stage (stage.js) sends off the page's thread - a piece of a layer (the
  * project's own builder: px.js setup build), a piece's base for a direction of the light (lighting.js ruleBase), a
- * sprite's relief (normals.js), the sky (sky.js renderSky), a cloud's shape and a sheet of cloud (cloudMask,
+ * sprite's relief (normals.js), the sky (sky.js renderSky), a cloud and a sheet of cloud (clouds.js cloudForm,
  * renderSheet). A project's worker script imports the engine's scripts, its own that build its pieces, and this last:
  *   importScripts("px.js", "gen.js", ..., <the project's>, "builder.js")   (Pixel Wanderer: worker.js). */
 PX.MAKERS = PX.MAKERS || {};   // (the project's own pictures, by name: each a function giving a picture's arrays, asked for by the job "make")
@@ -34,8 +34,11 @@ onmessage = (e) => {
       out = PX.renderSky(...args);
       transfer = [out.buffer];
     } else if (job === "cloud") {
-      out = PX.cloudMask(...args);
-      transfer = [out.g.buffer, out.gL.buffer, out.a.buffer];
+      out = PX.cloudForm(...args);
+      transfer = [out.t.buffer, out.g.buffer];
+    } else if (job === "compose") {                     // a great cloud for the sky as it stands (clouds.js composeCloud), and its picture
+      out = PX.composeCloud(args[0]); out.m = PX.cloudForm(out.day, out.seed, out.size, args[1]);
+      transfer = [out.m.t.buffer, out.m.g.buffer];
     } else if (job === "sheet") {                       // a sheet of cloud as the screen sees it now (sky.js renderSheet)
       out = PX.renderSheet(...args);
       transfer = [out.buffer];

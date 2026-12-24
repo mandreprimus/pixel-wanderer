@@ -60,7 +60,8 @@ const REG = {
     grass: [92, 154, 96], dirt: [150, 112, 74], fg: [26, 70, 54], path: "boardwalk",
     dress: [[120, 240, 210], [246, 176, 204], [250, 244, 236]], particles: "fireflies",
     lantern: [150, 255, 230] },
-  mycelium: { name: "Mycelium Hollow", sky: [[150, 112, 192], [250, 208, 228]], night: [[14, 6, 30], [48, 20, 62]],
+  mycelium: { name: "Mycelium Hollow", wildAir: 0.85,   // (wildAir: how much the air aloft eddies, so how strangely its clouds roll - engine/clouds.js; 0.35 where none is said)
+    sky: [[150, 112, 192], [250, 208, 228]], night: [[14, 6, 30], [48, 20, 62]],
     far: [104, 134, 164], mid: [70, 130, 126], fol: [[196, 64, 150], [64, 172, 184], [236, 136, 56], [150, 88, 206]],
     grass: [62, 128, 118], dirt: [196, 174, 158], fg: [16, 48, 52], path: "moss", patch: [[142, 156, 84], [84, 150, 120]],   // (blue-green moss, golden lichen on it)
     dress: [[240, 120, 200], [110, 230, 240]], particles: "spores",
@@ -70,12 +71,12 @@ const REG = {
     grass: [214, 226, 244], dirt: [164, 178, 204], fg: [92, 116, 156], path: "snow",
     dress: [[236, 242, 252], [190, 230, 250]], particles: "glitter",
     lantern: [255, 220, 150] },
-  skyreach: { name: "Skyreach Ruins", sky: [[50, 106, 218], [252, 228, 172]], night: [[8, 12, 40], [44, 36, 80]],
+  skyreach: { name: "Skyreach Ruins", wildAir: 0.95, sky: [[50, 106, 218], [252, 228, 172]], night: [[8, 12, 40], [44, 36, 80]],
     far: [222, 184, 128], mid: [214, 164, 104], fol: [[150, 170, 70], [124, 150, 60]],
     grass: [200, 188, 110], dirt: [228, 214, 178], fg: [110, 100, 44], path: "flag",
     dress: [[240, 220, 150], [210, 200, 120]], particles: "dust",
     lantern: [255, 230, 160] },
-  saltglass: { name: "Saltglass Flats", sky: [[118, 110, 202], [252, 226, 228]], night: [[10, 14, 40], [40, 36, 70]],
+  saltglass: { name: "Saltglass Flats", wildAir: 0.7, sky: [[118, 110, 202], [252, 226, 228]], night: [[10, 14, 40], [40, 36, 70]],
     far: [126, 100, 116], mid: [196, 176, 180], fol: [[214, 206, 222]],   /* (the far and middle lands a few steps below the salt: all within a narrow pale band, nothing read) */
     /* (A salt flat's crust is white (the photographs:
        references/photos/salt-flat--*), and what keeps it from washing out is the rest: the dry high air's sky a deep blue at

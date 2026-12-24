@@ -106,7 +106,7 @@ class Pool {
   close() { this.ws.forEach((w) => w.terminate()); this.cbs.clear(); this.first = []; this.then = []; this.slow = []; }
 }
 
-/* The clouds as things in the world (sky.js "the sky in depth"): each puff at its distance Z and altitude A,
+/* The clouds as things in the world (sky.js "the sky in depth"): each (its shape and its light: clouds.js) at its distance Z and altitude A,
  * moved by the wind aloft in metres and seen through the one camera; the sheets (a deck, altocumulus, cirrus) each one
  * plane of cloud at its altitude, drawn by the builders as the screen sees it (sky.js renderSheet). New shapes are built
  * in the workers. walk: how far the sky has moved with the camera, in metres (PX.skyWalk a camera pixel). */
@@ -114,64 +114,92 @@ const windAloft = (A, U) => U * 1.52 * (1 + A / 8000);   // m/s (U: the ten-metr
 class CloudField {
   constructor(seed, pool) {
     this.rng = new PX.Rng(seed + 5); this.pool = pool;
-    this.clouds = []; this.pending = 0; this.target = 4; this.weather = "clear"; this.sheets = []; this.walk = 0; this.shadeWind = 0;
+    this.clouds = []; this.pending = 0; this.target = 4; this.weather = "clear"; this.sheets = []; this.walk = 0; this.shadeWind = 0; this.fresh = true; this.masses = 0; this.cover = 0.3; this.seen = []; this.wild = 0.3; this.col = null; this.after = 0; this.light = { key: "", v: [0, 1, 0] };
   }
   setWeather(weather, seed, lean = null) {   // lean: { sheetK, grand, side } - the sheets' chances times sheetK (a sunrise's high cloud); grand: a painter's sky (great masses)
-    this.weather = weather; this.lean = lean;
+    this.weather = weather; this.lean = lean; this.rng = new PX.Rng(seed ^ 0x5bd1e995);   // (each day's hour throws its own: no two skies grow alike)
+    const c = this.col, soon = c && c.next && c.next !== "clear" ? Math.exp(-c.ahead / 5400) : 0, storm = c ? Math.exp(-c.storm / 4000) : 0;   // (how near the weather to come is, and a storm, 0..1)
+    this.after = c && c.was && c.was !== "fog" ? Math.exp(-c.since / 3600) : 0;
     const r = new PX.Rng(seed), [lo, hi] = WEATHER_CLOUDS[weather][1], kinds = WEATHER_CLOUDS[weather][0];
     this.target = r.integers(lo, hi + 1);
-    for (const c of this.clouds) if (!c.pose && !kinds.includes(c.kind) && !(c.kind === "congestus" && weather === "clear")) c.going = true;   // (the weather turned: what it does not hold evaporates)
+    // over a fair day's small clouds, the great masses far off that make a sky a picture: most days one or two, some none; always over a view, and at a low sun
+    this.cover = r.uniform(0.14, 0.46);                  // (and how much of the sky they fill)
+    this.masses = weather === "clear" ? Math.max(lean ? 2 : 0, [0, 1, 1, 1, 2, 2, 2, 3][r.integers(8)] + (this.after > 0.4 ? 1 : 0)) : 0;   // (washed air behind a front: one more)
+    for (const c of this.clouds) if (!c.pose && !kinds.includes(c.kind) && !(c.great && weather === "clear")) c.going = true;   // (the weather turned: what it does not hold evaporates)
     // its sheets: the deck at the weather's own height; on a clear day now and then a veil of cirrus or a field of altocumulus
     const want = [];
-    for (const [kind, p, c0, c1] of PX.WEATHER_SHEETS[weather]) if (r.random() < Math.min(0.95, p * (lean && kind !== "deck" ? lean.sheetK || 1 : 1))) want.push({ kind: kind === "deck" ? "deck" : kind,
+    for (const [kind, p, c0, c1] of PX.WEATHER_SHEETS[weather]) if (r.random() < Math.min(0.95, p * (lean && kind !== "deck" ? lean.sheetK || 1 : 1) * (kind === "deck" ? 1 : 0.6 + 1.8 * soon + (kind === "cirrus" ? 2 * storm : 0)))) want.push({ kind: kind === "deck" ? "deck" : kind,
       A: PX.SHEET_ALT[kind === "deck" ? weather : kind], cov: r.uniform(c0, c1), theta: kind === "deck" ? 0 : r.uniform(-0.7, 0.7),
       ou: r.uniform(0, 512), ov: r.uniform(0, 512), dark: weather });
-    for (const s of this.sheets) { const n = want.find((q) => q.kind === s.kind && q.A === s.A); if (n) { s.cov = n.cov; s.dark = n.dark; s.going = false; s.key = null; want.splice(want.indexOf(n), 1); } else s.going = true; }
+    if (want.some((s) => s.kind === "mackerel")) this.masses = Math.min(1, this.masses);   // (one thing leads a sky: under a flock, a single mass)
+    for (const s of this.sheets) { const n = want.find((q) => q.kind === s.kind && q.A === s.A); if (n) { if (s.lead == null) s.cov = n.cov; s.dark = n.dark; s.going = false; s.key = null; want.splice(want.indexOf(n), 1); } else s.going = true; }
     for (const n of want) this.sheets.push(Object.assign(n, { vis: this.sheets.length || this.clouds.length ? 0 : 1, wind: 0, img: null, key: null, pending: false }));
     this.sheets.sort((a, b) => b.A - a.A);              // (highest first: the farthest along any ray)
   }
+  /* Weather comes and goes over the land by its edge. Before a grey spell its ceiling comes up from where the wind blows, its foremost edge overhead as the weather turns; before
+   * a fair one the ceiling's hind edge does, and it goes off down the wind over a land already in the sun. (col: climate.js airColumn; none, or a weather that turns
+   * unforeseen: they fade.) */
+  fronts(flow) {
+    const c = this.col, grey = (wx) => (PX.WEATHER_SHEETS[wx] || []).some((q) => q[0] === "deck"), SOON = 1500; let deck = this.sheets.find((s) => s.kind === "deck" && !s.going);
+    const edge = (s, ahead) => { const v = flow(s.A); s.dir = v < 0 ? -1 : 1; return s.wind + this.walk - s.dir * ahead * Math.max(4, Math.abs(v)); };
+    if (c && c.ahead > 0 && c.ahead < SOON) {
+      if (!deck && grey(c.next) && !grey(this.weather)) { const [, , c0, c1] = PX.WEATHER_SHEETS[c.next].find((q) => q[0] === "deck"), r = this.rng;
+        deck = { kind: "deck", A: PX.SHEET_ALT[c.next], cov: r.uniform(c0, c1), theta: 0, ou: r.uniform(0, 512), ov: r.uniform(0, 512), dark: c.next, vis: 1, wind: 0, img: null, key: null, pending: false }; deck.lead = edge(deck, c.ahead); this.sheets.push(deck); this.sheets.sort((a, b) => b.A - a.A); }
+      else if (deck && deck.trail == null && grey(this.weather) && c.next === "clear") deck.trail = edge(deck, c.ahead);
+    }
+    for (const s of this.sheets) { const past = (q) => (q - s.wind - this.walk) * s.dir; if (s.lead != null && past(s.lead) > 32000) s.lead = null; if (s.trail != null && past(s.trail) > 27000) { s.trail = null; s.going = true; s.vis = 0; } }
+  }
   spawn(scatter, forming = false) {
     const r = this.rng, kinds = WEATHER_CLOUDS[this.weather][0], conv = this.conv || 0, { F, HOR } = PX.CAM;
-    // a summer afternoon's convection: now and then a towering cloud, and some of those trail a shower
-    // (a painter's sky over a view - Constable's and Bierstadt's: a few great masses, banked and towering over the far land,
-    // not a scatter of small puffs: lean.grand, while a vista is in view)
-    const grand = this.lean && this.lean.grand && this.weather === "clear";
-    const kind = this.weather === "clear" && ((this.summer && conv > 0.75 && r.random() < 0.18) || (grand && r.random() < (this.lean.side ? 0.6 : 0.4))) ? "congestus" : kinds[r.integers(kinds.length)], shower = kind === "congestus" && !grand && r.random() < 0.5;
-    const [a0, a1] = PX.CLOUD_ALT[kind], A = r.uniform(a0, a1);
-    // where it stands: the storm's towers and the afternoon's congestus far off over the land; the rest anywhere from
+    // (a painter's sky - Constable's and Bierstadt's: a great mass or two far off over the land, each composed with what stands there already (clouds.js composeCloud),
+    // so one at a time; and before them a few small clouds, never a scatter of puffs alone)
+    const grand = !!(this.lean && this.lean.grand), side = grand && this.lean.side || 0, there = this.clouds.filter((c) => c.great && !c.going), great = this.weather === "clear" && there.length < this.masses; if (great && this.coming) return;
+    const kind = great ? "great" : kinds[r.integers(kinds.length)], far = great || kind === "tower", shower = great && this.summer && conv > 0.6 && r.random() < 0.3;
+    const [a0, a1] = PX.CLOUD_ALT[kind], A = this.col && (great || kind === "cumulus") ? this.col.base * r.uniform(0.9, 1.15) : r.uniform(a0, a1);   // (fair-weather clouds share one base: the air's own)
+    // where it stands: the masses and the storm's towers so far off that the land hides their feet; the rest anywhere from
     // overhead to the horizon - a base row taken evenly, so as many lie low and small, far off, as stand high and large
-    const Z = kind === "tower" ? r.uniform(16000, 40000) : kind === "congestus" ? r.uniform(7000, 22000) : PX.skyDist(A, r.uniform(grand ? HOR * 0.35 : 6, HOR - 5));   // (grand: banked lower, toward the horizon)
-    const [s0, s1] = PX.CLOUD_SPAN[kind];
-    const span = r.uniform(s0, s1) * (grand ? 1.7 : 1) * (this.summer && this.weather === "clear" && kind === "cumulus" && r.random() < 0.4 ? 1.5 : 1) * (this.weather === "clear" && kind === "cumulus" ? 0.75 + 0.5 * conv : 1);   // bigger as the afternoon builds
-    const size = clamp(F * span / Z / PX.CLOUD_REFW[kind], 0.2, 3.6);
+    const Z = far ? r.uniform(36000, 48000) : PX.skyDist(A, r.uniform(grand ? HOR * 0.35 : 14, HOR - 12));
+    const [s0, s1] = PX.CLOUD_UNIT[kind], roof = this.sheets.find((s) => s.kind === "deck" && !s.going), room = roof && !far ? Math.max(300, (roof.A - A) / 0.5) : Infinity, size = clamp(F * Math.min(room, r.uniform(s0, s1)) / Z, 8, 240);   // (px a share; a scrap under a ceiling has only the room there is)
+    // the air it grows in: a warm afternoon sends it up strongly, a morning hardly; the wind aloft leans it; and it eddies as this country's air does
+    const wind = clamp(Math.abs(this.aloft || 0) / 25, 0, 1), day = { dry: this.col ? this.col.dry : 0.5, heat: great ? Math.min(1, 0.55 + 0.35 * conv + 0.35 * (this.after || 0)) : kind === "tower" ? 1 : kind === "stratus" ? 0 : 0.15 + 0.4 * conv * r.random(), wind: kind === "stratus" ? 1 : wind, wild: great ? this.wild : 0.2 };
+    if (great) this.coming = (this.coming || 0) + 1;
     this.pending++;
-    this.pool.run("cloud", [kind, r.integers(1 << 30), size], (m) => {
-      this.pending--; if (!m) return;
-      // along: across the view (a fresh sky, or forming where it is), or just past the right edge
-      // (lean.side: a painter's sky at a low sun - the masses banked toward the sun's side of the view, lit from it)
-      const sd = grand && this.lean.side || 0, x = scatter ? (sd ? r.uniform(sd < 0 ? -60 : W * 0.35, sd < 0 ? W * 0.65 : W) : this.rises(kind, m)) : this.rightward ? -20 - m.ox - m.w : W + 20 - m.ox, X = this.walk + (x - W / 2) * Z / F;
-      this.clouds.push({ kind, X, Z, A, x, y: PX.skyRow(A, Z), depth: clamp(1 - (Z - 2500) / 10000, 0, 1), m, surf: null, tk: null, vis: forming ? 0 : 1, shower });   // forming: condensing where it is, over minutes
+    const seed = r.integers(1 << 30), light = this.light;
+    const place = (m, o = {}) => {
+      // along: across the view (a fresh sky, or forming where it is), or just past the edge the wind brings it over
+      // (lean.side: a painter's sky at a low sun - the clouds banked toward the sun's side of the view, lit from it; a great one stands where it was composed to)
+      const x = !scatter ? (this.rightward ? -20 - m.ox - m.w : W + 20 - m.ox) : great ? o.x : side ? r.uniform(side < 0 ? -60 : W * 0.35, side < 0 ? W * 0.65 : W) : this.rises(kind, m), X = this.walk + (x - W / 2) * Z / F;
+      this.clouds.push({ kind, great, day: o.day || day, seed: o.seed || seed, size: o.size || size, sig: o.sig || null, lit: light.key, X, Z, A, x, y: PX.skyRow(A, Z), depth: clamp(1 - (Z - 2500) / 10000, 0, 1), m, surf: null, tk: null, vis: forming ? 0 : 1, shower });   // forming: condensing where it is, over minutes
       this.clouds.sort((a, b) => b.Z - a.Z);            // (far to near)
-    });
+    };
+    if (!great) { this.pool.run("cloud", [day, seed, size, light.v], (m) => { this.pending--; if (m) place(m); }); return; }
+    this.pool.run("compose", [{ day, seed, unit: size, W, H: HOR, at: scatter ? null : 0, there: there.map((c) => ({ x: c.x, sig: c.sig })), sun: this.light.at, cover: Math.min(0.6, this.cover * (there.length + 1) / Math.max(1, this.masses)), seen: this.seen }, light.v], (o) => {
+      this.pending--; this.coming--; if (!o) return; this.seen.push(o.look); if (this.seen.length > 60) this.seen.shift(); place(o.m, o); });
+  }
+  /* The light the clouds stand in: el, az, degrees, of what lights them (the sun, or by night the moon), in steps of three: when it has moved a step each is lit again, one at a time, behind the page. */
+  lightFrom(el, az) {
+    const e = Math.max(-3, Math.round(el / 3) * 3), a = Math.round(az / 3) * 3, key = e + "|" + a; if (key !== this.light.key) { const E = e * Math.PI / 180, B = a * Math.PI / 180; this.light = { key, v: [-Math.sin(B) * Math.cos(E), Math.sin(E), -Math.cos(B) * Math.cos(E)], at: el > 0 && el < 89 ? PX.skyXY(el, az) : null }; }   // (we look south: [right, up, away])
+    if (this.relit) return; const c = this.clouds.find((c) => !c.pose && c.lit !== key); if (!c) return;
+    this.relit = true; this.pool.run("cloud", [c.day, c.seed, c.size, this.light.v], (m) => { this.relit = false; if (!m) return; c.lit = key; c.m = m; c.tk = null; });
   }
   /* A cloud with a shape and a way of its own, among the rest and lit, hazed, drifting behind the sheets and throwing its shadow as they do.
-   * pose(t): its puffs at that moment (gen.js genCloud's form), made again every beat seconds; span: across, m; A, Z: its height and
+   * pose(t): its puffs at that moment ([across, up, radius] in shares of its span), made again every beat seconds; span: across, m; A, Z: its height and
    * distance, m; speed: over the ground, m/s, the way the wind goes. Gone when it has left the view. */
   add({ pose, span, A, Z, speed, beat = 0.7, seed = 1 }) {
     const { F } = PX.CAM, size = F * span / Z, c = { kind: "form", pose, span, A, Z, speed, beat, seed, size, t: 0, at: 0, depth: clamp(1 - (Z - 2500) / 10000, 0, 1), y: PX.skyRow(A, Z), surf: null, tk: null, vis: 1, pending: true };
-    this.pool.run("cloud", [{ puffs: pose(0) }, seed, size], (m) => { if (!m) { c.gone = true; return; }
+    this.pool.run("cloud", [{ puffs: pose(0) }, seed, size, this.light.v], (m) => { if (!m) { c.gone = true; return; }
       c.m = m; c.pending = false; c.X = this.walk + ((this.rightward ? -m.ox - m.w : W - m.ox) - W / 2) * Z / F; c.x = W / 2 + (c.X - this.walk) * F / Z;
       this.clouds.push(c); this.clouds.sort((a, b) => b.Z - a.Z); });
     return c;
   }
   repose(c, dt) {
     c.t += dt; if (c.pending || c.t - c.at < c.beat) return;
-    c.pending = true; c.at = c.t; this.pool.run("cloud", [{ puffs: c.pose(c.t) }, c.seed, c.size], (m) => { c.pending = false; if (m) { c.m = m; c.tk = null; } });
+    c.pending = true; c.at = c.t; this.pool.run("cloud", [{ puffs: c.pose(c.t) }, c.seed, c.size, this.light.v], (m) => { c.pending = false; if (m) { c.m = m; c.tk = null; } });
   }
   /* Where one forms across the view: a heap of cloud over the higher ground, whose sunlit slopes send the air up first (of three places, the one
    * the project's land stands highest under: this.high(x), 0 where it has none to say); any other kind anywhere. */
   rises(kind, m) {
-    const at = () => this.rng.uniform(-60, W); let x = at(); if (!this.high || (kind !== "cumulus" && kind !== "congestus")) return x;
+    const at = () => this.rng.uniform(-60, W); let x = at(); if (!this.high || kind !== "cumulus") return x;
     const over = (q) => this.high(clamp(q + m.ox + m.w / 2, 0, W)); for (let k = 0, h = over(x); k < 2; k++) { const q = at(), n = over(q); if (n > h) { x = q; h = n; } } return x;
   }
   /* hour: the time of day, for the fair-weather clouds' day: few and small in the morning, forming where they
@@ -179,24 +207,26 @@ class CloudField {
    * or evaporates over minutes, nothing switched. U: the wind at the ground (life.js); camX the camera's place. */
   update(dt, U, camX, hour = 12, env = null) {
     const flow = h => env?.velocityAt ? env.velocityAt(W/2,1,h) : -windAloft(h,U);
-    this.rightward = flow(1500) > 0;
+    this.aloft = flow(5000); this.shear = clamp((Math.abs(this.aloft) - 6) / 16, 0, 1); this.rightward = flow(1500) > 0;
     const { F } = PX.CAM;
     this.walk = camX * PX.skyWalk();
     // the wind carries each cloud in metres; how fast that crosses the screen is the camera's business (F / Z): a cloud
     // a few kilometres off crawls, whatever the wind aloft (not sliding at the ground's pace)
     for (const c of this.clouds) { if (c.pose) this.repose(c, dt); c.X += dt * (c.pose ? c.speed * (this.rightward ? 1 : -1) : flow(c.A)); c.x = W / 2 + (c.X - this.walk) * F / c.Z; c.y = PX.skyRow(c.A, c.Z); }
     this.shadeWind += dt * flow(1500);   // (the overhead clouds whose shadows cross the ground: engine.cloudDiscs)
-    for (const s of this.sheets) { s.wind += dt * flow(s.A); s.vis = clamp(s.vis + dt / (s.going ? -60 : 60), 0, 1); }
+    for (const s of this.sheets) { s.wind -= dt * flow(s.A); if (!(s.going && s.trail != null)) s.vis = clamp(s.vis + dt / (s.going ? -60 : 60), 0, 1); }   // (wind: how far the view has gone over it, as the walk is: against the way it blows)
+    this.fronts(flow);
     this.dropped = this.sheets.filter((s) => s.going && s.vis <= 0); this.sheets = this.sheets.filter((s) => !s.going || s.vis > 0);   // (dropped: their pictures freed by the engine)
     for (const c of this.clouds) if (c.pose && (this.rightward ? c.x + c.m.ox > W + 20 : c.x + c.m.ox + c.m.w < -20)) c.gone = true;
     this.clouds = this.clouds.filter((c) => !c.gone && c.x + c.m.ox + c.m.w > (this.rightward ? -400 : -20) && c.x + c.m.ox < W + (this.rightward ? 20 : 400) && (c.vis ?? 1) > 0);
     const fair = this.weather === "clear", conv = this.conv = fair ? Math.max(0, Math.min(1, (hour - 9) / 5)) * Math.max(0.15, Math.min(1, (20 - hour) / 3)) : 1;
-    const target = fair ? Math.max(this.lean && this.lean.side ? 4 : 1, Math.round(this.target * (0.4 + 0.9 * conv))) : this.target;   // (a painter's sky at a low sun: its masses, whatever the hour's convection)
-    const first = !this.clouds.some((c) => !c.pose) && !this.pending;
+    const target = fair ? this.masses + Math.max(this.lean && this.lean.side ? 2 : 1, Math.round(this.target * (0.25 + 0.6 * conv))) : this.target;   // (a painter's sky at a low sun: its masses, whatever the hour's convection)
+    const first = this.fresh;                            // (a sky just opened, until it is whole)
     // on a fresh sky clouds are scattered across the view; afterwards they enter from the right, or on a building afternoon form in view
     for (let n = this.clouds.filter((c) => !c.going && !c.pose).length + this.pending; n < target; n++) { const form = fair && !first && (conv > 0.3 || (this.lean && this.lean.grand)) && (this.rng.random() < 0.6 || !!(this.lean && this.lean.side));   // (the low sun's masses condense where they stand, on its side)
       this.spawn(first || form, form); }
-    let live = this.clouds.filter((c) => !c.going && !c.pose);    // more than the sky holds now (the evening, the weather clearing): the extras evaporate
+    if (this.clouds.filter((c) => !c.pose).length >= target) this.fresh = false;
+    let live = this.clouds.filter((c) => !c.going && !c.pose).sort((a, b) => (b.great ? 1 : 0) - (a.great ? 1 : 0));    // more than the sky holds now (the evening, the weather clearing): the extras evaporate
     for (let k = live.length - 1; k >= target + (fair ? 0 : 3); k--) live[k].going = true;
     for (const c of this.clouds) c.vis = Math.max(0, Math.min(1, (c.vis ?? 1) + dt / (c.going ? -150 : 200)));
   }
@@ -1647,7 +1677,7 @@ class Stage {
     this.g.drawImage(img, 0, h - vis, img.width, vis, this.snap(x), this.snap(y) + h - vis, img.width, vis);
   }
   drawClouds(LS, dt) {
-    const w = this.world, g = this.g;
+    const w = this.world, g = this.g; this.clouds.col = this.airAloft ? this.airAloft() : null;
     const ln = this.skyLean ? this.skyLean() : null, ck = w.weather + (ln ? "|" + ln.key : "");   // (the project's lean on the sky: a sunrise's high cloud)
     if (this.cloudWeather !== ck) {
       const d = w.date();
@@ -1655,40 +1685,29 @@ class Stage {
       this.clouds.summer = w.temp >= 18;   // (fair-weather towers: warm air rising)
       this.cloudWeather = ck;
     }
-    const CF = this.clouds; CF.high = this.skylineAt ? (x) => this.skylineAt(x) : null; CF.update(dt, this.env.U, w.camXf, w.hour(), this.env);   // the air aloft (life.js), seen from far off
+    { const R = LS.raw, m = R && R.moonSun ? R.moonDir : null, [e, a] = m ? [m.el, m.az] : w.sun(); const none = !(LS.diffuse > 0.05); this.clouds.lightFrom(none ? 90 : e, none ? 180 : a); }   // (no sun or moon gets through: the sky's own, from overhead)
+    const CF = this.clouds; CF.wild = (PX.PLACES[w.region] || {}).wildAir ?? 0.35; CF.high = this.skylineAt ? (x) => this.skylineAt(x) : null; CF.update(dt, this.env.U, w.camXf, w.hour(), this.env);   // the air aloft (life.js), seen from far off
     for (const S of CF.dropped) if (S.T) g.dropTarget(S.T);
     const night = LS.night;
     // each cloud in the light that reaches it, where it is (sky.js cloudsBy): toSun, a metre right and a metre away as metres toward the sun
     const [, saz] = this.world.sun(), toSun = [-Math.sin(saz * Math.PI / 180), -Math.cos(saz * Math.PI / 180)], lightOf = (A, off) => { const c = LS.cloudLight(Math.round(A / 500) / 2, off); return [grade(LS, c.lit), grade(LS, c.shade)]; };
     let { lit, shade } = LS.cloudLight(1.5, 0);
     lit = grade(LS, lit); shade = grade(LS, shade);
-    // the clouds' shading blended between lit-from-the-right and lit-from-the-left by where the sun (or moon) is
-    const sl = LS.sunL, side = sl ? Math.round(Math.max(-1, Math.min(1, sl.x / 0.6)) * 20) / 20 : 0, cu = Math.round((1 - side) / 2 * 10) / 10,
-      front = Math.round(-toSun[1] * Math.cos(this.world.sun()[0] * Math.PI / 180) * 5) / 5 * (1 - night);   // (the sun behind us, or behind the cloud)
+    const sl = LS.sunL, side = sl ? Math.round(Math.max(-1, Math.min(1, sl.x / 0.6)) * 20) / 20 : 0;   // (the side the light comes from, for the sheets' cells)
     // the deck's colours, by its weather: a lower, denser, darker deck in heavier weather (k: how opaque)
-    const deck = CF.sheets.find((s) => s.kind === "deck" && !s.going), DK = { overcast: [0.92, 1.0], snow: [0.97, 0.95], rain: [1, 0.80], storm: [1, 0.62] };
+    const deck = CF.sheets.find((s) => s.kind === "deck"), DK = { overcast: [0.92, 1.0], snow: [0.97, 0.95], rain: [1, 0.80], storm: [1, 0.62] };
     const [dk, dark] = DK[(deck && deck.dark) || w.weather] || DK.overcast, sh = sc3(shade, dark), hiC = lit.map((v, i) => v * (0.6 + 0.4 * dark) - sh[i] * 0.9);
-    const hzG = grade(LS, LS.haze), tk = q(lit, 32) + q(shade, 32) + "|" + cu + "|" + side + "|" + front + (deck ? "|d" + q(sh, 32) : "") + "|" + (LS.beta ?? 0).toFixed(3);
+    const hzG = grade(LS, LS.haze), tk = q(lit, 32) + q(shade, 32) + "|" + side + (deck ? "|d" + q(sh, 32) : "") + "|" + (LS.beta ?? 0).toFixed(3);
     const drawOne = (c, y0 = -1e9, y1 = 1e9) => {
       const off = Math.round(((c.x + c.m.w / 2 - W / 2) * c.Z / PX.CAM.F * toSun[0] + c.Z * toSun[1]) / 111000 / 0.25) * 0.25, own = lightOf(c.A, off), ck = tk + q(own[0], 32) + q(own[1], 32);
       if (c.tk !== ck) {
-        // under a deck the scud is the deck's own grey, a step darker, with no sunlit rim (it was lit as a fair-weather cloud
-        // and read as blue-white fragments under the ceiling)
+        // under a deck the scud has only what light the deck lets down: dark against it, with no sunlit side
         const scud = c.kind === "stratus" && !!deck, hz = PX.skyHaze(LS, c.A, c.Z);
-        const l0 = scud ? sh.map((v, i) => v * 0.9 + hiC[i] * 0.45) : own[0], s0 = scud ? sc3(sh, 0.85) : own[1];
-        const l = v3(l0, hzG, hz), s = v3(s0, hzG, hz), m = c.m;
+        const l0 = scud ? sh.map((v, i) => v * 0.50 + hiC[i] * 0.15) : own[0], s0 = scud ? sc3(sh, 0.80) : own[1];
+        const m = c.m, tone = PX.cloudRamp(l0, s0, hzG, hz, LS);
+        if (c.surf && (c.surf.width !== m.w || c.surf.height !== m.h)) c.surf = null;
         const cv = c.surf || mkCanvas(m.w, m.h), cg = cv.getContext("2d"), img = cg.createImageData(m.w, m.h), d = img.data;
-        for (let i = 0; i < m.w * m.h; i++) {
-          if (!m.a[i]) continue;
-          let t = m.geo && m.geo.on[i] ? PX.CLOUD_T[PX.cloudTone(m.geo.dx[i], m.geo.dy[i], m.geo.alt[i], side, front)] : m.gL ? m.g[i] * (1 - cu) + m.gL[i] * cu : m.g[i];   // (a puff lit by the light's side: gen.js cloudTone)
-          // by night the moon's light is soft: the puffs' own lit rims inside the cloud pressed toward one middle tone
-          // (at full contrast each puff's rim read as a ring - cratered boulders), only the top edge lit
-          if (night > 0.05) t = 0.42 + (t - 0.42) * (1 - 0.7 * night);
-          const x = i % m.w, thin = i < m.w || !m.a[i - m.w] ? 1 : front < 0 && (x === 0 || x === m.w - 1 || !m.a[i - 1] || !m.a[i + 1]) ? -front : 0;
-          if (!scud && thin) t = Math.min(1.35, t + thin * (0.45 - 0.4 * Math.min(0, front)) * (1 - 0.4 * night));     // a bright rim along the top; and all round where the sun stands behind it and shines through its thin edge
-          d[i * 4] = (s[0] + (l[0] - s[0]) * t) * 255; d[i * 4 + 1] = (s[1] + (l[1] - s[1]) * t) * 255;
-          d[i * 4 + 2] = (s[2] + (l[2] - s[2]) * t) * 255; d[i * 4 + 3] = m.a[i] * 255;
-        }
+        for (let i = 0; i < m.w * m.h; i++) { if (!m.t[i]) continue; const v = tone(m.t[i], m.g[i]); d[i * 4] = v[0]; d[i * 4 + 1] = v[1]; d[i * 4 + 2] = v[2]; d[i * 4 + 3] = 255; }
         cg.putImageData(img, 0, 0);
         c.surf = cv; c.tk = ck; cv.graw = d;
       }
@@ -1707,9 +1726,10 @@ class Stage {
     const { F } = PX.CAM, MG = 48, HR = Math.ceil(PX.CAM.HOR);
     for (const S of CF.sheets) {
       if (!S.rowZ) S.rowZ = Float64Array.from({ length: HR }, (_, y) => PX.skyDist(S.A, y + 0.5));
-      const P = { beta: LS.beta ?? -Math.log(1 - (LS.hazeK || 0)), night, side, hz: hzG,
+      const P = { beta: LS.beta ?? -Math.log(1 - (LS.hazeK || 0)), night, sun: CF.light.v, hz: hzG,
         toSun, sh, hi: hiC }, T7 = [-1.5, -1, -0.5, 0, 0.5, 1, 1.5].map((o) => lightOf(S.A, o)); P.lits = T7.map((t) => t[0]); P.shades = T7.map((t) => t[1]);
       const key = tk + "|" + [1, 3, 5].map((i) => q(P.lits[i], 32) + q(P.shades[i], 32)).join() + q(sh, 32) + S.cov.toFixed(3) + "|" + P.beta.toFixed(3), m = S.wind + CF.walk;
+      P.front = S.lead != null || S.trail != null ? [S.lead ?? null, S.trail ?? null, S.dir] : null; P.shear = CF.shear;
       const lead = S.img ? Math.abs(m - S.m0) * F / S.rowZ[0] : 1e9;
       if (!S.pending && (S.key !== key || lead > MG / 2)) {
         S.pending = true; const k0 = key, m0 = m;

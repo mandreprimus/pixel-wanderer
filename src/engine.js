@@ -96,7 +96,7 @@ class Engine extends PW.Stage {
     this.ventGlow = (this.ventGlow || 0) + (Math.min(1, this.ventNow || 0) - (this.ventGlow || 0)) * Math.min(1, dtReal * 0.5); this.ventNow = 0;
     // the lamps about us, thrown back by the cloud over them: as many as a city's street has, all of it (over some twenty seconds: a town's light is seen on the cloud before the town is come to)
     this.townGlow = (this.townGlow || 0) + (Math.min(1, (this.lamps.power || 0) / TOWN_POWER) - (this.townGlow || 0)) * Math.min(1, dtReal * 0.05);
-    const white = PW.seasonReg(w.region, w.scene[1]).snow ? 1 : this.life.snow, air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {}, this.townGlow > 0.03 ? { town: Math.round(this.townGlow * 16) / 16 } : {}, white > 0.05 ? { snow: Math.round(white * 8) / 8 } : {});   // (snow: how much of the ground it covers, which sends the light back up)
+    const land = PW.seasonReg(w.region, w.scene[1]), white = land.snow ? 1 : this.life.snow, air0 = airOf(w.region), airX = Object.assign({ sunAz: saz, ground: land.grass, cover: Math.round(8 * this.clouds.sheets.reduce((a, s) => a + s.cov * s.vis, 0)) / 8 }, air0, "aurora" in w.events ? { aurora: 1 } : {}, this.ventGlow > 0.02 ? { glow: Math.round(this.ventGlow * 16) / 16 } : {}, this.townGlow > 0.03 ? { town: Math.round(this.townGlow * 16) / 16 } : {}, white > 0.05 ? { snow: Math.round(white * 8) / 8 } : {});   // (snow: how much of the ground it covers, which sends the light back up)
     const LS = PW.lightState(w.region, sel, w.weather, dayp, morning, moons, 0, w.weatherMix(), airX);
     this.fx.stormStep(dtWorld,w.weather === "storm");
     if (this.fx.flash) {
@@ -225,6 +225,9 @@ class Engine extends PW.Stage {
   // Bierstadt's sky - the masses banked toward the sun and lit from it, the high cloud more likely still (glow).
   /* How high the land's skyline stands under a place across the view, in rows: fair-weather clouds form over the higher ground (stage.js CloudField.rises). */
   skylineAt(x) { const w = this.world; return PW.recedes(w.region) ? -PW.landRowAt(w.region, w.seed, w.camXf + W / 2 + (x - W / 2) / 0.105, 0.105) : 0; }
+  /* The air aloft, asked each half minute (climate.js airColumn): none where the weather is pinned, for then nothing is to come. */
+  airAloft() { const w = this.world; if (w.pins.weather || w.game) return null; const q = w.region + Math.floor(w.now / 30e3), m = this.colK || (this.colK = {}); if (m.q !== q) { m.q = q; m.c = PW.airColumn(w.region, w.now, w.seed, w.weatherLean || null); m.t = w.now; }
+    return Object.assign({}, m.c, { ahead: m.c.ahead - (w.now - m.t) / 1000 }); }
   skyLean() { const w = this.world, [el, az] = w.sun ? w.sun() : [30, 180], low = w.weather === "clear" && el > -4 && el < 9, grand = w.weather === "clear" && w.vistaMid != null;
     const glow = low && grand && (PW.VISTA.sky[w.vistaKind] || {}).faces === (az < 180 ? "dawn" : "dusk"), side = glow ? (az < 180 ? -1 : 1) : 0;
     return low || grand ? { key: (low ? "low" : "") + (grand ? "grand" : "") + (glow ? "glow" + side : ""), sheetK: glow ? 4 : low ? 2.5 : 1, grand, side } : null; }

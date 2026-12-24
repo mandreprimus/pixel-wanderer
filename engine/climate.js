@@ -310,7 +310,19 @@ function airState(region, cl, el = 30, weather = "clear", canopy = 0, ash = 0) {
   const low = parts.mist + parts.fog * 0.3, deep = canopy ? 40 : low > 0 ? (parts.mist * (6 + 1.6 * clamp(el, 0, 10)) + parts.fog * 0.3 * 22) / low : 22;
   return { beta, T, tauA, lie, deep, col, scat, parts, roof: canopy };
 }
+/* The air over a country now, as its clouds are made of it (stage.js CloudField):
+ *  - base: the height where rising air clouds over, metres: some 125 for each degree between the temperature and the dew point; dry: how dry the air is that they mix with, and are torn by (0..1);
+ *  - was, since: the last weather that was not fair, and how long it has been gone, s (washed, restless air behind a front: towers); next, ahead: the weather to come, and when, s (the high and
+ *    middle cloud run before it; its edge comes over the land); storm: how far off in time a storm is, past or to come, s (its towers' heads spread out into a veil). */
+const FRONT_FAR = 4 * 3600e3;
+function airColumn(region, t, seed = 0, lean = null) {
+  const at = (u) => { const s = skyAt(region, u, seed, lean); return { s, wx: weatherOf(region, u, seed, s.sky) }; }, now = at(t), T = tempAt(region, t, seed, skyCloud(now.s.sky)), Td = dewAt(region, t, seed, now.s.sky);
+  const out = { base: clamp(125 * (T - Td), 450, 2400), dry: 1 - rh(T, Td), was: null, since: Infinity, next: null, ahead: Infinity, storm: Infinity };
+  for (let u = now.s.end + 1000; u < t + FRONT_FAR;) { const q = at(u), d = (q.s.start - t) / 1000; if (out.next === null && q.wx !== now.wx) { out.next = q.wx; out.ahead = d; } if (q.wx === "storm") { out.storm = Math.min(out.storm, d); break; } u = q.s.end + 1000; }
+  for (let u = now.s.start - 1000; u > t - FRONT_FAR;) { const q = at(u), d = (t - q.s.end) / 1000; if (out.was === null && q.wx !== "clear") { out.was = q.wx; out.since = d; } if (q.wx === "storm") { out.storm = Math.min(out.storm, d); break; } u = q.s.start - 1000; }
+  return out;
+}
 /* A spell's sky from a weather name (a pinned weather, an old name): what the air then makes of it. */
 const skyOf = (wx) => wx === "rain" || wx === "snow" || wx === "shower" ? "wet" : wx === "gale" ? "storm" : wx || "clear";
-Object.assign(PX, { airState, historyAt, phenology, landKey, parseLand, snowLineOf, skyAt, countryWeather, snowLying, groundWet, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
+Object.assign(PX, { airState, airColumn, historyAt, phenology, landKey, parseLand, snowLineOf, skyAt, countryWeather, snowLying, groundWet, yearPhase, tempAt, meanAt, dewAt, relHumidity: rh, windAt, weatherOf, climateAt, skyOf, COLD_SNOW, FOG_WIND });
 })(typeof self !== "undefined" ? self : this);

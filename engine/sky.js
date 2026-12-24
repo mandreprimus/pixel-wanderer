@@ -1,12 +1,12 @@
 /* Pixel Wanderer: sky, light and clouds, driven continuously by the real sun's elevation, the
  * day's own character, the region and the weather. A port of sky.py.
  *
- * lightState runs on the page every frame (it is cheap); renderSky, cloudMask and renderSheet run
+ * lightState runs on the page every frame (it is cheap); renderSky and renderSheet run
  * in the workers. */
 (function (G) {
 "use strict";
 const PX = G.PX;
-const { W, H, HORIZON, bayer, hash2, hash01, fbm1, fbm2, lerp, C, clamp, Layer, genCloud } = PX;
+const { W, H, HORIZON, bayer, hash2, hash01, fbm1, fbm2, lerp, C, clamp, Layer } = PX;
 
 const v3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const sc3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
@@ -59,13 +59,15 @@ function formOf(A, kept, e) {
   kept.set(k, r); return r;
 }
 /* A cloud's own light: the sun as it stands from up there, km high and off degrees nearer the sunset (or farther from it) than we are, thrown back by
- * its lit side; the dome's on its shaded side, with a little of the sun's come through. So one evening the low clouds go grey while the high still
- * burn, gold turning to red as the ground's edge comes up between them and the sun. -> { lit, shade }, as seen (display). */
-function cloudsBy(D, el, tint, dfac, night, dark) {
-  const kept = new Map(), top = Math.max(...tint), soft = tint.map((v) => Math.sqrt(v / top)), n = (c, k) => c.map((v, i) => v + PX.srgb2lin(night[1][i]) * dark * k);
-  return (km, off = 0) => { const k = km + "|" + off; let r = kept.get(k); if (r) return r; const S = [-0.8, -0.4, 0, 0.4, 0.8].reduce((a, o, i) => { const c = D.sunAt(off + o, km * (1 + 0.06 * (i - 2))); return a.map((v, q) => v + c[q] / 5); }, [0, 0, 0]).map((v) => v * Math.max(0.15, dfac)), low = 1 - smooth(4, 14, el);   // (thin cloud near a low sun is lit through; a cloud is not one place: its light is taken over its own depth and breadth)
-    const lit = [0, 1, 2].map((i) => (S[i] * (0.50 - 0.16 * low) + D.mean[i])), shade = [0, 1, 2].map((i) => S[i] * (0.085 - 0.01 * low) + D.mean[i] * 0.95);
-    r = { lit: clip3(n(D.show(lit).map((v, i) => v * soft[i]), 1.5).map(PX.lin2srgb)), shade: clip3(n(D.show(shade).map((v, i) => v * soft[i]), 0.8).map(PX.lin2srgb)) }; kept.set(k, r); return r; };
+ * its lit side; the dome's on its shaded side, bluer than its lit one, with a little of the sun's come through. So one evening the low clouds go grey while the high still
+ * burn, gold turning to red as the ground's edge comes up between them and the sun. The eye opens for the lit side, and the shaded one is as much darker as it is
+ * (each opened for by itself, the two came out nearly alike). By night the dark cloud's own colour, and on its lit side the moon's (moon: its light against the night sky's, by
+ * channel). -> { lit, shade }, as seen (display). */
+function cloudsBy(D, el, tint, dfac, night, dark, about, moon = null) {   // about: the sky as drawn round it, which its shaded side faces
+  const kept = new Map(), top = Math.max(...tint), soft = tint.map((v) => Math.pow(v / top, 0.25)), own = night[1].map(PX.srgb2lin), sky = about.map(PX.srgb2lin), skyL = Math.max(1e-6, lumi(sky));
+  return (km, off = 0) => { const k = km + "|" + off; let r = kept.get(k); if (r) return r; const S = [-0.8, -0.4, 0, 0.4, 0.8].reduce((a, o, i) => { const c = D.sunAt(off + o, km * (1 + 0.06 * (i - 2))); return a.map((v, q) => v + c[q] / 5); }, [0, 0, 0]).map((v) => v * Math.max(0.15, dfac)), low = 1 - smooth(4, 14, el);   // (thin cloud near a low sun is lit through; a cloud is not one place: its light is taken over a little of the sun's way and of its own height)
+    const lit = S.map((v, i) => v * (0.50 - 0.16 * low) + D.mean[i]), seen = D.show(lit), L = lumi(seen), dim = clamp(lumi(D.mean) * 1.15 / Math.max(1e-9, lumi(lit)), 0.24, 0.8), shade = sky.map((v, i) => L * dim * (0.88 * v / skyL + 0.12 * seen[i] / Math.max(1e-9, L)));
+    r = { lit: clip3(seen.map((v, i) => v * soft[i] + own[i] * dark * (1 + (moon ? moon[i] : 0))).map(PX.lin2srgb)), shade: clip3(shade.map((v, i) => v + own[i] * dark * 0.6).map(PX.lin2srgb)) }; kept.set(k, r); return r; };
 }
 /* Everything a frame needs to colour itself. Continuous in sun elevation. */
 function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weatherMix, air = null) {
@@ -100,7 +102,7 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   let contrast = CONTRAST[weather];
   if (night > 0.5) contrast *= 0.94;
   const off = PX.off, has = (t) => !!(off && off.has(t));
-  const cover = clamp(air.cover || 0, 0, 1) * 0.28 * (1 - smooth(5, 14, el)) * smooth(-7, -3, el), under = v3(v3(top, mid, 0.4), cloudsBy(D, el, tint(12), dfac, [ntop, nbot], dark)(5, 0).lit, cover);   // (a sky of lit cloud lights the land in its own colour)
+  const cover = clamp(air.cover || 0, 0, 1) * 0.28 * (1 - smooth(5, 14, el)) * smooth(-7, -3, el), under = v3(v3(top, mid, 0.4), cloudsBy(D, el, tint(12), dfac, [ntop, nbot], dark, v3(top, mid, 0.4))(5, 0).lit, cover);   // (a sky of lit cloud lights the land in its own colour)
   const S = PX.lightSources(el, moonEl, moonIllum, dfac, afac, under, sc3(v3(top, mid, 0.5), 1), air, D.form);
   // the light's books (pw ledger: PX.off src-sun, src-moon, src-sky): a source switched off gives nothing; the exposure is
   // the whole scene's whatever is off, so the sources' pictures add up to the whole
@@ -111,7 +113,8 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
   if (dark > 0 && dfac < 1) { const k = 1 + (clamp(Math.pow(lumOf(S.sky.Hu) * 1e5 / STARS_LUX, 0.4), 0.4, 1.1) - 1) * dark * (1 - dfac); top = sc3(top, k); mid = sc3(mid, k); bot = sc3(bot, k); nightCloud = sc3(nbot, k); }
   // a town's lamps on the sky over it (air.town), as they light the land from there (lightSources): warm on the cloud, lowest brightest, a haze of it on a clear night
   if (air.town && dark > 0) { const k = air.town * dark * (0.08 + 0.92 * (1 - dfac)), lit = (c, q) => c.map((v, i) => PX.lin2srgb(PX.srgb2lin(v) + [0.032, 0.020, 0.0105][i] * k * q)); top = lit(top, 0.55); mid = lit(mid, 1); bot = lit(bot, 1.35); nightCloud = lit(nightCloud, 1); }
-  const cloudLight = cloudsBy(D, el, tint(12), dfac, [ntop, nightCloud], dark);
+  const moonOn = dark > 0 ? E.D.map((v, i) => Math.min(3, 0.9 * v / Math.max(1e-6, E.Hu[i]))) : null;
+  const cloudLight = cloudsBy(D, el, tint(12), dfac, [ntop, nightCloud], dark, v3(top, mid, 0.35), moonOn);
   if (!on.sky) { top = mid = bot = [0, 0, 0]; }   // (the sky's own light off: the dome and the haze it scatters are dark)
   if (!on.sky && !on.sun) bot = [0, 0, 0];
   const lin2s = PX.lin2srgb, mult = [0, 1, 2].map((i) => lin2s(E.D[i] + PX.skyOut(E, i)));   // the light on a surface facing out, in the sun (what every flat colour is lit by)
@@ -145,10 +148,13 @@ function lightState(region, el, weather, dayp, morning, moonEl, moonIllum, weath
  *  - a town's or a city's lamps thrown back by the cloud over it (air.town): up to some 0.1 lux, warm; a clear sky throws back a twelfth of that;
  *  - weather: cloud takes the direct light and gives part of it back as the sky's (WEATHER_DIM: what is left direct, how
  *    much of the clear sky and of the cloud-scattered sun the dome gives);
- *  - the bounce: the ground's light back up, its albedo 0.18 (earth, grass), up to 0.8 as snow covers it (air.snow, 0..1:
+ *  - the bounce: the ground's light back up, by the ground's own colour (air.ground, as the season has it): green off grass, near half of it off salt,
+ *    little off basalt; up to 0.8, white, as snow covers it (air.snow, 0..1:
  *    Warren and Wiscombe 1980, a fresh snow's) - so what stands in snow is lit from below, and its shaded side is not dark. */
 const SKY_LUX = [[-20, 0.0004], [-18, 0.0008], [-15, 0.002], [-12, 0.008], [-9, 0.3], [-6, 3.4], [-4, 15], [-2, 80], [0, 400], [2, 1500], [4, 3000],
   [6, 5000], [10, 8000], [20, 13000], [30, 16000], [45, 19000], [60, 21000], [90, 22000]];
+/* How much of each colour the ground throws back: a palette's ground is painted for a picture, about twice as light as the thing itself (a painted grass 0.33, a meadow 0.18). */
+const albedoOf = (ground, snow) => [0, 1, 2].map((i) => { const a = ground ? 0.55 * PX.srgb2lin(ground[i] / 255) : ALBEDO; return a + (SNOW_ALBEDO - a) * snow; });
 const lerpLog = (keys, x) => { if (x <= keys[0][0]) return keys[0][1]; for (let i = 0; i < keys.length - 1; i++) { const [a, va] = keys[i], [b, vb] = keys[i + 1];
   if (x <= b) return Math.exp(Math.log(va) + (Math.log(vb) - Math.log(va)) * (x - a) / (b - a)); } return keys[keys.length - 1][1]; };
 const LAMBDA = [0.68, 0.55, 0.45], RAYLEIGH = [0.042, 0.098, 0.22];   // red, green, blue (um), and the clean air's optical depth at the zenith
@@ -210,7 +216,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
   sky.Hu = sky.Hu.map((v, i) => v + sun.Hu[i] + moon.Hu[i]); sun.Hu = [0, 0, 0]; moon.Hu = [0, 0, 0];
   // under a roof of leaves most of the dome is shut out, and what comes down has come through them, greener; the sun strikes the floor in flecks, so little of it is thrown back up; and the eye opens to the shade it stands in (seen)
   const roof = air && air.roof || 0, through = [0.30, 0.42, 0.24].map((v) => 1 + (v - 1) * roof); sky.Hu = sky.Hu.map((v, i) => v * through[i]); for (const k of ["Hx", "Hz", "Hb"]) sky[k] = sky[k].map((v, i) => v * through[i] * (1 - roof)); for (const q of [sun, moon]) q.H = q.H.map((v) => v * (1 - 0.7 * roof));
-  return { sun, moon, sky, moon2, albedo: ALBEDO + (SNOW_ALBEDO - ALBEDO) * ((air && air.snow) || 0), seen: 1 - 0.5 * roof, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN) };
+  return { sun, moon, sky, moon2, albedo: albedoOf(air && air.ground, (air && air.snow) || 0), seen: 1 - 0.5 * roof, moonDir: { r: m1.o.r, el: m1.o.el, az: m1.o.az, illum: m1.o.illum, id: m1.o.id }, moonSun: lumOf(moonN) > lumOf(sunN) };
 };
 /* The bounce and the sum, the sources switched as asked (on: { sun, moon, sky }), and the exposure from the whole scene
  * (so a source's picture alone and the whole add up). The exposure: the eye adapting to the scene's key (the light on a
@@ -229,7 +235,7 @@ PX.lightSources = function (el, moonEl, moonIllum, dfac, afac, skyHue, nightHue,
 const KEY_SHOW = [[-3.6, 0.036], [-2.9, 0.064], [-2.5, 0.07], [-1.5, 0.105], [-0.8, 0.27], [0.5, 0.275], [1.3, 0.30], [2.3, 0.38], [3.0, 0.46], [3.5, 0.54], [4.0, 0.67], [4.3, 0.8], [4.9, 1.08], [5.3, 1.1]];
 PX.exposeSources = function (S, on) {
   const sum = (f) => [0, 1, 2].map((i) => f("sun", i) + f("moon", i) + f("sky", i));
-  const back = (s, i, a) => a * (S[s].H[i] + S[s].Hu[i]), bounce = (s, i) => back(s, i, S.albedo);               // the ground's light back up: its own light from the sun's beam and the dome
+  const back = (s, i, a) => a * (S[s].H[i] + S[s].Hu[i]), bounce = (s, i) => back(s, i, S.albedo[i]);               // the ground's light back up: its own light from the sun's beam and the dome
   const m2 = S.moon2, key = sum((s, i) => S[s].D[i] * (S.seen ?? 1) + (S[s].Hu[i] + back(s, i, ALBEDO)) / 2 + (s === "moon" && m2 ? m2.D[i] + ALBEDO * m2.H[i] / 2 : 0)),   // (the key: the eye adapts to the light that falls, over common ground - snow dazzles)
     kl = Math.max(1e-12, lumOf(key));
   const show = PX.srgb2lin(interp(KEY_SHOW, Math.log10(kl * 1e5))), X = show / kl;
@@ -482,34 +488,6 @@ function renderSky(LS, sun, moonList, hour, aurora = 0, clear = 1, grade = [1, [
   return out;
 }
 
-/* One cloud's grey shading mask (lit = 1, shade = 0) and coverage, trimmed to its bounds. */
-function cloudMask(kind, seed, size) {
-  // headroom, so tall puffs are never cut flat - grown with the cloud: a high-summer cumulus is drawn up to ~3.8 times the
-  // size these were made for, and ran off its canvas (flat tops, a straight right edge)
-  const form = kind.puffs, tw = kind === "tower" || kind === "congestus", k = form ? size : Math.max(1, size), [Wc, Hc] = (form ? [1.3, 0.7] : tw ? [180, 130] : [200, 84]).map((v) => Math.ceil(v * k));   // (form: a given shape - genCloud)
-  const base = Hc * (form ? 0.5 : tw ? 0.93 : 0.7);
-  const L = new Layer(Wc, Hc), N = Wc * Hc;
-  L.cloudGeo = { dx: new Float32Array(N), dy: new Float32Array(N), alt: new Float32Array(N), on: new Uint8Array(N) };   // (each puff's shape, where it shows: engine drawClouds lights it by the light's true side)
-  genCloud(L, Wc / 2, base, seed, [255, 255, 255], [0, 0, 0], size, kind);
-  const LL = new Layer(Wc, Hc); genCloud(LL, Wc / 2, base, seed, [255, 255, 255], [0, 0, 0], size, kind, -1);   // the same cloud lit from the left
-  let x0 = Wc, x1 = -1, y0 = Hc, y1 = -1;
-  for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++)
-    if (L.a[y * Wc + x] > 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  if (form) { x0 = y0 = 0; x1 = Wc - 1; y1 = Hc - 1; }   // (it moves as it goes: one size of picture, whatever its pose)
-  if (x1 < 0) return { g: new Float32Array(1), a: new Float32Array(1), ox: 0, oy: 0, w: 1, h: 1 };
-  const w = x1 - x0 + 1, h = y1 - y0 + 1, g = new Float32Array(w * h), gL = new Float32Array(w * h), a = new Float32Array(w * h), G = L.cloudGeo;
-  let geo = null; for (let i = 0; i < N && !geo; i++) if (G.on[i]) geo = { dx: new Float32Array(w * h), dy: new Float32Array(w * h), alt: new Float32Array(w * h), on: new Uint8Array(w * h) };
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = (y + y0) * Wc + x + x0, j = y * w + x;
-    g[j] = L.rgb[i * 3]; gL[j] = LL.a[i] ? LL.rgb[i * 3] : L.rgb[i * 3]; a[j] = L.a[i];
-    if (geo && G.on[i]) { geo.dx[j] = G.dx[i]; geo.dy[j] = G.dy[i]; geo.alt[j] = G.alt[i]; geo.on[j] = 1; }
-  }
-  // (geo: the puffs' shapes, lit at draw time by the light's side - PX.cloudTone. Lit from the right and from the left and
-  // the two blended by where the sun stood, the two sets of terminators crossed in wedges of half-tone: a low-poly cloud
-  // beside the round ones)
-  return { g, gL, a, geo, ox: x0 - Wc / 2, oy: y0 - base + (tw ? 35 : 0), w, h };   // towers stand where they always did
-}
-
 /* ---------------------------------------------------------------- the sky in depth
  * Every cloud is a thing in the world, seen through the one camera (camera.js PX.CAM): at an altitude A above the path
  * and a distance Z, its base stands at row HOR - F (A - HC) / Z, it spans F / Z pixels a metre, the wind moves it in
@@ -522,9 +500,8 @@ function cloudMask(kind, seed, size) {
  *   the puffs above or below it are covered or not by where each row meets it (engine drawClouds).
  * The camera's walk moves the sky by one pace in metres (SKY_WALK: the far ranges' own pace at their 4 km, so a cloud as
  * far as a range scrolls with it): the whole sky moves as one rigid world, nearer rows faster. */
-const CLOUD_ALT = { cumulus: [1100, 1800], congestus: [1000, 1400], tower: [700, 1000], stratus: [300, 650] };   // the base, metres
-const CLOUD_SPAN = { cumulus: [700, 1900], congestus: [1800, 3500], tower: [7000, 12000], stratus: [900, 2600] };   // across, metres
-const CLOUD_REFW = { cumulus: 49, congestus: 55, tower: 64, stratus: 62 };   // a mask's width in px at size 1 (cloudMask, measured)
+const CLOUD_ALT = { cumulus: [1100, 1800], great: [1000, 1400], tower: [700, 1000], stratus: [300, 650] };   // the base, metres
+const CLOUD_UNIT = { cumulus: [1300, 3200], great: [11500, 11500], tower: [10000, 14000], stratus: [900, 2200] };   // the scale it is grown at, metres (clouds.js: a share)
 const SHEET_ALT = { overcast: 1100, snow: 900, rain: 700, storm: 600, mackerel: 5200, cirrus: 10500 };
 const EARTH_R = 6.371e6, AIR_HS = 1200;            // the Earth's radius; the hazy air's scale height (metres)
 let SKY_WALK = null;                                // metres the sky moves for each pixel the camera walks
@@ -554,10 +531,12 @@ function fbmP(u, v, N, bx, by, seed, oct) {
   return s / n;
 }
 /* A sheet's field: N x N cells of SHEET_CELL metres, wrapping (0..1, its density). The deck: rolls and lumps of stratus,
- * warped; cirrus: long streaks (along the field's u; the wind aloft turns them, renderSheet's theta), hooked by a warp;
- * altocumulus (mackerel): small cells in patches and bands. */
+ * warped; cirrus: where its heads stand thick, in bands and patches (streaks draws the ice they shed);
+ * altocumulus (mackerel): where its cells stand thick, in patches and bands (flock draws the cells). */
 const SHEET_N = 512, SHEET_CELL = { deck: 80, cirrus: 150, mackerel: 40 };
+const FIELDS = {};
 function sheetField(kind) {
+  if (FIELDS[kind]) return FIELDS[kind];
   const N = SHEET_N, f = new Float32Array(N * N), s = { deck: 4141, cirrus: 5151, mackerel: 6161 }[kind];
   for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
     let d;
@@ -569,85 +548,104 @@ function sheetField(kind) {
       const streak = fbmP(u, wv, N, 4, 40, s, 3), patch = fbmP(u, v, N, 6, 6, s + 2, 3);
       d = Math.pow(clamp(streak * 1.25 - 0.2, 0, 1), 1.6) * 0.8 + (patch - 0.5) * 0.9;
     } else {
-      // cells: the nearest of a jittered point a cell (64 cells across), its bump; in patches (fbm) and lying in bands
-      const G = 40, cu = u * G / N, cv = v * G / N, iu = Math.floor(cu), iv = Math.floor(cv); let best = 9;
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const pu = ((iu + i) % G + G) % G, pv = ((iv + j) % G + G) % G;
-        const px = iu + i + 0.2 + 0.6 * hash2(pu, pv, s), py = iv + j + 0.2 + 0.6 * hash2(pu, pv, s + 1), dd = Math.hypot(cu - px, (cv - py) * 1.3); if (dd < best) best = dd; }
+      // how thickly its cells stand: in patches (fbm) and lying in bands
       const patch = fbmP(u, v, N, 4, 8, s + 2, 4), band = 0.5 + 0.5 * Math.sin((v / N) * 2 * Math.PI * 9 + 6 * (fbmP(u, v, N, 3, 3, s + 3, 2) - 0.5));
-      d = clamp(1 - best / 0.75, 0, 1) * clamp((patch - 0.38) * 3 + 0.25 * band, 0, 1);
+      d = clamp((patch - 0.38) * 3 + 0.25 * band, 0, 1);
     }
     f[v * N + u] = d;
   }
-  return f;
+  return (FIELDS[kind] = f);
 }
-const FIELDS = {};
-/* A field and its mip levels (each half the last, averaged): a far row's pixel spans many cells, and sampled from the
- * full field it aliased into specks and streaks toward the horizon. */
-function sheetMips(key) {
-  if (FIELDS[key]) return FIELDS[key];
-  const L = [{ n: SHEET_N, f: sheetField(key) }];
-  while (L[L.length - 1].n > 8) { const { n, f } = L[L.length - 1], m = n >> 1, g = new Float32Array(m * m);
-    for (let v = 0; v < m; v++) for (let u = 0; u < m; u++) g[v * m + u] = (f[2 * v * n + 2 * u] + f[2 * v * n + 2 * u + 1] + f[(2 * v + 1) * n + 2 * u] + f[(2 * v + 1) * n + 2 * u + 1]) / 4;
-    L.push({ n: m, f: g }); }
-  return (FIELDS[key] = L);
+/* A sheet that is made of clouds, as the screen sees it (renderSheet's arguments and picture): one a cell of its field, each with a height of its own as well as a breadth, so round
+ * to the eye however slantwise the sheet is seen; drawn far to near. FLOCKS, in shares of the sheet's height: cell: from one to the next; far: how far off they are told apart; heads: how many billows each has on its body; thin: whether they dwindle toward
+ * there (altocumulus: nearer than the great clouds stand, CloudField) or run on to the horizon (a deck's); least, more: a cloud's radius in shares of a cell, where the field is thin and how
+ * much more where it is thick; tall: its height to its breadth; thr: the field's value where clouds begin, from the cover. */
+const FLOCKS = {
+  mackerel: { cell: 0.123, far: 8.4, heads: 5, thin: true, least: 0.34, more: 0.50, tall: 0.50, thr: (cov) => 0.28 + (1 - cov) * 0.8 },
+  deck: { cell: 0.42, far: 38, heads: 9, thin: false, least: 0.55, more: 0.60, tall: 0.55, thr: (cov) => 0.16 + (1 - cov) * 0.9 } };
+const ROLL = 4600;                                   // metres from one roll to the next, where the wind above a sheet outruns the wind below it and rolls it up across its way (P.shear, 0..1)
+/* The mean of a picture's values about each pixel, over those there are (> -1), n(row) pixels each way: across, then down. */
+function calm(V, w, h, n) {
+  const pass = (src, len, rows, dx, dy, reach) => { const dst = new Float32Array(src.length).fill(-1), sum = new Float64Array(len + 1), cnt = new Int32Array(len + 1);
+    for (let r = 0; r < rows; r++) { for (let q = 0; q < len; q++) { const v = src[r * dy + q * dx], on = v > -1; sum[q + 1] = sum[q] + (on ? v : 0); cnt[q + 1] = cnt[q] + (on ? 1 : 0); }
+      for (let q = 0; q < len; q++) { if (!(src[r * dy + q * dx] > -1)) continue; const k = reach(r, q), a = Math.max(0, q - k), b = Math.min(len, q + k + 1); dst[r * dy + q * dx] = (sum[b] - sum[a]) / (cnt[b] - cnt[a]); } } return dst; };
+  return pass(pass(V, w, h, 1, w, (r) => n(r)), h, w, w, 1, (r, q) => Math.ceil(n(q) * 0.6));
 }
-/* One sheet as the screen sees it now: RGBA, W + 2 MG wide (MG columns beyond each edge, for the page to slide each row
- * by its own pace until the next is made: engine drawClouds), down to the horizon's row. Each row meets the sheet at its distance
- * (skyDist); each pixel's place in the world: X along (the camera's walk walk metres and the wind's drift wind metres
- * taken in) and that distance; the field turned by theta (the wind aloft) and offset by the day's own place (ou, ov),
- * read at the mip level of the pixel's footprint across, and a few times down the row's depth (far rows span
- * kilometres of it). cov: how much of the sky it covers (0..1). P: the colours, already graded - { sh, hi, lit, shade, hz }
- * and the air's beta; night 0..1; side: where the sun is (-1 left .. 1 right), for the cells' lit edge. */
-function renderSheet(kind, A, cov, walk, wind, theta, ou, ov, P, MG = 0) {
-  const key = kind === "cirrus" || kind === "mackerel" ? kind : "deck", M = sheetMips(key);
-  const N = SHEET_N, cell = SHEET_CELL[key], HR = Math.ceil(PX.CAM.HOR), F = PX.CAM.F, WR = W + 2 * MG, out = new Uint8ClampedArray(WR * HR * 4);
-  const ct = Math.cos(theta), st = Math.sin(theta), LS = { beta: P.beta }, thr = 1 - cov;
-  const at1 = (lv, u, v) => { const { n, f } = M[lv], k = n / N; u = u * k - 0.5; v = v * k - 0.5; u -= Math.floor(u / n) * n; v -= Math.floor(v / n) * n;
-    const iu = u | 0, iv = v | 0, fu = u - iu, fv = v - iv, u1 = (iu + 1) % n, v1 = (iv + 1) % n;
-    return (f[iv * n + iu] * (1 - fu) + f[iv * n + u1] * fu) * (1 - fv) + (f[v1 * n + iu] * (1 - fu) + f[v1 * n + u1] * fu) * fv; };
-  const at = (X, Z, lod) => { const u = (X * ct + Z * st) / cell + ou, v = (-X * st + Z * ct) / cell + ov;
-    const l0 = Math.min(M.length - 1, Math.floor(lod)), l1 = Math.min(M.length - 1, l0 + 1), t = lod - Math.floor(lod);
-    return t > 0 && l1 !== l0 ? at1(l0, u, v) * (1 - t) + at1(l1, u, v) * t : at1(l0, u, v); };
-  const ZMAX = 160000, Ztop = skyDist(A, 0.5);
-  const litAt = (X, Z, T = P.lits) => { const v = clamp((X * P.toSun[0] + Z * P.toSun[1]) / 111000 / 0.5 + 3, 0, 5.999), i = v | 0; return v3(T[i], T[i + 1], v - i); };   // (the sun stands higher for what is nearer the sunset: a degree in 111 km)
-  for (let y = 0; y < HR; y++) {
-    const Z = skyDist(A, y + 0.5); if (!(Z < ZMAX)) break;
-    const Zn = skyDist(A, y), Zf = Math.min(ZMAX * 2, skyDist(A, y + 1)), dZ = Math.max(1, Zf - Zn);   // (the row's depth on the sheet: its top edge near, its foot far)
-    const hz = skyHaze(LS, A, Z), fade = clamp((ZMAX - Z) / (ZMAX * 0.5), 0, 1), mpp = Z / F;   // (metres a pixel across)
-    const ns = Math.max(1, Math.min(6, Math.round(dZ / Math.max(mpp, cell)))), lod = Math.max(0, Math.log2(Math.sqrt(mpp * dZ / ns) / cell));   // (the footprint: across a pixel, and down its share of the row)
-    const down = clamp(Math.log(Z / Ztop) / Math.log(40), 0, 1);   // 0 overhead .. 1 far off (the base seen edge-on)
-    for (let x = 0; x < WR; x++) {
-      const X = (x - MG + 0.5 - W / 2) * mpp + walk + wind;
-      let d = 0; for (let k = 0; k < ns; k++) d += at(X, Zn + dZ * (k + 0.5) / ns, lod); d /= ns;
-      if (d <= thr) continue;
-      const bay = (B4S[(y & 3) * 4 + (x & 3)] + 0.5) / 16, th = clamp((d - thr) / 0.3, 0, 1);
-      // clean painted steps, dithered only in a narrow band at each step's edge
-      const step = (t) => Math.min(3, Math.max(0, Math.floor(t * 3 + 0.5 + (bay - 0.5) * 0.2))) / 3;
-      let c, a;
-      if (key === "deck") {
-        // its base: darker where thicker (less light comes through), lighter far off (its base seen edge-on, its sides lit),
-        // its thin edges lighter (the light through them); four painted values
-        const q = step(clamp(0.18 + 0.6 * down + 1.7 * (0.5 - d) + 0.5 * (1 - th) * (1 - th), 0, 1));
-        c = [0, 1, 2].map((j) => P.sh[j] * 0.9 + P.hi[j] * q);
-        a = th > 0.1 ? 1 : th > 0.035 ? 0.6 : 0;
-      } else if (key === "cirrus") {
-        // thin ice: the sun's light through it, as much as there is of it
-        c = litAt(X, Z); a = Math.floor(Math.min(0.8, th * 1.2) * 4 + (bay - 0.5) * 0.6 + 0.5) / 4 * (1 - 0.45 * P.night);
-      } else {
-        // a cell lit on the sun's side: the field a little toward the sun against here
-        const ds = at(X + P.side * Math.max(mpp, cell) * 1.5, Z, lod) - d, q = step(clamp(0.55 + 5 * ds + 0.3 * th, 0, 1));
-        const li = litAt(X, Z), sd = litAt(X, Z, P.shades); c = [0, 1, 2].map((j) => sd[j] + (li[j] - sd[j]) * q); a = th > 0.12 ? 1 : 0.6;
-      }
-      a *= fade; if (a <= 0) continue;
-      const o = (y * WR + x) * 4;
-      out[o] = (c[0] + (P.hz[0] - c[0]) * hz) * 255; out[o + 1] = (c[1] + (P.hz[1] - c[1]) * hz) * 255; out[o + 2] = (c[2] + (P.hz[2] - c[2]) * hz) * 255; out[o + 3] = a * 255;
+function flock(kind, A, cov, walk, wind, theta, ou, ov, P, MG) {
+  const HR = Math.ceil(PX.CAM.HOR), F = PX.CAM.F, WR = W + 2 * MG, out = new Uint8ClampedArray(WR * HR * 4), K = FLOCKS[kind], deck = kind === "deck", f = sheetField(kind), N = SHEET_N, G = Math.round(N * SHEET_CELL[kind] / (K.cell * A)), C = N * SHEET_CELL[kind] / G;
+  const ct = Math.cos(theta), st = Math.sin(theta), [sx, sy, sz] = P.sun, STEPS = 24, TN = deck ? 9 : 5, thr = K.thr(cov), w = (i, n) => ((i % n) + n) % n, ZMAX = K.far * A, Z0 = skyDist(A, -20), puffs = [], V = deck ? new Float32Array(WR * HR).fill(-1) : null, air = deck ? new Float32Array(WR * HR) : null;   // (V, air: a deck's light at each pixel, and the haze before it)
+  // its tones: lit by the sun as far off as each cloud is; a deck's from what comes through the thick of it - little, and bluer, for water takes the red - to the light that comes round it
+  const tones = deck ? null : Array.from({ length: STEPS + 1 }, (_, i) => { const v = Math.min(5.999, i / STEPS * 6), a = v | 0, S = v3(P.lits[a], P.lits[a + 1], v - a).map(PX.srgb2lin), D = v3(P.shades[a], P.shades[a + 1], v - a).map(PX.srgb2lin); return Array.from({ length: TN }, (_, t) => PX.cloudMix(S, D, t / (TN - 1)).map((c) => PX.lin2srgb(Math.min(1, c)))); });
+  const greys = deck ? Array.from({ length: TN }, (_, t) => [0, 1, 2].map((j) => { const q = t / (TN - 1); return P.sh[j] * ([0.26, 0.30, 0.38][j] * (1 - q) + 0.84 * q) + P.hi[j] * 1.25 * q * (0.35 + 0.65 * q); })) : null;
+  // a front's edge (P.front: the sheet's own X where it begins and where it ends, or null; which way it goes): past it the sheet breaks up and is gone; behind a leading edge it stands thickest, a shelf
+  const [lead, trail, dir] = P.front || [null, null, 1], edge = (X) => { let q = 0; if (lead != null) { const e = (X - lead) * dir; q += e > 0 ? -e / 2200 : 0.22 * Math.max(0, 1 + e / 5000); } if (trail != null) { const e = (trail - X) * dir; if (e > 0) q -= e / 3200; } return q; }, wave = deck ? 0 : 0.55 * (P.shear || 0);
+  // the cells within the view: its corners in the field's own turned cells (offset by the day's place: ou, ov, shares of the field)
+  const half = (Z) => (WR / 2 + 40) * Z / F, base = walk + wind, turn = (X, Z) => [(X * ct + Z * st) / C + ou / N * G, (-X * st + Z * ct) / C + ov / N * G], corners = [Z0, ZMAX].flatMap((Z) => [turn(base - half(Z), Z), turn(base + half(Z), Z)]);
+  const lo = [0, 1].map((k) => Math.floor(Math.min(...corners.map((c) => c[k]))) - 1), hi = [0, 1].map((k) => Math.ceil(Math.max(...corners.map((c) => c[k]))) + 1);
+  for (let j = lo[1]; j <= hi[1]; j++) for (let i = lo[0]; i <= hi[0]; i++) {
+    const pi = w(i, G), pj = w(j, G), a = hash2(pi, pj, 71), b = hash2(pi, pj, 72), u = i + 0.15 + 0.7 * a, v = j + 0.15 + 0.7 * b, X0 = (u - ou / N * G) * C, Z1 = (v - ov / N * G) * C, X = X0 * ct - Z1 * st, Z = X0 * st + Z1 * ct;
+    if (Z < Z0 || Z > ZMAX || Math.abs(X - base) > half(Z)) continue; const d = f[w(Math.floor(v / G * N), N) * N + w(Math.floor(u / G * N), N)] - 0.12 * hash2(pi, pj, 73) + wave * Math.sin(u * C / ROLL * 2 * Math.PI + 2.5 * f[w(pj * 7, N) * N]) + edge(X); if (d <= thr) continue;
+    puffs.push([Z, X, C * (K.least + K.more * clamp((d - thr) / 0.4, 0, 1)) * (0.55 + 0.95 * Math.pow(hash2(pi, pj, 74), 1.6)), pi, pj, d]);
+  }
+  puffs.sort((a, b) => b[0] - a[0]);
+  for (const [Z, X, r1, pi, pj, d] of puffs) {
+    const s = F / Z, h0 = skyHaze({ beta: P.beta }, A, Z), hz = deck ? h0 + (1 - h0) * 0.85 * smooth(0.35, 1, Z / ZMAX) : h0, r0 = K.thin ? r1 * Math.sqrt(clamp((ZMAX - Z) / 15000, 0, 1)) : r1, cx = (X - base) * s + W / 2 + MG, cy = skyRow(A + r0 * 0.6, Z);
+    if (r0 * s < 1.1) continue;                        // (the flock thins toward its far edge: smaller clouds, then none)
+    const down = clamp(Math.log(Z / Z0) / Math.log(20), 0, 1), thin = 1 - clamp((d - thr) / 0.34, 0, 1), own = deck ? clamp(0.05 + 0.26 * down + 1.5 * (0.52 - d) + thin * thin * (0.30 + 0.45 * clamp(0.3 + (cx - WR / 2) / (WR / 2) * sx * 1.2, 0, 1)) , 0.02, 0.92) : 0.62 * clamp((d - thr - 0.10) / 0.35, 0, 1);   // (a deck: dark where it is thick, lighter far off, where its sides are seen; where it is thin the light comes through, most toward the sun; a flock: how much of the light its thick part keeps out)
+    const T = deck ? null : (tones[Math.round(clamp((X * P.toSun[0] + Z * P.toSun[1]) / 111000 / 0.5 + 3, 0, 6) / 6 * STEPS)]).map((c) => c.map((q, i) => (q + (P.hz[i] - q) * hz) * 255));
+    for (let n = 0; n <= K.heads; n++) {               // (its body, and the heads on it; a deck's hang about its underside, as many as there is room to tell apart)
+      if (deck && n > 3 && r0 * s < 5) break;
+      const h = hash2(pi, pj, 80 + n), h2 = hash2(pi, pj, 100 + n), R0 = r0 * s; let r = R0 * 0.8, x0 = cx, y0 = cy, ry = r * K.tall;
+      if (n && deck) { const a = n * 2.39996 + 1.5 * h2, e = 0.35 + 0.5 * h; r = R0 * (0.24 + 0.26 * h2); x0 += Math.cos(a) * e * R0; y0 += Math.sin(a) * e * R0 * K.tall; ry = r * 0.72; }
+      else if (n) { r = R0 * (0.45 + 0.25 * h); x0 += ((n - 3) * 0.42 + 0.5 * (h - 0.5)) * R0; y0 -= (0.10 + 0.45 * h * (n === 3 ? 1.3 : 0.7)) * R0; ry = r * 0.85; }
+      for (let y = Math.max(0, Math.ceil(y0 - ry - 0.5)), ye = Math.min(HR - 1, Math.floor(y0 + ry - 0.5)); y <= ye; y++) for (let x = Math.max(0, Math.ceil(x0 - r - 0.5)), xe = Math.min(WR - 1, Math.floor(x0 + r - 0.5)); x <= xe; x++) {
+        const nx = (x + 0.5 - x0) / r, ny = (y0 - y - 0.5) / ry, q = 1 - nx * nx - ny * ny; if (q < 0) continue; const nz = -Math.sqrt(q);
+        const o = y * WR + x; if (deck) { V[o] = own + 0.24 * (0.30 * nx * Math.sign(sx) + 0.62 * ny - 0.75 * nz - 0.42) + (n ? 0.10 * (h2 - 0.5) : 0); air[o] = hz; continue; }
+        const t = clamp(Math.floor((0.62 - own + clamp(r / 11, 0.3, 1) * (0.42 * (nx * sx + ny * sy + nz * (sz * 0.45 - 0.2)) + 0.12 * ny) + 0.16 * (h2 - 0.5)) * TN), 0, TN - 1), c = T[t]; out[o * 4] = c[0]; out[o * 4 + 1] = c[1]; out[o * 4 + 2] = c[2]; out[o * 4 + 3] = 255; }
     }
   }
+  // a deck is one body: its billows, lit from all about, melt into each other, the more the nearer (and the larger) they are
+  if (deck) { const B = calm(V, WR, HR, (y) => clamp(Math.round(9 * Math.pow(1 - y / HR, 1.3)), 0, 9)); for (let o = 0; o < WR * HR; o++) if (V[o] > -1) { const t = clamp(Math.floor((B[o] + 0.42 * (V[o] - B[o])) * TN), 0, TN - 1), hz = air[o]; for (let i = 0; i < 3; i++) out[o * 4 + i] = (greys[t][i] + (P.hz[i] - greys[t][i]) * hz) * 255; out[o * 4 + 3] = 255; } }
   return out;
 }
-const B4S = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+/* The value a sheet's field is over in this share of it. */
+const RANKS = {}, overOf = (kind, share) => { const v = RANKS[kind] || (RANKS[kind] = sheetField(kind).filter((_, i) => i % 61 === 0).sort()); return v[clamp(Math.floor((1 - share) * v.length), 0, v.length - 1)]; };
+/* Cirrus as the screen sees it (renderSheet's arguments and picture): ice falling. Each head, high up, sheds a tuft of strands that drop into slower wind and are left behind it,
+ * long hooks combed one way (mares' tails); so thin that the sky shows through, thicker where strands lie over each other. Where the heads stand thick is the sheet's field. */
+const CIRRUS = { cell: 8000, far: 150000 };           // metres: from one head to the next; how far off they are drawn
+function streaks(A, cov, walk, wind, theta, ou, ov, P, MG) {
+  const HR = Math.ceil(PX.CAM.HOR), F = PX.CAM.F, WR = W + 2 * MG, ice = new Float32Array(WR * HR), way = new Float32Array(WR * HR), out = new Uint8ClampedArray(WR * HR * 4), f = sheetField("cirrus"), N = SHEET_N, G = Math.round(N * SHEET_CELL.cirrus / CIRRUS.cell), C = N * SHEET_CELL.cirrus / G;
+  const ct = Math.cos(theta), st = Math.sin(theta), w = (i, n) => ((i % n) + n) % n, Z0 = skyDist(A, 0) * 0.6, base = walk + wind, half = (Z) => (WR / 2) * Z / F + 26000, thr = overOf("cirrus", cov);
+  const turn = (X, Z) => [(X * ct + Z * st) / C + ou / N * G, (-X * st + Z * ct) / C + ov / N * G], corners = [Z0, CIRRUS.far].flatMap((Z) => [turn(base - half(Z), Z), turn(base + half(Z), Z)]);
+  const lo = [0, 1].map((k) => Math.floor(Math.min(...corners.map((c) => c[k]))) - 1), hi = [0, 1].map((k) => Math.ceil(Math.max(...corners.map((c) => c[k]))) + 1);
+  const dab = (x, y, a, hz, v) => { const i = Math.floor(x), j = Math.floor(y); if (i < 0 || j < 0 || i >= WR || j >= HR) return; const o = j * WR + i; ice[o] += a; way[o] = hz + v * 4; };   // (way: the haze before it and the sun's share there, in one number)
+  for (let j = lo[1]; j <= hi[1]; j++) for (let i = lo[0]; i <= hi[0]; i++) {
+    const pi = w(i, G), pj = w(j, G), h = (n) => hash2(pi, pj, n), u = i + h(41), v = j + h(42), d = f[w(Math.floor(v / G * N), N) * N + w(Math.floor(u / G * N), N)]; if (d <= thr) continue;
+    const much = clamp((d - thr) / 0.2, 0.2, 1), long = C * (1.2 + 2.2 * h(43)) * (0.5 + 0.5 * much), fall = 600 + 1900 * h(44), curl = 0.5 + 0.9 * h(45), Zh = ((u - ou / N * G) * st + (v - ov / N * G) * ct) * C, size = C * F / Math.max(Z0, Zh);
+    if (Zh > CIRRUS.far + 20000 || Math.abs(((u - ou / N * G) * ct - (v - ov / N * G) * st) * C - base) > half(Math.max(Z0, Zh))) continue;
+    const strands = Math.round((5 + 11 * much) * clamp(size / 55, 0.35, 1.3)), M = size > 60 ? 22 : 12, soft = clamp((size - 40) / 60, 0, 1);   // (as many, and as finely bent, as can be told apart from here; the nearer the broader)
 
-/* The puffs each weather has (kinds, how many: by the day's seed) and its sheets: [kind, chance, cover lo, hi]. A deck is
+    for (let k = 0; k < strands; k++) { const q = (n) => hash2(pi * 31 + k, pj, n), a0 = (k / strands - 0.5) * C * 0.75 + (q(51) - 0.5) * 900, b0 = (q(52) - 0.5) * C * 0.6, l = long * (0.45 + 0.75 * q(53)), dr = fall * (0.6 + 0.7 * q(54)), thick = (0.35 + 0.5 * q(55)) * (0.5 + 0.5 * much);
+      let px = null;
+      for (let m = 0; m <= M; m++) { const t = m / M, U = (u - ou / N * G) * C + a0 * 0.5 - l * Math.pow(t, 1 + curl), V = (v - ov / N * G) * C + b0 + a0 * 0.7 * (1 - 0.35 * t), X = U * ct - V * st, Z = U * st + V * ct; if (Z < Z0 || Z > CIRRUS.far) { px = null; continue; }
+        const alt = A - dr * Math.pow(t, 0.75), x = (X - base) * F / Z + W / 2 + MG, y = skyRow(alt, Z), a = thick * Math.min(1, t * 9 + 0.35) * Math.pow(1 - t, 0.8) * clamp((CIRRUS.far - Z) / 60000, 0, 1), hz = Math.min(0.99, skyHaze({ beta: P.beta }, alt, Z)), sun = Math.round(clamp((X * P.toSun[0] + Z * P.toSun[1]) / 111000 / 0.5 + 3, 0, 6) * 4);
+        if (px) { const n = Math.min(60, Math.ceil(Math.max(Math.abs(x - px[0]), Math.abs(y - px[1])))); for (let e = 1; e <= n; e++) { const g = e / n; dab(px[0] + (x - px[0]) * g, px[1] + (y - px[1]) * g, a, hz, sun); const side = a * Math.max(soft * 0.7 * (1 - t), t < 0.3 ? 0.5 : 0); if (side > 0.03) { dab(px[0] + (x - px[0]) * g, px[1] + (y - px[1]) * g + 1, side, hz, sun); if (soft > 0) dab(px[0] + (x - px[0]) * g, px[1] + (y - px[1]) * g - 1, side * soft * 0.6, hz, sun); } } }
+        px = [x, y]; } }
+  }
+  const most = 0.78 * (1 - 0.45 * P.night), memo = new Map();
+  for (let o = 0; o < WR * HR; o++) { if (!(ice[o] > 0)) continue; const a = Math.floor((1 - Math.exp(-1.1 * ice[o])) * 5 + 0.5) / 5 * most; if (a <= 0) continue;   // (the light through it, in a few painted steps)
+    const n = Math.floor(way[o] / 4), hz = way[o] - n * 4; let c = memo.get(n); if (!c) { const v = Math.min(5.999, n / 4), i = v | 0; memo.set(n, c = v3(P.lits[i], P.lits[i + 1], v - i)); }   // (the sun stands higher for what is nearer the sunset)
+    for (let k = 0; k < 3; k++) out[o * 4 + k] = (c[k] + (P.hz[k] - c[k]) * hz) * 255; out[o * 4 + 3] = a * 255; }
+  return out;
+}
+/* One sheet as the screen sees it now: RGBA, W + 2 MG wide (MG columns beyond each edge, for the page to slide each row
+ * by its own pace until the next is made: engine drawClouds), down to the horizon's row. What it is made of stands in the world's own metres:
+ * X along (the camera's walk, walk metres, and the wind's drift, wind metres, taken in) and its distance; the field turned by theta (the wind aloft) and
+ * offset by the day's own place (ou, ov). cov: how much of the sky it covers (0..1). P: the colours, already graded - { sh, hi: a deck's; lits, shades: by how much
+ * nearer the sun; hz: the haze's } - and the air's beta; night 0..1; sun: a unit vector to the light, as clouds.js cloudForm's. */
+const renderSheet = (kind, ...rest) => (kind === "cirrus" ? streaks : flock.bind(null, kind))(...rest);
+
+/* The clouds each weather has (kinds, how many: by the day's seed; over a fair day's, the great masses far off: CloudField.compose) and its sheets: [kind, chance, cover lo, hi]. A deck is
  * the weather's own ceiling (its altitude SHEET_ALT[weather]); under it only scud (stratus) and, far off where the deck
  * has thinned to the horizon, the storm's towers. */
 const WEATHER_CLOUDS = { clear: [["cumulus"], [3, 10]],
@@ -659,8 +657,8 @@ const WEATHER_CLOUDS = { clear: [["cumulus"], [3, 10]],
 const WEATHER_SHEETS = { clear: [["cirrus", 0.30, 0.3, 0.66], ["mackerel", 0.28, 0.3, 0.68]],
   overcast: [["deck", 1, 0.74, 0.86]], rain: [["deck", 1, 0.95, 0.98]], storm: [["deck", 1, 0.93, 0.97]], snow: [["deck", 1, 0.9, 0.96]], fog: [] };
 
-Object.assign(PX, { smooth, lightState, skyXY, skyAngles, projectStars, renderSky, cloudMask, renderSheet, sheetMips, SHEET_N, SHEET_CELL, skyRow, skyDist, skyHaze, skyWalk,
-  CLOUD_ALT, CLOUD_SPAN, CLOUD_REFW, SHEET_ALT, WEATHER_CLOUDS, WEATHER_SHEETS, v3, sc3, add3, clip3 });
+Object.assign(PX, { smooth, lightState, skyXY, skyAngles, projectStars, renderSky, renderSheet, sheetField, SHEET_N, SHEET_CELL, skyRow, skyDist, skyHaze, skyWalk,
+  CLOUD_ALT, CLOUD_UNIT, SHEET_ALT, WEATHER_CLOUDS, WEATHER_SHEETS, v3, sc3, add3, clip3 });
 PX.antisolar = (el,az)=>{
   const [cx,cy]=PX.skyXY(-el,(az+180)%360);
   return {cx,cy,deg:PX.HORIZON-PX.skyXY(1,180)[1]};
