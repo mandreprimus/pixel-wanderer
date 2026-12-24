@@ -250,7 +250,7 @@ const afloatUnder = (E, rig, face, x, y, LS, p) => { E.gbPar = p; PW.blitProp(E,
 const subj = (sc) => sc.cards.find((q) => q.x != null && !/^(wood|frametree|ledge|bank|shore|range|ashcloud|cliff|spur|sh-?1)$/.test(q.id));   // (the subject's card)
 const at = (c, u, v) => [c.x + c.w * u, c.y + c.h * v];
 // birds as the vista's own are drawn (a pixel and two wings); col, big: a heron's or a swan's span
-const litc = (o, c) => `rgb(${c.map((v, i) => Math.round(clamp(v * o.LS.mult[i] + o.LS.haze[i] * 20, 0, 255)))})`;
+const litc = (o, c) => PW.litCss(c, o.LS);
 // a flock as boids (engine agents.js Flock: separation, alignment, cohesion - everything that should be
 // simulated is simulated), kept on the scene by its moment: its home where the moment says - a point over the subject
 // they wheel about, or one going across (a skein passing over) - flying in from one side, keeping to their range, carried

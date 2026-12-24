@@ -109,7 +109,6 @@ class Engine extends PW.Stage {
     LS.snowLie = this.life.snowLie() || this.life.groundRime(rime);   // the snow lying on the ground, else its rime: in its own colour (life.snowLie)
     LS.asleep = this.life.asleep();                      // how many have gone to bed
     LS.iceUnder = this.life.iceUnder();                  // and what lies on open ice
-    const under = this.events.mods && this.events.mods.engine.underlight; this.under = under ? Math.round(under * 8) / 8 : 0;   // (the shadow-only stretch: the light from above failing, in steps)          // how wet everything is (rain, then drying over the next twenty minutes): wet stone shines
     this.lsLast = LS;
     this.sdFrame = this.shadowDir(LS); this.profBudget = 3;   // the sun's shadow this frame, for every shadow on the ground (groundShadow)
     // the scene's colour keys (lighting.js harmonize): the light (horizon), the land (the region's foliage), the shadow (sky overhead)
@@ -1062,7 +1061,7 @@ class Engine extends PW.Stage {
         if (!tops) { tops = [];
           for (let cx = 0; cx < img.w; cx++) for (let cy = 0; cy < img.h; cy++) if (img.rgba[(cy * img.w + cx) * 4 + 3] > 40) { tops.push([cx, cy]);
             break; } cap.set(key, tops); }
-        g.fillStyle = `rgb(${[240, 244, 252].map((v, i) => Math.round(Math.min(255, v * LS.mult[i])))})`; const k = Math.min(1, ((who.standT || 0) - 15) / 40);
+        g.fillStyle = PW.litCss([240, 244, 252], LS); const k = Math.min(1, ((who.standT || 0) - 15) / 40);
         for (const [cx, cy] of tops) if (PW.hash01(cx, 2203) < k) g.fillRect(sx0 + (flip ? img.w - 1 - cx : cx), sy0 + cy, 1, 1); }
       this.reveal = 1;
     });
@@ -1079,7 +1078,7 @@ class Engine extends PW.Stage {
         const party = w.cast.find((t) => t.state === "party");
         if (party) {
           const fx = this.snap(party.x - w.camXf);
-          this.pxLine(fx + 6, FEET_Y - 6, fx + 26, FEET_Y - 30, css(grade(LS, [110 * LS.mult[0], 80 * LS.mult[1], 56 * LS.mult[2]].map((v) => v / 255)).map((v) => v * 255)));
+          this.pxLine(fx + 6, FEET_Y - 6, fx + 26, FEET_Y - 30, PW.litCss([110, 80, 56], LS));
           const pond = this.lakes.at(w.scene, fx + 34);      // the line goes into the pond in front, never the far water
           if (pond) {
             this.pxLine(fx + 26, FEET_Y - 30, fx + 34, pond[0] + 3, "rgb(210,210,210)");
@@ -1098,7 +1097,7 @@ class Engine extends PW.Stage {
    * as the light goes, and opens again as the sun comes up; nothing drawn by day. */
   flowersClose(c, x, LS) {
     const el = this.world.sun()[0], k = el > 6 ? 0 : el < -6 ? 1 : (6 - el) / 12; if (k <= 0) return;
-    const R = PW.seasonReg(this.world.region, this.world.scene[1]), bud = (R.grass || [100, 140, 70]).map((v, i) => Math.round(Math.min(255, v * 0.8 * LS.mult[i] + LS.haze[i] * 20)));
+    const R = PW.seasonReg(this.world.region, this.world.scene[1]), bud = PW.litRgb((R.grass || [100, 140, 70]).map((v) => v * 0.8), LS);
     const g = this.g, f = c.flowers; g.fillStyle = `rgb(${bud})`;
     for (let j = 0; j < f.length; j += 2) { if (PW.hash01((f[j] >> 1) + c.k * 256, f[j + 1]) > k) continue; const y = f[j + 1];
       g.fillRect(this.groundX(x + f[j], y), y, 1, 1); }   // (both pixels of a head together)
@@ -1137,7 +1136,7 @@ class Engine extends PW.Stage {
     let x = fx + 6, t = 0.5, len = 12 + PW.hash01(seed, 73) * 6, ht = 3.5, dur = 0.45;
     hops.push([x, FEET_Y - 10, x + 14, yw, 0, t, 6]); x += 14; t += 0.45;   // out of the hand, down to the water
     for (let k = 0; k < n; k++) { hops.push([x, yw, x + len, yw, ht, dur, 0]); x += len; t += dur; len *= 0.68; ht *= 0.7; dur *= 0.78; }
-    let at = 0.5; const g = this.g; g.fillStyle = css(grade(LS, [0.42, 0.4, 0.38].map((v, i) => v * LS.mult[i])).map((v) => v * 255));
+    let at = 0.5; const g = this.g; g.fillStyle = PW.litCss([107, 102, 97], LS);
     this.skipped = this.skipped || {};
     for (let k = 0; k < hops.length; k++) {
       const [xa, ya, xb, yb, hh, d, arc] = hops[k], start = k === 0 ? 0.5 : at, end = start + (k === 0 ? 0.45 : d);

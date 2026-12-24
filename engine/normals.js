@@ -105,7 +105,6 @@ PX.reliefSeam = function (nu, old, side, RAMP = 64) {
 /* A facing's z, from its x and y (every surface faces the eye: the models have a front only). The packed facings carry the
  * relief in the byte that held z (relief byte: 128 + 2 h, h in px of the drawing, -64..63.5); every reader takes z from this. */
 PX.nzOf = (nx, ny) => Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-PX.RELIEF0 = 128;
 /* Packed for the graphics chip: RGBA bytes, normal x, y as (n * 0.5 + 0.5) * 255, the relief (z's byte: PX.nzOf gives z),
  * alpha = its own light (128-255) or gloss. relief: integrate the facings into depth (PX.reliefOf; ground: a ground piece). */
 PX.normalsPacked = function (src, tile = false, relief = false, ground = false) {

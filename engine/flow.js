@@ -48,7 +48,6 @@ const FL = {   // the two fluids, by the same few numbers (materials.js lava and
   1: { rho: 1000, c: 4186, mu: () => 1e-3, tau: () => 0 },
   2: { rho: 2600, c: 1200, mu: (T) => 1000 * Math.exp(Math.min(30, 20000 * (1 / Math.max(800, T) - 1 / LIQUIDUS))), tau: (T, cr) => 2000 + (T >= 1350 ? 0 : 1.5e4 * Math.min(1, (1350 - T) / 350) ** 2) + 4e3 * cr * cr },   // (its interior's yield, a few hundred Pa near the liquidus to ~10^4 cooler - Hulme 1974, Moore 1987 - and a little from its skin)
 };
-PX.FLUIDS = FL;
 
 PX.surfaceOf = function (src, o = {}) {
   const C = PX.CAM, { w: W0, h: H0, rgba } = src, [u0, v0, u1, v1] = o.win || [0, 0, W0, H0], [cx, cy] = o.cell || [1, 1], w = Math.floor((u1 - u0) / cx), h = Math.floor((v1 - v0) / cy), N = w * h;

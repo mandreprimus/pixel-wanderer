@@ -710,14 +710,13 @@ void main() {
     vis *= 1.0 - stops(qi, texelFetch(gZ, qi, 0).xz, Q.z, t * far, z, c0, L.z, 0.05 * max(0.0, R - 10.0)); if (vis < 0.1) discard; }
   o = vec4(B.rgb * v * vis, 1.0);
 }`;
-// ---- the air lying low: mist and the low part of a fog, by each pixel's true distance and its height
-// above the land under it - thick in the vales, over water and under a canopy, thin up the slopes and gone over the
-// peaks, patchy and drifting with the wind. Laid over the picture by its own depth (premultiplied, over), so a near thing
+// ---- the water in the air: a mist and a fog, one thing of two depths - a layer lying level over the land, thickest at the bottom, by each pixel's true distance and true height. Cold air runs
+// down and lies as water would, so it stands deep in the vales and over the water, the slopes rise out of it and the peaks stand clear; as the sun lifts it (its scale height grows:
+// climate.js airState) it goes up the slopes and thins. Patchy, and drifting with the wind. Laid over the picture by its own depth (premultiplied, over), so a near thing
 // stands clear of the mist behind it. (Not a band of the haze's colour across fixed rows, nor ribbons of fog behind the near trees: those
 // make a rectangle across a wood and wash pillars as if see-through.)
-//   the land under a pixel: a standing thing's foot row (the G-buffer's own), the ground where it lies, else the land
-//   layers' line (heightfield.js: on or under the row the ground begins, G0 + 1); its height above that in true metres
-//   (the lens: CAM.lens size); the eye 4.4 m up; the path's optical depth M d (e^(-h_eye / HM) + e^(-h / HM)) / 2.
+//   How much of a layer the eye looks through (through; stage.js airLow has the same): M a metre at the path's height, less by e every H metres up, along a straight way of d metres from
+//   the eye's height to the pixel's (the camera's: CAM); no more than some three times M however deep the vale.
 const FS_AIR = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gC, gZ;
@@ -727,12 +726,13 @@ float matAt(ivec2 c) { return floor(texelFetch(gMat, c, 0).a * 255.0 + 0.5); }
 uniform vec4 CAM, LENS;   // CAM: F, D0, HC, HOR; LENS: the near pace, its distance, the lens's exponent g, the ground's first row
 uniform vec4 MIST;        // its density a metre (M), its scale height (HM), the wind's drift (m), how much darker the air is in a shadow (the sun's share of the light)
 uniform float FOG;        // a fog's extinction a metre (0: none) - by the true distance, everything in it (sky.js hazeAt leaves it out)
-uniform vec3 COL; uniform float SGROUND, SFG, SWATER, T;
+uniform vec3 COL; uniform float SWATER;
 uniform vec3 SKYR[48]; uniform int SKYN;   // the sky's colour by row, top to bottom (SKYN 0: none - COL)
 out vec4 o;
 ` + HASH + `
 float bt(float v) { return floor(v * 255.0 + 0.5); }
 float dOf(float p) { return p >= LENS.x ? CAM.y / max(1e-4, p) : LENS.y * pow(LENS.x / max(1e-4, p), 1.0 / LENS.z); }
+float through(float M, float H, float d, float h) { float k = max((h - CAM.z) / H, -2.2); return M * d * exp(-CAM.z / H) * (abs(k) < 0.02 ? 1.0 - 0.5 * k : (1.0 - exp(-k)) / k); }
 float vn(vec2 q) { vec2 i = floor(q), f = q - i; f = f * f * (3.0 - 2.0 * f); int x = int(i.x), y = int(i.y);
   return mix(mix(hash2(x, y, 811), hash2(x + 1, y, 811), f.x), mix(hash2(x, y + 1, 811), hash2(x + 1, y + 1, 811), f.x), f.y); }
 void main() {
@@ -742,16 +742,15 @@ void main() {
   if (z.x <= 0.0) { z = texelFetch(gZ, c + ivec2(1, 0), 0); if (z.x <= 0.0 && c.x > 0) z = texelFetch(gZ, c - ivec2(1, 0), 0); if (z.x <= 0.0 && c.y < ${H - 1}) z = texelFetch(gZ, c + ivec2(0, 1), 0); if (z.x > 0.0) z.w = 0.0; }
   if (z.x <= 0.0) { o = vec4(0.0); return; }
   float st = floor(z.y + 0.5), y = float(c.y) + 0.5, d = dOf(z.x), mpp = d / CAM.x;
-  float land = z.z >= 0.0 ? z.z : (st == SGROUND || st == SFG) ? y : max(y, LENS.w);
-  float h = max(0.0, land - y) * mpp, he = CAM.z;
+  float h = CAM.z + (CAM.w - y) * mpp;   // (its height over the path)
   // (patches: a field in the world's metres, carried by the wind)
   float dp = CAM.y / z.x, X = (float(c.x) + 0.5 - ${W / 2}.0) * dp / CAM.x, n = vn(vec2((X + MIST.z) / 70.0, dp / 45.0));   // (in the parallax's world, as the land scrolls)
   bool wet = st == SWATER || matRow(matAt(c), 6).y > 0.5;   // (over water, what gives off vapour)
   // (its top rises and falls with the patches - the land under it not flat, the mist deeper in some places: on a level
   // floor a mist of one depth drew a straight edge across a whole far wood)
   float n2 = vn(vec2((X + MIST.z * 0.6) / 23.0, dp / 31.0 + 7.0)), hm = MIST.y * (0.55 + 0.9 * n2);
-  float m = MIST.x * (0.35 + 1.3 * n) * (wet ? 1.5 : 1.0), tau = m * min(d, 600.0) * 0.5 * (exp(-he / hm) + exp(-h / hm));   // (a ray crosses at most 600 m of it: mist lies in patches, not kilometres on end)
-  tau += FOG * d * (0.85 + 0.3 * n) * (0.5 + 0.5 * exp(-h / 250.0));   // (a fog: thinning everything by its true distance, a little thinner up a high slope)
+  float m = MIST.x * (0.35 + 1.3 * n) * (wet ? 1.5 : 1.0), tau = through(m, hm, min(d, 600.0), h);   // (a ray crosses at most 600 m of it: mist lies in patches, not kilometres on end)
+  if (FOG > 0.0) tau += through(FOG * (0.85 + 0.3 * n), 250.0, d, h);   // (a fog: the same, deep)
   float f = 1.0 - exp(-tau);
   // (smoothly, as the shadows: in steps with broken edges it is a camouflage mottle over a whole mountain near the
   // dew point, and a per-pixel dither stripes)
@@ -761,42 +760,30 @@ void main() {
   if (SKYN > 0) { float t = clamp(y / ${H}.0 * 47.0, 0.0, 47.0); int i = int(t); col = mix(SKYR[i], SKYR[min(i + 1, 47)], fract(t)); }   // (the sky behind it, at its row)
   o = vec4(col * lit * f, f);
 }`;
-// ---- the lamps laid on, and the one bounce, at the art's size: the lamps' light (ACC, FS_PL's sum) in painted steps, its
+// ---- the lamps laid on, and what the ground they light sends up, at the art's size: the lamps' light (ACC, FS_PL's sum) in painted steps, its
 // colour the light's own; added to each cell's own colour (albedo) in linear light
 const FS_LAMPS = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gN, gC, gZ, gA, LUM, RAYT, SHD;   // SHD: the sum of the sky and the sun, as FS_SHADE made it; gA: its own colour, unlit (gbgl target 3); LUM: the lamps' light (ACC); RAYT: what stands about keeps of the sun's light and of the second moon's (FS_RAY)
 uniform vec4 GP;
-` + LINEAR + `uniform int LAMPS, BOUNCE, MOON2;
+` + LINEAR + `uniform int LAMPS, MOON2, LIGHT;
 ` + MATS + `
-uniform float KK, LAMPON, CAMR, K, UNDER, SGROUND, SNEAR, ACCK;
+uniform float KK, LAMPON, CAMR, SGROUND, ACCK;
 uniform vec4 CAM; uniform vec3 M2V, M2C;   // the camera (F, D0, HC, HOR); a second moon: toward it (across, up, away), its light (exposed linear, on a facing turned to it)
-layout(location = 0) out vec4 o; layout(location = 1) out vec4 o2; uniform int LIGHT;
+out vec4 o;
 float groundPar(float y) { return y <= GP.x ? GP.y : GP.y + (GP.z - GP.y) * (y - GP.x) / (GP.w - GP.x); }
 bool onGround(float y, float z) { return y > GP.x && abs(z - groundPar(y)) <= 0.02; }   // (lying on the road's ground at its row; above its rows are the land's, where a house stands at that very pace)
 ` + HASH + `
 float bt(float v) { return floor(v * 255.0 + 0.5); }        // a texel's byte
 bool openGround(ivec2 c) { vec4 z = texelFetch(gZ, c, 0); return abs(z.y - SGROUND) < 0.5 && abs(z.x - groundPar(float(c.y) + 0.5)) <= 0.03 && texelFetch(gC, c, 0).a > 0.0; }
-// light.bounce: an upright cell facing down a little takes the colour of the first open ground below it (within 40 rows)
-vec4 bounceAt(ivec2 c) {
-  // (its facing asked first, and whether the brightest ground there is could show on it: most cells need no search below)
-  vec4 n = texelFetch(gN, c, 0); float ny = bt(n.g) / 127.5 - 1.0; if (ny < 0.15 - UNDER || bt(n.a) == 255.0) return vec4(0.0);
-  float dith = (bayer(c.y, c.x) - 0.5) * 0.25; if (max(ny, UNDER) * K * 6.0 + dith <= 0.35) return vec4(0.0);
-  vec4 z = texelFetch(gZ, c, 0); bool g = abs(z.y - SGROUND) < 0.5;
-  if (!g && (abs(z.y - SNEAR) >= 0.5 || z.x < groundPar(float(${PX.G0}) + 2.0) * 0.95)) return vec4(0.0);   // (and not beyond the verge: what its grass sends up does not reach the far fields)
-  if (g && openGround(c)) return vec4(0.0);
-  int b = -1; for (int k = 1; k <= 40; k++) { int yy = c.y + k; if (yy >= ${H}) break; if (openGround(ivec2(c.x, yy))) { b = yy; break; } }
-  if (b < 0) return vec4(0.0);
-  vec3 cc = vec3(255.0, 214.0, 150.0) / 255.0; float lit = 1.0;
-  if (UNDER <= 0.0) { ivec2 q = ivec2(c.x, b); cc = floor(texelFetch(gC, q, 0).rgb * 255.0 + 0.5) / 255.0; lit = 1.0 - shadeOf(texelFetch(gZ, q, 0)); }
-  float t = max(ny, UNDER) * lit * K * 6.0 + dith, band = t > 0.75 ? 1.0 : t > 0.35 ? 0.5 : 0.0; if (band == 0.0) return vec4(0.0);
-  // (the light the ground sends up, by channel: its colour - a green field greens the wall's own colour, multiplied)
-  // (the light the ground sends up: its own lit colour, so a green field greens what it lights - added, in linear light)
-  return vec4(s2l(cc) * K * band * 2.0, 1.0);
-}
-vec4 bounceCell(ivec2 c) {                                  // (each cell its own, every frame - in pairs, an odd cell taking its even neighbour's, its edge stepped in twos)
-  if (BOUNCE == 0) return vec4(0.0);
-  return bounceAt(c);
+// What a lamp lights lights in its turn: its light that lands on the open ground below a cell that stands, sent up by the ground's own colour onto what faces it (a wall half of it,
+// an underside the whole), the less the higher over it. (The sun's, the moon's and the sky's back up off the ground: sky.js albedoOf, in the light itself.)
+vec3 offGround(ivec2 c, float ny) {
+  vec3 sum = vec3(0.0); float face = 0.5 + 0.5 * ny; if (face < 0.2) return sum;
+  for (int k = 0; k < 3; k++) { ivec2 q = ivec2(c.x, c.y + (k == 0 ? 4 : k == 1 ? 11 : 24)); if (q.y >= ${H}) break;
+    vec3 a = texelFetch(LUM, q, 0).rgb; if (a.r + a.g + a.b < 0.004 / ACCK || !openGround(q)) continue;
+    sum += a * s2l(texelFetch(gA, q, 0).rgb) * face * (k == 0 ? 0.45 : k == 1 ? 0.30 : 0.15); }
+  return sum;
 }
 // the lamps: the light that arrived (ACC), in steps, each 0.6 of the one before (even steps to the eye, as linear light is
 // not) - up toward the source as well as down (clamped at one step it made a flat plateau of every pool), and
@@ -805,8 +792,9 @@ vec4 bounceCell(ivec2 c) {                                  // (each cell its ow
 // window); dithered by a part of a step at each edge, so an edge is a dashed one; the light's own colour
 vec4 lampsAt(ivec2 c) {
   if (LAMPS == 0) return vec4(0.0);
-  vec4 acc = texelFetch(LUM, c, 0) * ACCK; float best = max(acc.r, max(acc.g, acc.b)); if (best < 0.004) return vec4(0.0);
-  vec4 n = texelFetch(gN, c, 0), z = texelFetch(gZ, c, 0); float ga = bt(n.a); if (ga == 255.0) return vec4(0.0);   // what glows is not lit
+  vec4 n = texelFetch(gN, c, 0), z = texelFetch(gZ, c, 0), acc = texelFetch(LUM, c, 0); if (z.x > 0.0 && !openGround(c)) acc.rgb += offGround(c, bt(n.g) / 127.5 - 1.0); acc *= ACCK;
+  float best = max(acc.r, max(acc.g, acc.b)); if (best < 0.004) return vec4(0.0);
+  float ga = bt(n.a); if (ga == 255.0) return vec4(0.0);   // what glows is not lit
   best *= ga == 254.0 ? 1.0 - LAMPON : ga >= 128.0 ? (253.0 - ga) / 126.0 : 1.0;   // (a lit window takes as much as it is not lit itself)
   float t = best * (1.0 + (bayer(c.y, int(floor(float(c.x) + CAMR * z.x + 0.5))) - 0.5) * 0.35) / 0.62;
   float band = min(4.6, pow(0.6, ceil(log(max(t, 1e-4)) / log(0.6))));
@@ -827,11 +815,9 @@ vec3 moon2At(ivec2 c) {
   return M2C * step * (1.0 - texelFetch(RAYT, c, 0).g);
 }
 void main() {
-  ivec2 c = ivec2(gl_FragCoord.xy); vec4 r = bounceCell(c), l = lampsAt(c); o2 = vec4(0.0);
+  ivec2 c = ivec2(gl_FragCoord.xy); vec4 r = lampsAt(c);
   const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
-  bool lamp = l.a > 0.0 && (r.a <= 0.0 || dot(l.rgb, LW) > dot(r.rgb, LW));
-  if (lamp) r = l;   // (the bounce already brighter here: it stays)
-  vec3 m2 = moon2At(c); if (dot(m2, LW) > 0.0) { r = vec4(r.rgb * r.a + m2, 1.0); lamp = true; }
+  vec3 m2 = moon2At(c); if (dot(m2, LW) > 0.0) { r = vec4(r.rgb * r.a + m2, 1.0); }
   if (r.a <= 0.0) { o = vec4(0.0); return; }
   // light adds: what the cell shows, and its own colour (albedo, gbgl) times the light that
   // arrives, in linear light - so a lamp lights a dark wall as well as a lit one, never multiplying what is there
@@ -839,13 +825,6 @@ void main() {
   { vec4 S = texelFetch(SHD, c, 0); if (S.a > 0.0) C.rgb = LIGHT == 1 ? C.rgb * S.rgb : S.rgb; }   // (added to what the sky and the sun give it: a lantern does not light up the moon's shadows round it)
   vec3 col = l2s(s2l(C.rgb) + s2l(A.rgb) * r.rgb);
   vec3 nc = clamp(floor(col * 255.0 + 0.5) / 255.0, 0.0, 1.0);
-  // (LIGHT, the bounce alone here: how many times brighter each channel comes out - light falls on a surface in proportion
-  // to what it reflects, so the factor is the light's and holds for the picture's own pixels beside this cell's, laid on
-  // by the blend (o2: the factor less one, at most doubling - the ground's light sent up is never more). A lamp's or a
-  // second moon's light can make a dark wall ten times brighter: a factor that large, taken from one cell and laid on a
-  // brighter pixel beside it, burns it out (the kerbs blazed orange) - so laid as the cell's colour.)
-  if (LIGHT == 1 && !lamp) { vec3 f = vec3(C.r > 0.004 ? nc.r / C.r : 1.0, C.g > 0.004 ? nc.g / C.g : 1.0, C.b > 0.004 ? nc.b / C.b : 1.0);
-    o = vec4(0.0); o2 = vec4(clamp(f - 1.0, 0.0, 1.0), 1.0); return; }
   o = vec4(nc, 1.0);
 }`;
 
@@ -942,7 +921,7 @@ class GPass {
     this.shownProg = this.program(FS_SHOWN, true); this.tShown = this.texture(gl.RGBA8, W * E.S, GH); this.fbShown = this.fbo(this.tShown); this.overProg = this.program(FS_OVER, true);
     // (LIGHT: the passes lay what they do to the light - a share kept, a light added - not a colour of their own; E.opts.passLight false: the older colour passes)
     this.light = E.opts.passLight !== false;
-    this.lampsProg = this.program(FS_LAMPS, true); this.tL = this.texture(gl.RGBA8, GW, GH); this.tL2 = this.texture(gl.RGBA8, GW, GH); this.fbL = this.fbo(this.tL, null, this.tL2);
+    this.lampsProg = this.program(FS_LAMPS, true); this.tL = this.texture(gl.RGBA8, GW, GH); this.fbL = this.fbo(this.tL);
     this.airProg = this.program(FS_AIR, true); this.tAir = this.texture(gl.RGBA8, GW, GH); this.fbAir = this.fbo(this.tAir);
     // the lamps' light summed (FS_PL), in half floats where the chip can draw into them (else bytes at a quarter)
     this.plProg = this.program(FS_PL, false, VS_PL); this.accF = !!gl.getExtension("EXT_color_buffer_float");
@@ -1084,9 +1063,9 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     // laid over the screen, a cell an art pixel: the shade, then the mirrors (premultiplied: what holds nothing leaves the screen as it is)
     this.lays.push(() => { this.over(this.tShade, this.light ? "multiply" : "source-over"); if (mi) this.over(this.tMirror, "source-over", 0, this.tMet); });
   }
-  /* One pass's picture t over the screen (within lay): op the 2D stand-in's blending, or "brighten" (a factor on what is there, over one); row0: from this row down; met: the picture's own offsets. */
+  /* One pass's picture t over the screen (within lay): op the 2D stand-in's blending; row0: from this row down; met: the picture's own offsets. */
   over(t, op, row0 = 0, met = null) {
-    const gl = this.gl, g = this.g2d, P = this.overProg, u = P.u, S = this.E.S; g.flush(); if (op === "brighten") gl.blendFunc(gl.DST_COLOR, gl.ONE); else g.setBlend(op);
+    const gl = this.gl, g = this.g2d, P = this.overProg, u = P.u, S = this.E.S; g.flush(); g.setBlend(op);
     gl.useProgram(P.pr); gl.bindVertexArray(this.noVao); this.bindTex(UNIT.A, t); if (met) this.bindTex(UNIT.SHADE, met);
     gl.uniform4f(u.GRID, this.GS[0] / S, this.GS[1] / S, H * S, this.GS[0]); gl.uniform1i(u.MET, met ? 1 : 0); gl.uniform1f(u.ROW0, row0 * this.GS[1]); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.useProgram(g.prog); gl.bindVertexArray(g.vao); g.setBlend("source-over");
@@ -1116,12 +1095,12 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST);
     this.lays.push(() => this.over(this.tLean, "scale", y0));
   }
-  /* ---- light.apply on the chip: the lamps' light (the light builder's answer, uploaded when a new one comes) and the one
-   * bounce, worked out per cell into one picture at the art's size (rgb: the light by channel; alpha: its mean, for the tools) and
+  /* ---- light.apply on the chip: the lamps' light (the light builder's answer, uploaded when a new one comes) and what the ground
+   * they light sends up, worked out per cell into one picture at the art's size (rgb: the light by channel; alpha: its mean, for the tools) and
    * laid over the screen as each lit cell's colour with the light added to it - its own colour (albedo, gbgl) times the
  * light, in linear light (not multiplied into the screen: on black that gives nothing).
    * o: { field (light.js: three groups' { w, h, lum, hue, lit } or null), geo (each group's rows, first row, pace),
-   * groupOf (stage -> group), lamps, bounce (whether each is on), kk, lampOn, K, under, camR }. */
+   * groupOf (stage -> group), lamps (whether they are on), kk, lampOn, camR }. */
   lamps(o) {
     const gl = this.gl, g = this.g2d, a = G0 + 2, L = o.lamps ? o.lights : []; this.lampK = L.length ? o.kk * this.accK : 0;
     g.flush();
@@ -1144,16 +1123,14 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     this.bindTex(UNIT.LUM, this.tAcc);
     this.bindTex(UNIT.A, this.gbgl.tA); this.bindTex(UNIT.SHADE, this.tShade);   // (its own colours: gbgl target 3, read as gA; the sky's and the sun's light, summed)
     gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
-    gl.uniform1i(u.LAMPS, L.length ? 1 : 0); gl.uniform1i(u.BOUNCE, o.bounce ? 1 : 0); gl.uniform1f(u.ACCK, this.accK);
+    gl.uniform1i(u.LAMPS, L.length ? 1 : 0); gl.uniform1i(u.LIGHT, this.light ? 1 : 0); gl.uniform1f(u.ACCK, this.accK);
     { const C = PX.CAM, m = o.moon2; gl.uniform1i(u.MOON2, m ? 1 : 0); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR);
       gl.uniform3f(u.M2V, ...(m ? m.v : [0, 1, 0])); gl.uniform3f(u.M2C, ...(m ? m.c : [0, 0, 0])); }
-    gl.uniform1f(u.KK, o.kk); gl.uniform1f(u.LAMPON, o.lampOn); gl.uniform1f(u.CAMR, o.camR); gl.uniform1f(u.K, o.K); gl.uniform1f(u.UNDER, o.under);
-    gl.uniform1f(u.SGROUND, PX.GB_STAGE_ID.ground); gl.uniform1f(u.SNEAR, PX.GB_STAGE_ID.near); gl.uniform1i(u.LIGHT, this.light ? 1 : 0);
+    gl.uniform1f(u.KK, o.kk); gl.uniform1f(u.LAMPON, o.lampOn); gl.uniform1f(u.CAMR, o.camR);
+    gl.uniform1f(u.SGROUND, PX.GB_STAGE_ID.ground);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // laid over: each lit cell's colour with the light added (alpha 1 where there is any, for the tools too)
-    this.lays.push(() => { if (this.light) this.over(this.tL2, "brighten");   // (the bounce: a factor on the picture's own pixels)
-      if (this.light && !L.length && !o.moon2) return;  // (no lamp and no second moon: the bounce is all there is)
-      this.over(this.tL, "source-over"); });
+    this.lays.push(() => this.over(this.tL, "source-over"));
   }
   /* The air lying low (FS_AIR), laid over the picture. o: { M (its density a metre), HM (its scale height, m), drift (m),
    * col (its colour, shown) }. */
@@ -1163,7 +1140,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.LENS, PAR.near, Ls.dNear, Ls.g, G0 + 1);
     gl.uniform4f(u.MIST, o.M, o.HM, o.drift, o.shade ?? 0.35); gl.uniform3f(u.COL, ...o.col); gl.uniform1f(u.FOG, o.fog || 0);
     gl.uniform1i(u.SKYN, o.rows ? 48 : 0); if (o.rows && u["SKYR[0]"]) gl.uniform3fv(u["SKYR[0]"], o.rows);
-    gl.uniform1f(u.SGROUND, PX.GB_STAGE_ID.ground); gl.uniform1f(u.SFG, PX.GB_STAGE_ID.fg); gl.uniform1f(u.SWATER, PX.GB_STAGE_ID.water);
+    gl.uniform1f(u.SWATER, PX.GB_STAGE_ID.water);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.lays.push(() => this.over(this.tAir, "source-over"));
   }

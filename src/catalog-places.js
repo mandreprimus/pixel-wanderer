@@ -323,10 +323,6 @@ PW.CATALOG.push(festivalLanterns, oldTree, fireworks, ...TOWNS,
         blitProp(E, PW.dyed(`bell-tree${Math.floor(hash01(j, 93) * 3)}@${near > 0.05 ? [1, 0, 2, 0][Math.floor(E.t * 5 + j) % 4] : 0}`, "leaf", fol[j % fol.length]), x, y, LS); }   // (in the wood's own leaf)
       return on;
     } },
-  { id: "shadow-stretch", name: "Shadow-only stretch", tier: "legendary", regions: any, when: day, dur: 180, layer: "ground",
-    // lit from below: the light from above fails and a warm light comes up off the ground, onto everything that faces it -
-    // a light of the world's (the engine dims the scene's light; the one bounce, light.js, lights what faces down), never a wash
-    draw(e, E) { if (E.events.mods) E.events.mods.engine.underlight = fade(e, 15); } },
   { id: "giants-garden", name: "Giant's garden", tier: "rare", regions: ["greenmere"], when: day, dur: 240, layer: "back",
     draw(e, E, LS) {                                  // daisies as high as houses
       for (let j = 0; j < 9; j++) { const x = ((hash01(j, 95) * 700 - E.world.camX * 0.55) % (W + 80) + W + 80) % (W + 80) - 40; model(E, x, BACK_Y, LS, "giantdaisy", 7, j % 6, 60, 116); }

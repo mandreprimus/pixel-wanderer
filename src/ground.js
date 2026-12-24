@@ -148,7 +148,7 @@ class Ground {
   mark(kind, wx) { if (this.marks.length > 60) this.marks.shift(); this.marks.push([kind, Math.round(wx), this.E.world.now]); }
   drawMarks(LS, X) {
     const E = this.E, g = this.E.g, now = E.world.now, cx = E.world.camX, R = PW.seasonReg(E.world.region, E.world.scene[1]);
-    const lit = (c, a = 1) => `rgba(${c.map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 20)))},${a})`, dirt = R.dirt || [120, 96, 70];
+    const lit = (c, a = 1) => PW.litCss(c, LS, a), dirt = R.dirt || [120, 96, 70];
     this.marks = this.marks.filter((m) => now - m[2] < (m[0] === "path" ? 864e5 : 6 * 36e5));
     for (const [kind, wx, born] of this.marks) {
       const age = (now - born) / (kind === "path" ? 864e5 : 6 * 36e5), keep = (q) => hash01(q, 1801) > age;   // fading: fewer of its pixels, never a fade
@@ -198,12 +198,12 @@ class Ground {
     for (const [wx, y, col, , f, air] of this.litter) {      // what has fallen and lies here, lit as the ground is (a kicked one up in its arc)
       if (f < 1 && hash01(wx, y) > f) continue; const x = X(wx, y); if (x < -1 || x > W) continue;
       const up = air > 0 ? Math.round(Math.sin(Math.PI * air / 0.4) * 3) : 0;
-      g.fillStyle = `rgb(${col.map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 20)))})`; g.fillRect(x, y - up, 1, 1); }
+      g.fillStyle = PW.litCss(col, LS); g.fillRect(x, y - up, 1, 1); }
     // a print is the road's own stuff pressed down (or wetted): its colour a step or two down the road's ramp, in the scene's
     // light, opaque - never a dark veil over the picture (one light; tests/canvas.js lightAudit). As it fills in
     // or dries it goes in three steps, shallower, then fewer of its pixels, as the stops' marks fade.
     const R = PW.seasonReg(E.world.region, E.world.scene[1]), road = env.white ? [222, 228, 244] : (R.dirt || [120, 96, 70]), styles = {};
-    const style = (kind, lv) => styles[kind + lv] || (styles[kind + lv] = `rgb(${PW.ramp(road, 1 - (1 - PRINT[kind]) * (0.4 + 0.2 * lv)).map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 20)))})`);
+    const style = (kind, lv) => styles[kind + lv] || (styles[kind + lv] = PW.litCss(PW.ramp(road, 1 - (1 - PRINT[kind]) * (0.4 + 0.2 * lv)), LS));
     for (const [wx, y, v, kind, size = 2] of this.prints) {
       const x = X(wx, y); if (x < -2 || x > W) continue;
       const lv = Math.ceil(Math.min(1, v) * 3); if (lv <= 0 || (lv === 1 && hash01(wx, y + 41) < 0.5)) continue;

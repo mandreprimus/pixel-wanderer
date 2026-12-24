@@ -144,7 +144,7 @@ class Lakes {
     this.lakeOut.gnote = 1; g.drawImage(this.lakeOut, 0, 0, W * S, D * S, 0, axis, W, D);   // (the ponds are in the G-buffer with their ground: engine.buildDepth)
     if (icy) for (const a of E.events.active) if (a.c && a.c.ice) a.c.ice(a, { E, g, cols, sx, axis, LS });   // what is seen through the ice (the great fish)
     if (!icy && iceOf.size) {                           // the ice over part of it: pale, dull, a lighter rim where it meets the open water
-      const ic = (c) => `rgb(${c.map((v, i) => Math.round(Math.min(255, v * LS.mult[i])))})`, body = ic([160, 180, 200]), rim = ic([196, 212, 228]);   // (grey-blue, dull: it holds the sky's light, it is not snow)
+      const ic = (c) => PW.litCss(c, LS), body = ic([160, 180, 200]), rim = ic([196, 212, 228]);   // (grey-blue, dull: it holds the sky's light, it is not snow)
       // (in runs along each row, one fill a run of one tone: a fill a cell - and a G-buffer record each - cost Reedwater in
       // snow, its many ponds part-frozen, 25 ms a frame; down the columns the ground's perspective broke every run)
       const rows = new Map();

@@ -93,7 +93,6 @@ class Hash { constructor(cell) { this.c = cell; this.m = new Map(); }
   add(o) { const k = this.key(o.x, o.y); let b = this.m.get(k); if (!b) this.m.set(k, (b = [])); b.push(o); }
   near(x, y, r) { const out = [], c = this.c, i0 = Math.floor((x - r) / c), i1 = Math.floor((x + r) / c), j0 = Math.floor((y - r) / c), j1 = Math.floor((y + r) / c);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const b = this.m.get(i + "," + j); if (b) for (const o of b) if (hyp(o.x - x, o.y - y) <= r) out.push(o); } return out; } }
-PX.SpatialHash = Hash;
 
 /* what an agent's schedule says now: the activity whose hours hold this hour (wrapping past midnight) */
 const actOf = (sched, hour) => { for (const [a, b, act] of sched) if (a <= b ? hour >= a && hour < b : hour >= a || hour < b) return act; return "wander"; };

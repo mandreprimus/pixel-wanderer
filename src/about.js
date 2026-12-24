@@ -143,7 +143,6 @@ PW.ABOUT = {
   "inverted-islands": "Islands hanging upside down in the sky, their trees growing toward the ground.",
   "paper-meadow": "A meadow made of folded paper, every flower creased by hand. It does not mind the rain.",
   "bell-forest": "A wood hung with bells, one to a branch. People tie one on when a wish comes true.",
-  "shadow-stretch": "For a stretch the things themselves are missing and only their shadows are here.",
   "giants-garden": "A giant's garden: flowers taller than houses, lit warm from the ground below.",
   "castle-hill": "The place on the hill. By nightfall the travellers will be at its door.",
   "crystal-chime": "A gust running down the valley, and the crystals answering it one after another.",

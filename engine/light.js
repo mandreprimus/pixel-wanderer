@@ -90,18 +90,16 @@ class Light {
     const m = LS && LS.src && LS.src.P && LS.src.P.moon2; if (!m || m.el <= 2 || 0.2126 * m.D[0] + 0.7152 * m.D[1] + 0.0722 * m.D[2] <= 0.002) return null;
     const ray = PX.sunLight(m.el, m.az, 1); return { v: [ray.x, -ray.y, -ray.z], c: m.D.slice() };
   }
-  /* The light lit into the picture (gpass lamps), and the one bounce. k: how much the lamps show (night). */
+  /* The light lit into the picture (gpass lamps). k: how much the lamps show (night). */
   apply(LS, k) {
-    const E = this.E, lamps = this.list.length > 0 && k >= 0.12 && !(PX.off && PX.off.has("src-lamps")), sd = E.sdFrame, bounce = sd && sd.alpha > 0.05 && !(PX.off && PX.off.has("bounce"));
+    const E = this.E, lamps = this.list.length > 0 && k >= 0.12 && !(PX.off && PX.off.has("src-lamps"));
     this.kLast = k; this.laid = !!lamps;
     const moon2 = this.moon2Of(LS);
     this.moon2 = moon2;
-    if (!lamps && !bounce && !moon2) return;
-    const under = LS.under || 0;
-    // (kk: the lamps' light in the frame's own exposed linear light, added to each cell's own colour times it; the bounce:
-    // the sunlit ground lighting what faces it from above - the undersides of crowns, eaves, a hat's brim - with its colour)
-    E.gpass.lamps({ lights: lamps ? this.list : [], lamps: !!lamps, bounce: !!bounce, moon2, kk: Math.min(1.4, k) * LAMP_L, lampOn: E.lampOn || 0,
-      K: bounce ? 0.16 * Math.min(1, sd.alpha / 0.3) + 0.55 * under : 0, under, camR: PX.camDither(E.world.camX) });
+    if (!lamps && !moon2) return;
+    // (kk: the lamps' light in the frame's own exposed linear light, added to each cell's own colour times it)
+    E.gpass.lamps({ lights: lamps ? this.list : [], lamps: !!lamps, moon2, kk: Math.min(1.4, k) * LAMP_L, lampOn: E.lampOn || 0,
+      camR: PX.camDither(E.world.camX) });
   }
 }
 /* The screen a light at (x, y) of pace z, R metres, can reach: its pool's box (its light falls to nothing 1.2 R out: gpass

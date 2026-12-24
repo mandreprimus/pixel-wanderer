@@ -475,14 +475,6 @@ class Layer {
     x = Math.round(x); y = Math.round(y);
     if (x >= 0 && x < this.W && y >= 0 && y < this.H) this.put(y * this.W + x, col, emit);
   }
-  /* A pixel on something long and round (a root, a furrow in bark), facing (fx, fy) across it: drawn neutral under the limb
-   * rule (lighting.js limbTone), or painted in the tone that same rule gives under the painted light - so the two agree. */
-  limbPx(x, y, col, fx, fy, rule = 7) {
-    const was = this.facing0(); this.cn = true; this.cnx = fx; this.cny = fy; this.cf = null;
-    if (PX.NEUTRAL) { this.cr = rule; this.px(x, y, col); }
-    else { this.cr = 0; this.px(x, y, ramp(col, PX.limbTone(fx / 0.9, fy / 0.9, LX, LY, rule))); }
-    this.facing1(was);                                   // (back to the scope around it: Layer.faced nests)
-  }
   line(x0, y0, x1, y1, col, emit = false) {
     const n = trunc(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) + 1;
     for (let k = 0; k < n; k++) {

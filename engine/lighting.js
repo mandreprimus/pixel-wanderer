@@ -88,7 +88,6 @@ function leafTone(dx, dy, lx, ly, rule) {
 }
 /* A limb's tone by its own rule (gen.js limb): f = the pixel's facing across the limb (|f| = how far across); the
  * band toward the light lit, the far one dark, a mid shade on wide limbs; 1.22 lit, 0.66 dark, 0.84 mid2, 1 base. */
-PX.limbTone = limbTone;   // (the painted path asks it too: gen.js Layer.limbPx)
 function limbTone(fx, fy, lx, ly, rule) {
   const fl = Math.hypot(fx, fy); if (fl < 1e-3 || (lx === 0 && ly === 0)) return 1;
   const fd = fx * lx + fy * ly, across = fl * (fd >= 0 ? 1 : -1), nl = Math.abs(fd) / fl;
@@ -361,7 +360,8 @@ PX.lightBase = function (w, ht, rgba, nrm, P, flip, rule = null, shade = null, a
 /* A colour lit by the scene (0..255 in), as CSS, for things drawn straight onto the canvas. left: the light that reaches
  * it, per channel (engine.lightLeft: 1 in the sun, the sky's light alone in full shade) - a thing in a tree's shadow is
  * lit by what is left there, as the ground under it is (a bee lit as if in the sun would flash in the shade). */
-PX.litCss = (c, LS, a = 1, left = null, air = null) => { let v = c.map((x, i) => Math.round(Math.min(255, x * LS.mult[i] * (left ? left[i] : 1)))); if (air) v = v.map((x, i) => Math.round(x + (air.col[i] - x) * air.k));   // (air: the mist and fog before it, stage.airOver)
+PX.litRgb = (c, LS, left = null) => c.map((x, i) => Math.round(Math.min(255, x * LS.mult[i] * (left ? left[i] : 1))));   // (the same, [r, g, b])
+PX.litCss = (c, LS, a = 1, left = null, air = null) => { let v = PX.litRgb(c, LS, left); if (air) v = v.map((x, i) => Math.round(x + (air.col[i] - x) * air.k));   // (air: the mist and fog before it, stage.airOver)
   if (a < 1) { const s = `rgba(${v},${Math.max(0, a).toFixed(2)})`; return PX.noteThinStyle ? PX.noteThinStyle(s) : s; }   // (a thin medium, lit: gbuffer.js)
   return "#" + v.map((x) => (x < 16 ? "0" : "") + Math.max(0, x).toString(16)).join(""); };   // a matte colour in the scene's light (a: a thin medium's share - mist, fog)
 /* A lamp's glass as the hour has it (on: E.lampOn, the one answer to whether the lamps are lit - night, a grey

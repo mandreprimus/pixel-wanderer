@@ -237,7 +237,7 @@ PX.STILL = { U: 0, airX: 0, gust: 0, strength: 0, wet: 0, air: null, airAt: () =
 class Stage {
   constructor(canvas, world, opts = {}) {
     this.world = world; this.opts = opts;
-    this.env = PX.STILL; this.water = null; this.under = 0;
+    this.env = PX.STILL; this.water = null;
     this.S = opts.scale || 2;
     this.cv = canvas;
     canvas.width = W * this.S; canvas.height = H * this.S;
@@ -513,7 +513,7 @@ class Stage {
     const ck = changed || L.tk !== LS.mult.join();
     if (ck) {                                          // re-coloured only when it has stepped (or the light changed)
       L.tk = LS.mult.join();
-      const d = L.img.data, crust = [62, 46, 50].map((v, q) => Math.round(v * LS.mult[q] + LS.haze[q] * 20)), dull = [130, 46, 34], red = [214, 84, 44], hot = [255, 150, 64], white = [255, 214, 120];
+      const d = L.img.data, crust = PX.litRgb([62, 46, 50], LS), dull = [130, 46, 34], red = [214, 84, 44], hot = [255, 150, 64], white = [255, 214, 120];
       for (let n = 0; n < L.cells.length; n++) {
         const i = L.cells[n], h = L.heat[n], crack = PX.hash2((i % w) + L.x0, (i / w) | 0, 35) < 0.3;
         const col = h > 0.82 ? white : h > 0.62 ? hot : h > 0.42 ? red : h > 0.26 ? (crack ? red : dull) : crack && h > 0.12 ? dull : crust;
@@ -566,11 +566,6 @@ class Stage {
       const y0 = Math.max(a, lo), y1 = Math.min(b, hi);
       if (y1 > y0) this.g.drawImage(img, 0, y0, img.width, y1 - y0, this.snap(x) + dx, y0, img.width, y1 - y0);
     }
-  }
-  static rawCanvas(src) {
-    const c = mkCanvas(src.w, src.h);
-    c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(src.rgba), src.w, src.h), 0, 0);
-    return c;
   }
   close() { PX.reliefLater = null; this.pool.close(); if (this.lamps) this.lamps.close(); this.chunks.clear(); this.spriteCache.clear(); this.chip.close(); this.g.close(); }
   snap(x) { return Math.round(x * this.S) / this.S; }
@@ -1092,19 +1087,19 @@ class Stage {
     if (rad < 1) return;
     const L = [x + w / 2, y + h / 2, [col[0] / m, col[1] / m, col[2] / m], rad, 1]; if (sky) L.sky = true; else if (known != null) L.z = z; if (id != null) L.id = id; L.noGlow = true; this.light(L); }
   /* The air lying low this frame (LS.air: climate.js airState): the mist's density a metre (low: what of its extinction is
-   * not a fog's, by how much of it lies low) and a fog's own extinction a metre - gpass air's numbers (FS_AIR). */
+   * not a fog's, by how much of it lies low) and a fog's own extinction a metre - gpass air's numbers (FS_AIR) - and how much of both the eye looks through to a thing d metres off at row y (tau). */
   airLow(LS) { const a = LS && LS.air, fp = a && a.parts ? a.parts.fog || 0 : 0, low = a ? Math.max(0, a.beta - fp) * a.lie : 0, fog = fp > 0 ? fp / 1.9 * 3.912 / 300 : 0, HM = a && a.deep || 22, M = low * 2.0e-3 * Math.sqrt(22 / HM);   // (the same water in a thinner layer lies the denser)
-    return { low, fog, M, HM, tau: (d) => M * Math.min(d, 600) * 0.5 * (Math.exp(-PX.CAM.HC / HM) + 1) + fog * d }; }
+    return { low, fog, M, HM, tau: (d, y) => { const h = (PX.CAM.HOR - y) * d / PX.CAM.F, by = (m, H, d) => { const k = Math.max(h / H, -2.2); return m * d * Math.exp(-PX.CAM.HC / H) * (Math.abs(k) < 0.02 ? 1 - k / 2 : (1 - Math.exp(-k)) / k); }; return by(M, HM, Math.min(d, 600)) + (fog > 0 ? by(fog, 250, d) : 0); } }; }
   /* What of a glow at screen (x, y) the air lets through to the eye, against what the air pass will take off the pixel it
    * lies on (gpass air thins each cell by its own depth, after the glows are laid: a spark in front of a wood took the
    * wood's fog, one over open sky none - the vista lava and the sparks shone undimmed through a fog). Its own depth: par,
    * else what is being drawn (its pace: gbPar, the layer's, a ground row's); the cell's from the G-buffer (gbAsk). The
-   * mist's patches and the height above the land (FS_AIR's) taken at their mean: a ratio of two such, near one. */
+   * mist's patches taken at their mean: a ratio of two such, near one. */
   airKeeps(x, y, par = null) {
     const LS = this.lsLast, A = LS && LS.air; if (!A || PX.off && (PX.off.has("mist") || PX.off.has("haze") || PX.off.has("glowair"))) return 1;   // (PX.off glowair: without it)
     const { low, fog, tau: at } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return 1;
     const nm = this.curLayer; if (par == null && nm === "sky") return 1;   // (the sky's own air is its own: sky.js)
-    const tau = (p) => at(PX.CAM.lens.dOf(p));
+    const tau = (p) => at(PX.CAM.lens.dOf(p), y);
     const own = par ?? this.gbPar ?? (nm === "ground" || nm === "fg" || PAR[nm] == null ? this.paceAt(y) : PAR[nm]);
     const q = this.gbAsk(), xi = Math.round(x), yi = Math.round(y), zc = q && xi >= 0 && yi >= 0 && xi < W && yi < H ? q.z(yi * W + xi) : 0;
     return Math.min(3, Math.exp(-tau(own) + (zc > 0 ? tau(zc) : 0)));
@@ -1114,7 +1109,7 @@ class Stage {
   airOver(y, p) {
     const LS = this.lsLast, R = this.skyRows; if (!LS || !LS.air || !R || PX.off && (PX.off.has("mist") || PX.off.has("haze"))) return null;
     const { low, fog, tau } = this.airLow(LS); if (low <= 0.01 && fog <= 0) return null;
-    const k = 1 - Math.exp(-tau(PX.CAM.lens.dOf(p))); if (k < 0.02) return null;
+    const k = 1 - Math.exp(-tau(PX.CAM.lens.dOf(p), y)); if (k < 0.02) return null;
     const i = 3 * clamp(Math.round(y / H * 47), 0, 47); return { k, col: [R[i] * 255, R[i + 1] * 255, R[i + 2] * 255] };
   }
   /* The glows noted since the last flush (fx.js Glows), lit into what is drawn so far (brighten): the body at the middle
@@ -1534,7 +1529,7 @@ class Stage {
     const g = this.g, base = PX.airShades(kind, LS), rects = [[], [], []], ashRects = [0, 1, 2].map(() => [[], [], []]);
     // (ash is near opaque by night as by day - it blots out the stars behind it; its colour the scene's light on dark ash, or
     // toward the vent's own colour where its glow reaches)
-    const ashCol = (lit) => { const c = [96, 86, 84].map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 30) * (1 - lit) + [255, 118, 50][i] * lit * Math.max(LS.night, 0.3)));
+    const ashCol = (lit) => { const c = PX.litRgb([96, 86, 84], LS).map((v, i) => Math.round(v * (1 - lit) + [255, 118, 50][i] * lit * Math.max(LS.night, 0.3)));
       return [0.4, 0.62, 0.84].map((al) => `rgba(${c},${al})`); };
     for (const [sx, sy, size = 1, ph = sx] of list) {
       const px = x + sx; if (px < -60 || px > W + 60) continue;
@@ -1707,7 +1702,7 @@ class Stage {
         const m = c.m, tone = PX.cloudRamp(l0, s0, hzG, hz, LS);
         if (c.surf && (c.surf.width !== m.w || c.surf.height !== m.h)) c.surf = null;
         const cv = c.surf || mkCanvas(m.w, m.h), cg = cv.getContext("2d"), img = cg.createImageData(m.w, m.h), d = img.data;
-        for (let i = 0; i < m.w * m.h; i++) { if (!m.t[i]) continue; const v = tone(m.t[i], m.g[i]); d[i * 4] = v[0]; d[i * 4 + 1] = v[1]; d[i * 4 + 2] = v[2]; d[i * 4 + 3] = 255; }
+        for (let i = 0; i < m.w * m.h; i++) { if (!m.t[i]) continue; const v = tone(m.t[i], m.g[i]); d[i * 4] = v[0]; d[i * 4 + 1] = v[1]; d[i * 4 + 2] = v[2]; d[i * 4 + 3] = m.a[i]; }
         cg.putImageData(img, 0, 0);
         c.surf = cv; c.tk = ck; cv.graw = d;
       }
@@ -1923,7 +1918,6 @@ class Stage {
     else LS.keys = null;
     // fog, overcast and rain lower the contrast: folded into every colour drawn (see tint)
     LS.split = painter ? clamp(LS.diffuse * 1.4, 0, 1) * (1 - LS.grey) * 0.9 : 0;
-    if (this.under) { LS.mult = LS.mult.map((v) => v * (1 - 0.5 * this.under)); LS.under = this.under; }   // (the light from above failing: this.under, the project's)
     LS.tint = LS.mult.map((v, i) => mult0[i] > 1e-6 ? v / mult0[i] : 1);
     this.lightSet(LS, dtWorld);
     if (!painter) LS.contrast = 1;
@@ -2000,7 +1994,7 @@ class Stage {
     if ((!PX.off || !PX.off.has("src-lamps")) && glowK >= 0.12) this.lamps.send(lightBatches);
     this.lamps.apply(LS, glowK);   // (the lamps - switched off there by src-lamps - the bounce, a second moon: light.js)
     // the air lying low - a morning's mist, a fog's low part, the damp under a canopy (climate.js airState: beta, how much of
-    // it lies low) - each pixel's own by its true distance and its height above the land (gpass air); its density
+    // it lies low) - each pixel's own by its true distance and its true height (gpass air); its density
     // a metre M (at most 600 m of it crossed: gpass FS_AIR) - in a fog the far wood's feet half lost, the middle ones a third
     // and a fog's whole thickness by each pixel's true distance (a full fog ~300 m of seeing: Koschmieder's 3.9 / V a metre)
     { const { low, fog, M, HM } = this.airLow(LS);

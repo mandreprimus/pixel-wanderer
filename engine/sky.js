@@ -573,12 +573,12 @@ function calm(V, w, h, n) {
 }
 function flock(kind, A, cov, walk, wind, theta, ou, ov, P, MG) {
   const HR = Math.ceil(PX.CAM.HOR), F = PX.CAM.F, WR = W + 2 * MG, out = new Uint8ClampedArray(WR * HR * 4), K = FLOCKS[kind], deck = kind === "deck", f = sheetField(kind), N = SHEET_N, G = Math.round(N * SHEET_CELL[kind] / (K.cell * A)), C = N * SHEET_CELL[kind] / G;
-  const ct = Math.cos(theta), st = Math.sin(theta), [sx, sy, sz] = P.sun, STEPS = 24, TN = deck ? 9 : 5, thr = K.thr(cov), w = (i, n) => ((i % n) + n) % n, ZMAX = K.far * A, Z0 = skyDist(A, -20), puffs = [], V = deck ? new Float32Array(WR * HR).fill(-1) : null, air = deck ? new Float32Array(WR * HR) : null;   // (V, air: a deck's light at each pixel, and the haze before it)
+  const ct = Math.cos(theta), st = Math.sin(theta), [sx, sy, sz] = P.sun, STEPS = 24, TN = deck ? 9 : 5, thr = K.thr(cov), w = (i, n) => ((i % n) + n) % n, ZMAX = K.far * A, Z0 = skyDist(A, -20), puffs = [], V = deck ? new Float32Array(WR * HR).fill(-1) : null, air = deck ? new Float32Array(WR * HR) : null, clear = new Float32Array(WR * HR).fill(1);   // (V, air: a deck's light at each pixel, and the haze before it; clear: how much of what is behind comes through there)
   // its tones: lit by the sun as far off as each cloud is; a deck's from what comes through the thick of it - little, and bluer, for water takes the red - to the light that comes round it
   const tones = deck ? null : Array.from({ length: STEPS + 1 }, (_, i) => { const v = Math.min(5.999, i / STEPS * 6), a = v | 0, S = v3(P.lits[a], P.lits[a + 1], v - a).map(PX.srgb2lin), D = v3(P.shades[a], P.shades[a + 1], v - a).map(PX.srgb2lin); return Array.from({ length: TN }, (_, t) => PX.cloudMix(S, D, t / (TN - 1)).map((c) => PX.lin2srgb(Math.min(1, c)))); });
   const greys = deck ? Array.from({ length: TN }, (_, t) => [0, 1, 2].map((j) => { const q = t / (TN - 1); return P.sh[j] * ([0.26, 0.30, 0.38][j] * (1 - q) + 0.84 * q) + P.hi[j] * 1.25 * q * (0.35 + 0.65 * q); })) : null;
   // a front's edge (P.front: the sheet's own X where it begins and where it ends, or null; which way it goes): past it the sheet breaks up and is gone; behind a leading edge it stands thickest, a shelf
-  const [lead, trail, dir] = P.front || [null, null, 1], edge = (X) => { let q = 0; if (lead != null) { const e = (X - lead) * dir; q += e > 0 ? -e / 2200 : 0.22 * Math.max(0, 1 + e / 5000); } if (trail != null) { const e = (trail - X) * dir; if (e > 0) q -= e / 3200; } return q; }, wave = deck ? 0 : 0.55 * (P.shear || 0);
+  const [lead, trail, dir] = P.front || [null, null, 1], edge = (X) => { let q = 0; if (lead != null) { const e = (X - lead) * dir; q += e > 0 ? -e / 2200 : 0.22 * Math.max(0, 1 + e / 5000); } if (trail != null) { const e = (trail - X) * dir; if (e > 0) q -= e / 3200; } return q; }, wave = deck ? 0 : 0.55 * (P.shear || 0), veil = (c) => 255 * Math.round((1 - c) * 7) / 7;   // (a thinness in a few painted steps)
   // the cells within the view: its corners in the field's own turned cells (offset by the day's place: ou, ov, shares of the field)
   const half = (Z) => (WR / 2 + 40) * Z / F, base = walk + wind, turn = (X, Z) => [(X * ct + Z * st) / C + ou / N * G, (-X * st + Z * ct) / C + ov / N * G], corners = [Z0, ZMAX].flatMap((Z) => [turn(base - half(Z), Z), turn(base + half(Z), Z)]);
   const lo = [0, 1].map((k) => Math.floor(Math.min(...corners.map((c) => c[k]))) - 1), hi = [0, 1].map((k) => Math.ceil(Math.max(...corners.map((c) => c[k]))) + 1);
@@ -600,12 +600,13 @@ function flock(kind, A, cov, walk, wind, theta, ou, ov, P, MG) {
       else if (n) { r = R0 * (0.45 + 0.25 * h); x0 += ((n - 3) * 0.42 + 0.5 * (h - 0.5)) * R0; y0 -= (0.10 + 0.45 * h * (n === 3 ? 1.3 : 0.7)) * R0; ry = r * 0.85; }
       for (let y = Math.max(0, Math.ceil(y0 - ry - 0.5)), ye = Math.min(HR - 1, Math.floor(y0 + ry - 0.5)); y <= ye; y++) for (let x = Math.max(0, Math.ceil(x0 - r - 0.5)), xe = Math.min(WR - 1, Math.floor(x0 + r - 0.5)); x <= xe; x++) {
         const nx = (x + 0.5 - x0) / r, ny = (y0 - y - 0.5) / ry, q = 1 - nx * nx - ny * ny; if (q < 0) continue; const nz = -Math.sqrt(q);
-        const o = y * WR + x; if (deck) { V[o] = own + 0.24 * (0.30 * nx * Math.sign(sx) + 0.62 * ny - 0.75 * nz - 0.42) + (n ? 0.10 * (h2 - 0.5) : 0); air[o] = hz; continue; }
-        const t = clamp(Math.floor((0.62 - own + clamp(r / 11, 0.3, 1) * (0.42 * (nx * sx + ny * sy + nz * (sz * 0.45 - 0.2)) + 0.12 * ny) + 0.16 * (h2 - 0.5)) * TN), 0, TN - 1), c = T[t]; out[o * 4] = c[0]; out[o * 4 + 1] = c[1]; out[o * 4 + 2] = c[2]; out[o * 4 + 3] = 255; }
+        const o = y * WR + x, a = 1 - Math.exp(-q * (0.5 + 2 * PX.vnoise2(x0 * 0.31 + nx * 3.1, y0 * 0.31 + ny * 2.6, 57)) * (deck ? 4.5 - 3.4 * thin : 2.6 - 1.7 * thin)), under = 1 - clear[o]; clear[o] *= 1 - a;   // (each is thin toward its edge and in places all through; the sheet the thinner where its field is)
+        if (deck) { V[o] = own + 0.24 * (0.30 * nx * Math.sign(sx) + 0.62 * ny - 0.75 * nz - 0.42) + (n ? 0.10 * (h2 - 0.5) : 0); air[o] = hz; continue; }
+        const t = clamp(Math.floor((0.62 - own + clamp(r / 11, 0.3, 1) * (0.42 * (nx * sx + ny * sy + nz * (sz * 0.45 - 0.2)) + 0.12 * ny) + 0.16 * (h2 - 0.5)) * TN), 0, TN - 1), c = T[t], k = a / Math.max(1e-6, a + under * (1 - a)); for (let i = 0; i < 3; i++) out[o * 4 + i] += (c[i] - out[o * 4 + i]) * k; out[o * 4 + 3] = veil(clear[o]); }
     }
   }
   // a deck is one body: its billows, lit from all about, melt into each other, the more the nearer (and the larger) they are
-  if (deck) { const B = calm(V, WR, HR, (y) => clamp(Math.round(9 * Math.pow(1 - y / HR, 1.3)), 0, 9)); for (let o = 0; o < WR * HR; o++) if (V[o] > -1) { const t = clamp(Math.floor((B[o] + 0.42 * (V[o] - B[o])) * TN), 0, TN - 1), hz = air[o]; for (let i = 0; i < 3; i++) out[o * 4 + i] = (greys[t][i] + (P.hz[i] - greys[t][i]) * hz) * 255; out[o * 4 + 3] = 255; } }
+  if (deck) { const B = calm(V, WR, HR, (y) => clamp(Math.round(9 * Math.pow(1 - y / HR, 1.3)), 0, 9)); for (let o = 0; o < WR * HR; o++) if (V[o] > -1) { const t = clamp(Math.floor((B[o] + 0.42 * (V[o] - B[o])) * TN), 0, TN - 1), hz = air[o]; for (let i = 0; i < 3; i++) out[o * 4 + i] = (greys[t][i] + (P.hz[i] - greys[t][i]) * hz) * 255; out[o * 4 + 3] = veil(clear[o]); } }
   return out;
 }
 /* The value a sheet's field is over in this share of it. */

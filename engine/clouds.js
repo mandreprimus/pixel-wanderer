@@ -10,7 +10,7 @@
 (function (PX) {
 "use strict";
 const { clamp } = PX, { min, max, floor, round, hypot, sin, cos, sqrt, exp, pow, PI, abs } = Math;
-const TONES = 8;                                        // the flat tones a cloud is painted in (1 the darkest .. TONES; 0: no cloud)
+const TONES = 8, VEILS = 7;                                        // the flat tones a cloud is painted in (1 the darkest .. TONES; 0: no cloud)
 /* a small quick generator: every shape is its seed's */
 const dice = (sd) => { const rnd = () => { sd = (sd + 0x6D2B79F5) | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; rnd.in = (a, b) => a + (b - a) * rnd(); for (let k = 0; k < 3; k++) rnd(); return rnd; };
 
@@ -19,7 +19,7 @@ const dice = (sd) => { const rnd = () => { sd = (sd + 0x6D2B79F5) | 0; let t = M
 function airOf(seed, { heat = 0.5, wind = 0.4, wild = 0.3, dry = 0.5 } = {}) {
   const R = dice(seed | 0), side = R() < 0.5 ? -1 : 1, rise = (0.14 + 0.86 * pow(heat, 1.3)) * R.in(0.55, 1.25), eddies = [];
   for (let k = 0, n = 1 + (R() * 3 | 0); k < n; k++) eddies.push({ x: R.in(-0.7, 0.7), y: rise * R.in(0.35, 1), s: (R() < 0.5 ? -1 : 1) * pow(R(), 3 - 1.6 * wild) * (0.6 + 2.6 * wild), r: R.in(0.18, 0.45) });   // (mostly slight, now and then one that turns the whole cloud over)
-  return { rise, dry, eddies, shear: side * wind * R.in(0, 1.1), lid: heat > 0.55 && R() < 0.6 ? rise * R.in(0.55, 0.95) : 9, plumes: 3 + (R() * 7 | 0), apart: R.in(0.38, 0.95), stout: R.in(0.75, 1.3), one: R.in(0.8, 2.4) };   // (one: how far one plume outdoes the rest)
+  return { rise, dry, heat, eddies, shear: side * wind * R.in(0, 1.1), lid: heat > 0.55 && R() < 0.6 ? rise * R.in(0.55, 0.95) : 9, plumes: 3 + (R() * 7 | 0), apart: R.in(0.38, 0.95), stout: R.in(0.75, 1.3), one: R.in(0.8, 2.4) };   // (one: how far one plume outdoes the rest)
 }
 /* The masses the air leaves: [{ x, y (its middle over the base), z (away from us), r }], in shares */
 function grow(seed, air) {
@@ -38,13 +38,13 @@ function grow(seed, air) {
 }
 
 /* A cloud's picture: a seed and its air (airOf's day), or { puffs: [across, up, radius] } a shape of its own; w: a share's size, px; sun: a unit vector to the light, [right, up, away from us].
- * -> { w, h, ox, oy (its corner from the middle of its base), t: its tone at each pixel (0 none, 1 the darkest .. TONES), g: the land's light there 0..255 } */
+ * -> { w, h, ox, oy (its corner from the middle of its base), t: its tone at each pixel (0 none, 1 the darkest .. TONES), g: the land's light there 0..255, a: how much of it is cloud to the eye there 0..255 } */
 function cloudForm(day, seed, w, sun) {
-  const own = day.puffs, air = own ? { shear: 1, dry: 0.5 } : airOf(seed, day), M = (own ? own.map(([x, y, r]) => ({ x, y, z: 0, r })) : grow(seed, air)).map((m) => ({ x: m.x * w, y: m.y * w, z: m.z * w, r: m.r * w }));
+  const own = day.puffs, air = own ? { shear: 1, dry: 0.5, heat: 0.5 } : airOf(seed, day), M = (own ? own.map(([x, y, r]) => ({ x, y, z: 0, r })) : grow(seed, air)).map((m) => ({ x: m.x * w, y: m.y * w, z: m.z * w, r: m.r * w }));
   let x0 = 1e9, x1 = -1e9, y0 = 0, y1 = 1; for (const m of M) { x0 = min(x0, m.x - 1.5 * m.r); x1 = max(x1, m.x + 1.5 * m.r); y0 = min(y0, m.y - 1.2 * m.r); y1 = max(y1, m.y + 1.5 * m.r); }
   if (own) { x0 = -0.65 * w; x1 = 0.65 * w; y0 = -0.35 * w; y1 = 0.35 * w; }   // (it moves as it goes: one size of picture, whatever its pose)
   x0 = floor(x0) - 1; x1 = floor(x1) + 2; y0 = floor(y0) - 1; y1 = floor(y1) + 2;
-  const Wc = x1 - x0, Hc = y1 - y0, N = Wc * Hc, Z = new Float32Array(N).fill(-1e9), V = new Float32Array(N), t = new Uint8Array(N), g = new Uint8Array(N), [sx, sy, sz] = sun;
+  const Wc = x1 - x0, Hc = y1 - y0, N = Wc * Hc, Z = new Float32Array(N).fill(-1e9), V = new Float32Array(N), t = new Uint8Array(N), g = new Uint8Array(N), a8 = new Uint8Array(N), C = new Float32Array(N), [sx, sy, sz] = sun;   // (C: how much cloud the eye looks through at each pixel, px)
   // how much cloud the light comes through to a place, px (the masses' own balls)
   const through = (x, y, z, [sx, sy, sz] = sun) => { let s = 0; for (const b of M) { const ax = b.x - x, ay = b.y - y, az = b.z - z, k = ax * sx + ay * sy + az * sz; if (k <= 0) continue; const d2 = ax * ax + ay * ay + az * az - k * k, r2 = b.r * b.r; if (d2 < r2) s += sqrt(r2 - d2) * min(1, k / b.r); } return s; };
   // (foot: how far a billow hangs below the base, of its radius: the height where the rising air clouds over is one for all of them)
@@ -52,7 +52,7 @@ function cloudForm(day, seed, w, sun) {
     let ax = 0, ay = 0, az = 0; for (const [c, R, q] of on) { const a = (x - c.x) / R, b = (y - c.y) / R; ax += a * q; ay += b * q; az -= sqrt(max(0, 1 - a * a - b * b)) * q; }
     const under = 255 * round(4 * clamp((0.10 - ay) * 1.1, 0, 1) * exp(-max(0, y) / (0.14 * w + 6))) / 4;   // (the land's light on it from below, the whole of it one)
     const X = x - x0, Y = y1 - y; for (let j = max(0, floor(Y - r)), je = min(Hc - 1, Y + r); j <= je; j++) for (let i = max(0, floor(X - r)), ie = min(Wc - 1, X + r); i <= ie; i++) {
-      const u = (i + 0.5 - X) / r, v = (Y - j - 0.5) / r, d = u * u + v * v; if (d >= 1 || !own && y + v * r < -foot * r * (1 - u * u)) continue; const q = sqrt(1 - d), front = -z + q * r, k = j * Wc + i; if (front <= Z[k]) continue; Z[k] = front;   // (the nearest shows)
+      const u = (i + 0.5 - X) / r, v = (Y - j - 0.5) / r, d = u * u + v * v; if (d >= 1 || !own && y + v * r < -foot * r * (1 - u * u)) continue; const q = sqrt(1 - d), front = -z + q * r, k = j * Wc + i; C[k] += (on.length ? 0.30 : 1.4) * q * r; if (front <= Z[k]) continue; Z[k] = front;   // (the nearest shows)
       const nx = u * 0.46 + ax, ny = v * 0.46 + ay, nz = -q * 0.46 + az;
       const l = hypot(nx, ny, nz) || 1, nl = (nx * fx + ny * fy + nz * fz) / l; V[k] = lit * max(0, 0.10 + 0.95 * nl) + dome * (0.10 + 0.13 * clamp(y / tall, 0, 1) + 0.13 * ny / l); g[k] = under; } };
   const tall = max(20, y1), reach = 0.85 * sqrt(w), [fx, fy, fz] = ((v) => { const l = hypot(...v); return v.map((q) => q / l); })([sx, sy + 0.20, sz > -0.45 ? sz * 0.45 - 0.32 - 0.45 * max(0, sy) : sz]),   // (what it shows us by its facing: the light has gone about inside it, and comes out toward us too)
@@ -67,16 +67,27 @@ function cloudForm(day, seed, w, sun) {
       if (laid.some((o) => hypot(o.x - b.x, o.y - b.y, o.z - b.z) < 0.46 * (o.r + r))) continue; laid.push(b);
       ball(b.x, b.y, b.z, r, on, seen(b.x + (dx + sx) * r * 0.5, b.y + (up + sy) * r * 0.5, b.z + (dz + sz) * r * 0.5)); if (!deep && r > 5) bud(b, [[b, 1.3 * r, 0.40], [m, 1.5 * m.r, 0.42]], 1); } };
     bud(m, [[m, 1.4 * m.r, 0.62]], 0); });
+  // the air it stands in stirs it: no billow keeps its round outline, each is drawn out and curled by the eddies about it, large and small
+  if (!own) { const big = 0.038 * w, fine = min(2.2, 0.018 * w + 0.4), sd = (seed & 1023) + 70, src = [Z, V, C, g].map((A) => A.slice()), n = PX.vnoise2;
+    for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) { const u = (x + x0) / (0.13 * w), v = (y - y1) / (0.13 * w), p = (x + x0) / 4.5, q = (y - y1) / 4.5;
+      const X = round(x + big * (2 * n(u, v, sd) - 1) + fine * (2 * n(p, q, sd + 1) - 1)), Y = round(y + 0.8 * big * (2 * n(u, v, sd + 2) - 1) + fine * (2 * n(p, q, sd + 3) - 1)), i = y * Wc + x;
+      if (X < 0 || Y < 0 || X >= Wc || Y >= Hc) { Z[i] = -1e9; V[i] = C[i] = g[i] = 0; } else { const k = Y * Wc + X; Z[i] = src[0][k]; V[i] = src[1][k]; C[i] = src[2][k]; g[i] = src[3][k]; } } }
   // in the shade its billows are lit from all about, by each other most, and lose themselves in one body: the darker, the calmer
   { const n = clamp(round(0.030 * w), 1, 7), S = new Float32Array(N), B = new Float32Array(N), K = new Float32Array(N), k1 = (src, dst, cnt, dx, len, dy, rows) => { for (let r = 0; r < rows; r++) { let s = 0, m = 0; for (let q = -n; q < len + n; q++) { const a = q + n, b = q - n - 1; if (a < len) { const o = r * dy + a * dx; if (Z[o] > -1e8) { s += src[o]; m++; } } if (b >= 0) { const o = r * dy + b * dx; if (Z[o] > -1e8) { s -= src[o]; m--; } } if (q >= 0 && q < len) dst[r * dy + q * dx] = m > 0 ? s / m : 0; } } };
     k1(V, S, K, 1, Wc, Wc, Hc); k1(S, B, K, Wc, Hc, 1, Wc); for (let i = 0; i < N; i++) if (Z[i] > -1e8) { const q = clamp((B[i] - 0.16) / 0.34, 0, 1); V[i] = B[i] + (V[i] - B[i]) * (0.55 + 0.55 * q); } }
+  // it can be seen into: the eye goes some way in before the cloud closes (deep: a tall one of warm damp air soon does, a slight or a dry one hardly), and it is thicker here and thinner
+  // there, all through; so its heart is whole, its slighter parts let the sky behind them by, and it ends in veils. Seen thinly it is pale: no depth of it is there to be dark
+  const deep = w * (own ? 0.05 : 0.022 + 0.085 * (1 - air.heat) + 0.045 * air.dry), sd0 = (seed & 1023) + 40, thick = (x, y) => { const u = (x + x0) / w, v = (y - y1) / w, n = 0.55 * PX.vnoise2(u * 5, v * 6.5, sd0) + 0.30 * PX.vnoise2(u * 13, v * 17, sd0 + 1) + 0.15 * PX.vnoise2((x + x0) / 3.4, (y - y1) / 2.6, sd0 + 2); return pow(clamp((n - 0.22) / 0.56, 0, 1), 1.6) * 2.4 + 0.10; };
+  for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) { const i = y * Wc + x; if (Z[i] < -1e8) continue; const a = 1 - exp(-pow(C[i] / deep, 1.35) * thick(x, y)); a8[i] = 255 * a; V[i] += (0.62 * (0.35 + 0.65 * max(0, sy)) + 0.10 - V[i]) * 0.55 * pow(1 - a, 1.2); }
   // it evaporates at its edges: at its foot and on the side the wind leaves behind they are torn into wisps, on the climbing side firm (its own whatever the light)
   { const lee = air.shear < 0 ? 1 : -1, far = clamp(round((0.030 + 0.050 * air.dry) * w), 2, 13), D = new Uint8Array(N).fill(255), sd = seed & 1023;
     for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) { const i = y * Wc + x; if (Z[i] < -1e8) D[i] = 0; else D[i] = min(255, 1 + min(x ? D[i - 1] : 0, y ? D[i - Wc] : 0)); }
     for (let y = Hc - 1; y >= 0; y--) for (let x = Wc - 1; x >= 0; x--) { const i = y * Wc + x; if (D[i]) D[i] = min(D[i], 1 + min(x < Wc - 1 ? D[i + 1] : 0, y < Hc - 1 ? D[i + Wc] : 0)); }
     const at = (x, y) => (x < 0 || y < 0 || x >= Wc || y >= Hc ? 0 : D[y * Wc + x]);
     for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) { const i = y * Wc + x, d = D[i]; if (!d || d > far) continue; const s = far * 0.7, side = (at(round(x - lee * s), y) - at(round(x + lee * s), y)) / far, under = (at(x, round(y - s)) - at(x, round(y + s))) / far, thin = clamp(0.12 + 0.55 * side + 0.40 * under, 0, 1);
-      const q = 0.62 * PX.vnoise2((x + x0) / (far * 1.5), (y - y1) / (far * 0.75), sd) + 0.38 * PX.vnoise2((x + x0) / 3.1, (y - y1) / 2.0, sd + 9); if (q < thin * (1.15 - d / far)) Z[i] = -1e9; } }
+      const q = 0.62 * PX.vnoise2((x + x0) / (far * 1.5), (y - y1) / (far * 0.75), sd) + 0.38 * PX.vnoise2((x + x0) / 3.1, (y - y1) / 2.0, sd + 9); const gone = thin * (1.15 - d / far) - q; a8[i] *= clamp((0.20 - gone) / 0.42, 0, 1); } }
+  // (its thinness in a few painted steps; what is all but gone is gone)
+  for (let i = 0; i < N; i++) { const s = floor(a8[i] / 255 * VEILS + 0.5); if (Z[i] < -1e8 || !s) { Z[i] = -1e9; a8[i] = 0; } else a8[i] = 255 * s / VEILS; }
   // the creases: a place is the darker the more stands before it close by
   const e = max(2, round(0.022 * w)), ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].map(([a, b]) => [round(a * e), round(b * e)]);
   for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) { const i = y * Wc + x; if (Z[i] < -1e8) continue; let c = 0; for (const [a, b] of ring) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= Wc || Y >= Hc) continue; const d = Z[Y * Wc + X] - Z[i]; if (d > 0) c += min(1, d / (4 * e)); }
@@ -85,7 +96,7 @@ function cloudForm(day, seed, w, sun) {
   for (let pass = 0; pass < 2; pass++) { const O = t.slice(), n = new Uint8Array(TONES + 1); for (let y = 1; y < Hc - 1; y++) for (let x = 1; x < Wc - 1; x++) { const i = y * Wc + x; if (!t[i]) continue; n.fill(0); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) n[t[i + b * Wc + a]]++; let best = t[i]; for (let k = 1; k <= TONES; k++) if (n[k] > n[best] && n[k] >= 4) best = k; O[i] = best; } t.set(O); }
   // the light behind it shines through its thin edge, where that faces it
   if (sz > 0.15) { const O = t.slice(), sl = hypot(sx, sy) || 1, dx = round(sx / sl), dy = -round(sy / sl), k = 1 + round((TONES - 3) * sz); for (let y = 1; y < Hc - 1; y++) for (let x = 1; x < Wc - 1; x++) { const i = y * Wc + x; if (O[i] && !(O[i + dx] && O[i + dy * Wc])) t[i] = min(TONES, O[i] + k); } }
-  return { w: Wc, h: Hc, ox: x0, oy: -y1, t, g };
+  return { w: Wc, h: Hc, ox: x0, oy: -y1, t, g, a: a8 };
 }
 /* A great cloud for the sky as it stands, composed as a painter would: many are grown, each tried where it might stand among those there already, and the best is
  * kept - one mass leading, off the middle; the heads of unlike height; the two sides not each other's mirror; as much sky left open as this day wants (cover); the sun or the
@@ -122,7 +133,7 @@ function cloudMix(S, D, f) {
 /* The colours a cloud's tones have (sky.js cloudsBy's lit and shade, as shown), then the air between (hz of it the colour hzc).
  * -> f(tone, glow 0..255): [r, g, b] 0..255; the glow: the land's own light on its foot */
 function cloudRamp(lit, shade, hzc, hz, LS) {
-  const S = lit.map(PX.srgb2lin), D = shade.map(PX.srgb2lin), memo = new Map(), up = LS.mult.map((v, i) => PX.srgb2lin(v) * [0.10, 0.12, 0.06][i]);
+  const S = lit.map(PX.srgb2lin), D = shade.map(PX.srgb2lin), memo = new Map(), up = LS.src ? LS.src.Hd.map((v) => v * 0.8) : [0, 0, 0];   // (up: what the land under it sends up, of the sun's and the sky's light by its own colour: sky.js albedoOf)
   return (t, g) => { const key = t * 256 + g; let c = memo.get(key); if (c) return c;
     c = cloudMix(S, D, (t - 1) / (TONES - 1)).map((v, i) => { const q = PX.lin2srgb(min(1, v + up[i] * g / 255)); return (q + (hzc[i] - q) * hz) * 255; }); memo.set(key, c); return c; };
 }

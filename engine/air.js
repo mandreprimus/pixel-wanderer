@@ -20,7 +20,7 @@ const KINDS = Object.keys(KIND);
 /* The three steps every smoke, steam or dust is drawn in (the field here, and the far chimneys' threads: engine
  * chimneySmoke), lit by the scene: thin, half, thick. */
 function shades(kind, LS, col0) {
-  const col = (col0 || KIND[kind].col).map((v, i) => Math.round(Math.min(255, v * LS.mult[i] + LS.haze[i] * 40))), dark = 1 - 0.45 * LS.night;
+  const col = PX.litRgb(col0 || KIND[kind].col, LS), dark = 1 - 0.45 * LS.night;
   return (KIND[kind].al || [0.16, 0.3, 0.46]).map((al) => `rgba(${col},${(al * dark).toFixed(2)})`);
 }
 /* Which step a density (0..1 of thick) is drawn in, or -1 for none. */

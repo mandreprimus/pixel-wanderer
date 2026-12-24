@@ -35,10 +35,10 @@ onmessage = (e) => {
       transfer = [out.buffer];
     } else if (job === "cloud") {
       out = PX.cloudForm(...args);
-      transfer = [out.t.buffer, out.g.buffer];
+      transfer = [out.t.buffer, out.g.buffer, out.a.buffer];
     } else if (job === "compose") {                     // a great cloud for the sky as it stands (clouds.js composeCloud), and its picture
       out = PX.composeCloud(args[0]); out.m = PX.cloudForm(out.day, out.seed, out.size, args[1]);
-      transfer = [out.m.t.buffer, out.m.g.buffer];
+      transfer = [out.m.t.buffer, out.m.g.buffer, out.m.a.buffer];
     } else if (job === "sheet") {                       // a sheet of cloud as the screen sees it now (sky.js renderSheet)
       out = PX.renderSheet(...args);
       transfer = [out.buffer];

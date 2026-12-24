@@ -451,5 +451,4 @@ class ChipLight {
       if (this.spareBytes + M.w * M.h * fmt <= SPARE) { L.push(t); this.spare.set(k, L); this.spareBytes += M.w * M.h * fmt; } else gl.deleteTexture(t); } }
 }
 PX.ChipLight = ChipLight;
-PX.GLSL_COLOUR = COLOUR; PX.GLSL_HARMONIZE = HARMONIZE;   // (the colour's ramp and the colour script, for any other shader lighting by the same rules; HARMONIZE reads uKeyHues, uNHues, uKeyShadow, uKeyK, and needs pull())
 })(typeof self !== "undefined" ? self : this);

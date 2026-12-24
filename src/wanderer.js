@@ -42,7 +42,7 @@ let motion;
 let raf = 0, last = 0, speed = 1, shown = false, shownAt = 0, warmStart = 0, skip = false, live = false, openPins = null;
 let probed = false, lastSong = "", drawn = [], logged = false, lite = false, liteAt = 0, liteBack = 600000, liteMine = [], triedAt = -1e9, slowRun = 0, lastRate = 0, rates = [], lastTick = 0;
 const FLOOR = 24;                                      // frames a second below which the picture gives something up (30 the aim)
-const LITE = ["mist", "waves", "shafts", "dew", "bounce"];   // what goes first when the Pi is pressed (names the code still asks for)
+const LITE = ["mist", "waves", "shafts", "dew"];   // what goes first when the Pi is pressed (names the code still asks for)
 
 function timeOfDay(w) {
   const el = w.sun()[0], h = w.date().getHours();
