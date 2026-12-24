@@ -808,7 +808,9 @@ PW.beachSpan = beachSpan;
 /* sit: where the clearing's middle is on screen when they sit (world.js); mid: the valley in the middle land at the sit
  * (its screen span then). */
 const VISTA = { cell: 8800, odds: 0.55, len: 430, lead: 1600, none: [], sit: 290, mid: [-40, 520] };
-/* What a place shows: one of its country's two subjects by its cell, so the two come by turns (land.js subjectsOf). */
+/* The views that are the land itself, seen within it: every other lies beyond it, and the land opens all the way to them. */
+VISTA.within = (kind) => kind === "glade";
+/* What a place shows: one of its country's subjects by its cell, so they come by turns (land.js subjectsOf). */
 VISTA.kindAt = (rg, c) => { const ks = PW.subjectsOf ? PW.subjectsOf(rg) : []; return ks.length ? ks[((c % ks.length) + ks.length) % ks.length] : null; };
 /* Each view's sky: the weather of its painting. faces: the low sun it is seen in - "dawn" (the castle
  * as morning comes up the valley, the cloud sea at sunrise) or "dusk" (the glass city burning at sunset, the chapel's low
@@ -817,7 +819,7 @@ VISTA.kindAt = (rg, c) => { const ks = PW.subjectsOf ? PW.subjectsOf(rg) : []; r
  * masses lit from the low sun (engine.js skyLean). wx "storm": the day leans stormy (the chapel). */
 VISTA.sky = { castle: { faces: "dawn" }, oxbow: { faces: "dusk" }, glade: { faces: "dawn" }, tree: { faces: "dusk" },
   hillcity: { faces: "dawn" }, drowned: { faces: "dusk" }, canalcity: { faces: "dawn" }, shroom: {}, grotto: {}, ice: { faces: "dusk" },
-  glacier: { faces: "dawn" }, cloudsea: { faces: "dawn" }, skycity: { faces: "dusk" }, mirror: { faces: "dawn" }, glasscity: { faces: "dusk" },
+  glacier: { faces: "dawn" }, tarn: {}, clove: {}, cloudsea: { faces: "dawn" }, skycity: { faces: "dusk" }, mirror: { faces: "dawn" }, glasscity: { faces: "dusk" },
   stones: { faces: "dawn" }, storm: { faces: "dusk", wx: "storm" }, harbour: { faces: "dawn" }, lighthouse: { faces: "dusk" },
   caldera: { faces: "dusk" }, lavafall: { faces: "dawn" }, terraces: { faces: "dawn" }, karstcity: { faces: "dusk" }, pithead: { faces: "dawn" },
   canyon: { faces: "dusk" }, mills: { faces: "dawn" }, orchard: { faces: "dusk" }, lake: { faces: "dusk" }, cataract: { faces: "dawn" } };
@@ -843,7 +845,7 @@ function vistaSpan(rg, un, seed) {
  * pace, and a little either side). */
 // (every vista that holds water of its own - a lake, a river, a fall's pool, a lava lake, paddies standing full: a road pond
 // beside it would join it - the oxbow's river, the lava lake and the terraces among them)
-const WATER_VISTAS = new Set(["lake", "caldera", "canalcity", "glacier", "glasscity", "karstcity", "cataract", "drowned", "ice", "mirror", "harbour", "lighthouse", "oxbow", "lavafall", "terraces"]);
+const WATER_VISTAS = new Set(["lake", "caldera", "canalcity", "glacier", "tarn", "clove", "glasscity", "karstcity", "cataract", "drowned", "ice", "mirror", "harbour", "lighthouse", "oxbow", "lavafall", "terraces"]);
 function nearWaterVista(rg, wx, seed) {
   const un = PW.W / 2 + (wx - PW.W / 2) * PAR.near / PAR.ground;
   for (const d of [-500, 0, 500]) { const t = vistaSpan(rg, un + d, seed); if (t && WATER_VISTAS.has(t.kind)) return true; }

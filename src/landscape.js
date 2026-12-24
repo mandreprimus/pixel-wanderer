@@ -475,8 +475,9 @@ function openIn(vistas, seed, U, p) {
   for (const [a, b] of vistas) { const un = (a + b) / 2 - V.sit, x = SW / 2 + (U - un / PN - SW / 2) * p, w = (fbm1(U * p / 37, seed + 2181, 2) - 0.5) * 20, slope = 46 + 420 * Math.max(0, 1 - p / PN); o = Math.max(o, sm(-slope, 40, Math.min(x - (a - un), b - un - x) + w)); }
   return o;
 }
-/* Is this place kept clear of what stands on the land, for a view? In an old wood the view is a glade in it: the nearest trees stand back, and the ranks behind close it. */
-const cleared = (S, vistas, seed, U, p) => vistas.length > 0 && !(S.wooded && p < S.wooded + 0.02) && openIn(vistas, seed, U, p) > 0.12;
+/* Is this place kept clear of what stands on the land, for a view? Where the view is a glade in an old wood, the nearest trees stand back and the ranks behind close it; to one that lies beyond, the wood opens all the way. */
+const through = (S, vistas) => S.wooded ? vistas.filter((v) => !v[2]) : vistas;
+const cleared = (S, vistas, seed, U, p) => { const vs = p < (S.wooded || 0) + 0.02 ? through(S, vistas) : vistas; return vs.length > 0 && openIn(vs, seed, U, p) > 0.12; };
 /* Where a picture's things are: the boxes round each run of columns that holds any, so that drawing it does not draw the air between
  * them (a row of hedges as wide as its piece is six parts in seven air). */
 function bitsOf(t) {
@@ -493,7 +494,8 @@ function piece(region, season, key, b, k, seed, vistas, border) {
   const R = PW.seasonReg(region, key), B = PW.landBand(b), W = K.TEX, J = K.RINGS, M = K.COLS, U0 = k * B.CW, L = new Layer(W, J), snowy = !!R.snow;
   L.x0 = 0; if (snowy) { L.snowy = true; L.snowCol = R.grass; }
   const rowOf = new Float32Array(J * (M + 1));
-  for (let j = 0; j < J; j++) for (let m = 0; m <= M; m++) rowOf[j * (M + 1) + m] = rowAt(S, seed, U0 + m * B.CW / M, B.p[j]) + (vistas.length && !S.wooded ? 110 * openIn(vistas, seed, U0 + m * B.CW / M, B.p[j]) : 0) + (S.sea ? 130 * sm(0.01, 0.10, seaAt(S, seed, U0 + m * B.CW / M, B.p[j])) : 0);   // (past its shore the land is not: the sea is)
+  const lies = through(S, vistas);   // (the views the land falls away before)
+  for (let j = 0; j < J; j++) for (let m = 0; m <= M; m++) rowOf[j * (M + 1) + m] = rowAt(S, seed, U0 + m * B.CW / M, B.p[j]) + (lies.length ? 110 * openIn(lies, seed, U0 + m * B.CW / M, B.p[j]) : 0) + (S.sea ? 130 * sm(0.01, 0.10, seaAt(S, seed, U0 + m * B.CW / M, B.p[j])) : 0);   // (past its shore the land is not: the sea is)
   const H1 = new Float32Array(W + 2), fams = {}; const fam = (n, c) => fams[n] || (fams[n] = { g: c, hi: ramp(c, 1.13), lo: ramp(c, 0.85), deep: ramp(c, 0.7) });
   const grass = fam("grass", R.grass), dirt = R.dirt || [196, 166, 116];
   L.madeOf(snowy ? "snow" : "grass", () => { for (let j = 0; j < J; j++) {

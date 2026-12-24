@@ -47,9 +47,10 @@ function yearPos(region, t) {   // { p: the phase, since: the share of the year 
 /* The local hour (the viewer's own clock: their sky, clock.js). */
 const localHour = (t) => { const d = new Date(t); return d.getHours() + d.getMinutes() / 60; };
 /* The day's mean temperature (C), without the hour: the year, the country, the spell of milder or colder days. */
+const usualAt = (region, t) => { const c = of(region); return 9 + c.warm - c.range * Math.cos(2 * Math.PI * yearPhase(region, t)); };   // (the day's mean as that time of year usually has it)
 function meanAt(region, t, seed = 0) {
-  const c = of(region), day = t / DAY, p = yearPhase(region, t);
-  return 9 + c.warm - c.range * Math.cos(2 * Math.PI * p) + 3 * Math.sin(day * 0.83 + (seed % 97)) + 1.5 * Math.sin(day * 2.1 + (seed % 31));
+  const day = t / DAY;
+  return usualAt(region, t) + 3 * Math.sin(day * 0.83 + (seed % 97)) + 1.5 * Math.sin(day * 2.1 + (seed % 31));
 }
 /* How warm the air is (C) at a moment: coldest just before the sun, warmest in mid afternoon (a quick rise by day, a slow fall
  * through the evening and the night), the day's mean between. cloud (0..1, optional): a cloudy sky keeps the night warmer and
@@ -224,7 +225,15 @@ const groundWet = (...args) => historyAt(...args).wet;
  * grass is 4 under the air); after midsummer the cooling turns the leaves (degree-days under 12 C: the first at 20, all by
  * 200) and they fall (150..420). Midwinter starts the count again. */
 const smooth = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
-const phenMemo = new Map();
+const phenMemo = new Map(), homeMemo = new Map();
+/* What a country's own trees are fitted to: { warmth: the share of a mild land's warmth its usual year gathers (1 from 1200 degree-days up), cool: the air under which its leaves turn, C }. A tree breaks bud on
+ * a share of its home's summer and turns when that summer goes, not at a mild land's sums: else a cold valley's larches would never leaf. */
+function homeOf(region) {
+  const key = climateKey(region, 0); let v = homeMemo.get(key); if (v) return v;
+  const Y = CAL.year * DAY, t0 = clockOf().epoch, N = 120; let sum = 0, top = -99;
+  for (let i = 0; i < N; i++) { const m = usualAt(region, t0 + (i + 0.5) / N * Y); sum += Math.max(0, m - 5) * 365.2422 / N; top = Math.max(top, m); }
+  v = { warmth: clamp(sum / 1200, 0.02, 1), cool: Math.min(12, top - 4) }; homeMemo.set(key, v); return v;
+}
 function phenology(region, t, seed = 0, lean = null) {
   const dq = Math.floor(t / 3600e3), key = climateKey(region,seed) + "/" + dq + "/" + (lean ? Array.from({length:10},(_,i)=>lean((Math.floor(dq*3600e3/BLOCK)-i)*BLOCK)).join(",") : ""); let v = phenMemo.get(key); if (v) return v;
   // (a pinned season - a preview, a test - is the same day of an unpinned year: the warmth gathered as the year would have)
@@ -233,7 +242,7 @@ function phenology(region, t, seed = 0, lean = null) {
     const yp1 = yearPos(region, t0); t0 += ((yp0.since - yp1.since) % 1) * Y; }
   try {
     const yp = yearPos(region, t0), p = yp.p, K = 365.2422 / CAL.year;   // (degree-days of the world's year, counted as a real year's: its 90 days are a year)
-    let gdd = 0, cdd = 0, chill = 0;
+    const home = homeOf(region); let gdd = 0, cdd = 0, chill = 0;
     // Count cool days on both sides of midwinter. Deep frost contributes
     // less than a cool, unfrozen day. Use the same year scale as forcing.
     const winter=t0-yp.since*Y;
@@ -245,8 +254,9 @@ function phenology(region, t, seed = 0, lean = null) {
     for (let tt=t0-yp.since*Y; tt<t0; tt+=DAY/2) {
       const span = Math.min(DAY/2,t0-tt), mid = tt+span/2, m = meanAt(region,mid,seed);
       gdd += Math.max(0,m-5)*span/DAY*K;
-      if (yearPhase(region,mid)>=.5) cdd += Math.max(0,12-m)*span/DAY*K;
+      if (yearPhase(region,mid)>=.5) cdd += Math.max(0,home.cool-m)*span/DAY*K;
     }
+    gdd /= home.warmth;
     let frosty = false;
     for (let k=0;k<72 && !frosty;k++) {
       const tt = t0-k*3600e3, cloud = skyCloud(skyAt(region,tt,seed,lean).sky);

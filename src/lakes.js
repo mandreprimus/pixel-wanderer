@@ -120,11 +120,12 @@ class Lakes {
     // centimetres on the salt) shows its bed through it: the ground it lies on, in the season's colour
     // and it is lit as that ground is round it, level and soaked (bedLit)
     const R = PW.seasonReg(w.region, w.scene[1]), so = PW.soilOf ? PW.soilOf(w.region) : null;
-    const deep = PW.waterBody(PW.standingWater(w.region), LS.top.map((v) => v * 255), R.mirror ? 0.03 : Infinity, R.mirror ? bedLit(R.grass, so === "salt" ? "salt" : "sand", LS) : null);
-    this.deepWord = ((255 << 24) | (deep[2] << 16) | (deep[1] << 8) | deep[0]) >>> 0;   // (the G-buffer's record of the water's own colour: engine.buildDepth, gbChip - what a mirror tints by)
-    lo.fillStyle = `rgb(${deep})`; lo.fillRect(0, axis, W, D);   // its depths (the mirror over them: reflect.js)
-    if (hot) { lo.fillStyle = PW.litCss(hot, LS, 0.45); lo.fillRect(0, axis, W, D); }   // as bright as the light on it
-    if (icy) { const ice = PW.material("ice"); lo.fillStyle = PW.litCss(ice.colour, LS, ice.opacity); lo.fillRect(0, axis, W, D); }   // (the ice as its material is, lit as all else is)
+    let body = PW.waterBody(PW.standingWater(w.region), LS.top.map((v) => v * 255), R.mirror ? 0.03 : Infinity, R.mirror ? bedLit(R.grass, so === "salt" ? "salt" : "sand", LS) : null);
+    const over = (c, k) => { const v = PW.litRgb(c, LS); body = body.map((x, i) => Math.round(x + (v[i] - x) * k)); };   // (what lies over its depths, lit as all else is: a hot spring's own colour, the ice)
+    if (hot) over(hot, 0.45);
+    if (icy) { const ice = PW.material("ice"); over(ice.colour, ice.opacity); }
+    this.deepWord = ((255 << 24) | (body[2] << 16) | (body[1] << 8) | body[0]) >>> 0;   // (the G-buffer's record of the colour painted here: engine.buildDepth, gbChip - what a mirror tints by, and what its shade is a share of)
+    lo.fillStyle = `rgb(${body})`; lo.fillRect(0, axis, W, D);   // (the mirror over it: reflect.js)
     // (the light on it - the sun's or moon's glitter, the lamps' paths - is the mirrors': gpass mirrorCol, by the facets
     // the wave field gives. Hashed dashes drifting downwind stood in for it here, a second glitter blind to the sun.)
     // cut to the shore: the water masks of the chunks in view, laid side by side

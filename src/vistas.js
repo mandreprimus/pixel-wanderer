@@ -115,7 +115,7 @@ function compose(region, season, seed, kindWanted) {
   { const so = PW.soilOf ? PW.soilOf(region) : null; LAND_MAT = R.snow ? "snow" : ["ash", "salt", "sand"].includes(so) ? so : "grass"; }   // (what the land's cover is made of: madeOfP)   // (land.js: what the land gives to build with)
   const cards = [], life = { smoke: [], birds: null, boats: [] };
   if (kind === "mirror" || kind === "glasscity") life.waders = { kind: "flamingo", n: 14 + Math.floor(26 * r(29)), x: W * (0.2 + 0.6 * r(30)) };   // (the salt lakes' flamingos, feeding in the shallows in a loose flock)
-  const water = { caldera: { refl: 0.5 }, oxbow: { refl: 0.6 }, cataract: { refl: 0.45 }, lake: { refl: 0.5 }, canalcity: { refl: 0.55 }, glacier: { refl: 0.5 }, glasscity: { refl: 0.85, still: true }, karstcity: { refl: 0.5 },
+  const water = { caldera: { refl: 0.5 }, oxbow: { refl: 0.6 }, cataract: { refl: 0.45 }, lake: { refl: 0.5 }, canalcity: { refl: 0.55 }, glacier: { refl: 0.5 }, tarn: { refl: 0.6 }, clove: { refl: 0.5 }, glasscity: { refl: 0.85, still: true }, karstcity: { refl: 0.5 },
     lighthouse: { refl: 0.5 }, harbour: { refl: 0.55 }, drowned: { refl: 0.5 }, ice: { refl: R.snow || R.frozen ? 0.3 : 0.6, ice: !!(R.snow || R.frozen) },   // (frozen when the land is: a frozen lake beside summer grass broke the place's own rules)
     mirror: { refl: 0.85, still: true } }[kind] || null;
   // (a land with hot springs colours its lakes as its ponds: the caldera's pond was mineral blue beside a plain lake -
@@ -149,7 +149,7 @@ function compose(region, season, seed, kindWanted) {
     for (const way of PW.waysSeen(P, eye, w, h)) (life.walk || (life.walk = [])).push(Object.assign({ card: c }, way));   // (its people, on its ways)
     if (P.wisps) life.wisps = { x: hx, p, n: 7, col: P.wisps };   // (lights drifting over it at dusk)
     if (P.beam) { const [x, z, high] = P.beam, k = PW.CAM.F / z; c.beam = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k)]; life.lamp = c; }   // (a light turning on it)
-    if (P.fall) { const [x, z, high, wide] = P.fall, k = PW.CAM.F / z; c.fall = [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - high) * k), h - 2, Math.max(3, Math.round(wide * k))]; life.fall = { card: c }; }   // (a river going over an edge of it)
+    for (const [x, z, high, low, wide] of P.falls || []) { const k = PW.CAM.F / z, y = Math.round(eye.hy + (eye.E - high) * k), foot = low == null ? h - 2 : Math.round(eye.hy + (eye.E - low) * k); (life.lips || (life.lips = [])).push({ card: c, x: Math.round(w / 2 + x * k * flip), y, w: Math.max(3, Math.round(wide * k)), len: foot - y }); }   // (its waters going over an edge of it, each to the ground it falls on; none given: out of sight below)
     const seen = (x, z) => { const k = PW.CAM.F / z; return [Math.round(w / 2 + x * k * flip), Math.round(eye.hy + (eye.E - P.hill(x, z)) * k)]; };   // (where a place of it shows on its card)
     if (P.vents) { const V = P.vents, src = V.at.map(([x, z]) => seen(x, z)).map(([x, y]) => [x, y + 1]), us = src.map((q) => q[0]), wide = V.reach * PW.CAM.F / V.at[0][1];   // (molten rock comes out of it, and runs where the ground takes it: vistasim.js)
       life.flows = [{ card: c, kind: "lava", T: V.T, src, cell: [V.cell, V.cell], spin: V.spin, win: [Math.max(0, Math.round(Math.min(...us) - wide)), 0, Math.min(w, Math.round(Math.max(...us) + wide)), h], rate: (q) => V.rate + (q.live === V.when ? V.more * Math.min(1, 6 * q.k, 6 * (1 - q.k)) : 0) }];
@@ -193,9 +193,8 @@ function compose(region, season, seed, kindWanted) {
   // water lets it, then spray; breaking on the rock at its foot into churn and a mist leaning with the wind; the climate's
   // flow, the frost): its lips, each frame (vistasim.js) - a free-falling sheet is that system's, not the surface flow's
   // (a fall has a lip and spray, never a flat slab)
-  if (life.fall && life.fall.card.fall) { const c = life.fall.card, [fx, fy0, fy1, fw] = c.fall; (life.lips || (life.lips = [])).push({ card: c, x: fx, y: fy0, w: fw, len: fy1 - fy0 }); life.fall = null; }
   cards.sort((a, b) => a.p - b.p);
-  return { kind, water, cards, life, side, within: kind === "glade" };   // (within: the view is the land itself, no card before it)
+  return { kind, water, cards, life, side, within: PW.VISTA.within(kind) };   // (within: the view is the land itself, no card before it)
 }
 /* The same with nothing left to the builders: every card drawn before it returns (the sheets and the checks). */
 PW.vistaWhole = (...a) => { const sc = compose(...a); for (const c of sc.cards) if (c.later) { const [maker, ...args] = c.later; c.a = PW.MAKERS[maker](c.id, ...args); c.later = null; } return sc; };
@@ -226,6 +225,8 @@ const MOMENTS = {
   glade: [["nothing", 3], ["fireflies", 3, 420], ["ravens", 1, 200]],
   grotto: [["nothing", 3], ["spores", 3, 320], ["lanterns", 1, 420]],
   glacier: [["nothing", 3], ["aurora", 3, 900], ["ravens", 1, 200]],
+  clove: [["nothing", 3], ["rainbow", 2, 360], ["fireflies", 1, 420]],
+  tarn: [["nothing", 3], ["aurora", 2, 900], ["swans", 2, 120], ["regatta", 1, 420]],
   storm: [["nothing", 3], ["lightning", 3, 240], ["ravens", 2, 200]],
   glasscity: [["nothing", 3], ["skylanterns", 2, 420]],
   karstcity: [["nothing", 3], ["skylanterns", 3, 420], ["regatta", 2, 420]],

@@ -147,15 +147,15 @@ function subjectOf(rg) { return once("subj" + rg, () => { const L = landIn(rg), 
   if (L.woods === "heath") return "stones";
   if (L.farmed >= 0.85) return "mills";
   return "castle"; }); }
-/* Each country's two vistas ): its subject, and a second view of the same
+/* Each country's vistas: its subject, and one or two more views of the same
  * land, each after a master's picture of its kind - only those painted so far (PAINTED: vistas.js compose
- * draws each; check 14 holds it to that), so a place never opens on an empty card. A place takes one of the two by its
+ * draws each; check 14 holds it to that), so a place never opens on an empty card. A place takes one of them by its
  * own cell (regions.js vistaSpan). Here, not in vistas.js: the land's builders (the workers) ask it too. */
-const SECOND = { castle: "oxbow", tree: "hillcity", drowned: "canalcity", shroom: "grotto", ice: "glacier", cloudsea: "skycity",
+const MORE = { glade: "clove", castle: "oxbow", tree: "hillcity", drowned: "canalcity", shroom: "grotto", ice: ["glacier", "tarn"], cloudsea: "skycity",
   mirror: "glasscity", stones: "storm", harbour: "lighthouse", caldera: "lavafall", terraces: "karstcity", pithead: "canyon", mills: "orchard", lake: "cataract" };
 const PAINTED = new Set(["castle", "tree", "shroom", "mills", "lake", "harbour", "stones", "drowned", "ice", "cloudsea", "mirror", "caldera", "terraces", "pithead",
-  "glade", "oxbow", "hillcity", "canalcity", "grotto", "glacier", "skycity", "glasscity", "storm", "lighthouse", "lavafall", "karstcity", "canyon", "orchard", "cataract"]);
-function subjectsOf(rg) { const a = subjectOf(rg); return [a, SECOND[a]].filter((k) => k && PAINTED.has(k)); }
+  "glade", "oxbow", "hillcity", "canalcity", "grotto", "glacier", "skycity", "glasscity", "storm", "lighthouse", "lavafall", "karstcity", "canyon", "orchard", "cataract", "tarn", "clove"]);
+function subjectsOf(rg) { const a = subjectOf(rg); return [a].concat(MORE[a] || []).filter((k) => k && PAINTED.has(k)); }
 /* The lie of the land along the road: one height field (0 low .. 1 high), the long swells of hill and vale (scaled by the
  * relief) with the small rises and hollows on them. Water runs down it: a stream crosses the road at the bottom of each
  * vale (the field's lowest point for 1300 px either way, where enough ground drains to it: deeper vales in a drier land),

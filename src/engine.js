@@ -392,7 +392,7 @@ class Engine extends PW.Stage {
   }
   landBefore(scene, lname, k) { const c = this.border && scene[0] === this.border.from && this.chunks.get(`${scene[0]}|${scene[1]}|${lname}|${k}`); return c && !c.empty ? c : null; }
   /* The vistas whose clearing opens this piece of the near or middle land (regions.js openingsOf builds it into the land):
-   * their near-layer spans, and a suffix for the piece's key (a piece with a clearing is its own piece). Only the places the
+   * their near-layer spans and whether each is the land itself (regions.js VISTA.within), and a suffix for the piece's key (a piece with a clearing is its own piece). Only the places the
    * world will open (world.vistaOpens). */
   opensOf(scene, name, k) {
     const none = { list: null, sfx: "" }, w = this.world;
@@ -405,7 +405,7 @@ class Engine extends PW.Stage {
     const toN = (u) => W / 2 + (u - W / 2) * Pn / PAR.ground;   // (a ground position in the near layer's)
     const [lo, hi] = band ? [toN(k * band.CW) - 240 * Pn / band.p[0], toN((k + 1) * band.CW) + 240 * Pn / band.p[0]] : name === "near" ? [k * CW - 40, (k + 1) * CW + 40] : [toN(k * CW - 120), toN((k + 1) * CW + 120)];
     const list = w.vistaPlaces(lo - len, hi + len).filter((v) => v.b > lo && v.a < hi && w.vistaOpens(v));
-    o = list.length ? { list: list.map((v) => [v.a, v.b]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
+    o = list.length ? { list: list.map((v) => [v.a, v.b, V.within(PW.vistaKind || v.kind)]), sfx: "~" + list.map((v) => v.key).join(",") } : none;
     if (C.size > 2000) C.clear(); C.set(ck, o); return o;
   }
   /* One layer while a new country comes in. The land and the road's own ground meet it along one line (borderNow), each country made and drawn on its own side.

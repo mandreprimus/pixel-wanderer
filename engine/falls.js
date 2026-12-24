@@ -8,7 +8,7 @@
  *     fall of three hundred metres seen from two kilometres creeps, as it does;
  *   - what it looks like is the water moving: a pattern of streaks carried down each column at the water's own speed (a
  *     row's phase is the time the water took to get there), so it accelerates off the lip and runs steady below;
- *   - the wind bends it: each drop eases toward the wind's speed sideways as it falls (the air aloft, life.js U);
+ *   - the wind bends it where it has broken: a sheet is far too heavy for the air to move, but each drop loosed from it eases toward the wind's speed sideways as it falls (the air aloft, life.js U);
  *   - it holds together as a sheet only so far (80-200 m, more water further) and then breaks into spray, thinning and
  *     spreading into a veil the air takes;
  *   - where it lands on the land (a far range's fall down its face: { foot: 1 }) it breaks on the rock into a foot of
@@ -113,18 +113,18 @@ class Falls {
         this.histories.set(id,history);
       }
       history.sample(E.t,S.frozen?0:this.lipWind(x0,par,len*mpp));
-      const drift=age=>S.frozen||whole?0:history.displacement(age,TAU)/mpp;
+      const drift=age=>S.frozen||whole||age<=0?0:history.displacement(age,TAU)/mpp;   // (age: how long it has been loose in the air)
       const C0 = tone(S.frozen ? [206, 224, 238] : [176, 212, 240]), C1 = tone(S.frozen ? [232, 242, 250] : [222, 240, 255]), C2 = tone([240, 248, 255]);
       const flow = S.flow, wpx = o && o.wide ? w0 : Math.max(1, Math.round(w0 * (0.5 + 0.5 * flow)));   // (o.wide: a river's whole lip - its width the river's, only its water thinner when low)
       // A thinning sheet breaks into spray. Frozen lips grow short icicles.
       const SR = Math.max(0.3, Math.min(6, VT / (8 * mpp)));   // (streak phases a second: a streak ~8 px long)
       const depth=.16+.58*flow, discharge=PX.lipDischarge(depth);
       const sheet = S.frozen?Math.min(len, Math.round(40/mpp)):len, end=sheet;
-      let firstBreak=end, flown=0, was=0;   // (flown: how far through the air the spray has come since it broke, down and sideways, px)
+      let firstBreak=end, loosed=Infinity, flown=0, was=0;   // (loosed: how long it had fallen when it broke, s; flown: how far through the air the spray has come since it broke, down and sideways, px)
       for (let r = 0; r < end; r++) {
-        const T = fallTime((r + 0.5) * mpp), dx = drift(T), aside = r ? dx - was : 0; was = dx;   // (the wind taken up as it falls)
-        const thickness=discharge/Math.hypot(Math.sqrt(GRAV*depth),GRAV*T);
-        if(!S.frozen && !whole && PX.brokenSheet(thickness,1)) firstBreak=Math.min(firstBreak,r);
+        const T = fallTime((r + 0.5) * mpp), thickness=discharge/Math.hypot(Math.sqrt(GRAV*depth),GRAV*T);
+        if(!S.frozen && !whole && r<firstBreak && PX.brokenSheet(thickness,1)) { firstBreak=r; loosed=T; }
+        const dx = drift(T - loosed), aside = dx - was; was = dx;   // (the wind taken up as it falls)
         const out=Math.max(0,r-firstBreak), y=y0+dir*r; if (out > 0) flown += Math.hypot(1, aside); if (Math.exp(-flown / (14 + 26 * flow)) < 0.04) break;
         for (let k = 0; k < wpx + (out > 0 ? Math.floor(flown * 0.12) : 0); k++) {
           // the streaks carried down at the water's speed, each some 8 px long at any distance (the water's time down a pixel is
@@ -146,7 +146,7 @@ class Falls {
       // its foot (o.foot: it lands on the land there): the water broken on the rock to white churn and spray thrown back up,
       // a mist rising off it and leaning with the wind - a dome some metres high (12 m at full flow), churning; frozen, none
       if (o && o.foot && !S.frozen && dir === 1) {
-        const T = fallTime(len * mpp), dxe = drift(T), yf = y0 + len, cx = x0 + wpx / 2 + dxe;
+        const T = fallTime(len * mpp), dxe = drift(T - loosed), yf = y0 + len, cx = x0 + wpx / 2 + dxe;
         const R0 = Math.max(1.5, 12 * (0.5 + 0.5 * flow) / mpp), RH = R0 * 1.6, lean = history.displacement(.9,.32) / Math.max(.5,mpp);
         for (let r = 0; r <= RH; r++) for (let k = -Math.ceil(R0); k <= Math.ceil(R0); k++) {
           const u = Math.abs(k) / R0, v = r / RH, dome = 1 - u * u - v; if (dome <= 0) continue;
