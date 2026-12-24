@@ -472,11 +472,11 @@ function buildLayer(region, season, layer, k, cw, seed = 7, stones = 0, vistas =
   // trees in leaf, in blossom, turned and bare, the snow lying): ctx.season the season's name; PW.curLand the state, for
   // the trees to read each its own (gen.js treeBare, treeBloom) while this piece is built
   if (layer.startsWith("land@")) return PW.landPiece ? PW.landPiece(region, season, layer, k, seed, vistas, border) : null;   // (the receding land: landscape.js)
-  return PW.onLand(season, (name) => buildLayerOf(region, name, season, layer, k, cw, seed, stones, vistas));
+  return PW.onLand(season, (name) => buildLayerOf(region, name, season, layer, k, cw, seed, stones, vistas), region);
 }
 /* What is drawn by f, on the land as it lies: key the season with its phase (climate.js landKey), handed on as the season's
- * name, the phase in PW.curLand while f draws. Everything that builds a piece of country, near or far, goes through it. */
-PW.onLand = (key, f) => { const land = PW.parseLand(key), was = PW.curLand; PW.curLand = land.ph; try { return f(land.season); } finally { PW.curLand = was; } };
+ * name, the phase in PW.curLand while f draws, the country (region) in PW.curCountry. Everything that builds a piece of country, near or far, goes through it. */
+PW.onLand = (key, f, region = PW.curCountry) => { const land = PW.parseLand(key), was = PW.curLand, at = PW.curCountry; PW.curLand = land.ph; PW.curCountry = region; try { return f(land.season); } finally { PW.curLand = was; PW.curCountry = at; } };
 /* Every lamp the land draws is a light: what it draws as its own light gives it off (engine emit.js, the one rule for
  * all that glows) - its own pixels and each standing thing's (by its foot and root). */
 PW.lampSourcesOf = (L, par) => { const out = []; lampSources(L, out, par); return out; };   // (check 40)
@@ -1064,17 +1064,14 @@ function farRange(L, ctx, R) {
   for (const [n, k, air] of [[0, 1, 0.5], [1, 0.8, 0.26], [2, 0.56, 0.08]]) for (const [x, , a, b] of scatter(ctx, Math.round(apart * h1 * k), salt + 1040 + n, Math.ceil(PW.massifWide(own, h1)))) {
     const h = 4 * Math.round(k * (h0 + (h1 - h0) * a * (0.6 + 0.4 * b)) / 4); if (a > 0.12) PW.massif(L, Math.round(x), Math.round(H * 0.665), own, h, Math.round(x + ctx.x0) % 23, ctx.region, R, { ...S.rock, air: [R.sky[1], air] }); }
 }
-function far(L, ctx, R, lights, stones) {
-  // (first, what stands behind the range: one volcano nearly always in view, the country's own mountain)
-  if (ctx.region === "cinderveil") for (const [x, i, a, b] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 916, 250)) if (a > 0.3) volcano(L, x, H * 0.62, R, lights, trunc(104 + b * 34), i * 31 + 7);
-  farRange(L, ctx, R);
-  const rg = ctx.region, snowy = !!R.snow, sd = ctx.seed + 1 + regionSalt(rg);   // each region its own skyline
-  if (rg === "deepwood") {                              // (its distance is its own trees, rank behind rank: landscape.js)
-  } else if (rg === "frostspire") {
+/* What stands along a country's skyline, over the range behind it: each its own ridge and what only it has there. (Deepwood: none - its distance is its own trees, rank behind rank: landscape.js.) */
+const SKYLINE = {
+  frostspire(L, ctx, R, { sd }) {
     const rock = R.snow ? [120, 134, 160] : [96, 110, 138];                    // granite, blue-grey: the foothills before the range
     const tops = fillRidge(L, ctx, H * 0.655, H * 0.07, 60, sd + 23, ramp(rock, 1.25), mul(rock, 0.72), { oct: 4, snow: R.snow ? H * 0.6 : null, snowDepth: 10 });
     sleepers(L, ctx, R, tops);
-  } else if (rg === "glimmerfen") {
+  },
+  glimmerfen(L, ctx, R, { snowy, sd }) {
     const tops = fillRidge(L, ctx, H * 0.64, H * 0.06, 90, sd, R.far, mul(R.far, 0.85), { oct: 3, soft: true });
     for (const [x, i, a, b] of scatter(ctx, 30, ctx.seed + regionSalt(ctx.region) + 310)) {      // alders on the far bank, in leaf
       if (a < 0.15 + 0.8 * fbm1((x + ctx.x0) / 120, ctx.seed + 311, 2)) continue;   // (in carrs and gaps, of all sizes: an even row read as planted)
@@ -1084,11 +1081,13 @@ function far(L, ctx, R, lights, stones) {
       farTree(L, x, gy, h, leaf, i * 7 + 3, { trunk: mul(R.far, 0.62), scrub: mul(leaf, 0.86), sky: R.sky[1], bare: snowy ? true : undefined });
     }
     for (const [x, , a] of scatter(ctx, 420, ctx.seed + regionSalt(ctx.region) + 918, 60)) if (a > 0.5) farThing(L, x, restAt(L, tops, x, 7) + 3, "drownedtower", 1, R.far, Math.round(a * 97), (a - 0.75) * 3);
-  } else if (rg === "skyreach") {
+  },
+  skyreach(L, ctx, R, { sd }) {
     const tops = fillRidge(L, ctx, H * 0.66, H * 0.1, 60, sd, R.far, mul(R.far, 0.8), { oct: 3, mesa: true, strata: true });
     sleepers(L, ctx, R, tops);
     for (const [x, i, a, b] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 910, 140)) if (a > 0.5) farThing(L, x, restAt(L, tops, x, 12) + 1, "brokenarch", 0.6 + 0.25 * b, R.far, i & 15, (b - 0.5) * 1.6);   // (a giant broken arch of the old age on the far mesas)
-  } else if (rg === "mycelium") {
+  },
+  mycelium(L, ctx, R, { sd }) {
     // Giant mushrooms in two rows, each standing on ground of its own (on a ridge lost
     // in the haze they would seem to hang from the sky): the back row smaller and paler, the near row on a
     // darker ridge, caps tinted with the region's colours, stems flared at the root and lit on one side.
@@ -1102,18 +1101,22 @@ function far(L, ctx, R, lights, stones) {
       mushroom(L, x, gy, trunc(30 + b * 40), trunc(12 + a * 16), toward(mul(R.fol[posmod(i + 1, R.fol.length)], 0.85), 0.25), mul(R.far, 0.92), toward(mul(R.far, 1.3), 0.2), false, i);
       L.rect(x - 4, gy - 3, x + 5, gy + 1, mul(R.far, 0.74)); L.rect(x - 2, gy - 5, x + 3, gy - 2, mul(R.far, 0.8));   // the root flare, gripping the ridge
     }
-  } else if (rg === "emberwood") {
+  },
+  emberwood(L, ctx, R, { sd }) {
     const tops = fillRidge(L, ctx, H * 0.655, H * 0.08, 50, sd, R.far, mul(R.far, 0.8), { soft: true });
     for (const [x, i, a] of scatter(ctx, 480, ctx.seed + regionSalt(ctx.region) + 911, 100)) if (a > 0.5) farTown(L, x, (X) => topAt(L, tops, Math.round(X)) + 2, ["villa", "minka"], "pagoda", R.far, ctx.seed + i, { rise: 5, half: 26, rows: [[2, 11, 2], [3, 15, 6]] });   // (a mountain temple: its pagoda over its halls)
-  } else if (rg === "saltglass") {
+  },
+  saltglass(L, ctx, R, { sd }) {
     const tops = fillRidge(L, ctx, H * 0.655, H * 0.07, 80, sd, R.far, mul(R.far, 0.86), { oct: 3 });
     for (const [x, , a] of scatter(ctx, 380, ctx.seed + regionSalt(ctx.region) + 912, 80)) if (a > 0.45) crystalSpires(L, x, restAt(L, tops, x, 8) + 3, R);
-  } else if (rg === "bramblemoor") {
+  },
+  bramblemoor(L, ctx, R, { sd }) {
     const tops = fillRidge(L, ctx, H * 0.655, H * 0.08, 90, sd, R.far, mul(R.far, 0.82), { oct: 4, soft: true });
     for (const [x, i, a] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 913, 100)) if (a > 0.55) farThing(L, x, restAt(L, tops, x, 10) + 3, "ruinkeep", 1.6, R.far, ctx.seed + i, (hash01(i, 914) - 0.5) * 1.2);
     else if (a > 0.3) farThing(L, x, restAt(L, tops, x, 13) + 2, "stonering", 1.5, R.far, ctx.seed + i, hash01(i, 915) * 6);
     for (const [x, , a] of scatter(ctx, 170, ctx.seed + regionSalt(ctx.region) + 929, 60)) if (a > 0.5) { const gy = restAt(L, tops, x, 5) + 3; farThing(L, x, gy, "longhouse", 0.8, R.far, Math.round(a * 97), (a - 0.75) * 3); (L.smoke || (L.smoke = [])).push([x + 3, gy - 7, 1]); }   // (a shepherd's bothy, its peat fire lit)
-  } else if (rg === "tidewatch") {
+  },
+  tidewatch(L, ctx, R, { lights }) {
     const sea = R.sea || [44, 130, 170], sky = R.sky[1], mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
     // (the sea itself is not painted here: it is the live plane of water behind this layer, engine.drawSea - this layer
     // holds what stands in it)
@@ -1133,7 +1136,8 @@ function far(L, ctx, R, lights, stones) {
       if (hump) dome(x + hump, w * 0.5, hn);
       dome(x, w, n);
     }
-  } else if (rg === "cinderveil") {
+  },
+  cinderveil(L, ctx, R, { sd }) {
     const t = fillRidge(L, ctx, H * 0.64, H * 0.14, 90, sd, R.far, mul(R.far, 0.75), { oct: 3 });
     for (const [x, , a] of scatter(ctx, 220, ctx.seed + 305)) if (a > 0.4) (L.smoke || (L.smoke = [])).push([x, Math.round(topAt(L, t, Math.round(x))) + 1, 1]);   // fumaroles on the range: thin live threads of smoke (engine.chimneySmoke; at a vent's size, columns of stacked puffs read as ladders)
     // on the peaks: a crown of great crystals on some (the lava is the volcanoes' own: volcano)
@@ -1146,7 +1150,8 @@ function far(L, ctx, R, lights, stones) {
         gemCluster(L,x,ty,12+b*16,kind,i+ctx.seed,null,{n,col,mat:"stone",glow:0,bare:true,
           surface:sx=>Math.round(topAt(L,t,Math.round(sx)))+2}); }
     }
-  } else if (rg === "jadestep") {
+  },
+  jadestep(L, ctx, R, { sd }) {
     // Tower karst in rows receding into mist (Guilin): the back row palest and nearest the sky's colour,
     // each nearer row darker, lit on one face and shaded on the other, scrub on the tops; every row
     // fades into the mist at its foot (pixel-art skill: mountains are planes and faces).
@@ -1163,7 +1168,8 @@ function far(L, ctx, R, lights, stones) {
         if (near && a > 0.93) { const [tx, ty] = PW.massifTop("karst", h, X % 23, ctx.region, R, tone); farThing(L, Math.round(x) + tx, Math.round(base) - ty + 1, "pagoda", 1.3 + 0.9 * b, R.far, X & 15, b - 0.5); }   // a pagoda on the highest towers
       }
     }
-  } else if (rg === "rustfield") {
+  },
+  rustfield(L, ctx, R, { snowy, sd }) {
     const tops = fillRidge(L, ctx, H * 0.655, H * 0.09, 80, sd, R.far, mul(R.far, 0.8), { oct: 3, mesa: true, strata: true });
     const fgreen = snowy ? [226, 230, 240] : R.fol[0].map((v, q) => Math.round(v * 0.45 + R.far[q] * 0.55));          // green in the far air
     // (a colossus is seen one at a time: at most one in view, the picture's width and its own between them - two at once,
@@ -1189,14 +1195,16 @@ function far(L, ctx, R, lights, stones) {
         if (v > 0.6) L.px(x, y - 1, ramp(fgreen, hash01(wx >> 1, 354) > 0.5 ? 1.1 : 0.9)); });
       if (v > 0.6) L.faced([0, 0], () => L.px(x, y + 1, ramp(fgreen, 0.9)));   // scrub on the rim, its tufts to the sky
     }
-  } else if (rg === "applewick") {                    // (each its own skyline) a broad, low vale, the far fields laid over it,
+  },
+  applewick(L, ctx, R, { lights, snowy, sd }) {   // (each its own skyline) a broad, low vale, the far fields laid over it,
     // oast houses - round kilns under white-cowled cones - standing up out of the farms, now and then in pairs
     const tops = fillRidge(L, ctx, H * 0.665, H * 0.06, 110, sd, R.far, mul(R.far, 0.9), { oct: 2, snow: snowy ? H * 0.64 : null, soft: true });
     if (!snowy) farFields(L, ctx, R, tops);
     for (const [x, i, a, b] of scatter(ctx, 150, ctx.seed + regionSalt(ctx.region) + 931, 60)) if (a > 0.45) {
       const gy = trunc(topAt(L, tops, x)) + 3; oast(L, x, gy, R, snowy, lights, a); if (b > 0.55) oast(L, x + 9, gy + 1, R, snowy, lights, b);
     }
-  } else if (rg === "reedwater") {                    // a wide flat valley: the viaduct striding over it, and Lombardy poplars in lines
+  },
+  reedwater(L, ctx, R, { lights, snowy, sd }) {   // a wide flat valley: the viaduct striding over it, and Lombardy poplars in lines
     // along the far river - tall dark columns, the country's mark from far off
     const tops = fillRidge(L, ctx, H * 0.655, H * 0.05, 120, sd, R.far, mul(R.far, 0.9), { oct: 2, snow: snowy ? H * 0.64 : null, soft: true });
     for (const [x, i, a] of scatter(ctx, 600, ctx.seed + regionSalt(ctx.region) + 919, 100)) if (a > 0.5) farThing(L, x, restAt(L, tops, x, 40) + 4, "viaduct", 1.4, R.far, ctx.seed + i, (hash01(i, 916) - 0.5) * 0.4);
@@ -1209,7 +1217,8 @@ function far(L, ctx, R, lights, stones) {
       const x = gx - ctx.x0 + Math.round((hash01(gx, ctx.seed + 934) - 0.5) * 3), gy = trunc(topAt(L, tops, x)) + 2, h = 26 + Math.round(hash01(gx, ctx.seed + 935) * 14);
       farTree(L,x,gy,h,pc,gx+ctx.seed,{kind:"lombardy",bare:PW.treeBare(gx+ctx.seed,ctx.season,false,"lombardy")});
     }
-  } else {                                              // greenmere: rolling hills, hill towns, windmills
+  },
+  greenmere(L, ctx, R, { rg, snowy, sd }) {   // greenmere: rolling hills, hill towns, windmills
     // (grown like Gemini's painted strips where the country has them: hillsOf)
     // (the farthest hills here at 4 km; the fields in front of them, a little lower, at 2.4 km in the skyfar layer - each
     // strip at its own pace, so the land recedes as one walks: skyfar below)
@@ -1223,7 +1232,14 @@ function far(L, ctx, R, lights, stones) {
       const gy = trunc(topAt(L, tops, x)) + 2;
       farMill(L, x, gy, 1.35, R.far, b * Math.PI, ctx.seed + i);   // (its sails turn with the wind: engine.chunkAnims; its lamps lit after dusk, the miller working by the wind)
     }
-  }
+  },
+};
+function far(L, ctx, R, lights) {
+  // (first, what stands behind the range: one volcano nearly always in view, the country's own mountain)
+  if (ctx.region === "cinderveil") for (const [x, i, a, b] of scatter(ctx, 520, ctx.seed + regionSalt(ctx.region) + 916, 250)) if (a > 0.3) volcano(L, x, H * 0.62, R, lights, trunc(104 + b * 34), i * 31 + 7);
+  farRange(L, ctx, R);
+  const rg = ctx.region, snowy = !!R.snow, sd = ctx.seed + 1 + regionSalt(rg);   // each region its own skyline
+  if (SKYLINE[rg]) SKYLINE[rg](L, ctx, R, { lights, rg, snowy, sd });
   { const W = L.W, crest = new Float32Array(W);              // far hills painted too, in two tones (few values far off), before the tree line
     for (let x = 0; x < W; x++) { let y = 0; while (y < L.H && !L.a[y * W + x]) y++; crest[x] = L.ridgeTop ? L.ridgeTop(x) : y; }   // the land's own line (not the things standing on it), past the edges too
     if (L.ridgeTop) crest.ext = L.ridgeTop;

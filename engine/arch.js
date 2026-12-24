@@ -9,8 +9,6 @@
  *   roof(L, cx, eave, half, h, col, kind)  a gable, thatch | tile | slate | shingle, with two hips
  *   windowAt / doorAt / chimney            the details, glazed windows emissive
  *   house(L, x, gy, w, o)                  all of it; returns { chimney: [x, y], windows: [[x, y]...] }
- *   tower(L, cx, gy, w, h, o)              a stone tower: crenellated or roofed, slits, a flag
- *   tent(L, cx, gy, w, h, a, b)            a striped round tent, shaded as a cone
  *
  * Seeds keep every building the same each time it is built. */
 (function (G) {
@@ -20,7 +18,7 @@ const { mul, hash01, clamp } = PX;
 const GLASS = [255, 206, 120], GLASS_HI = [255, 238, 196];
 const h1 = (a, b, s) => hash01(a * 73856093 ^ b * 19349663, s);
 /* What each piece faces, recorded as it is drawn (Layer.faced): a wall, a door, a window face us; sills, steps
- * and caps face up; corners, a chimney's sides and a tent's cone turn by their facets, so a low sun from the left lights
+ * and caps face up; corners and a chimney's sides turn by their facets, so a low sun from the left lights
  * the left of a town as it should. */
 const FRONT = [0, 0], UP = [0, -0.8];
 
@@ -498,91 +496,13 @@ function roofForm(L, form, p) {
   return 0;
 }
 const style0 = (p) => p.style || "plaster";
-/* A stone tower: masonry, crenellations whose tops catch the light, arrow slits, and either
- * battlements or a pointed roof. o: col, roof (colour or null), slits, flag, seed, ruin. */
-function tower(L, cx, gy, w, h, o = {}) {
-  const col = o.col || [150, 146, 140], s = o.seed || 3, x0 = Math.round(cx - w / 2), x1 = x0 + w, top = gy - h;
-  L.faced(FRONT, () => {                               // its face, the slits, the parapet's shadow, the flagpole face us
-  masonry(L, x0, top, x1, gy, col, { seed: s, moss: o.moss });
-  if (o.ruin) {
-    for (let x = x0; x < x1; x++) { const bite = Math.floor(PX.fbm1(x / 4, s + 3, 2) * 9); for (let y = top; y < top + bite; y++) if (x >= 0 && x < L.W && y >= 0) L.a[y * L.W + x] = 0; }
-  } else if (o.roof) {
-    roof(L, cx, top, Math.round(w / 2) + 2, Math.round(w * 1.1 * (o.roofScale || 1)), o.roof, "slate", s);
-  } else {
-    const mw = 3, lit = col;
-    for (let x = x0 - 1; x < x1 + 1; x += mw * 2) { masonry(L, x, top - 4, Math.min(x + mw, x1 + 1), top, col, { seed: s + x }); L.rect(x, top - 4, Math.min(x + mw, x1 + 1), top - 3, lit); }
-    L.panel("stone",3,()=>L.rect(x0-1,top-1,x1+1,top+1,col));
-  }
-  const slits = o.slits ?? Math.max(1, Math.floor(h / 16));
-  for (let k = 0; k < slits; k++) { const y = top + 8 + k * Math.floor((h - 12) / Math.max(1, slits)); L.panel(o.lit?"lamp glass":"glass",0,()=>L.rect(cx-.5,y,cx+.5,y+4,o.lit?GLASS:[40,34,34],o.lit?"lamp":false)); }
-  if (o.flag) { const fy = top - (o.roof ? Math.round(w * 1.1) : 4); L.rect(cx, fy - 9, cx + 1, fy, [80, 70, 60]);
-    L.live(["flag", cx + 1, fy - 9, 5, 4, o.flag, cx], () => { L.rect(cx + 1, fy - 9, cx + 6, fy - 5, o.flag);
-      L.rect(cx + 1, fy - 6, cx + 6, fy - 5, mul(o.flag, 0.75)); }); }
-  });
-}
-
-/* A round striped tent seen side-on, shaded as a cone (the left half turned from the light), with
- * a scalloped valance, an open flap and a pennant. */
-const tentTone = (f) => (f < -0.45 ? 0.72 : f < 0.1 ? 0.88 : f > 0.6 ? 1.1 : 1);
-function tent(L, cx, gy, w, h, a = [220, 60, 60], b = [244, 236, 220]) {
-  cx = Math.round(cx);
-  const wallH = Math.round(h * 0.38), coneH = h - wallH;
-  for (let r = 0; r < h; r++) {
-    const y = gy - h + r, cone = r < coneH, ww = cone ? Math.max(0.5, w * (r + 1) / coneH) : w;
-    for (let dx = -Math.round(ww); dx <= Math.round(ww); dx++) {
-      const stripe = Math.floor((dx / Math.max(1, ww) + 1) * (cone ? 4 : 4) + 0.5) % 2;
-      const c = stripe ? a : b, f = dx / Math.max(1, ww), af = Math.abs(f);
-      // round, so each pixel faces out by where it is across (f): its tone facing the light, and facing away from it, as
-      // the painted cone had them on its right and left (a facet, rule 16: the same tent under the reference light)
-      L.facetPx(cx + dx, y, c, f, tentTone(af), tentTone(-af), cone ? -0.35 : -0.1);
-    }
-  }
-  for (let dx = -w; dx <= w; dx++) if (((dx % 4) + 4) % 4 < 2) L.facetPx(cx + dx, gy - wallH, a, dx / w, 1, 0.75, -0.1, 0);   // valance
-  L.faced(FRONT, () => { for (let r = 0; r < wallH - 1; r++) for (let dx = -Math.floor(r / 2); dx <= Math.floor(r / 2); dx++) L.px(cx + dx + 2, gy - wallH + 1 + r, [60, 40, 44]);   // the open flap
-    L.rect(cx, gy - h - 5, cx + 1, gy - h, [120, 100, 80]); }); L.live(["flag", cx + 1, gy - h - 5, 4, 2, [240, 200, 60], cx], () => L.rect(cx + 1, gy - h - 5, cx + 5, gy - h - 3, [240, 200, 60]));
-}
-
-/* A small figure, 9-12 px, for the people on the road and in the towns (here with the buildings, so the land builders
- * can draw them too). */
-function person(L, x, gy, o = {}) {
-  const h = o.h || 11, body = o.body || [90, 110, 140], skin = o.head || [232, 190, 150];
-  const legC = o.legs === undefined ? mul(body, 0.6) : mul(body, 0.6);
-  x = Math.round(x);
-  L.faced((px) => [Math.max(-0.8, Math.min(0.8, (px + 0.5 - x) * 0.35)), -0.1], () => {   // round: facing out by where it is across
-  if (o.sit) {
-    L.rect(x - 2, gy - 2, x + 3, gy, legC);
-    L.rect(x - 2, gy - 7, x + 2, gy - 2, body);
-    L.rect(x - 2, gy - 10, x + 1, gy - 7, skin);
-  } else {
-    const stride = o.legs ? 1 : 0;
-    if (o.robe) L.rect(x - 2, gy - 4, x + 2, gy, mul(body, 0.85));
-    else { L.rect(x - 2 - stride, gy - 3, x - 1 - stride, gy, legC); L.rect(x + stride, gy - 3, x + 1 + stride, gy, legC); }
-    // a body with shoulders and a coat's hem, a head with hair on it (a skin box on a box of colour read as a peg, not a
-    // person)
-    const hair = o.hair || [[58, 40, 30], [112, 74, 42], [196, 160, 104], [40, 36, 40], [150, 146, 140]][Math.floor(hash01(x * 7 + gy, 77) * 5)];
-    L.rect(x - 2, gy - h + 4, x + 2, gy - 3, body); L.rect(x - 1, gy - h + 3, x + 1, gy - h + 4, body);   // (the shoulders' slope)
-    if (h >= 10) L.rect(x - 2, gy - 4, x + 2, gy - 3, mul(body, 0.78));   // the coat's hem
-    L.rect(x - 2, gy - h, x + 1, gy - h + 3, o.mask || skin);
-    if (!o.mask && !o.hood && !o.hat) { L.rect(x - 2, gy - h, x + 1, gy - h + 1, hair); L.px(x - 2, gy - h + 1, hair); }   // hair, the back of the head
-  }
-  const top = o.sit ? gy - 10 : gy - h;
-  if (o.hood) { L.rect(x - 3, top - 1, x + 2, top + 1, o.hood); L.rect(x - 3, top, x - 2, top + 3, o.hood); }
-  if (o.hat) { L.rect(x - 3, top, x + 3, top + 1, o.hat); L.rect(x - 2, top - 2, x + 2, top, o.hat); }
-  const ay = o.sit ? gy - 6 : gy - h + 4;
-  if (o.arm === "up") L.rect(x + 2, ay - 4, x + 3, ay + 1, body);
-  else if (o.arm === "out") L.rect(x + 2, ay, x + 5, ay + 1, body);
-  else if (o.arm !== "none") L.rect(x + 2, ay, x + 3, ay + 4, body);
-  });
-}
-// Construction depths measured from the recessed door and glazing.
 const panel = (fn,material,z) => (L,...args)=>L.panel(material,z,()=>fn(L,...args));
 house=panel(house,"plaster",1);
-tower=panel(tower,"stone",1);
 plaster=panel(plaster,"plaster",1);
 planks=panel(planks,"wood",1);
 windowAt=panel(windowAt,"wood",2);
 doorAt=panel(doorAt,"wood",.5);
 chimney=panel(chimney,"brick",0);
 ivy=panel(ivy,"leaf",3);
-Object.assign(PX, { masonry, brick, ivy, plaster, planks, roof, windowAt, doorAt, chimney, house, tower, tent, person, ARCH_WALLS: WALLS, ARCH_ROOFS: ROOFS });
+Object.assign(PX, { masonry, brick, ivy, plaster, planks, roof, windowAt, doorAt, chimney, house, ARCH_WALLS: WALLS, ARCH_ROOFS: ROOFS });
 })(typeof self !== "undefined" ? self : this);

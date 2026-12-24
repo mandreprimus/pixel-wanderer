@@ -104,6 +104,11 @@ class Pool {
   get busy() { return this.cbs.size + this.first.length + this.then.length + this.slow.length; }
   close() { this.ws.forEach((w) => w.terminate()); this.cbs.clear(); this.first = []; this.then = []; this.slow = []; }
 }
+/* How deep in its cloud each pixel lies, 0 at the outline .. 1 at the thickest place: steps to the nearest pixel of open sky, both ways over the picture. */
+function coreOf(m) { const { w, h, t } = m, D = new Float32Array(w * h), at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : D[y * w + x]); let most = 1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (t[y * w + x]) D[y * w + x] = Math.min(at(x - 1, y) + 1, at(x, y - 1) + 1, at(x - 1, y - 1) + 1.4, at(x + 1, y - 1) + 1.4);
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (t[i]) { D[i] = Math.min(D[i], at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + 1.4, at(x - 1, y + 1) + 1.4); if (D[i] > most) most = D[i]; } }
+  for (let i = 0; i < D.length; i++) D[i] = Math.sqrt(D[i] / most); return D; }
 
 /* The clouds as things in the world (sky.js "the sky in depth"): each (its shape and its light: clouds.js) at its distance Z and altitude A,
  * moved by the wind aloft in metres and seen through the one camera; the sheets (a deck, altocumulus, cirrus) each one
@@ -260,7 +265,7 @@ class Stage {
       if (!z || src.nrmPacked !== packed) return; for (let i = 0; i < z.length; i++) packed[i * 4 + 2] = src.modelZ && src.modelZ[i] || z[i]; src.nrmV = (src.nrmV || 0) + 1; });
     this.fx = new PX.FX(world.seed, this.S / 2);
     this.fx.glow.onBody = (x, y, col, s, mat, id, z) => this.emitLight(x - 0.5, y - 0.5, 1, 1, col, s, z, mat, id);   // (at its own pace when it has one: a speck in the air)   // a glow's body gives off its light (emit.js)
-    this.clouds = new CloudField(world.seed, this.pool);
+    this.clouds = new CloudField(world.seed, this.pool); if (world.skies) this.clouds.seen = world.skies;
     this.cloudWeather = null;
     this.sky = mkCanvas(W, H); this.skyReady = false; this.skyKey = null; this.skyAge = 1e9; this.skyBusy = false;
     this.spriteCache = new Map();
@@ -950,7 +955,7 @@ class Stage {
           continue;
         }
         if (!pic) continue;
-        const cx0 = onGrid(x); set(K.IMAGE, this.zOf(name), st, -1); o.off = (this.glides(name) ? x : this.snap(x)) - cx0; o.c = pic; o.cox = cox; o.coy = coy; o.n = nt; o.a = at; o.m = mt; o.nox = nox; o.noy = noy; o.col = has; o.ox = cx0; o.oy = 0;
+        const cx0 = onGrid(x); set(K.IMAGE, this.zOf(name), st, -1); o.gx = c.tinted && c.tinted.lies || 0; o.cw = c.tinted && c.tinted.liesSide || 0.001; o.off = (this.glides(name) ? x : this.snap(x)) - cx0; o.c = pic; o.cox = cox; o.coy = coy; o.n = nt; o.a = at; o.m = mt; o.nox = nox; o.noy = noy; o.col = has; o.ox = cx0; o.oy = 0;
         // (its shade already in its light - its own crests' at a low sun, what stands in it: landShade - so the passes that
         // keep more of the sun off it, the land behind it, take only what is not kept off already: gpass shadowAt)
         { const la = c.lShade ? c.lShade.a : c.shade; if (la && la.length === c.w * c.h) o.s = C.array(la, c.w, c.h, c.lShade ? c.lShade.v : 0); }
@@ -968,7 +973,7 @@ class Stage {
         const pic = C.picture(img), [cox, coy] = C.picOff; if (!pic) continue;
         const x0 = fx ? onGrid(xs) : xa, y0 = fy ? Math.round(ys * C.GY) / C.GY : ya;
         const { w, h } = src, foot = ya + (src.gfootOff ?? h - 1), z = par != null ? par : name === "ground" ? this.standsAt(foot) : this.zOf(name);
-        set(K.IMAGE, z, st, foot); o.off = xa + off - x0; o.c = pic; o.cox = cox; o.coy = coy; [o.n, o.nox, o.noy, o.a, o.m] = nrmOf(src, w, h); o.col = true; o.flipW = flip ? w : 0; o.ox = x0; o.oy = y0;
+        set(K.IMAGE, z, st, foot); o.gx = img && img.lies || 0; o.cw = img && img.liesSide || 0.001; o.off = xa + off - x0; o.c = pic; o.cox = cox; o.coy = coy; [o.n, o.nox, o.noy, o.a, o.m] = nrmOf(src, w, h); o.col = true; o.flipW = flip ? w : 0; o.ox = x0; o.oy = y0;
         if (src.farB) { o.s = C.array(src.farB, w, h); o.z = PX.CAM.par(src.farR[0]); o.sc = src.farR[0] / src.farR[1]; }   // (a wide place: each pixel as far off as it is)
         C.quad(Math.max(0, x0 + (flip ? w - sx1 : sx0)), Math.max(0, y0 + Math.max(0, sy0)), Math.min(GW, x0 + (flip ? w - sx0 : sx1)), Math.min(GH, y0 + Math.min(h, sy1)), o);
         continue;
@@ -1216,16 +1221,19 @@ class Stage {
    * cloudShadeAt the same for what asks on the processor. Only in sunlight. */
   cloudDiscs(LS) {
     const CF = this.clouds, sd = this.sdFrame, C = PX.CAM;
-    if (!LS.sunL || !sd || sd.alpha < 0.05 || (PX.off && PX.off.has("cloudshadows")) || !CF || CF.weather !== "clear") return (this.cdFrame = null);
+    if (!LS.sunL || !sd || sd.alpha < 0.05 || (PX.off && PX.off.has("cloudshadows")) || !CF) return (this.cdFrame = null);
     const A = 1500, CELL = 1600, cov = clamp(0.03 * CF.target * (0.4 + 0.9 * (CF.conv || 0)), 0.04, 0.45);
     // (the view's ground and near layer, from the path at the eye's feet out to the near layer, on the cloud layer)
     const camM = C.alongM(this.world.camXf), ax = sd.ax, ay = sd.ay, wind = CF.shadeWind;
     const pen = Math.max(4, 0.0093 * A * Math.hypot(1, ax, ay)), discs = [];
     const X0 = camM - 60 - A * ax, X1 = camM + 60 - A * ax, Z0 = 15 + A * ay, Z1 = 70 + A * ay;
-    // (the clouds in view first, each where the sun's rays past it come down: slid along them from its own height to the layer's)
-    for (const c of CF.clouds) { if ((c.vis ?? 1) < 0.5) continue; const up = c.A - A, mpp = c.Z / C.F, cz = c.Z - up * ay, parts = c.pose ? c.pose(c.t).filter((p) => p[2] > 0.07).map(([u, , r]) => [u * c.span, r * c.span]) : [[(c.m.ox + c.m.w / 2) * mpp, c.m.w * mpp * 0.45]];
+    // (first a ceiling coming or going over the land, by its edge: a cloud with no other side in sight. Under a whole ceiling the light is the weather's)
+    for (const s of CF.sheets) for (const [at, side] of [[s.lead, -1], [s.trail, 1]]) if (at != null) { const R = 40000, cx = at - s.wind - CF.walk + side * s.dir * R + (s.A - A) * ax; if (Math.max(X0 - camM - cx, 0, cx - (X1 - camM)) <= R + pen) discs.push([cx, (Z0 + Z1) / 2, R, 0]); }
+    if (CF.weather !== "clear") return (this.cdFrame = discs.length ? { A, ax, ay, pen, k: PX.CLOUD_KEEP, discs } : null);
+    // (the clouds in view, each where the sun's rays past it come down: slid along them from its own height to the layer's)
+    for (const c of CF.clouds) { if ((c.vis ?? 1) < 0.1) continue; const up = c.A - A, mpp = c.Z / C.F, cz = c.Z - up * ay, parts = c.pose ? c.pose(c.t).filter((p) => p[2] > 0.07).map(([u, , r]) => [u * c.span, r * c.span]) : [[(c.m.ox + c.m.w / 2) * mpp, c.m.w * mpp * 0.45]];
       for (const [dx, r] of parts.length > 3 ? [0.15, 0.5, 0.85].map((q) => parts[Math.floor(q * parts.length)]) : parts) { const cx = camM + c.X - CF.walk + dx + up * ax;
-        if (Math.hypot(Math.max(X0 - cx, 0, cx - X1), Math.max(Z0 - cz, 0, cz - Z1)) <= r * 1.2 + pen) discs.push([cx - camM, cz, r, 0]); } }
+        if (Math.hypot(Math.max(X0 - cx, 0, cx - X1), Math.max(Z0 - cz, 0, cz - Z1)) <= r * 1.2 + pen) discs.push([cx - camM, cz, r * (c.vis ?? 1), 0]); } }
     for (let i = Math.floor((X0 - wind - 1200) / CELL); i <= Math.floor((X1 - wind + 1200) / CELL); i++)
       for (let j = Math.floor((Z0 - 1200) / CELL); j <= Math.floor((Z1 + 1200) / CELL); j++) {
         if (PX.hash2(i, j, 5301) >= cov) continue;
@@ -1241,7 +1249,7 @@ class Stage {
     const cd = this.cdFrame; if (!cd) return 0;
     const C = PX.CAM, par = y <= G0 + 2 ? PAR.near : this.groundPar(y + 0.5), [X, Y, d] = C.worldOf(x + 0.5, y + 0.5, par), h = Math.max(0, cd.A - Y);
     const px = X - h * cd.ax, pz = d + h * cd.ay; let s = 0;
-    for (const [cx, cz, r0, k] of cd.discs) { const vx = px - cx, vz = pz - cz, an = Math.atan2(vz, vx), r = r0 * (1 + 0.1 * Math.sin(an * 3 + k) + 0.05 * Math.sin(an * 7 + 2.3 * k));
+    for (const [cx, cz, r0, k] of cd.discs) { const vx = px - cx, vz = pz - cz, an = Math.atan2(vz, vx), r = r0 + Math.min(r0, 1200) * (0.1 * Math.sin(an * 3 + k) + 0.05 * Math.sin(an * 7 + 2.3 * k));
       s = Math.max(s, clamp((r - Math.hypot(vx, vz)) / cd.pen + 0.5, 0, 1)); }
     return s;
   }
@@ -1696,7 +1704,7 @@ class Stage {
     const [dk, dark] = DK[(deck && deck.dark) || w.weather] || DK.overcast, sh = sc3(shade, dark), hiC = lit.map((v, i) => v * (0.6 + 0.4 * dark) - sh[i] * 0.9);
     const hzG = grade(LS, LS.haze), tk = q(lit, 32) + q(shade, 32) + "|" + side + (deck ? "|d" + q(sh, 32) : "") + "|" + (LS.beta ?? 0).toFixed(3);
     const drawOne = (c, y0 = -1e9, y1 = 1e9) => {
-      const off = Math.round(((c.x + c.m.w / 2 - W / 2) * c.Z / PX.CAM.F * toSun[0] + c.Z * toSun[1]) / 111000 / 0.25) * 0.25, own = lightOf(c.A, off), ck = tk + q(own[0], 32) + q(own[1], 32);
+      const off = Math.round(((c.x + c.m.w / 2 - W / 2) * c.Z / PX.CAM.F * toSun[0] + c.Z * toSun[1]) / 111000 / 0.25) * 0.25, own = lightOf(c.A, off), ck = tk + q(own[0], 32) + q(own[1], 32) + "|" + (c.grown = Math.round((c.vis ?? 1) * 24));   // (grown: how much of it there is yet, or still, in steps)
       if (c.tk !== ck) {
         // under a deck the scud has only what light the deck lets down: dark against it, with no sunlit side
         const scud = c.kind === "stratus" && !!deck, hz = PX.skyHaze(LS, c.A, c.Z);
@@ -1705,16 +1713,15 @@ class Stage {
         if (c.surf && (c.surf.width !== m.w || c.surf.height !== m.h)) c.surf = null;
         const cv = c.surf || mkCanvas(m.w, m.h), cg = cv.getContext("2d"), img = cg.createImageData(m.w, m.h), d = img.data;
         for (let i = 0; i < m.w * m.h; i++) { if (!m.t[i]) continue; const v = tone(m.t[i], m.g[i]); d[i * 4] = v[0]; d[i * 4 + 1] = v[1]; d[i * 4 + 2] = v[2]; d[i * 4 + 3] = m.a[i]; }
+        if (c.grown < 24) { const core = m.core || (m.core = coreOf(m)), from = 1 - c.grown / 24; for (let i = 0; i < m.w * m.h; i++) if (m.t[i]) d[i * 4 + 3] = m.a[i] * clamp((core[i] - from) * 5 + (c.grown ? 0.5 : 0), 0, 1); }   // (it condenses from its thick heart outward, and dries from its edges in)
         cg.putImageData(img, 0, 0);
         c.surf = cv; c.tk = ck; cv.graw = d;
       }
       const top = Math.trunc(c.y + c.m.oy), r0 = clamp(Math.ceil(y0) - top, 0, c.m.h), r1 = clamp(Math.ceil(y1) - top, 0, c.m.h);
       if (r1 <= r0) return;
       if (c.shower && r1 >= c.m.h) this.cloudShower(c, LS);   // a shower trailing beneath it (with its base: the project's)
-      const ga = g.globalAlpha; g.globalAlpha = ga * (c.vis ?? 1);   // condensing or evaporating, over minutes
       if (r0 === 0 && r1 === c.m.h) this.blit(c.surf, c.x + c.m.ox, top);
       else g.drawImage(c.surf, 0, r0, c.m.w, r1 - r0, this.snap(c.x + c.m.ox), top + r0, c.m.w, r1 - r0);
-      g.globalAlpha = ga;
     };
     // the sheets: each made by the builders as the screen sees it then, MG columns wider each side; meanwhile every row
     // slides by its own pace (the plane moves rigidly in metres, the wind and the walk: a row at distance Z moves F / Z
@@ -1800,14 +1807,14 @@ class Stage {
     return null;
   }
   /* The crowns of a standing thing at (x0, y0) that are letting go of leaves or petals, noted for this picture: [x, y, colour, half its width, half its height, how far down its foot is]. */
-  letGo(list, x0, y0) { for (const [x, y, col, ex, ey, down] of list) if (x0 + x > -ex && x0 + x < W + ex) this.shedding.push({ x: x0 + x, y: y0 + y, col, ex, ey, foot: y0 + y + down }); }
+  letGo(list, x0, y0) { for (const [x, y, col, ex, ey] of list) if (x0 + x > -ex && x0 + x < W + ex) this.shedding.push({ x: x0 + x, y: y0 + y, col, ex, ey }); }
   /* A leaf or petal let go by a crown on the screen (letGo): the more crown shows, the likelier; in its colour, at its distance. Null: none here, or something nearer hides that part of it. */
   shed() {
     const S = this.sheds, q = this.gbAsk(); if (!S.length || !q) return null; const area = (s) => s.ex * s.ey; let t = Math.random() * S.reduce((n, s) => n + area(s), 0), s = S[0];
     for (const c of S) { t -= area(c); if (t <= 0) { s = c; break; } }
     const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.9, x = Math.round(s.x + Math.cos(a) * r * s.ex), y = Math.round(s.y + Math.sin(a) * r * s.ey); if (x < 0 || y < 0 || x >= W || y >= H) return null;
     const j = y * W + x, z = q.z(j); if (z <= 0 || !(PX.materialTable()[(7 * 256 + q.m(j)) * 4] > 0)) return null;   // (that spot of the picture is leaf: the crown's own, not sky through it nor a wall before it)
-    return { x, y, z: z + 0.004, col: s.col, foot: s.foot, clear: Math.min(s.foot - 1, s.y + s.ey) }; }
+    return { x, y, z: z / (1 + (Math.random() * 2 - 1) * s.ex / PX.CAM.F), col: s.col, clear: s.y + s.ey }; }   // (from anywhere in the crown's depth: as deep as it is wide)
   /* Where a wet thing drips: a place on the screen, found at random, where something standing ends with open air below it - an eave, a bough, a bridge's edge. { x, y, z } or null. */
   dripAt() {
     const q = this.gbAsk(); if (!q) return null; const x = Math.floor(Math.random() * W), y0 = Math.floor(Math.random() * G0);

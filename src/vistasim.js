@@ -40,10 +40,10 @@ PW.vistaSim = {
   budget: 6,   // ms a frame for running a new flow on to where it would be (a tool's shot: all at once)
   /* what it is doing, for the tools */
   /* (a tool's: the lamps' light that arrived at a place, read back from the chip - gpass ACC) */
-  accAt(E, x, y) { try { const P = E.gpass, gl = P.gl, GS = P.GS || [1, 1]; gl.bindFramebuffer(gl.FRAMEBUFFER, P.fbAcc);
-      const f = P.accF, buf = f ? new Float32Array(4) : new Uint8Array(4); gl.readPixels(Math.round(x * GS[0]), Math.round(y * GS[1]), 1, 1, gl.RGBA, f ? gl.FLOAT : gl.UNSIGNED_BYTE, buf);
+  accAt(E, x, y) { try { const P = E.gpass, gl = P.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, P.fbAcc);
+      const f = P.accF, buf = f ? new Float32Array(4) : new Uint8Array(4); gl.readPixels(Math.round(x), Math.round(y), 1, 1, gl.RGBA, f ? gl.FLOAT : gl.UNSIGNED_BYTE, buf);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); return Array.from(buf).map((v) => +v.toFixed(3)); } catch (err) { return String(err.message || err); } },
-  accMax(E) { try { const P = E.gpass, gl = P.gl, w = P.GW, h = P.GH, f = P.accF; gl.bindFramebuffer(gl.FRAMEBUFFER, P.fbAcc);
+  accMax(E) { try { const P = E.gpass, gl = P.gl, w = PW.W, h = PW.H, f = P.accF; gl.bindFramebuffer(gl.FRAMEBUFFER, P.fbAcc);
       const buf = f ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, f ? gl.FLOAT : gl.UNSIGNED_BYTE, buf); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       let m = 0, at = -1, n = 0; for (let i = 0; i < w * h; i++) { const v = buf[i * 4] + buf[i * 4 + 1]; if (v > 0) n++; if (v > m) { m = v; at = i; } } return [+m.toFixed(3), at % w, Math.floor(at / w), n, w, h]; } catch (err) { return String(err.message || err); } },
   /* the town's and the water's life, for the tools: agents by kind and state, the quay's nodes, the boats, the lying cards */

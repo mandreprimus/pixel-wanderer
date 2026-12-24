@@ -38,6 +38,7 @@ function rainStreaks() {
   return (RAIN_STREAKS = { cv, R, C });
 }
 
+const PLAIN = { mult: [1, 1, 1] };   // (a colour lit already)
 const REGION_PARTICLES = {
   petals: [6, [[255, 214, 230], [255, 255, 240], [250, 180, 200]], "fall", "flake"],
   fireflies: [6, [[200, 255, 120]], "hover", "firefly"],
@@ -185,7 +186,7 @@ class FX {
     // leaves and petals let go by the crowns in view, each in its tree's own colour, more of them on a gust (mods.shed: stage.js)
     if (mods.shed) for (let k = Math.floor(16 * mods.shedAmount() * (0.25 + 1.9 * Math.min(1, mods.gust ?? 0.3)) * dt + r.random()); k > 0 && this.amb.length < 500; k--) {
       const s = mods.shed(); if (!s) continue; const m = metre(s.z), vy = this.u(0.6, 1.6) * m, dx = this.u(-0.6, 0.6) * m;
-      this.amb.push({ col: s.col, look: "flake", ph: this.u(0, 6.28), cam: s.z, z: s.z, land: s.foot * K + this.u(-1, 1.5) * s.z * K, x: s.x * K, y: s.y * K, vx: 0, vy: 0, fall: vy / m, dx, drag: 1, follow: 1, life: 40, settles: 1, clear: s.clear * K }); }
+      this.amb.push({ col: s.col, look: "flake", ph: this.u(0, 6.28), cam: s.z, z: s.z, finds: 1, x: s.x * K, y: s.y * K, vx: 0, vy: 0, fall: vy / m, dx, drag: 1, follow: 1, life: 40, settles: 1, clear: s.clear * K }); }
     // once the rain is over, what it wetted drips (mods.drips: how wet, 0..1): slower and slower, each drop gathering speed from rest
     if (mods.drips > 0) for (let k = Math.floor(70 * mods.drips * mods.drips * dt + r.random()); k > 0; k--) { const s = mods.dripAt(); if (!s) continue;
       this.rain.push({ x: s.x * K, y: s.y * K, vx: 0, vy: 0, fall: 7, dx: 0, drag: 0.5, follow: 1, cam: s.z, z: s.z + 0.002, land: landY(s.z), drop: 1, life: 4, ph: 0 }); }
@@ -232,7 +233,11 @@ class FX {
     // distance lands: in water it rings the wave field there, on the ground it splashes (mods.landed)
     const dm = this.depth, GW = dm ? dm.W : 0;
     const topAt = (p) => { if (!dm) return false; const cx = Math.floor(p.x / 2), cy = Math.floor(p.y / 2); if (cx < 0 || cy < 1 || cx >= GW || cy >= dm.H) return false;
-      const zq = dm.z(cy * GW + cx); if (zq <= 0 || Math.abs(zq - p.z) > 0.05 * p.z + 0.01) return 0; const za = dm.z((cy - 1) * GW + cx); return za <= 0 || za < zq - 0.03 ? zq : 0; };
+      const zq = dm.z(cy * GW + cx); if (zq <= 0 || Math.abs(zq - p.z) > 0.06 * p.z) return 0; const za = dm.z((cy - 1) * GW + cx); return za <= 0 || za < zq * 0.92 ? zq : 0; };   // (about: by a share of how far off it is - a crest kilometres off is not beside a tree at one)
+    // the land under a thing that falls from somewhere standing on it (p.finds): the first place it comes down past that is as near as it is and lies as ground does, nearer row by row;
+    // ground much nearer is a rise before it: it has gone down behind (-1)
+    const groundAt = (p) => { if (!dm) return 0; const cx = Math.floor(p.x / 2), cy = Math.floor(p.y / 2); if (cx < 0 || cy < 3 || cx >= GW || cy >= dm.H - 3) return 0;
+      const j = cy * GW + cx, zq = dm.z(j); if (zq < p.z || PX.materialTable()[(7 * 256 + dm.m(j)) * 4] > 0 || dm.z(j - 3 * GW) > zq * 0.996 || dm.z(j + 3 * GW) < zq * 1.004) return 0; return zq > p.z * 1.25 ? -1 : zq; };
     const move = (list, sway) => {
       for (const p of list) {
         if (p.drag && !p.settled) p.vx += (-air(p.x, p.z || 1, hOf(p)) * p.follow + p.dx - p.vx) * Math.min(1, p.drag * dt);   // carried by the air
@@ -242,6 +247,7 @@ class FX {
         if (sway && !p.settled) { if (p.fall) p.ph += dt * 2 * Math.PI * 1.5 * p.fall; else p.ph += dt * 2;   // (a falling leaf or flake rocks side to side as fast as it falls; a flier's own wandering flight)
           p.x += Math.sin(p.ph) * sway * (p.z || 1) * dt; }
         let zt; if (p.settles && !p.settled && p.vy > 0 && !(p.y < p.clear) && (n++ & 3) === 0 && (zt = topAt(p))) { p.settled = true; p.vx = p.vy = 0; p.z = zt + 0.002; p.life = p.look ? this.u(20, 50) : this.u(4, 14); }   // (asked every fourth: a few hundred at once; it lies on that surface, in front of it)
+        if (p.finds && !p.settled && p.vy > 0 && p.y > p.clear) { const zg = groundAt(p); if (zg < 0) p.life = 0; else if (zg) { p.settled = true; p.vx = p.vy = 0; p.z = zg + 0.002; p.life = this.u(30, 70); p.ground = 1; } }
         if (p.land != null && !p.settled && p.y > p.land) {   // it reaches the land at its distance
           if (p.settles && p.vy > 0) { p.settled = true; p.vx = p.vy = 0; p.y = p.land; p.z += 0.01; p.life = p.look ? this.u(30, 70) : this.u(3, 9); p.ground = 1; }
           else if (p.drop) { p.x -= (p.vx - cam * p.cam) * (p.y - p.land) / p.vy; p.life = 0; if (p.drop === 1 && mods.landed && dm) { const lk = mods.landed(p.x / K, p.land / K, p.z, p.vy / metre(p.z)); if (lk === "ground" && this.splashes.length < 300) this.splashes.push({ x: p.x, y: p.land, z: p.z, life: 0.18 }); } }
@@ -331,10 +337,12 @@ class FX {
     // its own colour, a white or sky-blue butterfly flashed in the shade under the trees. The shade asked again
     // every eighth frame a speck (they drift slowly; a few hundred about at once)
     const G0 = PX.G0, n = (this.litN = (this.litN || 0) + 1);
+    const airs = new Map(), throughAir = (h) => { let f = airs.get(h); if (!f) airs.set(h, f = PX.litAt(LS, h)); return f; };
     const lit = (p) => { if (!LS) return rgb(p.col);
       const ax = Math.round(p.x / 2), ay = Math.round(p.y / 2);
       if (E && ay > G0 + 2 && (p.lk === undefined || (n + (p.lkPh ??= (p.ph * 97) | 0)) % 8 === 0)) p.lk = E.lightLeft(ax, ay, 1, LS);
-      return PX.litCss(p.col, LS, 1, ay > G0 + 2 ? p.lk : null, E && E.airOver ? E.airOver(ay, p.z || 1) : null); };
+      const far = Math.round(PX.CAM.lens.hazeOf(LS, p.z || 1) * 32) / 32;   // (seen through as much air as it is far)
+      return PX.litCss(far > 0 ? throughAir(far)(p.col) : p.col, far > 0 ? PLAIN : LS, 1, ay > G0 + 2 ? p.lk : null, E && E.airOver ? E.airOver(ay, p.z || 1) : null); };
     for (const p of this.lanterns) {
       g.fillStyle = "rgb(255,214,140)"; g.fillRect(Math.round(p.x), Math.round(p.y), 3, 4);
       this.glow.draw(g, p.x + 1, p.y + 2, 6, [255, 150, 60], 0.6, true, true, null, 1, p.uid ||= ++UID);

@@ -180,7 +180,7 @@ class Life {
         if(c.leaf?.[i] && c.branch[i] && c.boughs[c.branch[i]-1]===b){
           const k=HW/W, m=PW.CAM.pxPerM(z)*k;
           fx.amb.push({x:sx*k,y:(y0+b.y)*k,col:Array.from(c.rgba.subarray(i*4,i*4+3)),
-            cam:z,z,land:(y0+b.root)*k,vx:v*m*.3,vy:m,dx:0,drag:1,follow:1,
+            cam:z,z,finds:1,clear:(y0+b.y)*k,vx:v*m*.3,vy:m,dx:0,drag:1,follow:1,
             life:40,settles:1,look:"flake",ph:b.x});
         }
       }

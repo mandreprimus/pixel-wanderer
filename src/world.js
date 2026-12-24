@@ -108,6 +108,7 @@ class World {
     const st = this.load();
     this.seed = SEED;
     this.firstStart = st.firstStart ?? now;
+    this.skies = Array.isArray(st.skies) ? st.skies : [];   // (how the skies lately seen were composed: the next is unlike them - clouds.js composeCloud)
     this.epoch = this.sky.worldEpoch(ROAD_FROM);
     PW.climateClock = { epoch: this.epoch, pin: pins.season ? { season: pins.season, part: pins.part } : null };   // (climate.js: the year whose temperatures these are)
     this.rhythm = new PW.Rhythm(this.seed);   // what is likelier now, and why (rhythm.js)
@@ -162,7 +163,7 @@ class World {
     const met = this.arcs.met || (this.arcs.met = {});
     for (const t of this.cast) if (t.state === "party" && met[t.kind]) met[t.kind].at = this.now;   // last seen: now
     try {
-      localStorage.setItem(STATE_KEY, JSON.stringify({ seed: this.seed, firstStart: this.firstStart, arcs: this.arcs, dayNow: this.dayNow, branches: this.branches }));   // where they are comes from the clock (and the branches a player made)
+      localStorage.setItem(STATE_KEY, JSON.stringify({ seed: this.seed, firstStart: this.firstStart, arcs: this.arcs, dayNow: this.dayNow, branches: this.branches, skies: this.skies.slice(-24).map((q) => q.map((v) => Math.round(v * 100) / 100)) }));   // where they are comes from the clock (and the branches a player made)
     } catch (e) { /* private window or full storage: the world simply starts afresh next time */ }
     if (this.game && PW.game) PW.game.save(this);      // a game under way keeps its own place (game.js)
   }

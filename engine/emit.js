@@ -47,12 +47,13 @@ PX.emitters = (A) => {
     for (let dy = 0; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { if (dy === 0 && dx <= 0) continue; const xx = x + dx, yy = y + dy;
       if (xx < 0 || xx >= w || yy >= h) continue; const j = at.get(yy * w + xx); if (j !== undefined) up[root(j)] = root(k); } }
   if (A.one) for (let k = 1; k < px.length; k++) up[root(k)] = root(0);   // (one body of light however it breaks up as drawn: a flame's tongues)
-  const cells = new Map();
-  for (let k = 0; k < px.length; k++) { const [x, y, r, g, b, lv, lamp] = px[k], key = root(k); let c = cells.get(key); if (!c) cells.set(key, c = { n: 0, m: 0, x: 0, y: 0, r: 0, g: 0, b: 0, x0: x, x1: x, y0: y, y1: y, lamp: false });
-    c.n += lv; if (lamp) c.lamp = true; c.m++; c.x += x + 0.5; c.y += y + 0.5; c.r += r; c.g += g; c.b += b; c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x); c.y0 = Math.min(c.y0, y); c.y1 = Math.max(c.y1, y); }
+  const cells = new Map(), mz = A.modelZ || null;
+  for (let k = 0; k < px.length; k++) { const [x, y, r, g, b, lv, lamp] = px[k], key = root(k); let c = cells.get(key); if (!c) cells.set(key, c = { n: 0, m: 0, x: 0, y: 0, r: 0, g: 0, b: 0, out: 0, x0: x, x1: x, y0: y, y1: y, lamp: false });
+    c.n += lv; if (lamp) c.lamp = true; c.m++; c.x += x + 0.5; c.y += y + 0.5; c.r += r; c.g += g; c.b += b; c.out += mz && mz[y * w + x] ? (mz[y * w + x] - 128) / 2 : 0; c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x); c.y0 = Math.min(c.y0, y); c.y1 = Math.max(c.y1, y); }
   // what each is set in (whatever stands in front of it on the screen): the band round its glass - how much of it is
   // opaque, not glowing (a wall round a window: an opening, its light out through it; open round a flame: every way), and
-  // that surface's recorded facing (gpass VS_PL: set, the facing across, up, toward the eye's depth, how far it is set in)
+  // that surface's recorded facing (gpass VS_PL: set, the facing across, up, toward the eye's depth, how far it is set in); and how far
+  // before the middle of what holds it the glass stands, px (modelZ): a window shines from its wall, not from the heart of its house
   const nrec = A.nrec || null, nhas = A.nhas || null;
   const setOf = (c) => { let wall = 0, all = 0, fx = 0, fy = 0, fn = 0;
     for (let y = c.y0 - 2; y <= c.y1 + 2; y++) for (let x = c.x0 - 2; x <= c.x1 + 2; x++) {
@@ -60,7 +61,7 @@ PX.emitters = (A) => {
       const i = y * w + x; all++; if (alphaAt(i) < 0.5 || em[i] >= 254) continue; wall++;
       if (nhas && nhas[i] && y >= c.y0 && y <= c.y1) { fx += nrec[i * 2]; fy += nrec[i * 2 + 1]; fn++; } }   // (its facing from the wall beside the glass, on its own rows)
     const fr = all ? wall / all : 0, nx = fn ? fx / fn : 0, ny = fn ? fy / fn : 0, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)), t = Math.max(0, Math.min(1, (fr - 0.45) / 0.45));
-    return [+nx.toFixed(3), +(-ny).toFixed(3), +(-nz).toFixed(3), +(t * t * (3 - 2 * t)).toFixed(3)]; };
+    return [+nx.toFixed(3), +(-ny).toFixed(3), +(-nz).toFixed(3), +(t * t * (3 - 2 * t)).toFixed(3), +(c.out / c.m).toFixed(2)]; };
   for (const c of cells.values()) { const m = Math.max(c.r, c.g, c.b) || 1;
     out.push({ x: c.x / c.m, y: c.y / c.m, col: [c.r / m, c.g / m, c.b / m], n: c.n, set: setOf(c), lamp: c.lamp }); }
   CACHE.set(A, out); return out;

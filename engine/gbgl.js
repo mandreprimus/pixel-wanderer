@@ -82,11 +82,13 @@ if (Object.values(ROLE).reduce((n, [, k]) => n + k, 0) > PX.SAMPLER_LIMIT) throw
 // each material's hold, four ids a vector (materials.js PX.snowTable: the G-buffer's shader has no sampler left); SNOWC: its colour (0..1) and how much an upright face takes; SNOWR: the trodden rows;
 // SNOWT: toward the sun, and how much a surface square to it has lost to it. N, mi, shut: the pixel's facing, its material, how much of the sky is shut from it.
 PX.SNOW_GLSL = `uniform vec4 SNOWM[64], SNOWC, SNOWT; uniform float SNOW; uniform vec3 SNOWR;
-vec3 snowed(vec3 own, vec4 N, int mi, float shut, float y) {
-  if (SNOW <= 0.0 || floor(N.a * 255.0 + 0.5) >= 254.0) return own;
+// much, side: how much at most lies on this one, and the share an upright face of it takes; row: what its row keeps of it.
+vec3 snowed(vec3 own, vec4 N, int mi, float shut, float much, float side, float row) {
+  if (much <= 0.0 || floor(N.a * 255.0 + 0.5) >= 254.0) return own;
   vec2 n = floor(N.rg * 255.0 + 0.5) / 127.5 - 1.0; float thaw = SNOWT.w * max(0.0, dot(vec3(n, sqrt(max(0.0, 1.0 - dot(n, n)))), SNOWT.xyz));
-  return mix(own, SNOWC.rgb, SNOW * (1.0 - min(1.0, thaw)) * SNOWM[mi >> 2][mi & 3] * (1.0 - shut) * clamp(SNOWC.a - (1.0 - SNOWC.a) * n.y, 0.0, 1.0) * (y >= SNOWR.x && y < SNOWR.y ? SNOWR.z : 1.0));
+  return mix(own, SNOWC.rgb, much * (1.0 - min(1.0, thaw)) * SNOWM[mi >> 2][mi & 3] * (1.0 - shut) * clamp(side - (1.0 - side) * n.y, 0.0, 1.0) * row);
 }
+vec3 snowedLand(vec3 own, vec4 N, int mi, float shut, float y) { return snowed(own, N, mi, shut, SNOW, SNOWC.a, y >= SNOWR.x && y < SNOWR.y ? SNOWR.z : 1.0); }
 `;
 const PLAIN = 2, fsOf = (plain) => `#version 300 es
 precision highp float; precision highp int;
@@ -113,8 +115,9 @@ void main() {
     ivec2 co = ivec2(b4.zw); vec4 c = at_c(cs, t + co); if (c.a < 0.5) discard;           // (a cell is a surface where it is at least half opaque: chunkSpans)
     int fw = int(b2.y + 0.5);
     if (b1.w >= 0.0) { N = at_n(ns, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5)); if (fw > 0) N.r = 1.0 - N.r; }   // turned over: its facing's x too
-    if (b6.y >= 0.0) mid = floor(at_m(ms, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5)).a * 255.0 + 0.5);   // its material (the chip light's aux, a)
+    vec4 X = b6.y >= 0.0 ? at_m(ms, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5)) : vec4(0.0); if (b6.y >= 0.0) mid = floor(X.a * 255.0 + 0.5);   // its material (the chip light's aux, a)
     if (b6.x >= 0.0) A = at_a(as_, (fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t) + ivec2(b5));   // its own colour (the chip light's base: as drawn, by its rules)
+    if (b6.x >= 0.0) A.rgb = snowed(A.rgb, N, int(mid), X.b, b4.x, b4.y, 1.0);   // (and what its own light has laid on it: chiplight.js lies)
     C = b2.z > 0.5 ? unpre(c) : vec4(0.0);
     if (${!plain} && b2.x >= 0.0) { float q = at_s(ss, fw > 0 ? ivec2(fw - 1 - t.x, t.y) : t).r; if (b2.w < 1.0) z *= pow(b2.w, q); else sh = floor(q * 255.0 + 0.5); }   // (how far off each pixel of a wide place is, from its nearest to its furthest: PX.farBytes; else a land piece's own shade, baked into its light)
   } else if (kind == 2) {
@@ -126,7 +129,7 @@ void main() {
     vec4 X = b6.y >= 0.0 ? at_m(ms, q + ivec2(b5)) : vec4(0.0);
     if (b6.y >= 0.0) mid = floor(X.a * 255.0 + 0.5);
     // the snow lying, in its own colour as the chip light lays it into its lit colour (chiplight.js snowAt): what the lamps light
-    if (b6.x >= 0.0) A.rgb = snowed(A.rgb, N, int(mid), X.b, float(q.y));
+    if (b6.x >= 0.0) A.rgb = snowedLand(A.rgb, N, int(mid), X.b, float(q.y));
     C = b2.z > 0.5 ? unpre(at_c(cs, q + ivec2(b4.zw))) : vec4(0.0);
     if (b2.x >= 0.0) sh = floor(at_s(ss, q).r * 255.0 + 0.5);
   } else if (kind == 5) {

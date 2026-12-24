@@ -33,13 +33,12 @@ const HW = W >> 1;
 PX.ROOF = { w: 256, h: 64, RU: 12, d0: 14, d1: 120, tall: [14, 21, 28, 35] };
 // where the picture shows a cell's surface, from the cell: whole steps of the screen near by, its true place far off (landmesh.js glideAt)
 const PRECISE = "precision highp float; precision highp int;\n", SHOWN = `float shownOff(vec4 z) { float t = trueOff(z), k = clamp((0.8 - z.x) / 0.35, 0.0, 1.0); return mix(floor(t * 2.0 + 0.5) * 0.5, t, k * k * (3.0 - 2.0 * k)); }\n`;
-/* A pass's source put on the G-buffer's lattice (see the head): every read of the G-buffer (and of the lamps' sum, LUM,
- * at its size too) by an art pixel q reads the cell q * GS + PH; the fragment's own art pixel c is gl_FragCoord / GS;
+/* A pass's source put on the G-buffer's lattice (see the head): every read of the G-buffer by an art pixel q reads the cell q * GS + PH; the fragment's own art pixel c is gl_FragCoord / GS;
  * APOS(q) is where the lattice's cell of q lies, in art pixels (a continuous place: a ray's start, a cloud's shadow).
  * vertex: a vertex shader's (no fragment: its lattice the first cells). */
 function lat(src, [GX, GY], vertex = false) {
   const head = `#define GF(T, Q, L) texelFetch(T, (Q) * GS + PH, L)\n#define APOS(q) ((vec2((q) * GS + PH) + 0.5) / vec2(GS))\nconst ivec2 GS = ivec2(${GX}, ${GY}); ivec2 PH = ivec2(0);\n${src.includes("trueOff(") || src.includes("shadeOf(") || src.includes("shownOff(") ? PRECISE + PX.TRUE.GLSL + SHOWN : ""}`;
-  let t = src.replace(/^(#version 300 es\n)/, "$1" + head).replace(/texelFetch\((gN|gC|gZ|gA|gM|LUM|SHD|AIRT), /g, "GF($1, ").replace(/vec2\(c\) \+ 0\.5/g, "APOS(c)");
+  let t = src.replace(/^(#version 300 es\n)/, "$1" + head).replace(/texelFetch\((gN|gC|gZ|gA|gM|SHD|AIRT), /g, "GF($1, ").replace(/vec2\(c\) \+ 0\.5/g, "APOS(c)");
   if (!vertex) t = t.replace(/ivec2\(gl_FragCoord\.xy\)/g, "(ivec2(gl_FragCoord.xy) / GS)").replace(/void main\(\) \{/, "void main() { PH = ivec2(gl_FragCoord.xy) % GS;");
   return t;
 }
@@ -236,8 +235,8 @@ float rayShade(ivec2 c, vec4 z) {
   vec4 n0 = texelFetch(gN, c, 0); float face = 1.0; bool stands = z.z >= 0.0;
   if (stands) { vec2 nn = n0.xy * 2.0 - 1.0; float nz = sqrt(max(0.0, 1.0 - dot(nn, nn))); face = clamp(dot(vec3(nn, nz), SUNL.xyz) * 3.0 + 0.5, 0.0, 1.0); if (face <= 0.0) return 0.0; }   // (what is turned from the sun has none of it to lose)
   float c0 = stands ? CAM.y / drawnZ(c, z.x) : d0, X = (q.x - ${W / 2}.0) * d0 / F, Y = CAM.z - (q.y - CAM.w) * d0 / F, t = 0.0, px = 1.0, kept = roofAt(X, d0, Y); if (kept > 0.9) return kept * face;
-  for (int i = 0; i < 34; i++) {
-    t += px * u / lens; px = min(px * 1.16, i < 22 ? 6.0 : 12.0);   // (never a stride a chimney could stand between; far out, where a shadow is soft, a trunk)
+  for (int i = 0; i < 30; i++) {
+    t += px * u / lens; px = min(px * 1.25, i < 18 ? 6.0 : 12.0);   // (never a stride a chimney could stand between; far out, where a shadow is soft, a trunk)
    
     float d = d0 + SUNR.y * t; if (d < 4.0 || t > 16.0) break;
     vec2 s = vec2(${W / 2}.0 + (X - SUNR.x * t) * F / d, CAM.w + (CAM.z - Y - t) * F / d); if (s.x < 0.0 || s.x >= ${W}.0 || s.y < 0.0) break; if (s.y >= ${H}.0) continue;
@@ -319,7 +318,7 @@ float cloudAt(vec2 q, float par) {
   float d = CAM.y / max(1e-4, par), X = (q.x - ${W / 2}.0) * d / CAM.x, Y = CAM.z - (q.y - CAM.w) * d / CAM.x, h = max(0.0, CLA.x - Y);
   vec2 P = vec2(X - h * CLA.y, d + h * CLA.z); float s = 0.0;
   for (int i = 0; i < 6; i++) { if (i >= NCL) break; vec4 k = CLD[i]; vec2 v = P - k.xy; float an = atan(v.y, v.x);
-    float r = k.z * (1.0 + 0.1 * sin(an * 3.0 + k.w) + 0.05 * sin(an * 7.0 + 2.3 * k.w));
+    float r = k.z + min(k.z, 1200.0) * (0.1 * sin(an * 3.0 + k.w) + 0.05 * sin(an * 7.0 + 2.3 * k.w));   // (its edge's bays no larger than a cloud's, however wide it is)
     s = max(s, clamp((r - length(v)) / CLA.w + 0.5, 0.0, 1.0)); }
   return s;
 }
@@ -690,40 +689,45 @@ const FS_PL = `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gC;
 ` + STOPS + `
-flat in vec4 A, B, O, E;   // A: the light's x, y (art px), pace, reach (metres); B: its colour by its strength; O: its holder's box (or none); E: what it is set in (VS_PL)
+flat in vec4 A, B, O, E;   // A: the light's x, y (art px), pace, reach (metres); B: its colour by its strength, and how much nearer its glass is than the middle of its holder; O: its holder's box (or none); E: what it is set in (VS_PL)
 out vec4 o;
 float bt(float v) { return floor(v * 255.0 + 0.5); }
 vec3 world(vec2 q, float par) { float d = CAM.y / max(1e-4, par); return vec3((q.x - ${W / 2}.0) * d / CAM.x, CAM.z - (q.y - CAM.w) * d / CAM.x, d); }
 vec2 screenOf(vec3 P) { return vec2(${W / 2}.0 + P.x * CAM.x / P.z, CAM.w + (CAM.z - P.y) * CAM.x / P.z); }
+vec3 lying(vec2 n) { float l = dot(n, n); return l > 1.0 ? vec3(n * inversesqrt(l), 0.0) : vec3(n, -sqrt(1.0 - l)); }
+// (what no light reaches adds nothing, and returns: a discard does not stop the Pi's chip, which works out the rest of the program for it all the same)
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0);
-  if (z.x <= 0.0 || texelFetch(gC, c, 0).a <= 0.0) discard;
-  vec4 n = texelFetch(gN, c, 0); if (bt(n.a) == 255.0) discard;   // what glows is not lit
+  if (z.x <= 0.0) { o = vec4(0.0); return; }
   vec3 P = world(vec2(c) + 0.5, z.x);   // (its relief is in its depth: gbgl.js)
-  vec3 L = world(A.xy, A.z), V = L - P; float r2 = dot(V, V), R = A.w;
+  vec3 L = world(A.xy, A.z * B.w), V = L - P; float r2 = dot(V, V), R = A.w;
   // (windowed so that it reaches nothing at its reach, e = 1.2 R, smoothly - Karis, "Real Shading in Unreal Engine 4",
   // 2013: (1 - (r/e)^4)^2. Cut where it had thinned to 0.08 it ended in a step, and on a dark night ground that step was a
   // rim round every pool and pad)
   float w4 = r2 / (1.44 * R * R); w4 = clamp(1.0 - w4 * w4, 0.0, 1.0);
+  if (w4 <= 0.0) { o = vec4(0.0); return; }
   float v = 0.12 * R * R / (r2 + 0.0625 * R * R) * w4 * w4;
   v *= mix(1.0, 2.0 * max(0.0, dot(E.xyz, -V * inversesqrt(max(1e-6, r2)))), E.w);   // (out through what it is set in: VS_PL)
-  if (v < 0.001) discard;
+  if (v < 0.001) { o = vec4(0.0); return; }
+  vec4 n = texelFetch(gN, c, 0); if (bt(n.a) == 255.0 || texelFetch(gC, c, 0).a <= 0.0) { o = vec4(0.0); return; }   // what glows is not lit (and what no light reaches is asked nothing more)
   float nx = bt(n.r) / 127.5 - 1.0, ny = bt(n.g) / 127.5 - 1.0, nz = sqrt(max(0.0, 1.0 - nx * nx - ny * ny));
-  // (the road's ground lies level, as the sun finds it, though its picture is drawn tipped toward the eye: a lamp's pool lies all round its foot)
-  vec3 N = z.z < 0.0 && onGround(float(c.y) + 0.5, z.x) ? vec3(nx, sqrt(max(0.0, 1.0 - nx * nx)), 0.0) : vec3(nx, -ny, -nz); float ndl = dot(N, V * inversesqrt(max(1e-6, r2)));
+  // (what lies is drawn tipped toward the eye, 0.85 of its true facing up: the road's lies level, the land's by its own slope - the rest of it toward the eye, or it would not be seen. So a lamp's pool
+  // lies all round its foot, and a window lights the ground before its house from behind)
+  vec3 N = z.z < 0.0 && onGround(float(c.y) + 0.5, z.x) ? vec3(nx, sqrt(max(0.0, 1.0 - nx * nx)), 0.0) : z.z < 0.0 ? lying(vec2(nx, -ny) / 0.85) : vec3(nx, -ny, -nz); float ndl = dot(N, V * inversesqrt(max(1e-6, r2)));
   // (what a surface takes of it by its facing: Lambert, N.L, and a little wrapped past the terminator for what comes back
   // off the ground and walls near it - none on a face turned away. With a floor of 0.39 whatever the facing, the hidden
   // windows of a back row would light the faces of the houses in front of them, turned away from them)
-  v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0); if (v < 0.0005) discard;
+  v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0); float give = max(B.r, max(B.g, B.b)) * v; if (give < 0.002) { o = vec4(0.0); return; }
   // the shadow: the ray from here to the light, asking on its way what stops it (stops: the sun's own rule). (A great source - a lava flow tens of metres across - is not shut off
   // by every swell of the slope: what is smaller than a part of it only softens its edge)
-  vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0), far = sqrt(r2), c0 = z.z >= 0.0 ? CAM.y / drawnZ(c, z.x) : P.z; int ns = int(clamp(len / 4.0, 0.0, 8.0)); float vis = 1.0;
+  vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0), far = sqrt(r2), c0 = z.z >= 0.0 ? CAM.y / drawnZ(c, z.x) : P.z; int ns = give < 0.008 ? 0 : int(clamp(len / 4.0, 0.0, R > 7.0 ? 4.0 : 8.0));   // (what is too faint to tell from its own shadow asks nothing; a great light's shadow is soft, and asks half as often)
+  float vis = 1.0;
   for (int k = 1; k <= 8; k++) { if (k > ns) break;
     float t = float(k) / float(ns + 1); vec3 Q = P + V * t; vec2 q = screenOf(Q);
     if (length(q - s0) < 1.5 || length(q - s1) < 1.5) continue;
     if (O.z > O.x && q.x >= O.x && q.x <= O.z && q.y >= O.y && q.y <= O.w) continue;   // (its holder)
     ivec2 qi = ivec2(floor(q)); if (qi.x < 0 || qi.y < 0 || qi.x >= ${W} || qi.y >= ${H}) continue;
-    vis *= 1.0 - stops(qi, texelFetch(gZ, qi, 0).xz, Q.z, t * far, z, c0, L.z, 0.05 * max(0.0, R - 10.0)); if (vis < 0.1) discard; }
+    vis *= 1.0 - stops(qi, texelFetch(gZ, qi, 0).xz, Q.z, t * far, z, c0, CAM.y / A.z, 0.05 * max(0.0, R - 10.0)); if (vis < 0.1) { o = vec4(0.0); return; } }
   o = vec4(B.rgb * v * vis, 1.0);
 }`;
 // ---- the water in the air: a mist and a fog, one thing of two depths - a layer lying level over the land, thickest at the bottom, by each pixel's true distance and true height. Cold air runs
@@ -940,8 +944,8 @@ class GPass {
     this.lampsProg = this.program(FS_LAMPS, true); this.tL = this.texture(gl.RGBA8, GW, GH); this.fbL = this.fbo(this.tL);
     this.airProg = this.program(FS_AIR, true); this.tAir = this.texture(gl.RGBA8, GW, GH); this.fbAir = this.fbo(this.tAir);
     // the lamps' light summed (FS_PL), in half floats where the chip can draw into them (else bytes at a quarter)
-    this.plProg = this.program(FS_PL, false, VS_PL); this.accF = !!gl.getExtension("EXT_color_buffer_float");
-    this.tAcc = this.texture(this.accF ? gl.RGBA16F : gl.RGBA8, GW, GH); this.fbAcc = this.fbo(this.tAcc); this.accK = this.accF ? 1 : 4;
+    this.plProg = this.program(FS_PL, false, VS_PL, true); this.accF = !!gl.getExtension("EXT_color_buffer_float");
+    this.tAcc = this.texture(this.accF ? gl.RGBA16F : gl.RGBA8, W, H); this.fbAcc = this.fbo(this.tAcc); this.accK = this.accF ? 1 : 4;
     this.plVao = gl.createVertexArray(); gl.bindVertexArray(this.plVao); this.plBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.plBuf);
     for (const [name, nn, off] of [["p", 2, 0], ["a", 4, 2], ["b", 4, 6], ["c", 4, 10], ["d", 4, 14]]) { const l = gl.getAttribLocation(this.plProg.pr, name);
       gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, nn, gl.FLOAT, false, 72, off * 4); }
@@ -1123,14 +1127,14 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     g.flush();
     if (L.length) {
       // every light's quad over what it can reach, its light added into ACC
-      const C = PX.CAM; let u = this.offscreen(this.fbAcc, this.GW, this.GH, this.plProg); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      const C = PX.CAM; let u = this.offscreen(this.fbAcc, W, H, this.plProg); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
       gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform2f(u.DR, W, H); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
       let v = this.plv; if (v.length < L.length * 108) v = this.plv = new Float32Array(L.length * 108 * 2);
       let k = 0; const ak = 1 / this.accK;
       for (const l of L) { const [x0, y0, x1, y1] = l.box, own = l.own || [0, 0, -1, -1], st = l.set || [0, 0, -1, -1];   // (st: what it is set in, or w -1: found by VS_PL)
         for (const [X, Y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y0], [x1, y1], [x0, y1]]) {
           v[k++] = X; v[k++] = Y; v[k++] = l.x; v[k++] = l.y; v[k++] = l.z; v[k++] = l.R;
-          v[k++] = l.col[0] * l.k * ak; v[k++] = l.col[1] * l.k * ak; v[k++] = l.col[2] * l.k * ak; v[k++] = 1;
+          v[k++] = l.col[0] * l.k * ak; v[k++] = l.col[1] * l.k * ak; v[k++] = l.col[2] * l.k * ak; v[k++] = l.front || 1;
           v[k++] = own[0]; v[k++] = own[1]; v[k++] = own[2]; v[k++] = own[3]; v[k++] = st[0]; v[k++] = st[1]; v[k++] = st[2]; v[k++] = st[3]; } }
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
       gl.bindVertexArray(this.plVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.plBuf); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STREAM_DRAW, 0, k); gl.drawArrays(gl.TRIANGLES, 0, k / 18);

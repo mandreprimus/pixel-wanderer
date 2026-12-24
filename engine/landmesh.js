@@ -63,7 +63,7 @@ ${PX.SNOW_GLSL}
 layout(location = 0) out vec4 oN; layout(location = 1) out vec4 oC; layout(location = 2) out vec4 oZ; layout(location = 3) out vec4 oA;
 void main() { float p; ivec2 t = texel(vx, p); vec4 c = texelFetch(PIC, t + PO, 0), x = texelFetch(AUX, t + SO, 0), n = texelFetch(NRM, t + SO, 0); if (c.a < 0.5) discard;
   oN = vec4(n.rg, 128.0 / 255.0, n.a); oC = c; float row = floor(vy + 0.001), lp = (row + 0.5 - LEVEL.x) * LEVEL.y; bool level = p >= LEVEL.z && abs(p - lp) < 0.01;   // (the level ground by the road, at its row's own pace: what lies, leans, wets and mirrors asks for it)
-  oZ = vec4(level ? lp : p, level ? LEVEL.w : ST, level ? row : -1.0, floor(x.g * 255.0 + 0.5) + OFF[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]); oA = vec4(snowed(texelFetch(BASE, t + SO, 0).rgb, n, int(x.a * 255.0 + 0.5), x.b, 0.0), x.a); }`;
+  oZ = vec4(level ? lp : p, level ? LEVEL.w : ST, level ? row : -1.0, floor(x.g * 255.0 + 0.5) + OFF[clamp(int(floor(vj + 0.0005)), 0, ${RINGS - 1})]); oA = vec4(snowedLand(texelFetch(BASE, t + SO, 0).rgb, n, int(x.a * 255.0 + 0.5), x.b, 0.0), x.a); }`;
 const U = { PIC: 0, NRM: 1, BASE: 2, AUX: 3 };
 
 /* What a standing thing covers, by the screen's rows CELL at a time (a thing never changes its row): how far across anything of it reaches, and the

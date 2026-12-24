@@ -367,6 +367,7 @@ class ChipLight {
     const M = this.material(src, opts.base || src.rgba, shade, opts.sv, opts.ao || null);
     let pic = opts.into && opts.into.chip && opts.into.chip.t && opts.into.owner === this && opts.into.chip.w === w && opts.into.chip.h === h ? opts.into : null;
     if (!pic) pic = this.newPic(w, h, null, !!opts.own);
+    pic.lies = P.snow || 0; pic.liesSide = P.snowSide ?? 0.3;   // (what lies on it: the G-buffer lays the same into its own colour)
     pic.gsrc = src; pic.gflip = flip; pic.v = (pic.v || 0) + 1; pic.chip.used = g.frameNo; this.live.add(pic);
     this.into(pic.chip);
     gl.useProgram(this.prog); gl.uniform2i(u.uOff, pic.chip.ox, pic.chip.oy);

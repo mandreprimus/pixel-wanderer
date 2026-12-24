@@ -45,16 +45,16 @@ const LANDSCAPE = PW.LANDSCAPE = {
   greenmere: { sights: ["stonering", "ruinchapel", "ruinkeep", "watermill", "sheeppen"], tool: "rake", herd: ["sheep", "sheep", "pony"], land: [["swell", 5, 34], ["hill", 34, 60, 1.1, 2.3, 0.36, 0.72], ["hill", 120, 95, 2.5, 3.6, 0.34, 0.74]], field: 40, slant: 16,
     crops: [["grass", 0.56], ["hay", 0.16], ["crop", 0.14], ["wood", 0.14]],
     fields: { hay: { col: [204, 184, 98], rows: true }, crop: { col: [104, 146, 70], rows: true } }, farms: ["limestone", "thatched", "limestone", "timbered"], byre: "barn", cottages: ["thatched", "limestone", "thatched", "timbered"], trees: ["oak", "beech", "oak", "birch", "beech", "lime", "thorn", "oak", "gnarl", "birch", "poplar"], high: ["pine", "pine", "spruce", "beech"], wet: ["willow", "willow", "birch"] },
-  applewick: { sights: ["spire", "watermill", "belfry", "ruinchapel"], tool: "basket", herd: ["pony", "goat"], land: [["swell", 3, 70], ["hill", 9, 150, 0.6, 1.6, 0.36, 0.7], ["ridge", 74, 210, 2.75, 0.42]], field: 44, slant: -12,
+  applewick: { sights: ["spire", "watermill", "belfry", "ruinchapel"], tool: "basket", herd: ["pony", "goat"], land: [["swell", 3, 70], ["hill", 9, 150, 0.6, 1.6, 0.36, 0.7], ["ridge", 74, 210, 2.75, 0.42]], mere: [0.10, 90], field: 44, slant: -12,
     crops: [["orchard", 0.34], ["wheat", 0.28], ["grass", 0.26], ["crop", 0.06], ["wood", 0.06]], fields: { orchard: { col: null, stand: ["apple", 5.2, 7.5, 4] }, wheat: { col: "wheat", rows: true }, crop: { col: [128, 158, 74], rows: true } },
     farms: ["gabled", "timbered", "gabled"], byre: "barn", cottages: ["gabled", "timbered"], trees: ["apple", "lime", "oak", "apple", "chestnut", "lime"], high: ["oak", "chestnut", "spruce"], wet: ["willow", "poplar"], near: ["apple", "apple", "thorn"], hedge: ["lime", "apple", "chestnut", "oak"] },
-  bramblemoor: { sights: ["stonering", "ruinkeep", "sheeppen", "ruinchapel", "builderstone"], tool: "spade", herd: ["sheep", "sheep", "black-sheep", "elk"], land: [["swell", 2.2, 80], ["hill", 5, 170, 1.0, 2.0, 0.4, 0.75]], stands: [["edge", 9, 20, 520, 1.5, 2.6, 0.55]], range: "worn", rock: { rock: [128, 118, 126] }, field: 70, slant: 30, edge: "wall", edges: 0.42,
+  bramblemoor: { sights: ["stonering", "ruinkeep", "sheeppen", "ruinchapel", "builderstone"], tool: "spade", herd: ["sheep", "sheep", "black-sheep", "elk"], land: [["swell", 2.2, 80], ["hill", 5, 170, 1.0, 2.0, 0.4, 0.75]], stands: [["edge", 9, 20, 520, 1.5, 2.6, 0.55]], range: "worn", rock: { rock: [128, 118, 126] }, mere: [0.12, 60], field: 70, slant: 30, edge: "wall", edges: 0.42,
     crops: [["grass", 0.88], ["pasture", 0.09], ["wood", 0.03]], fields: { pasture: { col: [132, 156, 84] } }, farms: ["longhouse"], byre: "fieldbarn", cottages: ["longhouse"], farmed: 0.07,
     trees: ["rowan", "thorn", "birch", "gnarl"], high: ["thorn", "pine"], wet: ["birch", "willow"], near: ["thorn", "gnarl", "rowan"], hedge: ["thorn", "rowan"], sparse: 0.35, bushes: 1.6, rocks: true },
-  emberwood: { sights: ["pagoda", "shrine", "gatetower", "bellgate", "watermill"], tool: "basket", herd: ["elk", "goat"], land: [["swell", 2, 60], ["ridge", 15, 90, 2.45, 0.28], ["ridge", 38, 120, 3.2, 0.36]], range: "worn", rock: { rock: [126, 118, 120], wooded: true }, field: 34, slant: 20, edge: "none",
+  emberwood: { sights: ["pagoda", "shrine", "gatetower", "bellgate", "watermill"], tool: "basket", herd: ["elk", "goat"], land: [["swell", 2, 60], ["ridge", 15, 90, 2.45, 0.28], ["ridge", 38, 120, 3.2, 0.36]], range: "worn", rock: { rock: [126, 118, 120], wooded: true }, mere: [0.18, 110], field: 34, slant: 20, edge: "none",
     crops: [["wood", 0.52], ["grass", 0.26], ["vine", 0.12], ["paddy", 0.10]], fields: { vine: { col: [150, 112, 72], rows: true, stand: ["vine", 1.7, 3.2, 7] }, paddy: { col: [206, 170, 88], rows: true } }, farms: ["minka", "minka", "villa"], byre: "storehouse", cottages: ["minka"],
     trees: ["maple", "maple", "chestnut", "maple", "oak", "maple"], high: ["cypress", "pine", "maple", "cypress"], wet: ["maple", "willow"], near: ["maple"], hedge: ["maple", "cypress"], sparse: 3.2 },
-  rustfield: { sights: ["headframe", "stack", "viaduct", "beegantry", "scaffold"], tool: "spade", herd: ["pony", "goat", "rabbit"], land: [["swell", 1.8, 70]], stands: [["heap", 11, 24, 260, 1.1, 2.4, 0.7]], range: "mesa", rock: { rock: [172, 98, 72], scree: [164, 116, 88] }, field: 38, slant: 8, edges: 0.4,
+  rustfield: { sights: ["headframe", "stack", "viaduct", "beegantry", "scaffold"], tool: "spade", herd: ["pony", "goat", "rabbit"], land: [["swell", 1.8, 70]], stands: [["heap", 11, 24, 260, 1.1, 2.4, 0.7]], range: "mesa", rock: { rock: [172, 98, 72], scree: [164, 116, 88] }, mere: [0.09, 55], field: 38, slant: 8, edges: 0.4,
     crops: [["grass", 0.62], ["hay", 0.16], ["plots", 0.12], ["wood", 0.10]], fields: { hay: { col: [206, 186, 104], rows: false }, plots: { col: [120, 100, 72], rows: true, stand: ["bush", 1.0, 4, 5] } }, farms: ["terrace", "shed"], byre: "shed", cottages: ["terrace", "shed"],
     trees: ["birch", "birch", "alder", "poplar", "thorn"], high: ["acacia", "pine"], wet: ["willow", "alder"], near: ["birch", "thorn"], hedge: ["birch", "thorn"] },
   reedwater: { sights: ["laketower", "belfry", "light", "ruinkeep"], tool: "scythe", herd: ["heron", "crane", "pony"], land: [["swell", 0.7, 60], ["dyke", 3.2, 0.62]], field: 40, slant: 6, edges: 0.5, mere: [0.62, 60],
@@ -320,8 +320,8 @@ function crown(L, x, gy, h, kind, seed, fol, o = {}) {
     const lob = hash01(bk, seed + 8), k0 = tone * (0.90 + 0.14 * cn + 0.12 * lob), c0 = flower && hash2(cell, row, seed + 13) < (own.candles || 0.84) ? flower : base;   // (in flower: clump by clump, the young leaf between)
     put(X, Y, bz * 0.6, nx, ny, fruit && hash2(X, Y, seed + 41) > 0.945 ? fruit : ramp(c0, k0), bk); if (over && L.occluded) markOcc(L, X, Y, Math.min(0.78, 0.26 * over));
   } });
-  // what is green holds; a turned leaf or a petal is let go (stage.js shedding): from where in the crown, of what colour, and how far down the ground is
-  if (h > 8 && !own.tiers && (flower || base[0] > base[1] || base[2] > base[1])) (L.sheds || (L.sheds = [])).push([Math.round(x), Math.round(cy), flower || base, ex, ey, Math.round(gy - cy)]);
+  // what is green holds; a turned leaf or a petal is let go (stage.js shedding): from where in the crown, and of what colour
+  if (h > 8 && !own.tiers && (flower || base[0] > base[1] || base[2] > base[1])) (L.sheds || (L.sheds = [])).push([Math.round(x), Math.round(cy), flower || base, ex, ey]);
 }
 const markOcc = (L, x, y, v) => { if (x < 0 || y < 0 || x >= L.W || y >= L.H) return; (L.occ || (L.occ = new Uint8Array(L.W * L.H)))[y * L.W + x] = Math.round(v * 255); };
 
@@ -483,7 +483,7 @@ const clearOf = (S, seed, U, p, m) => laneAt(S, seed, U, p) >= m;
 
 /* ---------------------------------------------------------------- a piece (landmesh.js: rows the rings, far to near) */
 PW.landPiece = function (region, season, name, k, seed, vistas = null, border = null) {
-  return PW.onLand(season, (now) => piece(region, now, season, +name.split("@")[1], k, seed, (vistas || []).filter(Boolean), border));
+  return PW.onLand(season, (now) => piece(region, now, season, +name.split("@")[1], k, seed, (vistas || []).filter(Boolean), border), region);
 };
 /* Where a vista opens the land (0 shut .. 1 open): what is seen between the clearing's two sides from the place the
  * travelers stop, at every distance - the land falls away there, its ends banks going down into the view: by the road a bank a few metres
