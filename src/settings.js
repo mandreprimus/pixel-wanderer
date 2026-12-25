@@ -170,8 +170,8 @@ PW.MAKERS.place=(name,id,region,season)=>{
 };
 PW.placeSize=(id)=>PLACE[id];
 /* A landform of a country's own rock by itself, for a scene that needs a cliff. */
-PW.MAKERS.crag=(name,kind,h,seed,region,season)=>{const w=PW.massifWide(kind,h)*2+4,R=PW.seasonReg(region,season);
-  return PW.prop(name,w,h+6,L=>PW.massif(L,w>>1,h+3,kind,h,seed,region,R),false);};
+PW.MAKERS.crag=(name,kind,h,seed,region,season)=>{const w=PW.massifWide(kind,h)*2+4,R=PW.seasonReg(region,season),up=PW.massifRows(kind,h,seed,region,R);
+  return PW.prop(name,w,up+3,L=>PW.massif(L,w>>1,up,kind,h,seed,region,R),false);};
 /* One model by itself, for what moves on its own: a mill's wheel, a train, a flower. */
 PW.MAKERS.model=(name,kind,size,seed,w,h,yaw=0)=>PW.prop(name,w,h,L=>PW.home(L,w/2,h-1,kind,{size,yaw,seed,line:1}),false);
 PW.MAKERS.setting=(name,id)=>PW.prop(name,184,88,L=>L.panel("wood",0,()=>PW.customSetting(id,L,92,87)),false);

@@ -151,7 +151,7 @@ function loop(now) {
   if (shownAt && !quiet && now - (lastTick || shownAt) > 600000 && rates.length) {
     lastTick = now;
     const md = rates.slice().sort((a, b) => a - b)[rates.length >> 1];
-    fetch(ROOT + "../api/log", { method: "POST", body: `wanderer: tick fps median ${md.toFixed(1)} of ${rates.length}${lite ? " (extras off)" : ""}, crossing ${world.prev ? world.prev[0] + "->" + world.region : "no"}, ${world.region} ${world.weather}${lateNote()}${engine.lamps && engine.lamps.note ? ", " + engine.lamps.note() : ""}` }).catch(() => {});
+    fetch(ROOT + "../api/log", { method: "POST", body: `wanderer: tick fps median ${md.toFixed(1)} of ${rates.length}${lite ? " (extras off)" : ""}, crossing ${world.prev ? world.prev[0] + "->" + world.region : "no"}, ${world.region} ${world.weather}${lateNote()}${engine.lamps && engine.lamps.note ? ", " + engine.lamps.note() : ""}${(PX.failures || []).length ? ", not built " + PX.failures.length + ": " + PX.failures[PX.failures.length - 1].slice(0, 200) : ""}` }).catch(() => {});
     rates.length = 0;
   }
   if (!shown && (engine.ready() || now - warmStart > 15000)) { shown = true; canvas.classList.add("vis"); shownAt = now; }

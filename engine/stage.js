@@ -90,7 +90,7 @@ class Pool {
         if (tone && out) out.tone = tone;                // (a base's rule tones ride beside it: lighting.js ruleBase)
         this.cbs.delete(id); this.load[i]--; if (this.making === id) { this.making = -1; this.load[i] -= 8; }
         if (err) { console.warn("wanderer worker:", err); const F = PX.failures || (PX.failures = []); if (F.length < 20) F.push(String(err).split("\n").slice(0, 3).join(" ")); }   // (a piece that could not be built leaves a hole in the world: the checks hold the page to none, tests/run)
-        if (cb) cb(err ? null : out);
+        if (cb) cb(err ? null : out, err);
         this.next();
       };
       this.ws.push(w); this.load.push(0);
@@ -605,9 +605,10 @@ class Stage {
   request(key, args, now = false) {   // now: a piece on the screen - asked past the cap on pieces wanted ahead
     if (this.chunks.has(key) || this.pending.has(key) || (!now && this.pending.size >= this.pool.ws.length * 4)) return;
     this.pending.add(key);
-    this.pool.run("chunk", args, (c) => {
-      this.pending.delete(key);
-      if (!c) { this.chunks.set(key, { empty: true, used: this.t, k: args[3] }); return; }   // nothing there (or the build failed): known, so nothing waits on it
+    this.pool.run("chunk", args, (c, err) => {
+      this.pending.delete(key); const F = this.unbuilt || (this.unbuilt = new Map());
+      if (err && (F.get(key) || 0) < 2) { F.set(key, (F.get(key) || 0) + 1); return; }   // (it is asked for again while it is wanted, twice; the page's log tells of it: PX.failures)
+      if (!c) { this.chunks.set(key, { empty: true, used: this.t, k: args[3] }); return; }   // nothing there (or never built, in three tries): known, so nothing waits on it
       c.used = this.t; c.tinted = null; c.tk = null; c.k = args[3];
       // its relief joined to the pieces already beside it (normals.js reliefSeam), before anything takes it to the chip
       if (c.nrmPacked && args[2] !== "ground") for (const side of [-1, 1]) { const nb = this.chunks.get(key.replace(/\|-?\d+$/, "|" + (args[3] + side))); if (nb && nb.nrmPacked && !nb.empty) PX.reliefSeam(c, nb, side); }
@@ -1191,8 +1192,10 @@ class Stage {
   drawStanders(list, LS, h, tk) {
     const all = []; for (const [c, x] of list) for (const st of c.standers) all.push([st, x]);
     all.sort((p, q) => p[0].foot - q[0].foot);           // far to near: the nearer stands in front
-    const now = this.gbClip || this.g.globalAlpha < 1;   // (one country's share of a crossing, or a layer fading: drawn within it, now)
-    for (const [st, x] of all) { const draw = () => this.drawStander(st, x, LS, h, tk); if (now) draw(); else this.atRow(st.foot, draw); }
+    const now = this.gbClip && !this.gbClip[2] || this.g.globalAlpha < 1;   // (a clearing's side, or a layer fading: drawn within it, now)
+    const cut = this.gbClip && this.gbClip[2];           // (two countries' ground meeting along a line: what stands is whole, and belongs where its foot is)
+    for (const [st, x] of all) { if (cut) { const [a, b] = cut(st.foot), X = this.groundX(x + st.ax, st.foot); if ((a > 0 && X < a) || (b < W && X >= b)) continue; }
+      const draw = () => this.drawStander(st, x, LS, h, tk); if (now) draw(); else this.atRow(st.foot, draw); }
   }
   drawStander(st, x, LS, h, tk) {
     if (st.alive) { st.alive.key ??= st.id; this.alive(st.alive, this.groundX(x + st.ax, st.foot), this.groundPar(st.foot), LS); return; }   // (who lives there: the project's, drawn as they go)

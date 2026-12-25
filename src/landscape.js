@@ -10,6 +10,8 @@
 const PW = root.PW, { hash01, hash2, fbm1, fbm2, C, ramp, clamp, Layer, CAM } = PW;
 const K = PW.MESH, NEAR = CAM.lens.dNear, mPx = (p) => CAM.F / CAM.lens.dOf(p);   // pixels a true metre spans at pace p
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+/* How a hill rises out of a noise: from its foot at a as a smooth step does, and rounded over at its head: past its half ever more gently, to its height about b, and never level. */
+const hillAt = (a, b, x) => { const t = Math.max(0, (x - a) / (b - a)); return t < 0.5 ? t * t * (3 - 2 * t) : 0.5 + 0.6 * (1 - Math.exp(-2.5 * (t - 0.5))); };
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const ROWS = 199, ROWP = (ROWS + 0.5 - CAM.GV) / (PW.FEET_Y - CAM.GV);   // (the row from which the land's rings are the picture's rows, and its pace)
 PW.setup({ landBands: [[0.10, 0.22], [0.22, ROWP], { rows: ROWS }] });
@@ -106,7 +108,7 @@ function ownHeight(S, seed, U, p) {
   const X = U / 15, d = CAM.lens.dOf(p), q = Math.log(d / NEAR);
   let h = 0; for (let i = 0; i < S.land.length; i++) { const [form, high, a, b, c, e, f, g0, g1] = S.land[i];
     if (form === "swell") h += high * (0.5 + 0.5 * sm(0.1, 0.8, q)) * (fbm2(X / a + 0.31 * q, q * 1.5 + 7, seed + 2101, 3) - 0.46) * 2 * sm(0, 0.5, qj);
-    else if (form === "hill") h += high * sm(e, f, fbm2(X / a + (i % 2 ? 0.5 : -0.3) * q, q * 0.9, seed + 2101 + 2 * i, S.terrace ? 1 : 3)) * sm(b, c, q) * (g1 ? sm(g1, g0, q) : 1);
+    else if (form === "hill") h += high * hillAt(e, f, fbm2(X / a + (i % 2 ? 0.5 : -0.3) * q, q * 0.9, seed + 2101 + 2 * i, S.terrace ? 1 : 3)) * sm(b, c, q) * (g1 ? sm(g1, g0, q) : 1);
     else if (form === "ridge") { const u = (q - b - 0.45 * (fbm1(X / a / 1.7, seed + 2221 + i, 2) - 0.5)) / c; h += high * Math.exp(-u * u) * (0.35 + 1.1 * fbm1(X / a, seed + 2223 + i, 3)); }
     else if (form === "dyke") h += high * Math.exp(-((((q / a + 0.15 + 0.1 * (fbm1(X / 400, seed + 2225, 2) - 0.5)) % 1 - 0.5) / 0.045) ** 2)) * sm(0.5, 0.9, q); }
   if (S.sea) h *= sm(0, 0.34, -coastAt(S, seed, U, p));   // (it comes down to its beach)
@@ -576,9 +578,9 @@ function piece(region, season, key, b, k, seed, vistas, border) {
   const groups = new Map(), jOf = (p) => (p - B.p[0]) / (B.p[J - 1] - B.p[0]) * (J - 1);
   // (a landform runs across many pieces: each draws the columns over its own stretch, so they meet exactly and none is missed at the picture's edge)
   for (const [U, p, hm, kind, sd, w] of landformsIn(S, seed, b, k, vistas)) { const h = Math.round(hm * mPx(p)); const cut = (u) => Math.round((u - U) * p), a = Math.max(-w, cut(U0)), b = Math.min(w, cut(U0 + B.CW) + 1); if (b <= a) continue;   // (one column shared: at a pace of its own a piece may lie part of a pixel off its neighbour, and the sky show between)
-    const row = Math.round(rowAt(S, seed, U, p)) + 2, T = new Layer(b - a, h + 6); let hor = null; T.stand(h + 2, (Q) => { hor = new Uint8Array(Q.W * Q.H * 2); PW.massif(Q, -a, h + 2, kind, h, sd % 9973, region, R, S.rock, -1e9, 1e9, hor); hor.W = Q.W; }, 0); const st = T.standers && T.standers[0]; if (!st) continue;
+    const row = Math.round(rowAt(S, seed, U, p)) + 2, up = PW.massifRows(kind, h, sd % 9973, region, R, S.rock), T = new Layer(b - a, up + 4); let hor = null; T.stand(up, (Q) => { hor = new Uint8Array(Q.W * Q.H * 2); PW.massif(Q, -a, up, kind, h, sd % 9973, region, R, S.rock, -1e9, 1e9, hor); hor.W = Q.W; }, 0); const st = T.standers && T.standers[0]; if (!st) continue;
 { const w = hor.W, n = new Uint8Array(st.w * st.h * 2); for (let y = 0; y < st.h; y++) n.set(hor.subarray(((y + st.y) * w + st.x) * 2, ((y + st.y) * w + st.x + st.w) * 2), y * st.w * 2); st.hor = n; }   // (the horizon beside each pixel, for its own shadows)
-    st.root = -(st.x + a); st.y += row - h - 2; st.foot += row - h - 2; st.U = U - U0; st.pace = p; st.ring = clamp(Math.floor(jOf(p)), 0, J - 2); out.standers.push(st); }
+    st.cut = st.y <= 0 && kind; st.root = -(st.x + a); st.y += row - up; st.foot += row - up; st.U = U - U0; st.pace = p; st.ring = clamp(Math.floor(jOf(p)), 0, J - 2); out.standers.push(st); }
   for (const [U, p, hm, kind, sd, lot] of standing(S, seed, U0 - pad, U0 + B.CW + pad, B.p[0] - pp, B.p[J - 1] + pp)) {
     if (kind.startsWith("massif:")) continue;
     const h = hm * mPx(p), wd = lot ? PW.homeModel(lot.kind, lot.seed).r * lot.size / hm : kind.startsWith("own:") && PW.TREES[region] ? ownSize(kind.slice(4), sd, region, season, R).broad * 0.75 : formOf(kind)[0] + ((formOf(kind)[5] || {}).tiers ? 0.03 : formOf(kind)[3] * 0.8), bare = bareNow(kind, sd, season);

@@ -40,6 +40,7 @@ const md = (w) => { const d = w.date(); return [d.getMonth() + 1, d.getDate()]; 
 const xmas = PW.christmas;                              // (world.js)
 const windy = (w) => w.wind > 11;   // (the wind runs 4 to 12, and only a storm took it past 13: kites, which want a clear windy day, could never fly)
 const calm = (w) => w.wind < 8;
+const STRINGS = [[255, 153, 91], [123, 209, 192]];      // a Christmas tree's two turns of lights, each its bulbs' mean colour (tableaux.js BULBS): red with gold, green with blue
 const midday = (w) => { const h = w.date().getHours(); return h >= 11 && h < 15 && w.sun()[0] > 20; };
 /* Shared by the catalog files: fade in and out over a life; positions on the near ("back") layer and
  * the far hills, locked to their layer's pixel grid so things there never wobble against it; a start
@@ -543,9 +544,12 @@ const CATALOG = [
   { id: "christmas", name: "Christmas", tier: "calendar", regions: any, when: xmas, dur: 3600 * 24 * 5, layer: "road", spread: true,
     draw(e, E, LS) {
       const tw = Math.floor(E.t / 2.2) % 2;             // (slowly: a peaceful screen)
+      const warm = Math.min(1, (E.t / 2.2 % 1) * 4);    // (a string's glow is half a second in coming, as the last one's goes)
       planted(E, 5151, 92, 40, md(E.world)[1] >= 24 ? 0.4 : 0.55, 9, (i, x, y) => { const big = PW.hash01(i, 5155) > 0.8, name = big ? "xmas-bigfir" : "xmas-fir";
         PW.blitProp(E, name + "@" + ((tw + i) & 1), x, y, LS);
-        if (E.lampOn > 0) { const X = E.snap(x), h = big ? 48 : 25; E.emit(X, y - h - 1, 1, 2, [255, 226, 140], E.lampOn * (big ? 1 : 0.7), null, "flame"); } });   // the star's light at dusk
+        if (E.lampOn > 0) { const X = E.snap(x), h = big ? 48 : 25; E.emit(X, y - h - 1, 1, 2, [255, 226, 140], E.lampOn * (big ? 1 : 0.7), null, "flame");   // the star's light at dusk
+          const second = (tw + i) & 1 ? warm : 1 - warm, r = h * 0.36, by = big ? 3 : 2;   // and the string's, round the front of its skirts: red and gold, then green and blue
+          E.emitLight(X, y - Math.round(h * 0.2), by, by, PX.mix3(STRINGS[0], STRINGS[1], second), E.lampOn, E.paceAt(y + r * 0.12 + 1), "flame"); } });
       return true;
     } },
   { id: "carollers", name: "Carollers", tier: "common", regions: any, dur: 150, layer: "ground",
@@ -560,7 +564,7 @@ const CATALOG = [
       e.x -= 7 * (E.dtLast ?? 1 / 30) / 2; e.dist += 7 * (E.dtLast ?? 1 / 30) / 2;
       return alive;
     } },
-  { id: "christmas-star", name: "The Christmas star", tier: "calendar", regions: any, layer: "sky", dur: 3600 * 14,
+  { id: "christmas-star", name: "The Christmas star", tier: "calendar", regions: any, layer: "space", dur: 3600 * 14,
     when: (w) => { const [m, d] = md(w), hr = w.date().getHours(); return m === 12 && ((d === 24 && hr >= 12) || (d === 25 && hr < 7)) && w.sun()[0] < -6; },
     draw(e, E, LS) {   // high in the east of the picture, one star much brighter than the rest, a fine long cross of light through it, breathing slowly
       const x = Math.round(W * 0.72), y = Math.round(H * 0.13), k = fade(e, 60) * (0.88 + 0.12 * Math.sin(E.t * 0.7)), g = E.g, dot = (dx, dy, c, a) => { g.fillStyle = PW.glowCss(c, LS, a * k); g.fillRect(x + dx, y + dy, 1, 1); };

@@ -70,13 +70,14 @@ const seen = new Map();
  * strokes of either cross into the other. The scene's light then gives each plane its tone. */
 function look(kind, h, seed, P, key) {
   const id = [kind, h, seed, key].join("|"), was = seen.get(id); if (was) { seen.delete(id); seen.set(id, was); return was; }
-  const S = SHAPE[kind], f = S.make(seed), W = ceil(S.wide * h) * 2 + 2, N = ceil(S.deep * h * 0.7) + 2, dx = 1 / h, dz = S.deep / (N - 2), G = new Float32Array(W * N), HH = h + 6;
+  const S = SHAPE[kind], f = S.make(seed), W = ceil(S.wide * h) * 2 + 2, N = ceil(S.deep * h * 0.7) + 2, dx = 1 / h, dz = S.deep / (N - 2), G = new Float32Array(W * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < W; i++) G[j * W + i] = f((i - W / 2 + 0.5) * dx, j * dz);
   if (CARVE[kind]) G.set(carve(G, W, N, h, dz, seed, CARVE[kind]));
+  const up = (i, j) => (G[j * W + i] + 0.03 * j * dz) * h; let HH = 2; for (let j = 1; j < N - 1; j++) for (let i = 1; i < W - 1; i++) HH = max(HH, floor(up(i, j)) + 2);   // (as high as its highest place: a crag may stand over the height it was asked for)
   // (worn: the shape with its small forms smoothed off - what lies below it is a hollow)
   const R = max(2, round(h * 0.05)), soft = (A) => { const B = new Float32Array(W * N), C = new Float32Array(W * N); for (let j = 0; j < N; j++) for (let i = 0; i < W; i++) { let a = 0, n = 0; for (let k = -R; k <= R; k++) { const q = i + k; if (q >= 0 && q < W) { a += A[j * W + q]; n++; } } B[j * W + i] = a / n; } for (let i = 0; i < W; i++) for (let j = 0; j < N; j++) { let a = 0, n = 0; for (let k = -R; k <= R; k++) { const q = j + k; if (q >= 0 && q < N) { a += B[q * W + i]; n++; } } C[j * W + i] = a / n; } return C; }, F = soft(G);
   const at = new Int32Array(W * HH).fill(-1), out = [];   // (which place on it each pixel sees)
-  for (let i = 1; i < W - 1; i++) { let top = 0; for (let j = 1; j < N - 1; j++) { if (G[j * W + i] <= 0.004) continue; const y1 = (G[j * W + i] + 0.03 * j * dz) * h; if (y1 > top) { for (let y = max(0, ceil(top)); y <= floor(y1) && y < HH; y++) at[y * W + i] = j * W + i; top = max(top, floor(y1) + 1); } } }
+  for (let i = 1; i < W - 1; i++) { let top = 0; for (let j = 1; j < N - 1; j++) { if (G[j * W + i] <= 0.004) continue; const y1 = up(i, j); if (y1 > top) { for (let y = max(0, ceil(top)); y <= floor(y1) && y < HH; y++) at[y * W + i] = j * W + i; top = max(top, floor(y1) + 1); } } }
   const grad = (A, q) => [(A[q + 1] - A[q - 1]) / (2 * dx), (A[min(W * N - 1, q + W)] - A[max(0, q - W)]) / (2 * dz)], facing = (q) => { const [gx, gz] = grad(G, q), l = hypot(gx, gz, 1); return [max(-0.92, min(0.92, round(-gx / l * 1.15 * 3) / 3)), -round(1 / l * 4) / 4 * 0.92]; };   // (its true facing, in a few steps: every rib its own light)
   const col = new Array(W * HH), put = (x, y, v) => { if (x >= 0 && x < W && y >= 0 && y < HH && at[y * W + x] >= 0) col[y * W + x] = v; }, H = (a, b, k) => hash2(a, b, seed % 977 + k);
   const made = (x, y) => { const q = at[y * W + x], [gx, gz] = grad(G, q), s = hypot(gx, gz), n = fbm2((x + 300) / 9, (y + (q / W | 0) * 0.5) / 7, seed + 17, 2); return [MADE[kind](P, s, y / h, n, (F[q] - G[q]) * 12), q, gx, s, n]; };
@@ -110,6 +111,8 @@ PW.massif = (L, x, gy, kind, h, seed, region, R, own, x0 = -1e9, x1 = 1e9, hor =
   for (const [px, y, nx, ny, z, m, c, hl, hr, oc] of v.px) { const X = x + px, Y = gy - y; if (X < x0 || X >= x1) continue; if (m !== mat) { flush(); mat = m; } run.push([X, Y, z, nx, ny, c]); if (X >= 0 && X < L.W && Y >= 0 && Y < L.H) { if (hor) { hor[(Y * L.W + X) * 2] = hl; hor[(Y * L.W + X) * 2 + 1] = hr; } if (oc > 0.05) shut.push([Y * L.W + X, oc]); } } flush();
   for (const [i, oc] of shut) L.occlude(i, oc);
 };
+/* How many rows its picture has: its highest place and one over. */
+PW.massifRows = (kind, h, seed, region, R, own) => look(kind, h, seed, tones(region, R, own), nameOf(region, R, own)).h;
 /* Where its highest point is: [x, y up from its foot]. */
 PW.massifTop = (kind, h, seed, region, R, own) => { let t = [0, 0]; for (const p of look(kind, h, seed, tones(region, R, own), nameOf(region, R, own)).px) if (p[1] > t[1]) t = p; return [t[0], t[1]]; };
 PW.massifWide = (kind, h) => ceil(SHAPE[kind].wide * h) + 2; PW.massifKinds = Object.keys(SHAPE);
