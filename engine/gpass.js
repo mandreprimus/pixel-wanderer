@@ -686,19 +686,29 @@ void main() { A = vec4(floor(a.xy) + 0.5, a.zw);   // (at the middle of its cell
   B = b; O = c; E = d.w >= 0.0 ? d : vec4(0.0, 0.0, -1.0, 0.0);
   gl_Position = vec4(p.x / DR.x * 2.0 - 1.0, p.y / DR.y * 2.0 - 1.0, 0.0, 1.0); }`;
 const OCT = [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7];   // (an eight-sided shape's six triangles)
-const FS_PL = `#version 300 es
+// A surface's facing in the world, by its cell's own (n: gN; z: gZ).
+// (what lies is drawn tipped toward the eye, 0.85 of its true facing up: the road's lies level, the land's by its own slope - the rest of it toward the eye, or it would not be seen. So a lamp's pool
+// lies all round its foot, and a window lights the ground before its house from behind)
+const FACING = `
+float bt(float v) { return floor(v * 255.0 + 0.5); }
+vec3 lying(vec2 n) { float l = dot(n, n); return l > 1.0 ? vec3(n * inversesqrt(l), 0.0) : vec3(n, -sqrt(1.0 - l)); }
+vec3 facing(ivec2 c, vec4 z, vec4 n) { float nx = bt(n.r) / 127.5 - 1.0, ny = bt(n.g) / 127.5 - 1.0, nz = sqrt(max(0.0, 1.0 - nx * nx - ny * ny));
+  return z.z < 0.0 && onGround(float(c.y) + 0.5, z.x) ? vec3(nx, sqrt(max(0.0, 1.0 - nx * nx)), 0.0) : z.z < 0.0 ? lying(vec2(nx, -ny) / 0.85) : vec3(nx, -ny, -nz); }
+`;
+// A great light (its reach past GREAT metres: a lava flow, a burning town) falls so softly that two cells side by side hardly differ in it but by the way they face. So the great ones are summed at half
+// the size each way, a quarter of the cells (half: FS_PL's other form): how much light comes, and from what way on the whole; and FS_GREAT gives it to each cell from those beside it at its own depth, turned by its own facing.
+const GREAT = 5;   // (past the reach of a lantern in the hand, whose light is looked at from close by)
+const poolsOf = (half) => `#version 300 es
 precision highp float; precision highp int;
 uniform highp sampler2D gC;
-` + STOPS + `
+` + STOPS + FACING + `
 flat in vec4 A, B, O, E;   // A: the light's x, y (art px), pace, reach (metres); B: its colour by its strength, and how much nearer its glass is than the middle of its holder; O: its holder's box (or none); E: what it is set in (VS_PL)
-out vec4 o;
-float bt(float v) { return floor(v * 255.0 + 0.5); }
+` + (half ? "layout(location = 0) out vec4 o; layout(location = 1) out vec4 way;" : "out vec4 o;") + `
 vec3 world(vec2 q, float par) { float d = CAM.y / max(1e-4, par); return vec3((q.x - ${W / 2}.0) * d / CAM.x, CAM.z - (q.y - CAM.w) * d / CAM.x, d); }
 vec2 screenOf(vec3 P) { return vec2(${W / 2}.0 + P.x * CAM.x / P.z, CAM.w + (CAM.z - P.y) * CAM.x / P.z); }
-vec3 lying(vec2 n) { float l = dot(n, n); return l > 1.0 ? vec3(n * inversesqrt(l), 0.0) : vec3(n, -sqrt(1.0 - l)); }
 // (what no light reaches adds nothing, and returns: a discard does not stop the Pi's chip, which works out the rest of the program for it all the same)
 void main() {
-  ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0);
+  ivec2 c = ivec2(gl_FragCoord.xy)` + (half ? " * 2" : "") + `; vec4 z = texelFetch(gZ, c, 0);` + (half ? " way = vec4(0.0);" : "") + `
   if (z.x <= 0.0) { o = vec4(0.0); return; }
   vec3 P = world(vec2(c) + 0.5, z.x);   // (its relief is in its depth: gbgl.js)
   vec3 L = world(A.xy, A.z * B.w), V = L - P; float r2 = dot(V, V), R = A.w;
@@ -710,18 +720,16 @@ void main() {
   float v = 0.12 * R * R / (r2 + 0.0625 * R * R) * w4 * w4;
   v *= mix(1.0, 2.0 * max(0.0, dot(E.xyz, -V * inversesqrt(max(1e-6, r2)))), E.w);   // (out through what it is set in: VS_PL)
   if (v < 0.001) { o = vec4(0.0); return; }
-  vec4 n = texelFetch(gN, c, 0); if (bt(n.a) == 255.0 || texelFetch(gC, c, 0).a <= 0.0) { o = vec4(0.0); return; }   // what glows is not lit (and what no light reaches is asked nothing more)
-  float nx = bt(n.r) / 127.5 - 1.0, ny = bt(n.g) / 127.5 - 1.0, nz = sqrt(max(0.0, 1.0 - nx * nx - ny * ny));
-  // (what lies is drawn tipped toward the eye, 0.85 of its true facing up: the road's lies level, the land's by its own slope - the rest of it toward the eye, or it would not be seen. So a lamp's pool
-  // lies all round its foot, and a window lights the ground before its house from behind)
-  vec3 N = z.z < 0.0 && onGround(float(c.y) + 0.5, z.x) ? vec3(nx, sqrt(max(0.0, 1.0 - nx * nx)), 0.0) : z.z < 0.0 ? lying(vec2(nx, -ny) / 0.85) : vec3(nx, -ny, -nz); float ndl = dot(N, V * inversesqrt(max(1e-6, r2)));
+` + (half ? "" : `  vec4 n = texelFetch(gN, c, 0); if (bt(n.a) == 255.0 || texelFetch(gC, c, 0).a <= 0.0) { o = vec4(0.0); return; }   // what glows is not lit (and what no light reaches is asked nothing more)
+  float ndl = dot(facing(c, z, n), V * inversesqrt(max(1e-6, r2)));
   // (what a surface takes of it by its facing: Lambert, N.L, and a little wrapped past the terminator for what comes back
   // off the ground and walls near it - none on a face turned away. With a floor of 0.39 whatever the facing, the hidden
   // windows of a back row would light the faces of the houses in front of them, turned away from them)
-  v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0); float give = max(B.r, max(B.g, B.b)) * v; if (give < 0.002) { o = vec4(0.0); return; }
+  v *= 0.9 * max(0.0, ndl) + 0.1 * clamp(ndl + 0.5, 0.0, 1.0);
+`) + `  float give = max(B.r, max(B.g, B.b)) * v; if (give < 0.002) { o = vec4(0.0); return; }
   // the shadow: the ray from here to the light, asking on its way what stops it (stops: the sun's own rule). (A great source - a lava flow tens of metres across - is not shut off
   // by every swell of the slope: what is smaller than a part of it only softens its edge)
-  vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0), far = sqrt(r2), c0 = z.z >= 0.0 ? CAM.y / drawnZ(c, z.x) : P.z; int ns = give < 0.02 ? 0 : int(clamp(len / 4.0, 0.0, R > 7.0 ? 4.0 : 8.0));   // (what is too faint to tell from its own shadow asks nothing; a great light's shadow is soft, and asks half as often)
+  vec2 s0 = vec2(c) + 0.5, s1 = A.xy; float len = length(s1 - s0), far = sqrt(r2), c0 = z.z >= 0.0 ? CAM.y / drawnZ(c, z.x) : P.z; int ns = give < 0.02 ? 0 : int(clamp(len / 4.0, 0.0, R > ${GREAT}.0 ? 4.0 : 8.0));   // (what is too faint to tell from its own shadow asks nothing; a great light's shadow is soft, and asks half as often)
   float vis = 1.0;
   for (int k = 1; k <= 8; k++) { if (k > ns) break;
     float t = float(k) / float(ns + 1); vec3 Q = P + V * t; vec2 q = screenOf(Q);
@@ -729,7 +737,27 @@ void main() {
     if (O.z > O.x && q.x >= O.x && q.x <= O.z && q.y >= O.y && q.y <= O.w) continue;   // (its holder)
     ivec2 qi = ivec2(floor(q)); if (qi.x < 0 || qi.y < 0 || qi.x >= ${W} || qi.y >= ${H}) continue;
     vis *= 1.0 - stops(qi, texelFetch(gZ, qi, 0).xz, Q.z, t * far, z, c0, CAM.y / A.z, 0.05 * max(0.0, R - 10.0)); if (vis < 0.1) { o = vec4(0.0); return; } }
-  o = vec4(B.rgb * v * vis, 1.0);
+  o = vec4(B.rgb * v * vis, 1.0);` + (half ? " float w = dot(o.rgb, vec3(0.3, 0.59, 0.11)); way = vec4(V * inversesqrt(max(1e-6, r2)) * w, w);" : "") + `
+}`;
+const FS_PL = poolsOf(false), FS_PLH = poolsOf(true);
+const FS_GREAT = `#version 300 es
+precision highp float; precision highp int;
+uniform highp sampler2D gC, LUM, WAYT;   // LUM: the great lights' light at half the size (FS_PLH); WAYT: the way it comes from, by how much
+` + STOPS + FACING + `
+out vec4 o;
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(gZ, c, 0), n = texelFetch(gN, c, 0); o = vec4(0.0);
+  if (z.x <= 0.0 || bt(n.a) == 255.0 || texelFetch(gC, c, 0).a <= 0.0) return;
+  // (a cell that was asked itself has its own answer; one between takes it from the two or four about it, the nearer to its own depth and lying or standing as it does the more)
+  ivec2 b = c >> 1, odd = c & 1, last = ivec2(${W / 2 - 1}, ${H / 2 - 1}); float d = CAM.y / z.x, sum = 0.0; vec3 lit = vec3(0.0); vec4 way = vec4(0.0);
+  for (int k = 0; k < 4; k++) { ivec2 s = ivec2(k & 1, k >> 1); if (s.x > odd.x || s.y > odd.y) continue; ivec2 q = min(b + s, last);
+    vec4 zq = texelFetch(gZ, q * 2, 0); if (zq.x <= 0.0) continue; float e = (CAM.y / zq.x - d) / (0.3 + 0.01 * d), w = 1.0 / (0.01 + e * e + ((zq.z < 0.0) == (z.z < 0.0) ? 0.0 : 1.0));
+    lit += texelFetch(LUM, q, 0).rgb * w; way += texelFetch(WAYT, q, 0) * w; sum += w; }
+  if (sum <= 0.0 || way.a <= 0.0) return;
+  // (what it takes by its facing, as FS_PL has it, of many lights at once: m the mean of their N.L, and by how far they come from all sides (1 - the length of the mean way) those on its
+  // own side still count when as many stand behind it - a lone light's is its own N.L)
+  vec3 D = way.xyz / way.a; float m = dot(facing(c, z, n), D), up = 0.5 * (m + sqrt(m * m + 0.08 * max(0.0, 1.0 - dot(D, D))));
+  o = vec4(lit / sum * (0.9 * up + 0.1 * clamp(m + 0.5, 0.0, 1.0)), 1.0);
 }`;
 // ---- the water in the air: a mist and a fog, one thing of two depths - a layer lying level over the land, thickest at the bottom, by each pixel's true distance and true height. Cold air runs
 // down and lies as water would, so it stands deep in the vales and over the water, the slopes rise out of it and the peaks stand clear; as the sun lifts it (its scale height grows:
@@ -947,6 +975,8 @@ class GPass {
     // the lamps' light summed (FS_PL), in half floats where the chip can draw into them (else bytes at a quarter)
     this.plProg = this.program(FS_PL, false, VS_PL, true); this.accF = !!gl.getExtension("EXT_color_buffer_float");
     this.tAcc = this.texture(this.accF ? gl.RGBA16F : gl.RGBA8, W, H); this.fbAcc = this.fbo(this.tAcc); this.accK = this.accF ? 1 : 4;
+    if (this.accF) { this.plhProg = this.program(FS_PLH, false, VS_PL, true); this.greatProg = this.program(FS_GREAT, true, null, true); gl.useProgram(this.greatProg.pr); gl.uniform1i(this.greatProg.u.WAYT, UNIT.LEAN);
+      this.tHalf = this.texture(gl.RGBA16F, W / 2, H / 2); this.tWay = this.texture(gl.RGBA16F, W / 2, H / 2); this.fbHalf = this.fbo(this.tHalf, null, this.tWay); }
     this.plVao = gl.createVertexArray(); gl.bindVertexArray(this.plVao); this.plBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.plBuf);
     for (const [name, nn, off] of [["p", 2, 0], ["a", 4, 2], ["b", 4, 6], ["c", 4, 10], ["d", 4, 14]]) { const l = gl.getAttribLocation(this.plProg.pr, name);
       gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, nn, gl.FLOAT, false, 72, off * 4); }
@@ -978,7 +1008,7 @@ class GPass {
     if (full) vs = `#version 300 es
 void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0); gl_Position = vec4(q, 0.0, 1.0); }`;
     const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, lat(vs, this.GS, true))); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, art ? lat(fs, this.GS).replace("(ivec2(gl_FragCoord.xy) / GS)", "ivec2(gl_FragCoord.xy)").replace("PH = ivec2(gl_FragCoord.xy) % GS;", "PH = GS / 2;") : lat(fs, this.GS)));
-    gl.bindAttribLocation(pr, 0, "p"); gl.bindAttribLocation(pr, 1, "a"); gl.bindAttribLocation(pr, 2, "b"); gl.bindAttribLocation(pr, 3, "c"); gl.linkProgram(pr);
+    gl.bindAttribLocation(pr, 0, "p"); gl.bindAttribLocation(pr, 1, "a"); gl.bindAttribLocation(pr, 2, "b"); gl.bindAttribLocation(pr, 3, "c"); gl.bindAttribLocation(pr, 4, "d"); gl.linkProgram(pr);
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr); const u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
@@ -1013,7 +1043,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
    * tiling chip stores it out and loads it back), and the screen gets one picture over it all.
    * sh: { wl, wv (the wet cells, how wet), q, z, zN
    * (the light in shadow, the ground's and the near layer's haze) } or null; mi: the mirrors' { wg, rain, beat, rough,
-   * calm, salt, icy } or null; skyRec: the sky stage's pictures [raw, x, y, w, h, alpha, picture]. */
+   * calm, salt, icy } or null; skyRec: the sky stage's pictures [raw, x, y, w, h, alpha, picture, added (light, not paint)]. */
   ground(sh, mi, skyRec) {
     const T = this.timing, gl = this.gl, lap = T ? (k) => { gl.finish(); const n = performance.now(); T[k] = (T[k] || 0) + n - T.at; T.at = n; } : null;   // (timing: tools only - the chip made to finish after each step)
     if (T) { gl.finish(); T.at = performance.now(); }
@@ -1026,7 +1056,7 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
       gl.bindVertexArray(this.picVao); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       for (const r of skyRec) { const img = r[6], t = img && g.texOf(img); if (!t) continue;
         this.bindTex(UNIT.A, t.t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.uniform4f(u.BOX, r[1], r[2], r[3], r[4]); gl.uniform1f(u.AL, r[5]); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+        gl.blendFunc(gl.ONE, r[7] ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); gl.uniform4f(u.BOX, r[1], r[2], r[3], r[4]); gl.uniform1f(u.AL, r[5]); gl.drawArrays(gl.TRIANGLES, 0, 6); }
       gl.disable(gl.BLEND); if (lap) lap("sky");
       // the dome, from this frame (64 x 32: a few thousand fragments; made only every second and a half, what a
       // mirror shows of the sky and the land behind would stand up to that late and then jump - single pixels, every frame)
@@ -1128,11 +1158,10 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
     g.flush();
     if (L.length) {
       // every light's quad over what it can reach, its light added into ACC
-      const C = PX.CAM; let u = this.offscreen(this.fbAcc, W, H, this.plProg); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-      gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform2f(u.DR, W, H); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY);
+      const C = PX.CAM, great = this.accF && !(PX.off && PX.off.has("halfpools")) ? L.filter((l) => l.R > GREAT) : [], order = great.length ? [...great, ...L.filter((l) => l.R <= GREAT)] : L;
       let v = this.plv; if (v.length < L.length * 324) v = this.plv = new Float32Array(L.length * 324 * 2);
       let k = 0; const ak = 1 / this.accK;
-      for (const l of L) { const [x0, y0, x1, y1] = l.box, own = l.own || [0, 0, -1, -1], st = l.set || [0, 0, -1, -1];   // (st: what it is set in, or w -1: found by VS_PL)
+      for (const l of order) { const [x0, y0, x1, y1] = l.box, own = l.own || [0, 0, -1, -1], st = l.set || [0, 0, -1, -1];   // (st: what it is set in, or w -1: found by VS_PL)
         // (its box with the corners its ball does not reach cut off: light.js boxOf's sums and differences of x and y)
         const [, , , , s0, s1, d0, d1] = l.box, most = Math.min(x1 - x0, y1 - y0) / 2, cut = (c) => Math.max(0, Math.min(most, c)), a0 = cut(s0 - x0 - y0), a1 = cut(x1 - y0 - d1), a2 = cut(x1 + y1 - s1), a3 = cut(d0 - x0 + y1);
         const P8 = [[x0 + a0, y0], [x1 - a1, y0], [x1, y0 + a1], [x1, y1 - a2], [x1 - a2, y1], [x0 + a3, y1], [x0, y1 - a3], [x0, y0 + a0]];
@@ -1140,8 +1169,11 @@ void main() { vec2 q = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_Verte
           v[k++] = X; v[k++] = Y; v[k++] = l.x; v[k++] = l.y; v[k++] = l.z; v[k++] = l.R;
           v[k++] = l.col[0] * l.k * ak; v[k++] = l.col[1] * l.k * ak; v[k++] = l.col[2] * l.k * ak; v[k++] = l.front || 1;
           v[k++] = own[0]; v[k++] = own[1]; v[k++] = own[2]; v[k++] = own[3]; v[k++] = st[0]; v[k++] = st[1]; v[k++] = st[2]; v[k++] = st[3]; } }
-      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-      gl.bindVertexArray(this.plVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.plBuf); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STREAM_DRAW, 0, k); gl.drawArrays(gl.TRIANGLES, 0, k / 18);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.plBuf); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STREAM_DRAW, 0, k); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); const n1 = great.length * OCT.length;
+      const into = (fb, w, h, P) => { const u = this.offscreen(fb, w, h, P); gl.uniform4f(u.CAM, C.F, C.D0, C.HC, C.HOR); gl.uniform4f(u.GP, a, PAR.near, PAR.ground, this.E.feetY); if (u.DR) gl.uniform2f(u.DR, W, H); };
+      if (n1) { into(this.fbHalf, W / 2, H / 2, this.plhProg); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); gl.bindVertexArray(this.plVao); gl.drawArrays(gl.TRIANGLES, 0, n1); }
+      into(this.fbAcc, W, H, this.plProg); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); gl.bindVertexArray(this.plVao); gl.drawArrays(gl.TRIANGLES, n1, k / 18 - n1);
+      if (n1) { this.bindTex(UNIT.LUM, this.tHalf); this.bindTex(UNIT.LEAN, this.tWay); into(this.fbAcc, W, H, this.greatProg); gl.bindVertexArray(this.noVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
       gl.disable(gl.BLEND);
     }
     const u = this.offscreen(this.fbL, this.GW, this.GH, this.lampsProg); gl.bindVertexArray(this.noVao); gl.disable(gl.BLEND);

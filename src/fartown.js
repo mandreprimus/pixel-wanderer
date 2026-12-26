@@ -52,7 +52,7 @@ PW.MAKERS.fartown = (name, plan, cell, eye, w, h, region, land, seed) => PW.onLa
   { const Z = a.modelZ || (a.modelZ = new Uint8Array(w * h)); for (let i = 0; i < Z.length; i++) if (!Z[i]) Z[i] = 128; }   // (the ground's shape is in its distances: no relief guessed on top)
   return a; }, region);
 
-/* The places themselves, in metres: x along from the subject's middle, z out from the eye; front: the nearest metre drawn, where the ground is level with the valley's floor; eye: how high the road runs over that floor and its water, the walker's own height with it, m. wide: the picture's breadth, px; birds: how high they wheel, m. */
+/* The places themselves, in metres: x along from the subject's middle, z out from the eye; front: the nearest metre drawn, where the ground is level with the valley's floor; eye: how high the road runs over that floor and its water, the walker's own height with it, m. wide: the picture's breadth, px, and mid: its middle, px from straight ahead (0 if not said); birds: how high they wheel, m. */
 /* Cloud lying in the valleys, seen from over it: its top as ground is, m - round heaps on broader heaps, each standing where its neighbours leave it, with
  * sharp creases between; low by the road and heaping up beyond. */
 const heaps = (size, id) => { let I, J; const near = new Float64Array(27);   // (the nine that can reach a spot, kept while the spots asked for lie in the same cell)

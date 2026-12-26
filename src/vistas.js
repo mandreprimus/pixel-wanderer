@@ -162,7 +162,7 @@ function compose(region, season, seed, kindWanted) {
     if (P.birds) life.birds = { x: hx, y: HORIZON - P.birds * 2, p, n: 5, rx: 50, ry: 9 };
     if (kind === "lake") life.boats.push({ x0: W / 2 - side * (60 + r(26) * 60), p: 0.17, ph: r(27) * 6, rig: PW.RIGS[Math.floor(r(28) * 6)] });
   } else if (kind === "harbour") {                      // Tidewatch: the steep coast's town across its bay, seen from the high path: towns.js "rockharbour", one plan drawn as it lies
-    const p = 0.3, flip = -side, FOOT = 199, w = 760, h = 160, x0 = flip > 0 ? 470 : w - 470, eye = { x0, hy: HORIZON - (FOOT - h + 1), E: PW.OVERLOOK, flip };
+    const p = 0.3, flip = -side, FOOT = 199, P = PW.planOf("rockharbour", 0), w = P.wide, h = 160, x0 = w / 2 - flip * P.mid, eye = { x0, hy: HORIZON - (FOOT - h + 1), E: PW.OVERLOOK, flip };
     const cr = add("headland", w, h, p, W / 2 - x0, () => {}, { foot: FOOT, later: ["fartown", "rockharbour", Math.floor(r(21) * 40), eye, w, h, region, season, seed] }), hx0 = W / 2 - flip * 55;
     const mw = 230, mh = 26;                             // the moorings: boats along the quay, sails stowed; two houseboats among them
     add("moorings", mw, mh, 0.31, hx0 - mw / 2, (L) => {

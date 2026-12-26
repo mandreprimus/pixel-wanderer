@@ -407,7 +407,7 @@ class Stage {
   }
   gbSky(img, a, b) {
     const m = this.gbArt(); if (!m || Math.abs(m.a / this.S - 1) > 1e-6) return;
-    this.gb.skyRec.push([img.graw, Math.round((a * m.a + m.e - this.ox) / this.S), Math.round((b * m.d + m.f) / this.S), img.width, img.height, this.g.globalAlpha, img]);
+    this.gb.skyRec.push([img.graw, Math.round((a * m.a + m.e - this.ox) / this.S), Math.round((b * m.d + m.f) / this.S), img.width, img.height, this.g.globalAlpha, img, this.g.globalCompositeOperation === "lighter"]);
   }
   gbFill(x, y, w, h) {
     const g = this.g; if (g.globalAlpha < 0.5 || g.globalCompositeOperation !== "source-over") return;

@@ -40,6 +40,7 @@ function planeOf(rg) {
 }
 const PLANES = PW.ENGINE_PLANES = new Proxy({}, { get: (o, rg) => (rg in o ? o[rg] : (o[rg] = typeof rg === "string" ? planeOf(rg) : undefined)) });   // (by country)
 
+const AURORA = { step: 0.5, ease: 6 };   // the northern lights: seconds from one working out of them to the next (drawAurora), and how long they take to come
 const TOWN_POWER = 2500;   // the lamps of a city's street in view, their reach squared (m2) and summed: light.js power
 class Engine extends PW.Stage {
   constructor(canvas, world, opts = {}) {
@@ -125,6 +126,7 @@ class Engine extends PW.Stage {
     this.updateSky(LS, w.sun(), this.moonNow, this.roseNow);
     this.low();
     if (!PW.off || !PW.off.has("sky")) g.drawImage(this.sky, 0, 0);
+    if (!PW.off || !PW.off.has("aurora")) this.drawAurora(this.dtLast || 0);
     if (this.life && (!PW.off || !PW.off.has("twinkle"))) this.life.twinkle(LS);   // over the sky, under the clouds and the land
   }
   drawAir(LS, dtWorld) {
@@ -794,7 +796,7 @@ class Engine extends PW.Stage {
   /* ---------------------------------------------------------------- sky */
   updateSky(LS, sun, moon, rose) {
     const w = this.world, hour = PW.starHour(w.now);
-    LS.latitude = PW.LAT; this.layAurora();
+    LS.latitude = PW.LAT;
     const key = [w.region, w.weather, w.fade.toFixed(1), w.weatherT.toFixed(1), Math.round(sun[0] * 2) / 2, Math.round(sun[1]),
       ...this.moonsNow.flatMap(m => [Math.round(m.el*4), Math.round(m.az*4), Math.round(m.k*100)]), Math.floor(hour * 36), LS.air ? Math.round(LS.air.beta * 5) : 0, "twin" in w.events, LS.contrast.toFixed(2), JSON.stringify(this.events.sky),
       PW.off ? [...PW.off].filter((t) => t.startsWith("src-") || t === "painter").join(",") : ""].join("|");   // (pw ledger: a source switched off is a new sky)
@@ -808,7 +810,7 @@ class Engine extends PW.Stage {
       this.skyBusy = false;
       if (!px) return;
       this.starEpoch = hour;
-      this.skyBare = px; this.skyDim = clear * LS.gradeK; this.showSky();
+      this.skyDim = clear * LS.gradeK; this.sky.getContext("2d").putImageData(new ImageData(px, W, H), 0, 0); this.sky.graw = px;
       // (the sky's own colour row by row, each channel's median along the row - the sun and moons left out: what a thing deep in
       // a fog or a mist fades to at that height on the screen, so a fogged ridge goes into the sky behind it: gpass FS_AIR)
       { const N = 48, R = new Float32Array(N * 3); for (let k = 0; k < N; k++) { const y = Math.round(k * (H - 1) / (N - 1)), row = [[], [], []];
@@ -819,16 +821,23 @@ class Engine extends PW.Stage {
     });
   }
 
-  /* The sky laid on its canvas, and the northern lights over it: its colours kept for what mirrors it (graw). The lights move, a step in each quarter of a second, made off the page. */
-  showSky() {
-    const px = this.skyBare, au = this.auroraPx; let out = px;
-    if (au) { out = new Uint8ClampedArray(px); const n = W * Math.ceil(HORIZON) * 4, k = this.skyDim; for (let i = 0; i < n; i += 4) { out[i] += au[i] * k; out[i + 1] += au[i + 1] * k; out[i + 2] += au[i + 2] * k; } }
-    this.sky.getContext("2d").putImageData(new ImageData(out, W, H), 0, 0); this.sky.graw = out;
-  }
-  layAurora() {
-    const A = this.world.auroraNow(); if (!A) { if (this.auroraPx) { this.auroraPx = null; if (this.skyBare) this.showSky(); } return; }
-    const t = this.world.now / 1000 % 1e6; if (this.auroraBusy || !this.skyBare || Math.abs(t - (this.auroraT ?? -9)) < 0.25) return;
-    this.auroraBusy = true; this.auroraT = t; this.pool.run("curtain", [{ ...A, t }], (px) => { this.auroraBusy = false; if (px) { this.auroraPx = px; this.showSky(); } });
+  /* The northern lights (sky.js curtain), over the sky. How they hang is worked out off the page for every half second, a step ahead; each frame shows the two steps it lies between, the one fading into the other,
+   * so they move at the picture's own pace however seldom they are worked out. They come and go over some seconds. Laid as light (added), and so seen by what mirrors the sky (gbSky). */
+  drawAurora(dt) {
+    const S = this.aurora || (this.aurora = { from: null, to: null, next: null, spare: [], busy: false, lit: 0, asked: 0 }), A = this.world.auroraNow(), t = this.world.now / 1000 % 1e6;
+    S.lit = clamp(S.lit + (A ? 1 : -1) * dt / AURORA.ease, 0, 1);
+    if (!A && !S.lit) { S.from = S.to = S.next = null; return; }
+    if (S.to && Math.abs(t - S.to.t) > 4 * AURORA.step) S.from = S.to = S.next = null;   // (the clock was moved: begun again)
+    if (S.next && (!S.to || t >= S.to.t)) { if (S.from) S.spare.push(S.from.cv); S.from = S.to; S.to = S.next; S.next = null; }
+    if (A && !S.busy && !S.next) { S.busy = true; const at = S.to ? Math.max(t, S.to.t + AURORA.step) : t;
+      this.pool.run("curtain", [{ ...A, t: at }], (px) => { S.busy = false; if (!px) return;
+        const cv = S.spare.pop() || Object.assign(document.createElement("canvas"), { width: W, height: Math.ceil(HORIZON) }), d = px.subarray(0, W * cv.height * 4);
+        cv.getContext("2d").putImageData(new ImageData(d, W, cv.height), 0, 0); cv.graw = d; S.next = { cv, t: at }; }); }
+    if (!S.to) return;
+    const g = this.g, k = Math.min(1, this.skyDim || 0) * S.lit, f = S.from ? clamp((t - S.from.t) / Math.max(1e-3, S.to.t - S.from.t), 0, 1) : 1;
+    g.globalCompositeOperation = "lighter";
+    for (const [c, a] of [[S.from, 1 - f], [S.to, f]]) if (c && a * k > 0.004) { g.globalAlpha = a * k; g.drawImage(c.cv, 0, 0); }
+    g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
   }
 
   /* ---------------------------------------------------------------- actors */
